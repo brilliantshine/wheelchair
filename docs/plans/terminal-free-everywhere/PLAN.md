@@ -38,6 +38,7 @@ Ordered by leverage; discussed one at a time.
 | W19 | Installed on hearth: 14 personal Claude skills; one personal Codex tool server (Linear); Claude's Linear entry belongs to the home folder only, so terminals in projects do not load it. Antigravity's personal servers could not be read | Whether a trial can use them | no | No: D4, trials use throwaway ones |
 | W20 | Claude and Antigravity read-only helpers have no web access without a terminal (`connectors/claude/native.js:88-89`, `connectors/agy/native.js:14-19`), which matters most for researchers | Compare with the terminal launch and match it | no | |
 | W21 | No Open terminal button and no app-triggered compaction (`machine/service.js:4193`) for these agents | Whether the app needs compaction for long threads, given each AI compacts by itself | no | |
+| W22 | Terminal Claude also loads the tool servers connected to the signed-in Claude account (Google Docs, Quantiiv and others on the work account). `--strict-mcp-config` drops these too | Whether they count as personal tool servers under D3; Claude has a setting that turns them off | yes | |
 
 ## Decision Log
 
