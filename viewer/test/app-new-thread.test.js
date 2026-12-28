@@ -891,11 +891,28 @@ test('a failed first lead keeps the first and later messages for restart', async
     const id = created.body.id;
     const stored = () => fs.readFile(path.join(context.state, 'threads', `${id}.json`), 'utf8').then(JSON.parse);
     let saved = await stored();
+    assert.equal(saved.sessions.length, 1);
     assert.equal(saved.sessions[0].status, 'failed');
+    assert.match(saved.sessions[0].error, /cannot start/);
+    assert.equal(saved.lead_start_error, undefined);
     assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['first message']);
     const later = await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'later message' } });
     assert.equal(later.status, 202);
     saved = await stored();
     assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['first message', 'later message']);
+    context.machine.startFailure = null;
+    const restarted = await api(context, `/threads/${id}/restart`, { method: 'POST', body: {} });
+    assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+    assert.deepEqual((await delivered(context, id, restarted.body.name)).filter(text => !text.startsWith('[wc:context restart]')), ['first message', 'later message']);
   });
+});
+
+test('only explicitly unconfirmed first leads accept messages after ending', () => {
+  const { firstStartQueueTarget } = require('../app/threads.js');
+  const lead = { role: 'lead', live: false, status: 'ended', launch_confirmed: false, first_message: true, worktree: '/existing' };
+  assert.equal(firstStartQueueTarget({ sessions: [lead] }), lead);
+  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, launch_confirmed: true }] }), null);
+  const historical = { ...lead }; delete historical.launch_confirmed;
+  assert.equal(firstStartQueueTarget({ sessions: [historical] }), null);
+  assert.equal(firstStartQueueTarget({ sessions: [lead, { ...lead, launch_confirmed: true }] }), null);
 });
