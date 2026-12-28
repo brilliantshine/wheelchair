@@ -1944,11 +1944,21 @@ class MachineService {
           if (!live || terminal.some(session => live.has(session.name))) refuse('The lead checkout is in use by another session.');
         }
         for (const session of others.filter(session => session.transport === 'native')) {
-          const owner = this.nativeOwners.owners.get(session.name);
-          if (!this.nativeOwners.matches(owner, session)) refuse('The lead checkout may still be in use by a native session.');
-          if (!owner.stopped) {
-            try { if (this.nativeOwners.saved(owner).process === 'stopped') continue; } catch {}
-            refuse('The lead checkout is in use by a native session.');
+          if (!this.nativeOwners.matches(this.nativeOwners.owners.get(session.name), session)) {
+            refuse('The lead checkout may still be in use by a native session.');
+          }
+        }
+        const { digest } = require('./lib/native/journal');
+        if (Object.values(this.sessions).some(session => session.thread_id === input.thread_id
+            && this.nativeOwners.invalid.has(digest(session.name)))) {
+          refuse('A native session in this thread could not be checked.');
+        }
+        for (const [name, owner] of this.nativeOwners.owners) {
+          if (name === sessionName || owner.thread !== input.thread_id || owner.stopped) continue;
+          let status;
+          try { status = await this.nativeOwners.inspect(owner.launch); } catch {}
+          if (status?.process !== 'stopped' || this.nativeOwners.owners.get(name) !== owner) {
+            refuse('A native session in this thread may still be running.');
           }
         }
         if ([...this.startingMeta.entries()].some(([name, meta]) => name !== sessionName && meta.thread_id === input.thread_id)) {

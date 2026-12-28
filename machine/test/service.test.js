@@ -3948,8 +3948,8 @@ test('a lead checkout on another branch or used by a live session is refused int
     const session = env.instance.sessions[nativeName] = { name: nativeName, role: 'lead', worktree: created.worktree,
       status: 'ready', transport: 'native', thread_id: thread, account: 'default-gpt', session_instance: 'instance', pane_generation: 1 };
     env.instance.nativeOwners.owners.set(nativeName, { launch: { name: nativeName, instance: 'instance', generation: 1 }, thread, account: session.account });
-    env.instance.nativeOwners.saved = () => ({ process: 'running' });
-    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    env.instance.nativeOwners.inspect = async () => ({ process: 'running' });
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /native session/ });
     assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
   } finally { await env.close(); }
 });
@@ -4063,5 +4063,48 @@ test('a lead checkout is not reused while another session in its thread is start
     assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
     env.instance.startingMeta.delete(`wc-${thread}-worker`);
     assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'the current start does not block itself');
+  } finally { await env.close(); }
+});
+
+test('lead checkout reuse requires same-thread native owners to be confirmed stopped', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const owners = env.instance.nativeOwners;
+    const orphan = { launch: { name: `wc-${thread}-lead` }, thread };
+    const other = { launch: { name: 'wc-112233445566-lead' }, thread: '112233445566' };
+    owners.owners.set(orphan.launch.name, orphan);
+    owners.owners.set(other.launch.name, other);
+    let process = 'running';
+    const inspected = [];
+    owners.inspect = async launch => { inspected.push(launch.name); if (process === 'error') throw Error('unavailable'); return { process }; };
+    for (const state of ['running', 'unknown', 'error']) {
+      process = state;
+      await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /native session/ });
+      assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    }
+    assert.deepEqual(inspected, [orphan.launch.name, orphan.launch.name, orphan.launch.name]);
+    process = 'stopped';
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.at(-1), orphan.launch.name);
+    orphan.stopped = true;
+    owners.owners.set(name, { launch: { name }, thread });
+    const before = inspected.length;
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.length, before, 'confirmed stopped owners, the current start and other threads are not inspected');
+    const lostName = `wc-${thread}-worker`;
+    env.instance.sessions[lostName] = { name: lostName, thread_id: thread, role: 'worker' };
+    owners.invalid.add(require('../lib/native/journal').digest(lostName));
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /could not be checked/ });
+    delete env.instance.sessions[lostName];
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'unassociated unreadable records do not block');
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
   } finally { await env.close(); }
 });
