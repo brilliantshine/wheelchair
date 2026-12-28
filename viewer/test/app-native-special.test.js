@@ -76,10 +76,8 @@ for (const cli of ['codex', 'claude']) test(cli + ' native assistant and project
   const priorHome = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
   t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => ({ nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true, ...(cli === 'claude' ? { nativePilotProviders: [cli] } : {}) }), beforeViewerStart: async ({ root }) => {
     if (cli === 'claude') {
-      instance.options.nativePilotProviders = [cli];
       return fs.writeFile(path.join(root, 'bin', cli), claudeFixture(root), { mode: 0o755 });
     }
     await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
