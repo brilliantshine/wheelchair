@@ -238,10 +238,9 @@ dragging boxes, works on a phone.
 
 A serving machine is also the hub for the app at `/wheelchair/app/`: threads with a lead
 agent, from idea through planning, review, building and checking, driven from a browser or
-phone. In [enrolled projects](machine/API.md#installed-native-enrollment) the machine service
-runs agents through their own CLI protocols; see
-[local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
-Agents in other projects run in a terminal you can open from **Agents**.
+phone. Agents in every project run without terminals by default. Use the per-machine switch in
+**Settings → AI providers** to choose terminals; see the [guide](docs/guide/agents-and-models.md#do-agents-need-terminals)
+and [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
 
 `protocol/artifacts.md` has the full format.
 

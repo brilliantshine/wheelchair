@@ -476,7 +476,7 @@ no scout model, or on Pi, which has no built-in helper, read code yourself as be
 never the bigger-changes scout. Use Scout for quick same-provider codebase lookups; use a
 researcher for heavier or broader research, such as cross-area digging, web or documentation
 research, project tools or comparing approaches, that benefits from its own lighter/faster
-configured provider and terminal.
+configured provider and session.
 
 ### 3. Mapping
 
