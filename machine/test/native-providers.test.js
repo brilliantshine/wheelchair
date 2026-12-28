@@ -1358,7 +1358,11 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
       } else {
         if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
-        if (access === 'full') expected.splice(expected.indexOf('--no-skills'), 1);
+        if (access === 'full') {
+          expected[expected.indexOf('--tools') + 1] += ',codemode';
+          expected.splice(expected.indexOf('--no-extensions') + 1, 0, '-e', 'builtin:mcp', '-e', 'builtin:codemode', '--approve');
+          expected.splice(expected.indexOf('--no-skills'), 1);
+        }
       }
       const argv = factory({ ...config, commandAccess: access, ownAccess: access }).argv;
       assert.deepEqual(argv, expected);
@@ -1371,7 +1375,7 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
     const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
       .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
     assert.equal(granted[granted.indexOf(flag) + 1],
-      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
+      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full, ...(cli === 'pi' ? ['codemode'] : [])].join(','));
     if (cli === 'pi') {
       const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', ownAccess: 'read', toolFile: withServer.toolFile }).argv;
       assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
