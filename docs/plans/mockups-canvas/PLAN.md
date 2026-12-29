@@ -11,7 +11,7 @@ created: 2026-12-28
 ## Open Questions
 
 ### Q2: Agree the mockups
-- **Context:** the second set of eight screens is published (gallery version gv-b7d8a468-fd38-4553-86b4-dd26dd7c7a08). Asked first, on its own: pan and zoom canvas or sideways-scrolling row on desktop. Then the final set is put up for approval without the one not chosen.
+- **Context:** the second set of eight screens is published (gallery version gv-b7d8a468-fd38-4553-86b4-dd26dd7c7a08). Canvas chosen (Decision 4). The set put up for approval is that version without the sideways row.
 - **Options:** the drawn versions, or changes to them.
 - **Recommendation:** canvas on desktop, sideways swipe on a phone.
 
@@ -48,6 +48,7 @@ created: 2026-12-28
 | 1 | Plan thoroughly | Collin's choice on the planning card | user |
 | 2 | Scripts stay blocked in mockups; links, hover and simple controls are what the full view enables | In the confirmed IDEA.md | user |
 | 3 | Clicking a small mockup preview in the chat opens that mockup in the full view; the preview itself no longer takes clicks | Things in the preview are too small to hit (card 84276bad-ba95-4e4d-d415-fbc0ec46b3e8) | user |
+| 4 | On a computer, all screens show on a pan and zoom canvas, in rows. The sideways-scrolling row is dropped there; a phone keeps the sideways swipe | The whole set is visible at once (card c729b477-569a-e7a6-7289-73e6a4484972) | user |
 
 ## Spec
 
