@@ -418,4 +418,4 @@ Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub
 
 Your first message stays saved in the thread. The thread shows why it is waiting and says your message will be sent when a lead starts. Follow the card’s instructions, then press **Try again**. If the lead failed to start, use **Restart lead** after fixing the problem. You can keep writing while the lead is waiting.
 
-Source: `viewer/pages/thread.js:6658`, `viewer/pages/thread.js:2783-2785`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:876-885`
+Source: `viewer/pages/thread.js:6652`, `viewer/pages/thread.js:2778-2780`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:876-885`
