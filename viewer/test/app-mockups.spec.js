@@ -2581,7 +2581,6 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     } finally { await tab.close(); }
     await expect(o).toHaveCount(0);
   });
-
   // Spec validation (3): an opener names one original; it gets exactly that one, in its version's order only when that version is known and holds it.
   test('a reply whose version is unknown, or does not hold its screen, opens that screen alone and never another original', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
@@ -2602,7 +2601,6 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
       await page.keyboard.press('Escape'); await expect(o).toHaveCount(0); await expect(link).toBeFocused();
     }
   });
-
   // Check Once Built 2, kept through a poll that also removes the gallery: the popup's sole original.
   test('a sole original retracted in the same poll that removes its gallery stays identified, with its draft read-only and nothing fetched', { tag: '@firefox' }, async ({ page }) => {
     const { made, cards } = await popupWorld(page, { sizes: [['Only screen', 800, 600]] });

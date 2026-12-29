@@ -7,8 +7,8 @@
 /* Popup toolbar and views */
 .mo-modes, .mo-views { display: flex; align-items: center; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
 .mo-modes button, .mo-views button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); padding: 0 12px; }
-.mo-modes button[aria-pressed="true"], .mo-views button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
-.mo-modes button + button, .mo-views button + button { border-left: 1px solid var(--line); }
+.mo-modes button[aria-pressed="true"], .mo-views button[aria-pressed="true"] { background: var(--human); color: var(--accent-hi); }
+.mo-modes button + button, .mo-views button + button { border-left: 1px solid var(--line-2); }
 .mo .mp-interactive .picture-viewport .picture-mockup { pointer-events: auto; }
 @media (min-width: 600px) and (max-width: 1100px) { .mo-name { flex: 1 1 0; } .mo-grow, .mo-info { display: none; } .mo-tool::before { content: ""; flex-basis: 100%; order: 1; } .mo-zoom, .mo-modes, .mo-spot-host { order: 2; } }
 @media (min-width: 600px) and (max-width: 800px) { .mo-zoom .picture-zoom-controls button { min-width: 36px; padding: 0 5px; } .mo-spot-host .spot-btn { padding: 0 8px; font-size: 12px; } }
