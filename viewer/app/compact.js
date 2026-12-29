@@ -161,7 +161,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   }
   addCards();
   const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[mockups.approvalKey(a), card.id]] : []; }));
-  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
+  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning, result.gallery_built]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning, result.gallery_built]));
   if (query.mode === 'search') {
     const eligible = new Set(itemRows);
     function* candidates() {
@@ -231,7 +231,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply, comparison }) => comparison ? { key, kind: 'comparison', comparison } : item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
     ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
     ...(comparisonEntry ? { comparison_target: { group: comparisonTarget.comparison.id, entry: comparisonEntry } } : {}),
-    ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}), ...(mockupTarget ? { mockup_target: mockupTarget } : {}),
+    ...(gallery ? { gallery } : {}), ...(result.gallery_built ? { gallery_built: result.gallery_built } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}), ...(mockupTarget ? { mockup_target: mockupTarget } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
 }
