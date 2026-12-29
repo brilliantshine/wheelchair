@@ -263,6 +263,21 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | mechanics | minor | Setter return value unchecked | upheld | S3, S7 |
 | mechanics | minor | Guide remap: ambiguous lines and references across two files | upheld | S8 |
 
+### Round 2 — 2026-12-29
+
+**Lanes:** pending; pending.
+
+**Input:** `b7ad08381`. **State:** reserved.
+
+**Changed since Round 1** (`git diff e0280258e b7ad08381 -- docs/plans/split-thread-page/PLAN.md`):
+- S2: jobs for `waiting-bubbles` and `refresh`; rule for locals that already hide a page-wide name
+- S3, S4, S7: exact setter body and return value; first values keep their order within a file; two more deliberate breakages
+- S4: `startDelegationBar` moves from `layout` to `follows`, same place in the order
+- S8, S10: router rows name every changing value each file owns; guide remap by source location; browser spec rows are met by the whole-suite run
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
