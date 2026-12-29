@@ -32,7 +32,7 @@ Personal servers see the environment of Wheelchair's machine service. They do no
 
 Sign-ins are never copied. A server that needs sign-in can fail to connect; sign in using that AI's own command.
 
-Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:420-444`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:97-98`, `connectors/codex/native.js:34-42`, `connectors/codex/machine.js:6-7`, `viewer/app/sessions.js:1103-1104`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
+Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:420-444`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:97-98`, `connectors/codex/native.js:34-42`, `connectors/codex/machine.js:6-7`, `viewer/app/sessions.js:1101-1102`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:236-245`, `viewer/app/sessions.js:266-300`
 
 ### What environment do an agent's commands use?
 
@@ -56,7 +56,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1953-1957`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:829-843`, `viewer/app/live-restart.js:929-948`, `viewer/app/API.md:57`, `viewer/app/API.md:326`
+Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1953-1957`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:828-842`, `viewer/app/live-restart.js:928-947`, `viewer/app/API.md:57`, `viewer/app/API.md:326`
 
 ### Which AI providers can I use?
 
@@ -72,7 +72,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:369-383`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:369-383`, `viewer/app/usage.js:958-1002`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
 
 ### What happens when an account reaches its usage limit?
 
@@ -80,13 +80,13 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1998-2031`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:143-160`, `viewer/app/lead-input.js:1725-1750`, `connectors/codex/machine.js:539-579`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
+Source: `viewer/app/sessions.js:1996-2029`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:139-156`, `viewer/app/lead-input.js:1723-1748`, `connectors/codex/machine.js:539-579`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
 
 ### What happens when a lead account nears its limit?
 
 When queued work is ready and usage reaches the **Leave for you (%)** reserve, wheelchair can switch the lead to another eligible receipt-capable account before the next turn. It waits while a build approval is active. Pi/OpenRouter and machines without receipt support continue using existing limit handling.
 
-Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:120`, `viewer/app/succession-policy.js:121`, `viewer/app/succession-policy.js:122`, `viewer/app/succession-policy.js:124`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:111`, `viewer/app/lead-input.js:55-66`, `connectors/pi/manifest.js:23`
+Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:120`, `viewer/app/succession-policy.js:121`, `viewer/app/succession-policy.js:122`, `viewer/app/succession-policy.js:124`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:111`, `viewer/app/lead-input.js:53-64`, `connectors/pi/manifest.js:23`
 
 ### How are lead account handoffs shown?
 
@@ -98,13 +98,13 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4148-4152`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4146-4150`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider, except when an account handoff moves the lead to another provider because no account for the current one has room (see the handoff answer above).
 
-Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/app/balancer.js:200`, `viewer/app/balancer.js:252`, `viewer/app/balancer.js:329-337`, `viewer/pages/settings.js:1429`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:329-337`, `viewer/app/succession-policy.js:111`
+Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/app/balancer.js:196`, `viewer/app/balancer.js:248`, `viewer/app/balancer.js:325-333`, `viewer/pages/settings.js:1429`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:325-333`, `viewer/app/succession-policy.js:111`
 
 ### Where can I see agents and their terminals?
 
@@ -119,7 +119,7 @@ Typing pauses queued chat. If Wheelchair has already pasted an unedited message 
 Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
 
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `connectors/codex/machine.js:707-710`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5788`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3441-3454`
+Source: `connectors/codex/machine.js:707-710`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:1851`, `viewer/pages/thread.js:5782`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:389-401`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3436-3449`
 
 ### How do I read an agent's report?
 
@@ -159,4 +159,4 @@ Wheelchair may choose another available AI and show a note explaining which one 
 
 The thread’s helper strip counts agents that cannot start separately. A waiting restart also shows its reason on **Agents**.
 
-Source: `viewer/app/start-problems.js:55-66`, `viewer/app/start-problems.js:103-122`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread.js:7565-7576`, `viewer/pages/agents.js:592-600`
+Source: `viewer/app/start-problems.js:55-66`, `viewer/app/start-problems.js:103-122`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread.js:7557-7568`, `viewer/pages/agents.js:592-600`

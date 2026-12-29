@@ -30,13 +30,13 @@ If a usage limit interrupts a typed answer before the lead classifies it, the
 replacement can receive that answer privately. It handles any later stop or correction
 first. If the app cannot confirm the original delivery, the lead asks for a new decision.
 
-Source: `protocol/app/cards-lead.md:97-120`, `protocol/app/lead.md:139-169`, `viewer/app/API.md:147-169`, `viewer/pages/thread.js:2869`, `viewer/pages/assistant-popup.js:1039`, `viewer/app/follow-through-consent.js:386`, `viewer/app/follow-through-consent.js:461-479`, `viewer/app/follow-through-consent.js:501-518`, `viewer/app/follow-through.js:301-306`
+Source: `protocol/app/cards-lead.md:97-120`, `protocol/app/lead.md:139-169`, `viewer/app/API.md:147-169`, `viewer/pages/thread.js:2864`, `viewer/pages/assistant-popup.js:1039`, `viewer/app/follow-through-consent.js:386`, `viewer/app/follow-through-consent.js:461-479`, `viewer/app/follow-through-consent.js:501-518`, `viewer/app/follow-through.js:301-306`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:1044-1045`, `protocol/app/lead.md:1631-1643`, `viewer/app/threads.js:529`, `viewer/pages/thread.js:1125`, `viewer/pages/thread.js:2736`
+Source: `protocol/app/lead.md:1044-1045`, `protocol/app/lead.md:1631-1643`, `viewer/app/threads.js:529`, `viewer/pages/thread.js:1125`, `viewer/pages/thread.js:2731`
 
 ### Can I save an idea without starting work?
 
@@ -52,7 +52,7 @@ Source: `viewer/app/project-lead.js:381-439`, `viewer/app/project-lead.js:450-46
 
 Yes. On an unopened stub page, press **Edit** to change its title and text, or to [pick its starting branch](threads.md#which-branch-do-saved-ideas-and-follow-ups-use). Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:2519`, `viewer/pages/thread.js:2622-2623`, `viewer/pages/thread.js:2658`, `viewer/pages/thread.js:2749`, `viewer/app/threads.js:485-487`, `viewer/app/threads.js:503-508`, `viewer/app/threads.js:517`
+Source: `viewer/pages/thread.js:2514`, `viewer/pages/thread.js:2617-2618`, `viewer/pages/thread.js:2653`, `viewer/pages/thread.js:2744`, `viewer/app/threads.js:485-487`, `viewer/app/threads.js:503-508`, `viewer/app/threads.js:517`
 
 ### Does deferred work get a follow-up automatically?
 
