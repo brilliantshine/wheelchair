@@ -374,3 +374,23 @@ test('a built-only entry fits at its natural dimensions', async ({ page }) => {
   await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo((300 - 16) / 1200, 3);
   await page.evaluate(() => window.testSplit.destroy());
 });
+
+test('comparison built image has the themed preview edge', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  for (const mode of ['dark', 'light']) {
+    await setTheme(page, mode);
+    const built = page.locator('.comparison-image').first();
+    await expect(built).toBeVisible();
+    const colours = await built.evaluate(node => {
+      const sample = document.createElement('span');
+      sample.style.color = 'color-mix(in srgb, var(--dim) 60%, var(--panel-3))';
+      node.parentElement.append(sample);
+      const values = [getComputedStyle(node).outlineColor, getComputedStyle(sample).color, getComputedStyle(node).outlineWidth];
+      sample.remove();
+      return values;
+    });
+    expect(colours[0]).toBe(colours[1]);
+    expect(colours[2]).toBe('1px');
+  }
+});

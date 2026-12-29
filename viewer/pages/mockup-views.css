@@ -1,5 +1,6 @@
 /* Chat cards */
 .card .mockup-box, .mg-stage .mockup-box { border-color: color-mix(in srgb, var(--dim) 60%, var(--panel-3)); }
+.comparison-image { outline: 1px solid color-mix(in srgb, var(--dim) 60%, var(--panel-3)); outline-offset: -1px; }
 .mg-controls .mg-actions { margin-right: auto; }
 .mg-controls:has(.mg-actions:not([hidden])) { justify-content: flex-end; }
 .mg-controls:has(.mg-actions:not([hidden])) .mg-opt.primary { margin-left: 0; }
