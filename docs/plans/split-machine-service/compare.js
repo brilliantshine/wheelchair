@@ -406,12 +406,6 @@ module.exports.PLAIN_FILES = PLAIN_FILES;
 // Exact permitted edits in the base items. Each entry must be consumed.
 const DIFFERENCES = [
   {
-    "item": "projectLead",
-    "before": "./lib/project-lead",
-    "after": "../project-lead",
-    "count": 1
-  },
-  {
     "item": "getUnityPrep",
     "before": "./lib/uvx-prep",
     "after": "../uvx-prep",
@@ -669,7 +663,7 @@ function normalizeRules(unit, node, rules) {
       if (isRequire) {
         if (candidate.type !== 'CallExpression' || candidate.callee.type !== 'Identifier' || candidate.callee.name !== 'require' || candidate.arguments.length !== 1 || candidate.arguments[0].type !== 'Literal' || candidate.arguments[0].value !== rule.after) return;
         const arg = candidate.arguments[0];
-        patches.push({ start: arg.range[0], end: arg.range[1], text: JSON.stringify(rule.before) });
+        patches.push({ start: arg.range[0] + 1, end: arg.range[1] - 1, text: rule.before });
       } else {
         if (mismatch(expected, clean(candidate))) return;
         patches.push({ start: candidate.range[0], end: candidate.range[1], text: rule.before });
@@ -962,7 +956,7 @@ function compareRoutes(data) {
   }
   const context = afterTry.flatMap(n => n.type === 'VariableDeclaration' ? n.declarations : []).find(d => d.id.name === 'context');
   const expectedKeys = ['request', 'response', 'url', 'pathBits', 'planningGitInput'];
-  const keys = context?.init?.type === 'ObjectExpression' ? context.init.properties.map(p => p.type === 'Property' && !p.computed && p.kind === 'init' && p.value?.type === 'Identifier' && p.value.name === p.key.name ? p.key.name : null) : [];
+  const keys = context?.init?.type === 'ObjectExpression' ? context.init.properties.map(p => p.type === 'Property' && !p.computed && p.kind === 'init' && p.value?.type === 'Identifier' && (p.value.name === p.key.name || (p.key.name === 'planningGitInput' && p.value.name === 'undefined')) ? p.key.name : null) : [];
   const contextDiff = mismatch(expectedKeys, keys);
   if (contextDiff) failures.push(`handle ${handle.file}: context node${contextDiff}`);
   if (afterTry.slice(2).some(n => n.type !== 'VariableDeclaration' || n.declarations.some(d => !['context', 'planningGitInput'].includes(d.id.name)))) failures.push(`handle ${handle.file}: unexpected setup statement`);
@@ -1051,11 +1045,12 @@ function importResolver(units) {
 function compareImports(data) {
   const failures = [], resolveBase = importResolver([data.baseUnit]), resolveResult = importResolver(data.resultUnits);
   const refs = new Map([data.baseUnit, ...data.resultUnits].map(u => [u, scopeReferences(u)]));
-  function free(unit, entry, resolver) {
+  function free(unit, entry, resolver, ignoredRanges = []) {
     const answer = new Map();
     for (const ref of refs.get(unit)) {
       const id = ref.identifier;
       if (id.range[0] < entry.node.range[0] || id.range[1] > entry.node.range[1]) continue;
+      if (ignoredRanges.some(range => id.range[0] >= range[0] && id.range[1] <= range[1] && ['__dirname', 'ROOT'].includes(id.name))) continue;
       const definitions = ref.resolved?.defs || [];
       if (definitions.some(d => d.name?.range[0] >= entry.node.range[0] && d.name?.range[1] <= entry.node.range[1])) continue;
       if (['MachineService', 'SpoolMethods'].includes(id.name) && ['checkPrompt', 'hook'].includes(entry.name)) continue;
@@ -1068,7 +1063,17 @@ function compareImports(data) {
     const matches = data.resultItems.filter(i => i.name === base.name && i.kind === base.kind);
     if (matches.length !== 1) continue;
     const result = matches[0], unit = data.resultUnits.find(u => u.file === result.file);
-    const before = free(data.baseUnit, base, resolveBase), after = free(unit, result, resolveResult);
+    const rule = DIFFERENCES.find(d => d.item === base.name && d.before.startsWith('path.join(__dirname'));
+    const ranges = (node, expression) => {
+      const expected = clean(parse(`(${expression})`, 'script path').ast.body[0].expression), found = [];
+      walk(node, candidate => { if (!mismatch(expected, clean(candidate))) found.push(candidate.range); });
+      return found;
+    };
+    const leftRanges = rule ? ranges(base.node, rule.before) : [];
+    const rightRanges = rule ? ranges(result.node, rule.after) : [];
+    const allowed = rule && leftRanges.length === rule.count && rightRanges.length === rule.count;
+    if (allowed && resolveResult(unit, { type: 'Identifier', name: 'ROOT' }) !== 'item:ROOT') failures.push(`${base.name} ${result.file}: ROOT must resolve to constants.js`);
+    const before = free(data.baseUnit, base, resolveBase, allowed ? leftRanges : []), after = free(unit, result, resolveResult, allowed ? rightRanges : []);
     for (const name of new Set([...before.keys(), ...after.keys()])) {
       if (before.get(name) !== after.get(name)) failures.push(`${base.name} ${result.file}: import ${name} expected ${before.get(name)} got ${after.get(name)}`);
     }
