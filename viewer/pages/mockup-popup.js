@@ -143,6 +143,7 @@
         },
         send: opts.send,
       });
+      if (opts.panelHost) opts.panelHost.append(viewport.viewportEl.nextElementSibling);
       api = btn.spot;
       mounted = { screen, viewport, api, btn, ghost, refreshMode() {
         refresh();

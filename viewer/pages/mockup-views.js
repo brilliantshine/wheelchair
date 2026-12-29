@@ -94,6 +94,7 @@
         zoomEl: o.split ? o.splitZoom : o.zoomEl,
         viewportOptions: o.split?.viewportOptions,
         onViewport: o.split?.setViewport,
+        panelHost: o.split ? o.stage : null,
         commentLabel: o.split ? 'Comment on mockup' : null,
         spotHostEl: o.spotHostEl,
         canSend: deps.canSend,

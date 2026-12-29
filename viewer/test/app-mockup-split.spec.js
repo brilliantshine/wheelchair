@@ -168,6 +168,8 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await dialog.locator('.spot-text').fill('First draft');
   await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
   await expect(dialog.locator('.spot-text')).toHaveValue('First draft');
+  await expect(dialog.locator('.mg-stage > .spot-box')).toBeVisible();
+  await expect(dialog.locator('.spot-text')).toBeInViewport({ ratio: 1 });
   await expect(dialog.locator('.mockup-split .spot-pin')).toBeVisible();
   await dialog.locator('.spot-text').fill('Edited in split');
   await dialog.getByRole('button', { name: 'One screen' }).click();
