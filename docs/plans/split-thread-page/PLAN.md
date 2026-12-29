@@ -304,7 +304,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
-| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | in_progress |
+| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard | - | all S7 breakages caught on the merged split | pending |
 
 ## Log
@@ -335,3 +335,9 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: The first T5 worker finished C1 and C3 and reported C2 blocked: the brief asked for no console errors, but the unchanged page already gets a 404 from `/project-lead-schedules` and `/try` in this setup, and the browser prints each one. Decided: C2 allows only the browser's own message for those two routes, and everything else still fails. A fresh worker makes that change from the finished files at the same effort, because the fault was in the brief.
 - 2026-12-29: C2: Playwright's WebKit downloads into a temp folder but does not start on this machine; 21 system libraries are missing. The Chromium run proves the script, and the lead turns the Safari check into a step for Collin.
 - 2026-12-29: The T1 worker committed the generated split (50323054c) and is validating it.
+- 2026-12-29 — Choice: T5, `checks/common.js`: one shared fixture helper, with the test machine's own version constant for the isolated server.
+- 2026-12-29 — Choice: T5, C1: measures the first keyed chat element with a mutation observer, and prints the warm-up loads too.
+- 2026-12-29 — Choice: T5, C2: seeds two mockup cards and a gallery in the existing test fixture shape, and moves the popup with touch pointer events.
+- 2026-12-29 — Choice: T5, C2: matches the browser's failed-resource message by wording ("failed to load resource" or "load failed"), location and recorded 404, and counts any other answer of 400 or higher as a failure.
+- 2026-12-29 — Choice: T5, C3: sends the later message through the real messages route, and requires every script address in the new page to be requested after the reload.
+- 2026-12-29 — T5 accepted (band: scout; the scripts sit under `docs/plans/`, which the size count leaves out, so the sub-lead read them whole). The sub-lead reran C1 (3 loads), C2 in Chromium and C3 on the old page: all pass.
