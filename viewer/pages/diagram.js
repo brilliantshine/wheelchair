@@ -292,5 +292,57 @@
     const response = await fetch(url, { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } });
     return { status: response.status, ok: response.ok, html: response.ok ? await response.text() : '' };
   }
-  window.WCDiagram = { comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, preview, spot, drawForm, formInto, draw };
+  function legacyPreview(spec, host, ctx, url, href, open, makeSpot, setAvailable) {
+    const frame = mockup(spec, host, ctx, '');
+    const link = el('a', 'btn small', 'Open full size');
+    link.href = href;
+    link.addEventListener('click', (event) => open(event, link, false));
+    const previewLink = el('a');
+    previewLink.href = href;
+    previewLink.addEventListener('click', (event) => open(event, previewLink, true));
+    preview(frame, previewLink);
+    const row = el('div', 'mockup-links');
+    row.append(link, makeSpot(frame));
+    host.appendChild(row);
+    loadPreview(url, frame, row, setAvailable);
+  }
+  // Keep the preview and its composer mounted while the download is retried.
+  function loadPreview(url, frame, controls, setAvailable) {
+    const iframe = frame.querySelector('iframe');
+    const cover = frame.querySelector('.mockup-preview-link');
+    const message = el('div', 'mockup-load-error');
+    const retry = el('button', 'btn small', 'Retry');
+    retry.type = 'button';
+    message.append(el('p'), retry);
+    frame.appendChild(message);
+    function showFailure(missing) {
+      setAvailable(false);
+      iframe.hidden = true;
+      cover.hidden = true;
+      if (missing) cover.remove();
+      controls.hidden = true;
+      message.hidden = false;
+      message.firstChild.textContent = missing ? 'Mockup not found' : 'Mockup unavailable.';
+      retry.hidden = missing;
+      retry.disabled = false;
+    }
+    function loaded(response) {
+      if (!frame.isConnected) return;
+      if (!response.ok) { showFailure(response.status === 404); return; }
+      iframe.srcdoc = response.html;
+      iframe.hidden = false;
+      cover.hidden = false;
+      controls.hidden = false;
+      message.hidden = true;
+      setAvailable(true);
+    }
+    function load() {
+      retry.disabled = true;
+      comparisonHtml(url).then(loaded, () => { if (frame.isConnected) showFailure(false); });
+    }
+    message.hidden = true;
+    retry.addEventListener('click', load);
+    load();
+  }
+  window.WCDiagram = { legacyPreview, comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, preview, spot, drawForm, formInto, draw };
 })();

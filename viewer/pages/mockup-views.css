@@ -73,3 +73,15 @@
   .mo-split .mo-spot-host .spot-btn { padding: 0 10px; font-size: 14px; }
   .mo-split .mo-spot-host .spot-btn::before { content: '✎\00a0'; font-size: 14px; }
 }
+
+.mockup-load-error {
+  z-index: 2;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.mockup-load-error[hidden] { display: none; }
+iframe.mockup-frame[hidden], .mockup-links[hidden], .mockup-preview-link[hidden] { display: none; }
