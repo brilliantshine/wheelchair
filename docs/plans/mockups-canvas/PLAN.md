@@ -240,7 +240,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Say which built picture belongs to each gallery screen (`gallery_built`) | viewer/app/gallery-built.js, chat.js, compact.js, API.md, app-comparisons.test.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker | app-comparisons, app-gallery, app-chat, app-mockup-access tests; check row 2 (data) | in_progress |
+| T1 | Say which built picture belongs to each gallery screen (`gallery_built`) | viewer/app/gallery-built.js, chat.js, compact.js, API.md, app-comparisons.test.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker | app-comparisons, app-gallery, app-chat, app-mockup-access tests; check row 2 (data) | done |
 | T2 | Prepare safe usable mockup HTML and the arrangement maths; add the new files to the page | mockup-html.js, mockup-layout.js, skeletons, thread.html, their tests | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-2 | mockup-layout test, app-mockup-html spec; check row 1 | in_progress |
 | T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-3 | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | in_progress |
 | T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-4 | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | in_progress |
@@ -256,3 +256,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Nine tasks. T1 to T4 run together (T4 alone edits thread.js), then T5 and T6, then T7, T8, T9 in turn. Check Once Built: row 1 T2 and T6, row 2 T1 and T8, row 3 T5 and T7, row 4 T7 and T8.
 - 2026-12-29 Choice: build, tests: module tests go in app-mockup-html.spec.js and app-mockup-board.spec.js beside app-mockup-views.spec.js, so tasks can run together and no spec passes 1,000 lines. The Spec section 12 command for app-mockup-views.spec.js gains those two files.
 - 2026-12-29 Checked in Chromium and Firefox: a srcdoc frame is always laid out in standards mode, with or without a doctype. Section 5's "keeps standards or quirks mode" can only mean keeping the doctype as written. All 340 mockups in this repo have a doctype.
+- 2026-12-29 T1 accepted (band: scout): gallery_built in full and compact chat; 186 targeted tests pass here.
+- 2026-12-29 Choice: T1, gallery-built.js: a picture is offered only for a screen still held by a version or Earlier mockups and still live.
+- 2026-12-29 Choice: T1, gallery-built.js: a row with an unreadable time counts as oldest.
+- 2026-12-29 Choice: T1, app-comparisons.test.js: the matcher cases are grouped into three tests, plus one endpoint test.
