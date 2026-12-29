@@ -261,6 +261,17 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 ## Review Rounds
 
+### Round 1 — 2026-12-29
+
+**Lanes:** pending
+
+**Input:** `c5606753c`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
