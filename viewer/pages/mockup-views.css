@@ -1,3 +1,9 @@
+/* Chat cards */
+.card .mockup-box, .mg-stage .mockup-box { border-color: color-mix(in srgb, var(--dim) 60%, var(--panel-3)); }
+.mg-controls .mg-actions { margin-right: auto; }
+.mg-controls:has(.mg-actions:not([hidden])) { justify-content: flex-end; }
+.mg-controls:has(.mg-actions:not([hidden])) .mg-opt.primary { margin-left: 0; }
+
 /* Popup toolbar and views */
 
 
