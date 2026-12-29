@@ -4752,6 +4752,10 @@
       return { fixed: { ids: screens.map((s) => s.id), screens, eyebrow: 'Built vs mockup' }, member, openingView: view,
         reopen: () => chatEl.querySelector('[data-group="' + CSS.escape(occ) + '"] .comparison-half:last-child a.btn') };
     }
+    function pictureTarget(entry) {
+      const view = window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available());
+      return view && target(entry, view);
+    }
     function pane(entry, side, info, identity, accessible) {
       const built = side === 'built', label = built ? 'Built' : 'Mockup';
       const host = el('div', 'comparison-half'), sideControls = el('div', 'comparison-side-controls');
@@ -4831,7 +4835,7 @@
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
           const open = el('a', 'comparison-open');
-          open.addEventListener('click', (ev) => popupClick(ev, open, () => mounted.mockup?.available() && target(entry, window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()))));
+          open.addEventListener('click', (ev) => popupClick(ev, open, () => pictureTarget(entry)));
           window.WCImagePopup.attach(open, shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
           img.src = url; open.append(img); stage.append(open);
         } else {
@@ -4840,7 +4844,7 @@
           frame.style.setProperty('--ar', String(width / height));
           const previewLink = el('a');
           previewLink.href = link.href;
-          previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(entry, window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()))));
+          previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => pictureTarget(entry)));
           window.WCDiagram.preview(frame, previewLink);
           const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
           actions.append(spot);
@@ -6065,25 +6069,10 @@
           const spec = { plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title };
           const context = { id, archived: thread().archived, worktree: planRoot(thread()) };
           const url = window.WCDiagram.source({ ...spec, format: 'mockup' }, context) + '&download=1';
-          window.WCDiagram.comparisonHtml(url).then((response) => {
-            if (!mock.isConnected) return;
-            mockupAvailable = response.ok;
-            if (!response.ok) return mock.appendChild(el('p', 'dim', 'Mockup not found'));
-            const m = window.WCDiagram.mockup(spec, mock, context, response.html);
-            const l = el('a', 'btn small', 'Open full size');
-            l.href = pictureHref(card);
-            l.addEventListener('click', (ev) => popupClick(ev, l, () => target('one')));
-            const previewLink = el('a');
-            previewLink.href = l.href;
-            previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(window.WCMockupViews.pictureView(previewBuilt(), mockupAvailable))));
-            window.WCDiagram.preview(m, previewLink);
-            const row = el('div', 'mockup-links');
-            row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title));
-            mock.appendChild(row);
-          }).catch(() => {
-            mockupAvailable = false;
-            if (mock.isConnected) mock.appendChild(el('p', 'dim', 'Mockup not found'));
-          });
+          window.WCDiagram.legacyPreview(spec, mock, context, url, pictureHref(card),
+            (ev, link, picture) => popupClick(ev, link, () => target(picture ? window.WCMockupViews.pictureView(previewBuilt(), mockupAvailable) : 'one')),
+            (frame) => spotButton(frame, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title),
+            (available) => { mockupAvailable = available; });
         }
         const halves = el('div', 'image-halves'); halves.append(built, mock); pair.appendChild(halves); box.appendChild(pair);
         break;

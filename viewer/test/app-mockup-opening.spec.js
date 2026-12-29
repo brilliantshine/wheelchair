@@ -336,6 +336,47 @@ test.describe('built image withdrawal while loading', () => {
 
 test.describe('legacy preview loading', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  for (const status of [404, 500]) {
+    test(`legacy preview handles ${status} while keeping a draft`, async ({ page }) => {
+      const { made, image } = await splitFixture(ctx).setupSplit(page);
+      const legacy = path.join(path.dirname(image), `1-failure-${status}.png`);
+      await fs.copyFile(image, legacy);
+      const card = await ctx.post(made.id, { kind: 'image', path: legacy, title: 'Failure preview', mockup: { artifact: 'route', width: 1200, height: 680 } });
+      let release, arrive, requests = 0;
+      const held = new Promise(resolve => { arrive = resolve; });
+      const gate = new Promise(resolve => { release = resolve; });
+      await page.route('**/artifact-html?**', async route => {
+        requests += 1;
+        if (requests === 1) { arrive(); await gate; await route.fulfill({ status, body: 'failure' }); }
+        else await route.continue();
+      });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await held;
+      const pair = page.locator(`[data-card="${card.id}"]`);
+      const frame = pair.locator('.mockup-box');
+      const height = await frame.evaluate(node => node.getBoundingClientRect().height);
+      await pair.getByRole('button', { name: 'Comment on a spot' }).click();
+      await pair.locator('.spot-layer').click({ position: { x: 30, y: 30 } });
+      await pair.locator('.spot-text').fill('Keep this draft');
+      release();
+      await expect(pair.getByText(status === 404 ? 'Mockup not found' : 'Mockup unavailable.')).toBeVisible();
+      if (status === 404) await expect(pair.locator('.mockup-preview-link')).toHaveCount(0);
+      else await expect(pair.locator('.mockup-preview-link')).toBeHidden();
+      await expect(pair.locator('.spot-text')).toHaveValue('Keep this draft');
+      expect(await frame.evaluate(node => node.getBoundingClientRect().height)).toBe(height);
+      if (status === 404) {
+        await expect(pair.locator('.mockup-load-error button')).toBeHidden();
+      } else {
+        await pair.getByRole('button', { name: 'Retry' }).click();
+        await expect(pair.locator('.mockup-preview-link')).toBeVisible();
+        await expect(pair.locator('.spot-text')).toHaveValue('Keep this draft');
+        await pair.locator('.spot-text').fill('');
+        await pair.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await pair.locator('.mockup-preview-link').click();
+        await expect(page.locator('.mo-dialog .mockup-split')).toBeVisible();
+      }
+    });
+  }
   test('a pending mockup counts as available and picture presses do not fetch it', async ({ page }) => {
     const { made, image } = await splitFixture(ctx).setupSplit(page);
     const legacy = path.join(path.dirname(image), '1-loading-preview.png');
@@ -348,10 +389,23 @@ test.describe('legacy preview loading', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await held;
     const pair = page.locator(`[data-card="${card.id}"]`);
+    const frame = pair.locator('.mockup-box');
+    await expect(pair.locator('.image-half').last().getByRole('link', { name: 'Open full size' })).toBeVisible();
+    await expect(pair.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const beforeHeight = await frame.evaluate(node => node.getBoundingClientRect().height);
+    const beforeScroll = await page.evaluate(() => window.scrollY);
+    release();
+    await expect(frame.locator('iframe')).toHaveAttribute('srcdoc', /Route|html/i);
+    expect(await frame.evaluate(node => node.getBoundingClientRect().height)).toBe(beforeHeight);
+    expect(await page.evaluate(() => window.scrollY)).toBe(beforeScroll);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)).toBeLessThanOrEqual(1);
+    await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'one', title: 'Update marker', format: 'mockup', width: 390, height: 300 });
+    await expect(page.getByText('Update marker').first()).toBeAttached({ timeout: 20000 });
+    expect(requests).toBe(1);
     await pair.locator('.card-image').click();
     await expect(page.locator('.mo-dialog .mockup-split')).toBeVisible();
     await expect.poll(() => requests, { intervals: [50] }).toBe(2); // card load and the split's original load
-    release();
     await expect(pair.locator('.mockup-preview-link')).toBeAttached();
     await expect(page.locator('.mo-dialog iframe')).toBeVisible();
     await page.keyboard.press('Escape');
