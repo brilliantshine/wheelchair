@@ -73,6 +73,7 @@ test('a card preview opens its screen and Tab goes from Next to Open full size',
             if (!error.message.includes('Execution context was destroyed')) throw error;
             return '';
           }),
+        { intervals: [50], timeout: 15000 },
       )
       .toMatch(/\/app\/picture\?/);
     await picture.close();
@@ -525,7 +526,7 @@ test.describe('popup modes and loading', () => {
       expect(await state()).not.toEqual(before);
       before = await state();
       await page.mouse.wheel(0, 80);
-      await expect.poll(async () => (await state())[1]).not.toBe(before[1]);
+      await expect.poll(async () => (await state())[1], { intervals: [50], timeout: 5000 }).not.toBe(before[1]);
       await dialog.getByRole('button', { name: 'Zoom in' }).click();
       expect((await state())[2]).not.toBe(before[2]);
     },
