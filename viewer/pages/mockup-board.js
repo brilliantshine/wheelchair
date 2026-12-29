@@ -10,6 +10,7 @@
   function create({ host, zoomEl, onSelect, onOpen, onChange }) {
     const content = el('div', 'mockup-board');
     const controls = el('div', 'mockup-board-controls');
+    const edges = el('div', 'mockup-board-edges');
     content.append(controls);
     const tiles = new Map();
     let screens = [], selected = null, layout = { width: 0, height: 0, items: [] };
@@ -96,6 +97,7 @@
       const gone = isGone(tile);
       tile.open.disabled = gone;
       tile.root.classList.toggle('is-selected', tile.data.id === selected);
+      tile.edge.classList.toggle('is-selected', tile.data.id === selected);
       tile.root.classList.toggle('is-gone', gone);
       tile.mark.hidden = tile.data.id !== selected;
       tile.name.textContent = tile.data.name;
@@ -113,25 +115,33 @@
     function makeTile(data) {
       const root = el('div', 'mockup-board-tile');
       const control = el('div', 'mockup-board-control');
+      const edge = el('div', 'mockup-board-edge');
       const label = el('div', 'mockup-board-label');
       const name = el('span', 'mockup-board-name');
+      const subline = el('div', 'mockup-board-subline');
       const meta = el('span', 'mockup-board-size');
       const mark = el('span', 'mockup-board-selected', 'Selected');
       const picture = el('div', 'mockup-board-picture');
       const frame = el('iframe', 'mockup-board-frame');
-      frame.setAttribute('sandbox', ''); frame.setAttribute('aria-hidden', 'true'); frame.tabIndex = -1;
+      frame.setAttribute('sandbox', '');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
       const status = el('div', 'mockup-board-status');
       const message = el('span', '', 'Loading…');
-      const retry = el('button', '', 'Retry'); retry.type = 'button';
+      const retry = el('button', '', 'Retry');
+      retry.type = 'button';
       status.append(message);
       picture.append(frame, status);
-      const open = el('button', 'mockup-board-open', 'Open screen'); open.type = 'button';
-      label.append(name, meta, mark);
+      const open = el('button', 'mockup-board-open', 'Open screen');
+      open.type = 'button';
+      subline.append(meta, mark);
+      label.append(name, subline);
       root.append(picture);
       control.append(label, open, retry);
+      edges.append(edge);
       content.insertBefore(root, controls);
       controls.append(control);
-      const tile = { root, control, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
+      const tile = { root, control, edge, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
       const press = (action) => (event) => {
         event.stopPropagation();
         if ((event.detail === 0 || !viewport.consumeSuppressedClick()) && !isGone(tile)) action();
@@ -179,6 +189,10 @@
       content.style.setProperty('--board-inverse', String(1 / state.scale));
       for (const tile of tiles.values()) if (tile.item) {
         const offset = tile.item.x - tile.item.picture.x;
+        tile.edge.style.left = state.tx + tile.item.picture.x * state.scale + 'px';
+        tile.edge.style.top = state.ty + tile.item.picture.y * state.scale + 'px';
+        tile.edge.style.width = tile.item.picture.width * state.scale + 'px';
+        tile.edge.style.height = tile.item.picture.height * state.scale + 'px';
         tile.label.style.left = offset + 'px';
         tile.label.style.width = tile.item.slotWidth * state.scale + 'px';
         tile.open.style.left = offset + 'px';
@@ -222,16 +236,45 @@
       const stage = content.parentElement;
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         stage.classList.add('mockup-board-settling');
+        edges.classList.add('mockup-board-settling');
         clearTimeout(settleTimer);
         settleTimer = setTimeout(stopSettling, 220);
       }
       viewport.setView({ scale: event.scale, tx: viewport.viewportEl.clientWidth / 2 - target.center * event.scale, ty: event.ty });
       if (screens[target.i].id !== selected) onSelect(screens[target.i].id);
     }
-    viewport = window.WCPictureViewport.attach({ toolbarEl: zoomEl, bodyEl: host, contentEl: content, popup: true, keyScope: true, wheelPan: true, bounds: 'edges', doubleClick: 'fit', label: 'All screens', contentSize: () => layout, fitScale: () => 1, minScale: () => 1, maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), levelScale: () => layout.items[chosen()]?.scale || 1, fitPosition, onRender: render, onResize: () => { rearrange(); viewport.setHint(viewport.defaultHint()); }, onDragEnd: settle, hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom' });
+    viewport = window.WCPictureViewport.attach({
+      toolbarEl: zoomEl,
+      bodyEl: host,
+      contentEl: content,
+      popup: true,
+      keyScope: true,
+      wheelPan: true,
+      bounds: 'edges',
+      doubleClick: 'fit',
+      label: 'All screens',
+      contentSize: () => layout,
+      fitScale: () => 1,
+      minScale: () => 1,
+      maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1),
+      levelScale: () => layout.items[chosen()]?.scale || 1,
+      fitPosition,
+      onRender: render,
+      onResize: () => {
+        rearrange();
+        viewport.setHint(viewport.defaultHint());
+      },
+      onDragEnd: settle,
+      hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom',
+    });
+    viewport.viewportEl.append(edges);
     const stage = content.parentElement;
     let settleTimer;
-    const stopSettling = () => { clearTimeout(settleTimer); stage.classList.remove('mockup-board-settling'); };
+    const stopSettling = () => {
+      clearTimeout(settleTimer);
+      stage.classList.remove('mockup-board-settling');
+      edges.classList.remove('mockup-board-settling');
+    };
     const mediaChanged = () => {
       rearrange();
       viewport.setHint(viewport.defaultHint());
@@ -260,6 +303,7 @@
         }
         tile.root.remove();
         tile.control.remove();
+        tile.edge.remove();
         tiles.delete(id);
       }
       screens = next.screens.map((screen) => ({ ...screen, screen: screen.screen ? { ...screen.screen } : screen.screen }));
@@ -292,7 +336,20 @@
       }
       pump();
     }
-    return { update, reveal, destroy() { destroyed = true; stopSettling(); media.removeEventListener('change', mediaChanged); stage.removeEventListener('transitionend', stopSettling); viewport.viewportEl.removeEventListener('pointerdown', stopSettling); viewport.viewportEl.removeEventListener('wheel', stopSettling, true); viewport.viewportEl.removeEventListener('keydown', stopSettling, true); zoomEl.removeEventListener('click', stopSettling, true); viewport.destroy(); viewport.viewportEl.remove(); zoomEl.textContent = ''; } };
+    function destroy() {
+      destroyed = true;
+      stopSettling();
+      media.removeEventListener('change', mediaChanged);
+      stage.removeEventListener('transitionend', stopSettling);
+      viewport.viewportEl.removeEventListener('pointerdown', stopSettling);
+      viewport.viewportEl.removeEventListener('wheel', stopSettling, true);
+      viewport.viewportEl.removeEventListener('keydown', stopSettling, true);
+      zoomEl.removeEventListener('click', stopSettling, true);
+      viewport.destroy();
+      viewport.viewportEl.remove();
+      zoomEl.textContent = '';
+    }
+    return { update, reveal, destroy };
   }
   window.WCMockupBoard = { create };
 })();
