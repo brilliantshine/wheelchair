@@ -408,7 +408,16 @@ test.describe('All screens board', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
     await expect(zoom).toHaveText('400%');
+    const centre = () => page.locator('.mockup-board').evaluate((board) => {
+      const canvas = board.closest('.picture-viewport').getBoundingClientRect();
+      const picture = board.querySelector('[aria-label="Screen 1"] .mockup-board-picture').getBoundingClientRect();
+      return { x: (canvas.x + canvas.width / 2 - picture.x) / picture.width, y: (canvas.y + canvas.height / 2 - picture.y) / picture.height };
+    });
+    const before = await centre();
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    const after = await centre();
+    expect(after.x).toBeCloseTo(before.x, 2);
+    expect(after.y).toBeCloseTo(before.y, 2);
     expect(parseInt(await zoom.textContent(), 10)).toBeLessThanOrEqual(400);
     await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
   });

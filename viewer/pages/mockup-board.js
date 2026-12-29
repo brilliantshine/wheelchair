@@ -19,6 +19,8 @@
     const media = window.matchMedia('(max-width: 599px)');
     const phone = () => media.matches;
     const chosen = () => Math.max(0, screens.findIndex((screen) => screen.id === selected));
+    const selectedScale = () => layout.items[chosen()]?.scale || 1;
+    const maxScale = () => window.WCPictureViewport.MAX_SCALE / selectedScale();
     const size = (screen) => ({ width: screen.width > 0 ? screen.width : 1200, height: screen.height > 0 ? screen.height : 800 });
     const fitPosition = () => {
       const canvas = viewport ? viewport.viewportEl : host.querySelector('.picture-viewport');
@@ -63,7 +65,7 @@
         id: screens[nearest.index].id,
         x: p.width ? (x - p.x) / p.width : 0,
         y: p.height ? (y - p.y) / p.height : 0,
-        zoom: state.scale * (layout.items[chosen()]?.scale || 1),
+        zoom: state.scale * selectedScale(),
       };
     }
     function restoreView(saved) {
@@ -74,7 +76,7 @@
       const index = screens.findIndex((screen) => screen.id === saved.id);
       const item = layout.items[index < 0 ? chosen() : index];
       if (!item) return viewport.fit();
-      const scale = Math.max(1, Math.min(window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), saved.zoom / (layout.items[chosen()]?.scale || 1)));
+      const scale = Math.max(1, Math.min(maxScale(), saved.zoom / selectedScale()));
       const p = item.picture;
       viewport.setView({ scale, tx: layoutWidth / 2 - (p.x + saved.x * p.width) * scale, ty: layoutHeight / 2 - (p.y + saved.y * p.height) * scale });
     }
@@ -274,8 +276,8 @@
       contentSize: () => layout,
       fitScale: () => 1,
       minScale: () => 1,
-      maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1),
-      levelScale: () => layout.items[chosen()]?.scale || 1,
+      maxScale,
+      levelScale: selectedScale,
       fitPosition,
       onRender: render,
       onResize: () => {
@@ -355,7 +357,10 @@
         restoreView(saved);
       } else {
         const state = viewport.getState();
-        viewport.setView(state, { fitted: state.isFitted });
+        const scale = Math.min(state.scale, maxScale());
+        const ratio = scale / state.scale;
+        viewport.setView({ scale, tx: layoutWidth / 2 - (layoutWidth / 2 - state.tx) * ratio,
+          ty: layoutHeight / 2 - (layoutHeight / 2 - state.ty) * ratio }, { fitted: state.isFitted });
       }
       pump();
     }
