@@ -4646,7 +4646,6 @@
         } else {
           const rendered = renderCard(card, { owner: occ });
           stage.replaceChildren(rendered);
-          for (const f of stage.querySelectorAll('iframe')) f.tabIndex = -1; // the picture is not a tab stop that would take keys away from the group
           const bar = rendered.querySelector('.diagram-bar');
           const link = bar?.querySelector('a.btn'), spot = bar?.querySelector('.spot-btn');
           fullBase = link ? link.getAttribute('href') : '';
@@ -4656,7 +4655,9 @@
           // Open full size opens the popup on this screen; a modified click or a new tab still reaches the picture page.
           const target = opts.popupFor ? () => opts.popupFor(id) : null;
           if (link && target) link.addEventListener('click', (ev) => popupClick(ev, link, target));
-          if (opts.actions === false) { actions.hidden = !(link && target && target()); if (spot) spot.hidden = true; }
+          actions.hidden = opts.actions === false && !(link && target && target());
+          if (opts.actions === false && spot) spot.hidden = true;
+          if (mb) window.WCDiagram.preview(mb, actions.hidden ? null : link);
           // The comment box opens under the actions, not inside the light preview stage.
           spotHost.replaceChildren(...[rendered.querySelector('.spot-box')].filter(Boolean));
           bar?.remove();
@@ -4664,6 +4665,7 @@
         }
       }
       // The return fragment names the version being viewed now, so it is rebuilt even when the same card (and iframe) stays mounted.
+      if (!id || !card) actions.hidden = true;
       const fullLink = actions.querySelector('a.btn');
       if (fullLink && opts.back) fullLink.href = fullBase + '&back=' + encodeURIComponent(opts.back) + (opts.backVersion ? '&version=' + encodeURIComponent(opts.backVersion()) : '');
       if (opts.onFullSize) opts.onFullSize(fullLink);
@@ -4692,14 +4694,12 @@
       refresh() { paintList(); paintSelection(false); },
     };
   }
-
   function comparisonFile(path) {
     const match = /^docs\/plans\/([^/]+)\/(artifacts|graphs)\/([^/]+)\.html$/.exec(path || '');
     if (!match) return null;
     const [, plan, dir, name] = match;
     return { plan, [dir === 'artifacts' ? 'artifact' : 'graph']: name };
   }
-
   function comparisonStatus(entry) {
     if (!entry.mockup) return null;
     const count = entry.gap_count || 0;
@@ -4708,7 +4708,6 @@
     if (entry.status === 'matches') return chip('Matches', 'ok');
     return chip('Unreported', 'mut');
   }
-
   function renderComparison(group, key) {
     const occ = key;
     let entries = group.entries;
@@ -4733,7 +4732,6 @@
     main.append(pair, note, list, controls);
     box.append(top, main, live);
     outer.append(box);
-
     const mounted = {};
     const recovered = new Set();
     const selected = () => entries.find((entry) => entry.id === groupPicks.get(occ)) || entries[0];
@@ -4743,7 +4741,6 @@
       const params = new URLSearchParams({ thread: id, comparison: group.id, entry: entry.id, view: side === 'built' ? 'image' : 'mockup' });
       return '/wheelchair/app/picture?' + params;
     }
-
     function pane(entry, side, info, identity, accessible) {
       const built = side === 'built', label = built ? 'Built' : 'Mockup';
       const host = el('div', 'comparison-half'), sideControls = el('div', 'comparison-side-controls');
@@ -4826,8 +4823,7 @@
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');
           frame.style.setProperty('--ar', String(width / height));
-          const iframe = frame.querySelector('iframe');
-          iframe.tabIndex = -1;
+          window.WCDiagram.preview(frame, link);
           const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
           actions.append(spot);
           sideControls.append(frame.nextElementSibling);
@@ -4835,7 +4831,6 @@
       }
       return { node: host, controls: sideControls };
     }
-
     function availableSignature(entry, info) {
       return JSON.stringify([entry.id, entry.name, info.card?.id, info.card?.file, info.member, info.file, info.width, info.height]);
     }
@@ -5476,7 +5471,18 @@
       }
     }
   }
-
+  function approvalAnswers(card, ctl, off) {
+    const approve = (card.options || []).find((o) => o.id === card.leaning) || (card.options || []).find((o) => /^approve/i.test(o.label));
+    for (const o of card.options || []) {
+      const picked = card.answered && card.answered_action !== 'answered' && card.answered_value != null && o.label === card.answered_value;
+      const b = button('', 'opt mg-opt' + (o === approve ? ' primary' : '') + (picked ? ' picked' : ''), () => press(live(card), 'picked', o.label), off || approvalClosed(card));
+      b.dataset.option = o.id;
+      if (picked) { b.appendChild(icon(ICON.check, 12)); b.appendChild(document.createTextNode(' ')); }
+      b.appendChild(document.createTextNode(o.label));
+      if (o.consequence) b.title = o.consequence;
+      ctl.appendChild(b);
+    }
+  }
   function renderCard(card, { inPinned = false, owner = '', popupFor = null } = {}) {
     const box = el('div', 'card card-' + card.kind);
     // The app resolves links to mockup previews through their gallery or group, so only standalone cards own fragment IDs.
@@ -5594,16 +5600,8 @@
           box.classList.add('has-mockup-approval');
           const group = renderApprovalGroup(card, inPinned);
           const ctl = el('div', 'mg-controls');
-          const approve = (card.options || []).find((o) => o.id === card.leaning) || (card.options || []).find((o) => /^approve/i.test(o.label));
-          for (const o of card.options || []) {
-            const picked = card.answered && card.answered_action !== 'answered' && card.answered_value != null && o.label === card.answered_value;
-            const b = button('', 'opt mg-opt' + (o === approve ? ' primary' : '') + (picked ? ' picked' : ''), () => press(live(card), 'picked', o.label), off || approvalClosed(card));
-            b.dataset.option = o.id;
-            if (picked) { b.appendChild(icon(ICON.check, 12)); b.appendChild(document.createTextNode(' ')); }
-            b.appendChild(document.createTextNode(o.label));
-            if (o.consequence) b.title = o.consequence;
-            ctl.appendChild(b);
-          }
+          approvalAnswers(card, ctl, off);
+          ctl.prepend(group.querySelector('.mg-actions'));
           group.append(ctl);
           box.appendChild(group);
           if (card.why) box.appendChild(el('div', 'fits', 'Why the lean: ' + card.why));
@@ -6054,6 +6052,7 @@
             box.style.setProperty('--mockup-w', card.width + 'px');
           }
           const m = box.querySelector('.mockup-box');
+          if (m && !owner) window.WCDiagram.preview(m, link);
           if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title, owner));
         }
         break;
@@ -6074,16 +6073,17 @@
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {
-          window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: planRoot(thread()) });
+          const m = window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: planRoot(thread()) });
           const l = el('a', 'btn small', 'Open full size'); l.href = pictureHref(card);
           l.addEventListener('click', (ev) => popupClick(ev, l, () => {
             const x = 'image:' + card.id;
             return { card: x, descriptor: { id: x, format: 'mockup', title: card.title, plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, popup: { kind: 'image', card: card.id } },
               reopen: () => chatEl.querySelector('[data-card="' + CSS.escape(card.id) + '"] .image-half:last-child a.btn') };
           }));
-          const m = mock.querySelector('.mockup-box');
-          if (m) { const row = el('div', 'mockup-links'); row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title)); mock.appendChild(row); }
-          else mock.appendChild(l);
+          window.WCDiagram.preview(m, l);
+          const row = el('div', 'mockup-links');
+          row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title));
+          mock.appendChild(row);
         }
         const halves = el('div', 'image-halves'); halves.append(built, mock); pair.appendChild(halves); box.appendChild(pair);
         break;

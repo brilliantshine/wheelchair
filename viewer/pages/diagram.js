@@ -100,6 +100,27 @@
     if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(frame);
     return frame;
   }
+  // Card previews are pictures; their existing link remains the keyboard entry point.
+  function preview(frame, link) {
+    const iframe = frame.querySelector('iframe');
+    iframe.tabIndex = -1;
+    iframe.style.pointerEvents = 'none';
+    if (!link) return;
+    const cover = el('a', 'mockup-preview-link');
+    cover.tabIndex = -1;
+    cover.setAttribute('aria-hidden', 'true');
+    cover.style.cssText = 'position:absolute;inset:0;cursor:pointer';
+    const sync = () => { cover.href = link.href; };
+    sync();
+    cover.addEventListener('pointerdown', sync);
+    cover.addEventListener('click', (event) => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const forwarded = new MouseEvent('click', { bubbles: true, cancelable: true, button: event.button,
+        ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey });
+      if (!link.dispatchEvent(forwarded)) event.preventDefault();
+    });
+    frame.appendChild(cover);
+  }
   // ---- Comment on a spot (mockups only) ----
   // The text a spot comment is sent as. `plan` and `artifact` (or legacy `graph`) name the mockup's file, which carries its version.
   function spotText(spec, selection, comment) {
@@ -272,5 +293,5 @@
     const response = await fetch(url, { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } });
     return { status: response.status, ok: response.ok, html: response.ok ? await response.text() : '' };
   }
-  window.WCDiagram = { comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, spot, drawForm, formInto, draw };
+  window.WCDiagram = { comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, preview, spot, drawForm, formInto, draw };
 })();
