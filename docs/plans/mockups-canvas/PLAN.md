@@ -250,7 +250,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
-| T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | in_progress |
+| T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
 
 ## Log
 
@@ -300,3 +300,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T7, mockup-views.js: when the switch disappears while it has keyboard focus, focus goes to Move.
 - 2026-12-29 Choice: T7, mockup-board.js: Retry sits just below its message.
 - 2026-12-29 Choice: T7, mockup-popup.js: All screens and One screen build downloads with the same function.
+- 2026-12-29 T11 accepted (band: bigger-scout): 499 popup, canvas, comment, zoom, chat and download tests pass here. Small leftovers go to T8: two small rules written twice, the zoom controls' place at 900px, and three stronger opening tests.
+- 2026-12-29 Choice: T11, mockup-views.js: when keyboard focus loses its place because the canvas goes away, it goes to Move.
+- 2026-12-29 Choice: T11, mockup-views.css: between 600 and 1100px All screens keeps the switch and zoom on one row.
+- 2026-12-29 Choice: T11, helpers/mockup-popup.js: the popup specs share one fixture and helper file.
