@@ -254,7 +254,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort xhigh (raised once: first try left gaps on the older image card) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-17 | split and popup specs; check row 4 | done |
 | T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-18 | opening, split, comment and chat specs | done |
-| T15 | Last corrections before verification: untested Spec points, a temporarily unavailable built picture, guide and test map (runs after T9) | mockup specs, loadPreview, guide, viewer/AGENTS.md, test-map.json | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-21 | mockup specs, code checks, test-support tests | in_progress |
+| T15 | Last corrections before verification: untested Spec points, a temporarily unavailable built picture, guide and test map (runs after T9) | mockup specs, loadPreview, guide, viewer/AGENTS.md, test-map.json | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-21 | mockup specs, code checks, test-support tests | done |
 
 ## Log
 
@@ -344,3 +344,9 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T9, guide: the approval actions are described as one row that can wrap.
 - 2026-12-29 Choice: T9, test-map.json: the shared popup helper and the built picture matcher select the specs that use them.
 - 2026-12-29 T15 first attempt (worker-20, 119d5b93) finished all but one item and stopped as blocked on what Retry means for a built picture with no address. The lead settled it: no address, no Retry, show the reason. The second attempt restores its files and finishes; same tier and effort, since the gap was in the brief.
+- 2026-12-29 T15 accepted (band: scout): merged c50b415d as 79d00834; my rerun 290 passed, 1 skipped in the six mockup specs, 191 of 191 test-support tests, 101 of 101 protocol tests, code checks passed. Accepted leftovers: no test now asserts that focus goes to Open full size after a successful Retry on the older card (it did before), and one early return in mockup-split.js for a comparison entry with no picture has no visible effect.
+- 2026-12-29 Choice: T15, mockup-split.js: a comparison entry's own reason is shown for a missing or failed built picture; the older image card's popup follows the same rule.
+- 2026-12-29 Choice: T15, mockup-views.js: an entry with no built picture keeps its data but does not offer Built vs mockup when opened directly.
+- 2026-12-29 Choice: T15, app-mockup-opening.spec.js and app-mockup-views.spec.js: held real downloads and a virtual clock drive the loading and recheck checks; an HTML details element is the opened section.
+- 2026-12-29 Choice: T15, app-mockup-split.spec.js: two new browser tests on really published data, and an earlier gallery version added to the draft test.
+- 2026-12-29 Choice: T15, test-map.json: the new entries add to existing mappings instead of replacing them.
