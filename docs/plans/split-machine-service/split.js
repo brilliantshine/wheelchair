@@ -4,10 +4,11 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const espree = require(path.join(process.env.WHEELCHAIR_LINT_MODULES, 'espree'));
 
+const repo = path.resolve(__dirname, '../../..');
 const args = process.argv.slice(2);
 const base = args[args.indexOf('--base') + 1];
 if (!args.includes('--base') || !base) throw Error('Pass --base <commit>');
-const source = execFileSync('git', ['show', `${base}:machine/service.js`], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+const source = execFileSync('git', ['show', `${base}:machine/service.js`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
 const tree = espree.parse(source, { ecmaVersion: 'latest', range: true, loc: true, comment: true, sourceType: 'script' });
 const service = tree.body.find(node => node.type === 'ClassDeclaration' && node.id.name === 'MachineService');
 const methods = service.body.body.map((node, i, all) => ({ name: node.key.name, node, slice: source.slice(i ? all[i - 1].range[1] : service.body.range[0] + 1, node.range[1]) }));
@@ -30,7 +31,7 @@ checkCoverage('item', assignedItems, manifest.plain);
 console.log('Manifest covers all methods, functions and constants');
 const fs = require('node:fs');
 const scope = require(path.join(process.env.WHEELCHAIR_LINT_MODULES, 'eslint-scope'));
-const out = args.includes('--out') ? path.resolve(args[args.indexOf('--out') + 1]) : process.cwd();
+const out = args.includes('--out') ? path.resolve(args[args.indexOf('--out') + 1]) : repo;
 const directory = path.join(out, 'machine/lib/service');
 const itemFiles = new Map(Object.entries(manifest.plain).flatMap(([file, names]) => names.map(name => [name, file])));
 const requires = new Map();
@@ -59,8 +60,8 @@ function importsFor(text, file) {
   for (const name of freeNames(text)) {
     const itemFile = itemFiles.get(name);
     let target, imported;
-    if (itemFile && itemFile !== file) { target = `./${itemFile.replace(/\.js$/, '')}`; imported = name; }
-    else if (requires.has(name)) { const dep = requires.get(name); target = movedPath(dep.moduleName); imported = dep.imported; }
+    if (itemFile && itemFile !== file) { target = `${file === 'service.js' ? './lib/service/' : './'}${itemFile.replace(/\.js$/, '')}`; imported = name; }
+    else if (requires.has(name)) { const dep = requires.get(name); target = file === 'service.js' ? dep.moduleName : movedPath(dep.moduleName); imported = dep.imported; }
     else continue;
     if (!groups.has(target)) groups.set(target, []);
     groups.get(target).push({ name, imported });
@@ -76,22 +77,19 @@ function plainText(file) {
   const names = manifest.plain[file] || [];
   const chunks = assignedItems.filter(item => names.includes(item.name)).map(item => item.slice);
   let body = rewriteRequires(chunks.join(''));
-  if (file === 'constants.js') body = body.replace("path.resolve(__dirname, '..')", "path.resolve(__dirname, '..', '..', '..')");
+  if (file === 'constants.js') body = body.replace(manifest.replacements[0].from, manifest.replacements[0].to);
   const exports = names.length ? `\nmodule.exports = { ${names.join(', ')} };\n` : '';
   const content = `${body}${exports}`;
   return `'use strict';\n${importsFor(content, file)}\n${content}`;
 }
-if (process.env.SPLIT_PLAIN_ONLY === '1') {
-  fs.mkdirSync(directory, { recursive: true });
-  for (const file of Object.keys(manifest.plain).filter(file => !['service.js', 'startup.js', 'transcripts.js'].includes(file))) fs.writeFileSync(path.join(directory, file), plainText(file));
-}
+
 function className(file) { return `${file.replace(/\.js$/, '').split('-').map(part => part[0].toUpperCase() + part.slice(1)).join('')}Methods`; }
 function methodText(file) {
   const name = className(file);
   const extra = assignedItems.filter(item => (manifest.plain[file] || []).includes(item.name)).map(item => item.slice).join('');
   let body = `${extra}\nclass ${name} {${methods.filter(item => manifest.methods[file].includes(item.name)).map(item => item.slice).join('')}\n}\nmodule.exports = { ${name}${extra ? `, ${manifest.plain[file].join(', ')}` : ''} };\n`;
-  body = rewriteRequires(body).replaceAll("path.join(__dirname, 'lib',", "path.join(ROOT, 'machine', 'lib',");
-  body = body.replaceAll('MachineService.prototype.emitEvent', 'SpoolMethods.prototype.emitEvent');
+  body = rewriteRequires(body);
+  for (const replacement of manifest.replacements.slice(1, 3)) body = body.replaceAll(replacement.from, replacement.to);
   let imports = importsFor(body, file);
   if (body.includes('SpoolMethods.prototype.emitEvent')) imports += "\nconst { SpoolMethods } = require('./spool');";
   return `'use strict';\n${imports}\n${body}`;
@@ -116,10 +114,7 @@ function installMethods(target, classes) {
 }
 module.exports = { installMethods };
 `;
-if (process.env.SPLIT_METHODS_ONLY === '1') {
-  for (const file of Object.keys(manifest.methods).filter(file => file !== 'service.js')) fs.writeFileSync(path.join(directory, file), methodText(file));
-  fs.writeFileSync(path.join(directory, 'install.js'), installText);
-}
+
 const handle = methods.find(item => item.name === 'handle');
 const tryNode = handle.node.value.body.body.find(node => node.type === 'TryStatement');
 const statements = tryNode.block.body;
@@ -132,7 +127,7 @@ function routeBody(index) {
   const first = statements[routeIndexes[index]];
   const last = statements[(routeIndexes[index + 1] ?? statements.length - 1) - 1];
   let result = source.slice(first.range[0], last.range[1]);
-  if (index === 7) result = result.replace('planningGitInput = await bodyOf(request)', 'context.planningGitInput = await bodyOf(request)').replace('planningGitInput?.operation', 'context.planningGitInput?.operation');
+  if (index === 7) for (const replacement of manifest.replacements.slice(3)) result = result.replace(replacement.from, replacement.to);
   return rewriteRequires(result);
 }
 function routeClass(file) {
@@ -155,6 +150,33 @@ function handleText() {
   text = text.replace('let planningGitInput;', 'const context = { request, response, url, pathBits, planningGitInput: undefined };');
   return `\n  ${text}`;
 }
-if (process.env.SPLIT_ROUTES_ONLY === '1') {
-  for (const file of new Set(manifest.routes.map(route => route.file))) fs.writeFileSync(path.join(directory, file), routeClass(file));
+
+function serviceText() {
+  const parseArgs = assignedItems.find(item => item.name === 'parseArgs').slice;
+  const selected = methods.filter(item => ['constructor', 'listen'].includes(item.name)).map(item => item.slice).join('');
+  const classFiles = [...Object.keys(manifest.methods).filter(file => file !== 'service.js'), ...new Set(manifest.routes.map(route => route.file))];
+  const classImports = classFiles.map(file => `const { ${className(file)} } = require('./lib/service/${file.replace(/\.js$/, '')}');`).join('\n');
+  const install = `installMethods(MachineService, [${classFiles.map(className).join(', ')}]);`;
+  const tail = source.slice(tree.body.find(node => node.type === 'IfStatement' && source.slice(node.range[0], node.range[1]).startsWith('if (require.main')).range[0]);
+  const body = `${parseArgs}\nclass MachineService {${selected}\n}\n${install}\n\n${tail}`;
+  const header = source.slice(source.indexOf('/*\n * Wheelchair machine service.'), source.indexOf(' */', source.indexOf('/*\n * Wheelchair machine service.')) + 3);
+  return `#!/usr/bin/env node\n'use strict';\n${header}\n${importsFor(body, 'service.js')}\nconst { installMethods } = require('./lib/service/install');\n${classImports}\n${body}`;
+}
+{
+  for (const replacement of manifest.replacements) {
+    const count = source.split(replacement.from).length - 1;
+    if (count !== replacement.count) throw Error(`Replacement ${JSON.stringify(replacement.from)} expected ${replacement.count}, found ${count}`);
+  }
+  const files = new Map();
+  for (const file of Object.keys(manifest.plain).filter(file => !['service.js', 'startup.js', 'transcripts.js'].includes(file))) files.set(file, plainText(file));
+  const http = files.get('http.js').replace('module.exports = {', "const NOT_HANDLED = Symbol('not handled');\nmodule.exports = { NOT_HANDLED,");
+  files.set('http.js', http);
+  for (const file of Object.keys(manifest.methods).filter(file => file !== 'service.js')) files.set(file, methodText(file));
+  for (const file of new Set(manifest.routes.map(route => route.file))) files.set(file, routeClass(file));
+  files.set('install.js', installText);
+  const entry = serviceText();
+  fs.mkdirSync(directory, { recursive: true });
+  for (const [file, content] of files) fs.writeFileSync(path.join(directory, file), content);
+  fs.mkdirSync(path.join(out, 'machine'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'machine/service.js'), entry);
 }

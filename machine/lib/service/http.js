@@ -45,4 +45,5 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
     request.end(data);
   });
 }
-module.exports = { bodyOf, send, requestJson };
+const NOT_HANDLED = Symbol('not handled');
+module.exports = { NOT_HANDLED, bodyOf, send, requestJson };
