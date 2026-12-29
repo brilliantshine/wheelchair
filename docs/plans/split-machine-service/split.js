@@ -18,3 +18,13 @@ const items = tree.body.flatMap((node, i, all) => {
 });
 const functions = items.filter(({ node }) => node.type === 'FunctionDeclaration' || node.declarations.some(d => ['ArrowFunctionExpression', 'FunctionExpression'].includes(d.init?.type)));
 console.log(`${methods.length} methods, ${functions.length} functions, ${items.length - functions.length} constants`);
+const manifest = require('./manifest');
+const assignedItems = items.filter(({ node }) => node.type === 'FunctionDeclaration' || !node.declarations.some(d => d.init?.type === 'CallExpression' && d.init.callee.name === 'require'));
+function checkCoverage(kind, actual, assignments) {
+  const expected = Object.entries(assignments).flatMap(([file, names]) => names.map(name => ({ file, name })));
+  for (const { name } of actual) if (expected.filter(entry => entry.name === name).length !== 1) throw Error(`Unassigned or duplicated ${kind}: ${name}`);
+  for (const { name } of expected) if (actual.filter(entry => entry.name === name).length !== 1) throw Error(`Unmatched ${kind}: ${name}`);
+}
+checkCoverage('method', methods, manifest.methods);
+checkCoverage('item', assignedItems, manifest.plain);
+console.log('Manifest covers all methods, functions and constants');
