@@ -321,12 +321,20 @@ test.describe('All screens board', () => {
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
     const unchanged = await point();
     expect(unchanged).toEqual(focusedPoint);
+    const beforeReorder = await point();
+    await page.evaluate(() => {
+      [window.boardScreens[0], window.boardScreens[1]] = [window.boardScreens[1], window.boardScreens[0]];
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id });
+    });
+    const afterReorder = await point();
+    expect(afterReorder.x).toBeCloseTo(beforeReorder.x, 2);
+    expect(afterReorder.y).toBeCloseTo(beforeReorder.y, 2);
     const button = page.getByRole('button', { name: 'Open screen Screen 2' });
     await button.focus();
     await page.evaluate(() => {
       window.boardScreens.reverse();
       window.boardScreens.push(window.extraScreen);
-      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[2].id });
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id });
     });
     await expect(button).toBeFocused();
     expect(await zoom.textContent()).toBe(beforeZoom);
