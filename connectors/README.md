@@ -344,7 +344,7 @@ general fallback.
 | `hook.payload`, `hook.structuredStop`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `login.isolatedNamedCredentials` | boolean | Whether managed named account folders isolate credentials for that connector; forbidden when `singleAccount` is true. |
-| `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |
+| `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/lib/service/startup.js` uses it; otherwise optional (a number or `null`). |
 | `recoverFallback` | boolean | The tool new adopted panes fall back to. |
 | `usage.showWarning`, `usage.probeWhileLive`, `usage.tryEveryMachine`, `usage.defaultProblem` | boolean | How the hub treats usage for the tool. |
 
