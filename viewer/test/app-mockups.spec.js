@@ -667,7 +667,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       const opener = page.getByRole('button', { name: '▣ Mockups' });
       await opener.click();
       const o = page.locator('.mo-dialog');
-    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+      await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await expect(o).toHaveAttribute('aria-modal', 'true');
       await expect(o.locator('.mg-eyebrow').first()).toHaveText('Current mockups');
       // The head names the set; on a phone it names the selected screen and its version, which stays readable on one line.
@@ -1061,7 +1061,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       // A draft in the overlay for the same card is not this one.
       await page.getByRole('button', { name: '▣ Mockups' }).evaluate((n) => n.click());
       const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
-    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+      await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await pickScreen(page, `.mg-item[data-member="${a2.id}"]`);
       await pickScreen(page, `.mg-item[data-member="${b2.id}"]`);
       await expect(o.locator('.spot-layer')).toBeHidden(); // no draft here yet
@@ -1430,7 +1430,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await shot(page, `fit-approval-${label}`);
       await page.getByRole('button', { name: '▣ Mockups' }).click();
       const o = page.locator('.mo-dialog');
-    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+      await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await expect(page.frameLocator('.mo-dialog iframe').locator('#nav')).toBeVisible();
       // The popup opens fitted: the whole screen sits inside the canvas, centred, at or under its design size.
       const canvas = await boxOf(o.locator('.picture-viewport')), frame = await boxOf(o.locator('iframe'));
@@ -1455,7 +1455,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       await page.getByRole('button', { name: '▣ Mockups' }).click();
       const o = page.locator('.mo-dialog');
-    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+      await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       // The head names the set; on a phone it names the selected screen and the version it first appeared in (as its V1 chip and info line do).
       await expect(o.locator('.mo-title')).toHaveText(label === 'phone' ? 'Today · phone · Version 1' : '2 screens · latest Version 2');
       await expect(o.locator('.mo-info')).toHaveText('Version 1 · 390 × 260'); // the screen first appeared in Version 1, like its V1 chip
