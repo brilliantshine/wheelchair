@@ -254,7 +254,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort xhigh (raised once: first try left gaps on the older image card) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-17 | split and popup specs; check row 4 | done |
 | T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-18 | opening, split, comment and chat specs | done |
-| T15 | Last corrections before verification: untested Spec points, a temporarily unavailable built picture, guide and test map (runs after T9) | mockup specs, loadPreview, guide, viewer/AGENTS.md, test-map.json | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-20 | mockup specs, code checks, test-support tests | in_progress |
+| T15 | Last corrections before verification: untested Spec points, a temporarily unavailable built picture, guide and test map (runs after T9) | mockup specs, loadPreview, guide, viewer/AGENTS.md, test-map.json | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-21 | mockup specs, code checks, test-support tests | in_progress |
 
 ## Log
 
@@ -343,3 +343,4 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T9, diagram.js: focus is put back after Retry only when Retry had it.
 - 2026-12-29 Choice: T9, guide: the approval actions are described as one row that can wrap.
 - 2026-12-29 Choice: T9, test-map.json: the shared popup helper and the built picture matcher select the specs that use them.
+- 2026-12-29 T15 first attempt (worker-20, 119d5b93) finished all but one item and stopped as blocked on what Retry means for a built picture with no address. The lead settled it: no address, no Retry, show the reason. The second attempt restores its files and finishes; same tier and effort, since the gap was in the brief.
