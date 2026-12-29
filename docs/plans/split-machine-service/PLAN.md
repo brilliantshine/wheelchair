@@ -27,6 +27,9 @@ Empty. W1 is settled in S8, W2 and W3 in S7, W4 in D7.
 | D5 | `runSubmit` moves whole, so `submit.js` is about 580 lines | It is the riskiest path, and breaking it up gives up the proof that it is unchanged. IDEA.md asks for most files under 500, not all | defaulted |
 | D6 | Only `handle` is broken up | No other function forces a file over 1,000 lines | defaulted |
 | D7 | MAP.md's Not checked items: 1, 3, 5 and 6 were traced while drafting (assignment by meaning, module names and load cycles, outside users by search, route order). 2 is partly traced and only affects the owner labels in S1. 4, 7, 8 and 9 are not relied on because bodies move unchanged and the picker entry in S7 is explicit | The lead checked the gate, the Git route, the final 404 path, both `emitEvent` checks, the picker's matching rules and the one source-text test against source | defaulted |
+| D8 | Adds to D3's reasons. Functions that take the service, with one-line methods left behind, would keep tests working and match how extracted code is usually passed the service today. It would need about 270 wrappers and a rewrite of every `this`. Installing methods from files is a new pattern here | Second cost of D3: any file can still call any other through `this` with no import showing it, and the 89 links between groups all remain. Files get smaller and findable; they do not become independent | review-round-1 |
+| D9 | Adds to D5 and D6: `runSubmit` (544 lines) and `hook` (426 lines) stay single functions, so changes to them can still collide. Collin is told this at approval | Safety of the message path over the 500-line preference | review-round-1 |
+| D10 | One pull request is judged safe to review because reviewers rely on `compare.js` and the S6 list. If the comparison cannot pass with only the S6 differences, the lead tells the package lead before going on | IDEA.md, last constraint | review-round-1 |
 
 ## Spec
 
@@ -49,7 +52,7 @@ ordinary modules. State stays on the one service object.
 
 ### S1. Files
 
-All under `machine/lib/service/`. Line counts are from the prototype, imports included. Leading comments travel with the item below them.
+All under `machine/lib/service/`. Line counts are from the prototype, imports included. Leading comments travel with the item below them. No new file shares a name with a file in `machine/lib/`.
 
 **Plain modules (all 44 functions, plus constants)**
 
@@ -59,7 +62,7 @@ All under `machine/lib/service/`. Line counts are from the prototype, imports in
 | `values.js` | 39 | die json listWords stripAnsi shellQuote threadName safeName validSlug storedName uploadName accountDir |
 | `files.js` | 18 | mkdir atomicWrite readJson |
 | `http.js` | 52 | bodyOf send requestJson; new `NOT_HANDLED` |
-| `commands.js` | 40 | command commandAsync gitIdentityArgs |
+| `run-command.js` | 40 | command commandAsync gitIdentityArgs |
 | `adapters.js` | 15 | defaultAccount machineKeyedTools isSafeEffort; `adapters` |
 | `repositories.js` | 64 | normalizeGithubOrigin sentBase prBaseArgs linkInstalledPackages |
 | `plan-files.js` | 166 | planFiles; gitAsync, PLAN_FILES, ARCHIVED_ARTIFACT |
@@ -74,31 +77,31 @@ All under `machine/lib/service/`. Line counts are from the prototype, imports in
 
 | File | Lines | Job and methods |
 |---|---:|---|
-| `state.js` | 175 | Locks, saved state, credentials: withThreadLock withSessionLock withHookLock getManagedTurnKey persistSessions persistArchiveMarkers persistSuccession persistRetiredRestarts retireKey isRetiredStart isDurablyRetired ensureRetiredPersisted log secret authorize periodic adapterFor launchDiagnostic |
+| `state.js` | 175 | Locks, saved state, credentials, request permission, small shared lookups: withThreadLock withSessionLock withHookLock getManagedTurnKey persistSessions persistArchiveMarkers persistSuccession persistRetiredRestarts retireKey isRetiredStart isDurablyRetired ensureRetiredPersisted log secret authorize periodic adapterFor launchDiagnostic |
 | `tmux.js` | 175 | Panes, liveness, raw keys: tmux tmuxPath managed pane sessionName liveTmux isAgentLive liveNativeNames heldNativeNames rawLocked raw rawKeys |
 | `startup.js` | 284 | Load and recover: init recoverFromTmux reconcileLostWorkers reconcileLostLeadPanes prepareOfflineHooksForSession prepareOfflineHooks |
 | `cleanup.js` | 251 | Remove what ended sessions left: sweepTmp comparisonSourceHeld removeVerifierCheckout retryWindowsRetirement retireVerifierCheckout sweepAgyTools removeMcpConfig comparisonCleanup deferComparisonWorkerCleanup removeWorkerWorktree |
 | `uploads.js` | 280 | Uploads and attachments: reserveUpload upload validateUploadSelection requireCompletedHandoff openStoredUpload resolveUploads handoffUploads uploadCaptureSources uploadCredentialPaths openCardSource openAttachmentSource authorizeSpecialAttachment readAttachment copyCardSource copyImage copyFile |
 | `succession.js` | 131 | Lead handover and closed input: archiveInputClosed assertSuccessionOpen assertSuccessionInput succession applySuccession |
 | `worktrees.js` | 353 | Checkouts and bases: checkoutKey refuseSharedWorktree projectLead createPlanningWorktree removePlanningCheckout sweepPlanningCheckouts createWorktree createMultiWorktree rollbackMulti baseProblem requireBase inRepoQueue startDefault checkoutDefault defaultBranch threadWorktree transferWorkerWorktree |
-| `project-tools.js` | 83 | Tool preparation and runs: waitForHarnessInstall getUnityPrep getUvxPrep toolPreparationCommand validProjectToolsState updateProjectTools abortToolRuns |
+| `tool-preparation.js` | 83 | Tool preparation and runs: waitForHarnessInstall getUnityPrep getUvxPrep toolPreparationCommand validProjectToolsState updateProjectTools abortToolRuns |
 | `comparison-launch.js` | 264 | Comparison and verifier launch checks: comparisonInput checkPlannedVerifier validateCaptureGrant comparisonPaneMatches hasManagedLaunch replacementWorker checkReplacementWorker confirmComparisonLaunch confirmNativeLaunch verifierLaunchIdentity verifierReplacement comparisonLaunchState comparisonReceipt recoveryLaunchReceipt recordRecoveryRefusal |
 | `start.js` | 445 | Admit, settle or cancel a start: start requireStoppedNativeLeads startNamed retireIfUnadmitted finishUnadmittedRetirement settleStart cancelPlanning |
 | `launch.js` | 271 | Build and run the launch: commandFor launchEnv manifestFor startIn prepareLaunch |
 | `switch.js` | 332 | Account and model switch: assertProtectedIdle switchSession acceptSwitch getSwitchStatus recoverProtectedSwitches runSwitch failedResume |
 | `accounts.js` | 171 | Sign-in, quotas, models: checkFreshProviderRunForTerminal modelCatalog admitSplit observeSplitStatus loginRecord startLogin loginPane loginState |
-| `status.js` | 209 | Status, versions, previews: sessionList pollStatus readStatus statusInventory status launchPath checkVersion versionGate managedStatus cliStatus preview projects |
+| `status.js` | 209 | Status, versions, previews, project list: sessionList pollStatus readStatus statusInventory status launchPath checkVersion versionGate managedStatus cliStatus preview projects |
 | `readiness.js` | 377 | Ready, prompts, fatal exits: readyText dismissSafeOverlay fatalKimi stopFatal checkStartupExit reconcilePiExits checkReady pollReadiness pollTerminalReadiness pollTrust settleUntrackedPromptClear checkPrompt retryPiStartupEnter |
 | `turn-activity.js` | 311 | Steps, turns, idle evidence: asideScope bindTranscript pollTurns pollSteps pollInternalAgents readSteps readActivitySample sampleActivity finishActivitySample buildImplicitSourceEvidence reconcileEnrolledInterrupt |
 | `compaction.js` | 151 | clearCompactionInput stopCompactionWatcher finishCompaction recoverCompactions watchCompaction compact |
-| `message-start.js` | 239 | messageStartFile messageStartRecord indexMessageStart hasMessageStart isWatchedSubmitId messageStartController messageStartKnown withMessageStartLock messageStartRoute messageStartRouteLocked sampleMessageStarts |
-| `submit.js` | **581** | Type a message: submit managedSubmit managedRecover prepareStructuredCompletion pollStructuredHooks runSubmit |
+| `message-start-records.js` | 239 | Track whether a sent message really started a turn: messageStartFile messageStartRecord indexMessageStart hasMessageStart isWatchedSubmitId messageStartController messageStartKnown withMessageStartLock messageStartRoute messageStartRouteLocked sampleMessageStarts |
+| `submit.js` | **581** | Type a message, and take in finished turns from structured agents: submit managedSubmit managedRecover prepareStructuredCompletion pollStructuredHooks runSubmit |
 | `submit-records.js` | 337 | What happened to a message: legacySubmitPane assertLegacyComposer clearSubmitState confirmLegacyHelperStop dropLegacyAttempt retainedLegacySubmit retainLegacySubmitsOnStop transferLegacyForTypingLocked pruneHistoricalProtectedSubmits getSubmissionStatus |
 | `follow-updates.js` | 349 | retainedFollowUpdate updateRetainedFollowUpdate followUpdateResponse checkFollowUpdateEvidence settleFollowUpdatesOnTurnEnd submitFollowUpdate stopFollowUpdate assertFollowUpdateStopTarget admitFollowUpdateStop |
 | `stop.js` | 313 | Stop and restart: enterCleanup withCleanupAdmission recoveryStopConfirmed stopForVerifierRecovery stop finalizeConfirmedStop restartSession finishRestartCleanup |
 | `archive.js` | 256 | archiveFenced archiveCommit teardownWorktrees archive archiveScope archiveLegacy |
 | `transcripts.js` | 158 | copyTranscript sweepCopyHashes copyTranscriptNow transcriptRevision transcriptProof readTranscript transcript |
-| `spool.js` | 369 | Deliver to the hub: emitEvent hasSpooledEvent spoolWaiting spool orderTime deliveryId rejectSpool spoolOwner spoolActive drainSpool pendingWorkerReports spoolHeads runSpoolPass retryComparisonWorkerResults relayComparisonWorkerResult drainSpoolNow forwardSession |
+| `spool.js` | 369 | Deliver to the hub, and relay agents' session requests to it: emitEvent hasSpooledEvent spoolWaiting spool orderTime deliveryId rejectSpool spoolOwner spoolActive drainSpool pendingWorkerReports spoolHeads runSpoolPass retryComparisonWorkerResults relayComparisonWorkerResult drainSpoolNow forwardSession |
 | `verifier-stops.js` | 221 | verifierReportCandidate verifierReportRawStops stageRawEvent admitVerifierReportStop settlePausedVerifierStop |
 | `hooks.js` | 442 | hook |
 | `git.js` | 143 | gitPath mergeInProgress rebaseInProgress gitBusy git gitOperation publishCommittedProgress |
@@ -107,21 +110,21 @@ All under `machine/lib/service/`. Line counts are from the prototype, imports in
 
 `submit.js` is over 500 because `runSubmit` spans 544 lines (4935-5478).
 
-**Fields.** The constructor still creates the initial state. One `machine/AGENTS.md` line per file names the fields it owns. Fields written by several method files get these owners:
+**Fields.** The constructor still creates the initial state. `machine/AGENTS.md` carries only the shared fields below, not all 157. Fields written by several method files get these owners (`lib/` means `machine/lib/`; bare names are new files in `machine/lib/service/`). T4 greps each field once more on the built tree and adds any direct writer missing here:
 
 | Fields | Owner | Other writers |
 |---|---|---|
-| retiredRestarts, durableRetiredRestarts | `state.js` | startup, start, stop, comparison-launch, `native/lifecycle.js:21` |
-| archivingThreads, archivedThreads, closingThreads | `archive.js` | startup, handoff, `archive-confirmed.js:72,617,704`, `commands.js:132` |
-| cancelledStarts | `start.js` | stop, handoff, `native/lifecycle.js:18`, `archive-confirmed.js:442` |
+| retiredRestarts, durableRetiredRestarts | `state.js` | startup, start, stop, comparison-launch, `lib/native/lifecycle.js:21` |
+| archivingThreads, archivedThreads, closingThreads | `archive.js` | startup, handoff, `lib/archive-confirmed.js:72,617,704`, `lib/commands.js:132` |
+| cancelledStarts | `start.js` | stop, handoff, `lib/native/lifecycle.js:18`, `lib/archive-confirmed.js:442` |
 | startingBranches, startingWorktrees | `worktrees.js` | start |
-| submitting, pendingPastes, pendingPasteMeta, legacySubmitClaims | `submit.js` | submit-records; `lead-input.js:1239,1554` for submitting |
-| idleSince | `readiness.js` | hooks, submit, tmux, message-start, verifier-stops, `managed-turns.js:274-301` |
+| submitting, pendingPastes, pendingPasteMeta, legacySubmitClaims | `submit.js` | submit-records; `lib/lead-input.js:1239,1554` for submitting |
+| idleSince | `readiness.js` | hooks, submit, submit-records, tmux, message-start-records, verifier-stops, `lib/managed-turns.js:239-301`, `lib/lead-input.js:1240`, `lib/structured-turns.js:155` |
 | copyHashes | `transcripts.js` | readiness, stop |
 | successionAttempts | `succession.js` | startup |
 | config | `startup.js` | routes (agent transport), `listen` (bound port) |
 
-`sessions` has no single owner. Records are changed through local aliases in most files and in `lead-input.js` and `native/lead.js:612,645`. `state.js` owns its locks and saving, nothing more.
+`sessions` has no single owner. Records are changed through local aliases in most files and in `lib/lead-input.js` and `lib/native/lead.js:612,645`. `state.js` owns its locks and saving, nothing more.
 
 ### S2. Installing methods
 
@@ -129,14 +132,14 @@ Each method file exports one class whose body is the moved methods at their orig
 
 - **Descriptors:** copied with `Reflect.ownKeys`, `getOwnPropertyDescriptor` and `defineProperty`, skipping `constructor`. Methods stay non-enumerable, writable and configurable, so instance stubs and `Object.create` keep working.
 - **Duplicates:** a name already on the prototype throws at load, naming file class and method.
-- **Refused at load:** accessors, non-function values and static members. The class today has none, and no `super`, private names, `new.target` or module-level `let` (parsed).
-- **Not detectable at load:** `super`, instance fields and private names in a method file. A comment in `install.js` forbids them, since they would bind to the wrong class.
+- **Refused at load:** accessors, non-function values and static members. On the class itself, the only allowed own keys are `length`, `name` and `prototype`, with `length` and `name` still holding a number and a string (a static method of that name makes them functions). The class today has none, and no `super`, private names, `new.target` or module-level `let` (parsed).
+- **Not detectable at load:** `super`, instance fields, private names and static blocks in a method file. `compare.js` refuses all four from the parsed source. A comment in `install.js` forbids them, since they would bind to the wrong class.
 - **Strict mode:** class bodies are always strict; every file also starts with `'use strict'`.
 - Method files never import each other to call methods; they use `this`. The one exception is the `emitEvent` identity check (S6).
 
 ### S3. Breaking up `handle`
 
-`handle` keeps the URL parsing, one `try`, the unchanged `catch`, and this loop:
+`handle` keeps the URL parsing, one `try`, the final 404 throw (9310), the unchanged `catch` (9311 on), and this loop:
 
 ```js
 for (const route of ROUTES) {
@@ -162,7 +165,7 @@ throw Object.assign(new Error('not found'), { status: 404 });
 | 10 | routeAgentCards | 8986-9121 | same |
 | 11 | routeAgentTools | 9122-9215 | same |
 | 12 | routeAgentRelays | 9216-9284 | same |
-| 13 | routeAgentSessions | 9285-9315 | same |
+| 13 | routeAgentSessions | 9285-9309 | same |
 
 - **Agent gate:** `admitAgentRequest` contains exactly one statement, the `/v1/agent/` block. It refuses by throwing, otherwise returns `NOT_HANDLED`. It must stay before every agent group.
 - **Body read once:** the gate stores the body in `context.planningGitInput` (8959). The Git route in group 11 still uses `planningGitInput || await bodyOf(request)` (9215).
@@ -192,6 +195,8 @@ The shebang and header comment, `parseArgs`, `constructor`, `listen`, the instal
 3. `MachineService.prototype.emitEvent` (4058, 7092) becomes `SpoolMethods.prototype.emitEvent`, with `SpoolMethods` required from `./spool`. It is the same function object, so an instance stub still takes the other branch. No repository test replaces the prototype's `emitEvent`.
 4. `handle`: the loop, `context`, and the gate's two `planningGitInput` uses.
 5. New: `NOT_HANDLED`, `ROUTES`, 13 route methods, `install.js`, imports and exports.
+6. The order of names on the prototype changes, since methods arrive file by file. Nothing in the repository lists them in order.
+7. Replacing `emitEvent` on `MachineService.prototype` itself, rather than on an instance, would no longer count as the default at 4058 and 7092. No code or test does this; `install.js` says so in a comment.
 
 ### S7. Compatibility
 
@@ -231,12 +236,12 @@ Only T1 touches `service.js`, so workers never conflict there. T2's author must 
 
 | Item | Check |
 |---|---|
-| S1, S3, S5, S6 | `compare.js` against the base passes with only the S6 differences; it fails when one token, one route's order or one import is changed on purpose |
+| S1, S3, S5, S6 | `compare.js` against the base passes with only the S6 differences; it fails for each of these made on purpose: one token changed; a newline put between `return` and its value; two routes swapped; one import changed; one method file left out of the install list; one export removed |
 | S1, S4 | `node test-support/code-checks.js --require-all` |
 | S2 | `node --test machine/test/service-methods.test.js`: descriptors, duplicate, accessor and static refusals, and `emitEvent` identity. New file because `service.test.js` is frozen at 4,106 lines |
 | S3 | `node --test machine/test/multi-repo-workspace.test.js machine/test/planning-sub-lead.test.js machine/test/board-relay.test.js machine/test/switch-http.test.js`; the first covers the planning Git gate (883-889) |
 | S5 | `node --test machine/test/harness-install.test.js machine/test/native-providers.test.js` (both start the entrypoint) |
-| S7 | `node --test viewer/test/app-verification-options.test.js test-support/test/pick-tests.test.js`; the picker, run on a change to one new file, selects at least today's `service.js` set |
+| S7 | `node --test viewer/test/app-verification-options.test.js test-support/test/pick-tests.test.js`; in `pick-tests.test.js`, a diff whose only changed path is `machine/lib/service/switch.js` selects the whole machine suite, `secret-helper`, `app-send-now.spec.js` and the 22 viewer Node tests |
 
 Run `compare.js` and `code-checks.js` with `WHEELCHAIR_LINT_MODULES` set to a `node_modules` folder that
 holds `eslint` and `espree`; planning used `/home/collin/.npm/_npx/33bebada849c89f8/node_modules`.
@@ -248,12 +253,15 @@ checker is missing, run without `--require-all` and say which part was skipped; 
 Two scripts, kept in `docs/plans/split-machine-service/` (docs are exempt from size and lint checks, `CONTRIBUTING.md:81`):
 - `split.js` with `manifest.js`: makes the split from any version of `service.js`.
 - `compare.js`: written separately, sharing no code with `split.js`. It parses the base and the result with `espree`, then checks:
-  1. every method, function and constant exists exactly once, with the same tokens and comments, ignoring whitespace;
-  2. the statements in `handle`'s `try` equal the route groups' statements joined in dispatch order;
+  1. every method, function and constant exists exactly once, with the same tokens, the same comments and the same syntax tree (positions ignored). The tree catches a line break that changes meaning;
+  2. the route statements in `handle`'s `try` at the base (8418-9309, leaving out the final throw) equal the route groups' statements joined in the order of the real `ROUTES` list, and `handle` still ends with the same throw and `catch`;
   3. every imported name resolves to the same module and export as before;
-  4. every difference matches an exact list. An unlisted difference, or a listed one that is absent, fails.
+  4. loading the built `machine/service.js` gives a prototype with exactly the base's method names plus the 13 route methods, every name in `ROUTES` is one of them, all groups use the one `NOT_HANDLED` symbol, and the five exports are present with the same kinds of value;
+  5. every difference matches an exact list. An unlisted difference, or a listed one that is absent, fails.
 
-They are evidence for this change, not product tools, and are not run in CI.
+They are evidence for this change, not product tools, and are not run in CI. `split.js` and `manifest.js`
+open with a comment saying they were used once for this split and that `machine/AGENTS.md` says where
+things live now.
 
 ## Accepted Risks
 
@@ -265,14 +273,44 @@ They are evidence for this change, not product tools, and are not run in CI.
 | # | What to check | Round |
 |---|---------------|-------|
 | C1 | Start an isolated service (own port, state folder and temp root, never the installed one) with one terminal agent and one native agent, using the test fakes. Stop the service process and start it again on the same state folder. Both agents are picked up, and each can be messaged and stopped | planning |
+| C2 | Through the real request handler: an unknown path under `/v1/update/` answers 404 with the hub secret and 401 without it. Fetching a stored upload streams the whole file with one response | round 1 |
+| C3 | In a disposable clone with a stand-in for the service manager, the real updater checks out the split commit and the command the installer writes starts the service from that checkout, reporting the new commit as its running version | round 1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-28
 
-**Input:** the Spec at the commit that reserves this round. **State:** reserved.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `829b0b1cb`. **Outcome:** unclean
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Some file labels hide a second job | upheld | S1 labels name it |
+| intent | minor | Three new files share a name with `machine/lib/` files | upheld | Renamed; Fields table uses full paths |
+| intent | minor | D3 leaves out the functions-with-wrappers alternative | upheld | D8 |
+| intent | minor | D3 leaves out that files can still call each other freely | upheld | D8 |
+| intent | minor | `runSubmit` and `hook` stay whole; say so at approval | upheld | D9 |
+| intent | minor | Router asked to name owners for every field | upheld | S1: shared fields only |
+| intent | minor | `split.js` and `manifest.js` have no end point | upheld | S11: marked as used once |
+| intent | minor | The one-pull-request judgement is not stated | upheld | D10 |
+| mechanics | blocking | Group 13's range runs into the final throw and `catch` | upheld | S3: ends at 9309; S11 check 2 |
+| mechanics | major | A token check misses a line break after `return` | upheld | S11 check 1 compares syntax trees; S10 mutation |
+| mechanics | major | A method file left out of the install list would pass the proof | upheld | S11 check 4; S10 mutation |
+| mechanics | minor | Static member refusal is undefined | upheld | S2 |
+| mechanics | minor | Two prototype changes missing from S6 | upheld | S6 items 6 and 7 |
+| mechanics | minor | Shared-field table misses writers | upheld | S1 table; T4 rechecks. `startNamed` is in `start.js`, the owner |
+| mechanics | minor | Picker check could pass through the old entries | upheld | S10: isolated diff |
+| mechanics | minor | Two request exits unproven | check-once-built | C2 |
+| mechanics | minor | An actual update into the split version is unproven | check-once-built | C3 |
+
+### Round 2 — 2026-12-28
+
+**Input:** the Spec at the commit that reserves this round. **State:** reserved.
+
+**Changed since Round 1:** S1 file names, labels and the Fields table; S2 refusals; S3 `handle` text and group 13; S6 items 6 and 7; S10 rows 1 and S7; S11 checks 1, 2, 4 and the closing note; D8-D10; C2 and C3.
 
 ## Prior Work
 
