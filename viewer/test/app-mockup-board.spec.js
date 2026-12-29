@@ -395,6 +395,7 @@ test.describe('All screens board', () => {
       window.board.update({ screens: window.boardScreens, selected: cards[0].id });
     }, { id: made.id, cards, sizes });
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    await page.frameLocator('.mockup-board-frame').first().locator('body').evaluate((body) => { body.dataset.kept = 'yes'; });
     const secondTile = page.locator('.mockup-board-tile').nth(1);
     const oldWidth = await secondTile.evaluate((node) => node.style.width);
     await page.evaluate(() => {
@@ -443,6 +444,7 @@ test.describe('All screens board', () => {
     const transform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
     expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
+    await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
     await page.locator('[data-action=zoom-fit]').last().click();
     await page.setViewportSize({ width: 599, height: 844 });
     await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
@@ -594,6 +596,9 @@ test.describe('All screens board', () => {
     }, { id: made.id, cards });
     await expect.poll(() => pending.length).toBe(4);
     expect(pending[0].route.request().url()).toContain(cards[1].id);
+    await page.evaluate(() => window.board.update({ screens: [...window.boardScreens].reverse(), selected: window.boardScreens[1].id }));
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
+    expect(pending.length).toBe(4);
     await pending[0].route.fulfill({ status: 503 }); pending[0].resolve();
     await expect.poll(() => pending.length).toBe(5);
     await expect(page.getByText('Mockup unavailable', { exact: true })).toBeVisible();
