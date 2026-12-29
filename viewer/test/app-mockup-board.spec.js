@@ -501,6 +501,12 @@ test.describe('All screens board', () => {
       const zoom = document.createElement('div'), host = document.createElement('div');
       host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
       window.boardScreens = cards.map((card) => ({ id: card.id, name: card.id, width: 390, height: 800, screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      const load = window.WCMockupHtml.load;
+      window.activeLoads = 0;
+      window.WCMockupHtml.load = async (...args) => {
+        window.activeLoads++;
+        try { return await load(...args); } finally { window.activeLoads--; }
+      };
       window.resetBoard = () => {
         window.board?.destroy();
         window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
@@ -539,6 +545,7 @@ test.describe('All screens board', () => {
     await expect.poll(() => count(4)).toBeGreaterThan(priorFourth);
     await page.evaluate(() => window.resetBoard());
     await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    await expect.poll(() => page.evaluate(() => window.activeLoads)).toBe(0);
     const countLast = () => requests.filter((url) => url.includes(cards[7].id)).length;
     const priorLast = countLast();
     await page.setViewportSize({ width: 1440, height: 900 });
