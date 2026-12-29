@@ -766,11 +766,22 @@ test('an unavailable original keeps its draft without an interactive hint', asyn
 test('header opens the set and picture opens one screen', async ({ page }) => {
   const { made } = await popupFixture(page, '<h1>First screen</h1>');
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const opener = page.getByRole('button', { name: 'Mockups', exact: false }).first();
+  await opener.click();
   const dialog = page.locator('.mo-dialog');
   await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Tab');
+  expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await opener.click();
   await expect(dialog.locator('.mockup-board-tile')).toHaveCount(2);
   await expect(dialog.locator('.mockup-board-frame:not([hidden])')).toHaveCount(2);
+  await dialog.locator('.mo-rail .mg-item').last().click();
+  await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'two');
+  await dialog.locator('.mo-rail .mg-item').first().click();
   await dialog.locator('.mockup-board-frame').first().evaluate((frame) => { frame.dataset.kept = 'yes'; });
   await dialog.getByRole('button', { name: 'Zoom in' }).click();
   const transform = await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
@@ -780,6 +791,7 @@ test('header opens the set and picture opens one screen', async ({ page }) => {
   expect(await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
   await dialog.getByRole('button', { name: 'Open screen two' }).click();
   await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'One screen' })).toBeFocused();
   await expect(dialog.locator('.mockup-board')).toHaveCount(0);
   await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
   await page.keyboard.press('Escape');
