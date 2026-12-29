@@ -232,11 +232,18 @@ test.describe('interactive popup', () => {
     await frame.getByText('Outside').click();
     await expect(frame.getByText('Open content')).toBeVisible(); expect(outside).toEqual([]);
     await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
+    expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
     await expect(use).toBeDisabled(); await expect(move).toBeDisabled();
     await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
     await expect(frame.getByText('Open content')).toBeVisible(); await expect(use).toHaveAttribute('aria-pressed', 'true');
-    await move.click(); await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
-    await use.click(); await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '0');
+    await move.click();
+    await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
+    await expect(dialog.locator('.mo-keys')).toContainText('Arrow keys pan');
+    expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
+    await use.click();
+    await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '0');
+    await expect(dialog.locator('.mo-keys')).toContainText('Click outside the mockup first');
+    expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
     await frame.getByRole('checkbox').focus(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
     await dialog.locator('.mo-title').click(); await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   });
@@ -382,4 +389,51 @@ test('offered views update the switch and keep the toolbar ordered at each width
   await page.evaluate(() => window.testViews.setOffered([{ id: 'one', label: 'One screen' }]));
   await expect(views).toBeHidden();
   expect(await page.evaluate(() => window.testViews.view())).toBe('one');
+});
+
+test('a held original cannot replace a screen selected while it loads', async ({ page }) => {
+  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  let release;
+  let started;
+  const held = new Promise((resolve) => { release = resolve; });
+  const requested = new Promise((resolve) => { started = resolve; });
+  await page.route(`**/mockups/${cards[0].id}/download`, async (route) => {
+    started();
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    await requested;
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Next ›' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+    const completed = page.waitForResponse((response) => response.url().includes('/mockups/' + cards[0].id + '/download'));
+    release();
+    await completed;
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+    await expect(dialog.locator('.mo-name')).toHaveText('two');
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
+test('rail and phone picker preserve the selected interaction mode', async ({ page }) => {
+  const { made } = await popupFixture(page, '<h1>First screen</h1>');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+  const dialog = page.locator('.mo-dialog');
+  const move = dialog.getByRole('button', { name: 'Move', exact: true });
+  await move.click();
+  await dialog.locator('.mo-rail .mg-item').last().click();
+  await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+  await expect(move).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByRole('button', { name: 'Choose a screen' }).click();
+  await dialog.locator('.mo-rail .mg-item').first().click();
+  await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+  await expect(move).toHaveAttribute('aria-pressed', 'true');
 });
