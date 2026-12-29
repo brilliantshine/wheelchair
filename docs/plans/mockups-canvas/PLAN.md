@@ -1,6 +1,6 @@
 ---
 slug: mockups-canvas
-status: planning
+status: ready-for-review
 created: 2026-12-28
 ---
 
@@ -16,12 +16,12 @@ None.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | A link in a mockup can replace the frame's page with another one (MAP, Security and interaction) | How to keep jumps within a mockup working while links that leave it do nothing, in Chromium and Firefox | no | |
-| 2 | Built vs mockup rows that are not on the loaded chat page are missing from page data (MAP, Comparison data) | Where the popup gets the built picture that matches a gallery mockup, and what happens when several match | no | |
-| 3 | The viewer holds one mounted mockup, one timer and one load (MAP, Viewport) | How many mockups can be shown at once without slowing a phone, and which are loaded | no | |
-| 4 | thread.js, thread.css and other files over 1,000 lines may not grow | New code goes in new files; what must move out of thread.js and thread.css | no | |
-| 5 | The unavailable text colour relies on the light background | Theme colours for that text once the background changes | no | |
-| 6 | "Split up giant code files and add linting" (fe85c7628f70) may touch the same page files | Asked its lead whether it is splitting thread.js or thread.css | no | It will split thread.js later: promoted to Q5 |
+| 1 | A link in a mockup can replace the frame's page with another one (MAP, Security and interaction) | How to keep jumps within a mockup working while links that leave it do nothing, in Chromium and Firefox | no | Settled: Spec 5, tested in both browsers |
+| 2 | Built vs mockup rows that are not on the loaded chat page are missing from page data (MAP, Comparison data) | Where the popup gets the built picture that matches a gallery mockup, and what happens when several match | no | Settled: Spec 7, `gallery_built` |
+| 3 | The viewer holds one mounted mockup, one timer and one load (MAP, Viewport) | How many mockups can be shown at once without slowing a phone, and which are loaded | no | Settled: Spec 6, four loads at a time, near the visible area |
+| 4 | thread.js, thread.css and other files over 1,000 lines may not grow | New code goes in new files; what must move out of thread.js and thread.css | no | Settled: Spec 10 |
+| 5 | The unavailable text colour relies on the light background | Theme colours for that text once the background changes | no | Settled: Spec 8, `--ink-2` |
+| 6 | "Split up giant code files and add linting" (fe85c7628f70) may touch the same page files | Asked its lead whether it is splitting thread.js or thread.css | no | Settled: decision 9 |
 
 ## Decision Log
 
@@ -36,15 +36,156 @@ None.
 | 7 | A mockup opened in the full view starts in Use it; Move is one press away and zoom buttons work in both | It opens fitted, so dragging is rarely needed first (card ff6ce53f-62ff-64ee-4fc0-79167504aad2) | user |
 | 8 | The thread header's Mockups button opens All screens; opening a particular mockup from the chat opens One screen on it. A set with one mockup always opens on One screen | The header button is about the set, a card is about one screen (card 68aa80fe-f887-dd38-ba8d-d629be532792) | user |
 | 9 | Overlap with fe85c7628f70: keep the plan as it is. New code goes in new files; the later behaviour-free split of thread.js (shared work, not started by that thread) stays with that thread and starts from this version if this merges first (overlap card 4a562e49-1afe-b164-757d-346d1524aaf6) | Nothing to untangle if this merges first | user |
+| 10 | The built vs mockup card's pictures open the split view; Open Built and Open Mockup still open one side | Pressing a pair to compare it is what the split is for; follows decisions 3 and 8 | defaulted |
+| 11 | Links that leave a mockup look like links but do nothing; jumps inside it work | Tested 2026-12-29: an ordinary link replaces the mockup with another page | defaulted |
+| 12 | The canvas reuses the popup's zoom and pan code, with a computed arrangement | Dragging, pinch and keys already work there; a separate scrolling area would need them written again | defaulted |
+| 13 | A gallery screen matches a built picture only by its exact card id; newest wins | Names and files can repeat across versions | defaulted |
+| 14 | Open this version on a reply opens All screens | It names a set, like the header button | defaulted |
+| 15 | The separate picture page keeps its behaviour | It is only reached in a new tab or by direct link | defaulted |
 
 ## Spec
 
-Not written yet.
+### 1. What changes
+
+The Mockups popup gains three views of its set, chosen with one switch: **One screen**, **All screens** and **Built vs mockup**. One screen gains a **Move / Use it** switch. Chat previews become plain pictures that open the popup. The area behind previews follows the theme. The approval card's buttons share one line. Current behaviour is in `MAP.md`; whatever this Spec does not mention stays as it is.
+
+### 2. Mockups
+
+The look is these agreed files, all in `docs/plans/mockups-canvas/artifacts/`. Sample content and the 78% figure are filler; the real zoom level shows the true scale of the picture.
+
+| File | Screen and state | Size |
+|---|---|---|
+| `mockup-all-canvas-v2.html` | All screens on a canvas, desktop | 1440x900 |
+| `mockup-all-phone.html` | All screens on a phone | 390x844 |
+| `mockup-one-use-v2.html` | One screen with Use it on, desktop | 1440x900 |
+| `mockup-split-desktop-v3.html` | Built and mockup side by side, desktop | 1440x900 |
+| `mockup-split-phone-v2.html` | Built and mockup side by side, phone | 390x844 |
+| `mockup-cards-dark-v5.html` | Chat cards, dark theme | 900x1100 |
+| `mockup-cards-light-v5.html` | Chat cards, light theme | 900x1100 |
+
+At 1100px wide the One screen toolbar keeps Prev, name, Next and the view switch on its first row, and zoom, Move / Use it and Comment on a spot wrap together to a second. On a phone (599px and under) the rows are: view switch; picker and zoom; then Move / Use it (One screen only) and the comment button (One screen and Built vs mockup).
+
+### 3. Views and what opens where
+
+- The switch is a labelled group of buttons with `aria-pressed`. **All screens** is offered when the set has two or more screens. **Built vs mockup** is offered when the selected screen has a built picture (section 7), and stays while that view is open. With only One screen on offer the switch is hidden.
+- Opening view:
+
+| Opened from | View |
+|---|---|
+| The thread header's Mockups button, or a bare `#mockups` link | All screens, first screen selected |
+| Open this version on a designer reply | All screens of that version, first screen selected |
+| Open full size, a preview picture, a Files entry, or a link naming a screen | One screen, on that screen |
+| Either picture in a built vs mockup card, when both sides are available | Built vs mockup, on that entry |
+| Open Mockup in that card, or the mockup picture when the built side is unavailable | One screen, on that entry |
+
+- A set with one screen always opens on One screen, except from a built vs mockup picture as above.
+- Changing version in Version history keeps the view when the new version offers it, and otherwise uses One screen. Picking a screen in the rail, the phone picker, or with Prev and Next keeps the view. Prev and Next are hidden in All screens.
+- A poll never changes the view, the selection, the zoom or a loaded picture. If the set shrinks to one screen while All screens is open, it becomes One screen.
+- The Files panel's downloads act on the selected screen in every view, and are disabled when it is unavailable.
+- Escape, Tab order, closing, returning to the chat position and focus return keep today's rules.
+
+### 4. One screen: Move and Use it
+
+- The popup opens in **Use it**. The choice holds while the popup is open, across screens and views, and is not saved.
+- **Move** is today's behaviour: drag, wheel and pinch act on the picture, and the mockup receives nothing.
+- In **Use it** the mockup receives pointer and keyboard input: links, hover, open and close sections, and simple controls. Zoom buttons work in both. Dragging or scrolling on the empty canvas around the picture still moves it. Over the picture, wheel, drag and pinch belong to the mockup and do not move or zoom it.
+- The hint reads "Use links and simple controls · scripts do not run" in Use it, and today's text in Move.
+- The mockup joins the Tab order only in Use it. While focus is inside a mockup, keys including Escape go to the mockup; clicking anywhere outside it returns them. The rail's key help says so in Use it: "Click outside the mockup first, then Esc closes."
+- While a spot comment is open the mockup receives nothing and drag and pinch behave as they do today for comments. The Move / Use it switch is disabled until the comment is sent or cancelled, then the earlier choice applies. Starting a comment does not reload the mockup, so an opened section stays open and can be commented on.
+- Selecting another screen, or leaving and returning to One screen, loads the mockup fresh.
+
+### 5. Safe interactive mockups
+
+Every mockup drawn in the popup, in all three views, comes from its existing download address (`htmlHref`), which already returns inert HTML carrying a restrictive content policy and no refresh tag (`viewer/app/html-download.js`). It is prepared in the browser and drawn with `srcdoc` in an iframe with an empty `sandbox`. No route, response header or sandbox permission changes.
+
+Preparation parses the HTML with `DOMParser`, without running it, and:
+
+- rewrites a link whose address starts with `#` to `about:srcdoc#…`, so jumps and `:target` panels work inside the mockup;
+- rewrites every other link address (`a`, `area` and SVG `a`, `href` and `xlink:href`) to `about:srcdoc#wc-no-target`, so it keeps its link look and hover but goes nowhere;
+- removes `target`, `ping` and `download` from links;
+- adds `html{touch-action:pan-x pan-y}`, so a pinch on the mockup does not zoom the whole page;
+- keeps the document's standards or quirks mode when writing it back out.
+
+Checked 2026-12-29 in Chromium and Firefox with an empty sandbox: an ordinary link replaces the frame's page, `#id` in a `srcdoc` frame goes to the parent page's address, and `about:srcdoc#id` jumps and matches `:target` correctly.
+
+Loading has one path for all originals. The first load answers: success draws it; 404 or 410 means gone; anything else shows "Mockup unavailable. Please try again." with Retry. This replaces the older rule that drew a frame from the address after an unclear first answer. The 15 second re-check of the mounted original, the unavailable state and keeping an unsent draft on a gone original stay as they are. Code that only served the address-drawn frame is removed.
+
+### 6. All screens
+
+- **Arrangement, 600px and wider:** screens flow in set order into rows, left to right, at one shared scale. The scale is the largest, up to 100%, at which the whole set fits the canvas, and never below 12%; past that the set continues below and is reached by moving. Each screen has a slot at least 130px wide, its name and size above and **Open screen** (44px high) below, with 28px between slots and 24px between rows. Bottom edges in a row line up.
+- **Arrangement, 599px and under:** one row. Each screen has its own scale, up to 100%, to fit 78% of the canvas width and the free height, so part of the next one shows.
+- **Fit** is that arrangement and is the furthest out you can zoom. Zoom in reaches 400% of a screen's true size. The level shows the shared scale, or the selected screen's scale on a phone. 100% is offered on wide screens only. Names, sizes and buttons keep their size on screen at every zoom.
+- **Moving:** drag, wheel, pinch, arrow keys and zoom keys work as in Move. The set cannot be dragged past its edges, and stays centered along a direction in which it fits. On a phone at Fit, letting go of a drag settles on the nearest screen in the drag's direction, at once when reduced motion is set.
+- **Selecting:** the selected screen has the outline and the "Selected" mark. A pick in the rail or picker selects a screen and brings it into view. Pressing a picture or its Open screen button opens it in One screen. A drag never counts as a press. A double click on empty canvas returns to Fit.
+- Pictures here are not interactive and take no spot comments. The comment button is hidden. Unsent drafts are kept and reappear in One screen.
+- **Loading:** a screen loads when it is within 200px of the visible canvas, at most four at a time, and then stays loaded until the view, version or popup changes. Each has its own loading text, "Mockup unavailable" with Retry after a failed load, and "This screen is no longer available" when gone, without affecting the others. There are no re-check timers in this view; a poll that reports a screen gone marks it.
+- Resizing recomputes the arrangement without reloading pictures. Entering the view always starts at Fit with the selected screen in view.
+
+### 7. Built vs mockup
+
+- **Which built picture:** a pure server function takes the public comparison rows and the gallery and returns, for each gallery screen, the newest entry whose built picture is available and whose `mockup.member` is that screen's card id, after the gallery's aliases. Newest is by the row's time, then its order. Title or file name alone never makes a match. The chat response carries it as a top-level `gallery_built` map, `{ <card id>: { group, entry, card, width?, height? } }`, in both the full and compact forms, so it does not depend on which chat page is loaded. It is not part of the gallery object, so it does not disturb compact paging. The field is absent when there are no matches.
+- For a popup opened from a comparison card, the built side is that entry's own picture, and the set is that card's entries in order. An older image card with a mockup uses its own picture. In every case a picture removed by archiving counts as not available.
+- **Layout:** Built left, Mockup right, equal halves at every width, each labelled. The built picture is drawn at the mockup's width, and both are aligned at the top.
+- **Linked movement:** one set of zoom controls. Zooming, moving, Fit and 100% on either side apply to both at once.
+- The mockup side is not interactive here and Move / Use it is hidden. **Comment on mockup** places a comment on the mockup side only, with today's text, coordinates and draft.
+- If the screen picked while in this view has no built picture, the left half says "Nothing built to compare yet." and the right half still shows the mockup. An entry without a mockup says "No mockup for this screen." on the right. A failed picture shows its message and Retry in its own half.
+
+### 8. Chat cards
+
+- Every mockup preview in a chat card is a picture: the mockup inside receives no pointer or keyboard input. Pressing it does what that card's Open full size link does, including opening the picture page on a modified or middle click. It is not an extra Tab stop; the link stays the keyboard's way in. Where there is no Open full size link, pressing does nothing. While a spot comment is open on the preview, presses go to the comment.
+- In a built vs mockup card, pressing either picture follows the table in section 3. When the entry has no available mockup, the built picture opens the image popup as today. Open Built still opens the image popup.
+- The area behind previews (`.mg-stage`, including comparison halves) uses `--panel-3`. The preview's edge uses `--line-2`, including in comparison cards, so dark and white mockups both keep a visible edge. Text there (`.mg-unavailable`) uses `--ink-2`. No fixed light colour remains in these rules. A mockup's own page keeps its white default.
+- In the Approve mockups card, Open full size sits at the left of the line that holds the approve and change buttons at the right. When they do not fit they wrap, Open full size first. When there is no Open full size the answers stay as today.
+
+### 9. Owners
+
+| Rule or state | Owner | Callers |
+|---|---|---|
+| Preparing a mockup's HTML and its first load | `viewer/pages/mockup-html.js` (new) | `mockup-popup.js`, `mockup-board.js` |
+| Arrangement of screens (pure) | `viewer/pages/mockup-layout.js` (new) | `mockup-board.js` |
+| The All screens canvas: tiles, loading limit, settling | `viewer/pages/mockup-board.js` (new) | `mockup-views.js` |
+| The current view, which views are offered, Move or Use it, the split view and its built picture | `viewer/pages/mockup-views.js` (new) | the popup code in `thread.js` |
+| One original, its comment, re-check and gone state | `viewer/pages/mockup-popup.js` | `mockup-views.js` |
+| Zoom, pan, bounds and setting a view from outside | `viewer/pages/picture-viewport.js` | `mockup-popup.js`, `mockup-board.js`, `mockup-views.js`, and today's picture page and image popup |
+| Built picture per gallery screen | `viewer/app/gallery-built.js` (new) | `chat.js`, passed through by `compact.js` |
+| Popup frame, set, selection, history, closing | `viewer/pages/thread.js` | unchanged |
+| Styles for the new views | `viewer/pages/mockup-views.css` (new) | `thread.html` |
+
+`thread.js` passes the set, the selection and callbacks to `mockup-views.js` and holds no view rules. New viewport options default to today's behaviour, so the picture page and image popup do not change.
+
+### 10. Limits from the repo's rules
+
+- `thread.js`, `thread.css`, `app-mockups.spec.js` and `app-picture-zoom.spec.js` are over 1,000 lines and may not grow, and functions over 200 lines may not grow. New code goes in the new files. Room for the wiring in `thread.js` comes from moving popup drawing helpers it replaces (such as `popupScreen`, `showSelected`, `paintFilesView`) into the new modules. Nothing unrelated moves. No entry is added to `size-approvals.json`.
+- Update `viewer/AGENTS.md` for the new files, `viewer/app/API.md` for `gallery_built`, `test-support/test-map.json` for the new page files, and the mockup answers in `docs/guide/asides-diagrams-mockups.md` with its index line, including `Source:` lines that move.
+
+### 11. Not included
+
+- Scripts, form sending or outside links in mockups.
+- The separate picture page (`/wheelchair/app/picture`) and mockups in the conversation pop-up: unchanged.
+- Saving the view, zoom or Move / Use it choice between openings.
+- Comments, dragging to rearrange, or notes on the canvas. Comments on the built side.
+
+### 12. Validation
+
+Extend existing files where they are not frozen. Test at the lightest layer that proves the behaviour.
+
+| Covers | Test | Command |
+|---|---|---|
+| 6 arrangement: order, largest scale, 12% floor, slot width, phone scales | `viewer/test/mockup-layout.test.js` (new, Node) | `npm --prefix viewer test -- test/mockup-layout.test.js` |
+| 7 matching: exact id, alias, newest, unavailable, retracted, no match; present in full and compact on an unloaded page | `viewer/test/app-comparisons.test.js` | `npm --prefix viewer test -- test/app-comparisons.test.js` |
+| 3 opening views; 4 modes, comment while using, Tab; 5 links in both browsers; 6 opening, moving, load limit, retry; 7 linked movement, comment, missing sides; 8 previews, theme colours, approval line | `viewer/test/app-mockup-views.spec.js` (new; tag the link and gesture tests `@firefox`) | `npm --prefix viewer run test:browser -- app-mockup-views.spec.js` |
+| Unchanged popup, comments, zoom, downloads, chat | existing specs | `npm --prefix viewer run test:browser -- app-mockups.spec.js app-spot-comment.spec.js app-picture-zoom.spec.js app-mockup-png.spec.js app-chat-stability.spec.js app-screenshot-view.spec.js` |
+| Gallery, compact and handoff data | existing Node tests | `npm --prefix viewer test -- test/app-gallery.test.js test/app-chat.test.js test/app-mockup-access.test.js` |
+| Size, lint and layout of the repo | code checks | `node test-support/code-checks.js` |
+
+Existing assertions change only where this Spec changes the behaviour: the header button's opening view, the popup iframe using `srcdoc` rather than an address, the unclear first load, and the default mode for tests that drag on the picture.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Ctrl and wheel over a mockup in Use it zooms the browser page | The mockup's frame receives it and the page cannot; Move and the zoom buttons work | planning |
+| A mockup taller than its declared size can shift after a jump link, so a comment placed then has shifted coordinates | Needs an oversized mockup, a jump link and a comment together; picking the screen again resets it | planning |
 
 ## Check Once Built
 
