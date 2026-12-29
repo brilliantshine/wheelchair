@@ -247,10 +247,11 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard, effort high (raised once: first try came back unfinished with faults) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-7 | app-mockup-board spec; check row 3 (loading) | done |
 | T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard, effort high (raised once: first try stopped unfinished) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-10 | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | done |
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-11 | same specs; check rows 3 and 4 | done |
-| T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-13 | same specs; check rows 2 and 4 | in_progress |
+| T8 | Built vs mockup side by side, for a gallery set | mockup-split.js, mockup-views.js, mockup-popup.js, popup code in thread.js, split spec | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-13 | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
+| T12 | Opening Built vs mockup from the chat's comparison cards (runs after T8) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard | | split and popup specs; check row 4 | pending |
 
 ## Log
 
@@ -304,3 +305,4 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T11, mockup-views.js: when keyboard focus loses its place because the canvas goes away, it goes to Move.
 - 2026-12-29 Choice: T11, mockup-views.css: between 600 and 1100px All screens keeps the switch and zoom on one row.
 - 2026-12-29 Choice: T11, helpers/mockup-popup.js: the popup specs share one fixture and helper file.
+- 2026-12-29 T8 first attempt stopped early: my brief left mockup-board.js outside its boundary, and it did not go on with the rest. Its small finished part is kept. The task is split: T8 builds the side by side view, T12 opens it from the chat's comparison cards.
