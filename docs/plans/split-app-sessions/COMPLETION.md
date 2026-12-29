@@ -2,7 +2,10 @@
 slug: split-app-sessions
 date: 2026-12-29
 implemented-by: standard (gpt-6.1-terra; effort high for T2 and T5, tier default for T1, T3, T4 and T6), sub-lead (claude) for one import path in split.js and eight rows of the shared-field table
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier (gemini, gemini-4-neon)
+    checks: standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Split up the app file that starts agents and delivers their messages
@@ -120,7 +123,53 @@ new viewer 3936914 reports e067e210c1aed0f65a52d6fa5a19526bf21d986d and serves s
 
 ### Full run and later checks
 
-Not run yet. It follows verification.
+Both full runs below tested `877d6d3bcc91117f4b617efe739d82ac6043cabf`, the commit the verifier passed.
+
+**Run 2, the passing full run** (`summary.txt`, unedited):
+
+```
+commit 877d6d3bcc91117f4b617efe739d82ac6043cabf
+suite viewer-browser exit 0 seconds 1
+suite viewer-node exit 0 seconds 16
+suite machine exit 0 seconds 15
+suite test-support exit 0 seconds 72
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 29
+```
+
+It used the runner's file cache, mostly filled by run 1 on the same commit: machine 141 of 143 files
+cached, viewer-node 215 of 216, viewer-browser 83 of 83, test-support 10 of 12. The codex, install,
+sensitivity, sudo-helper and secret-helper suites were cached whole. A failed file is never cached,
+so `service-live-restart.test.js` really ran, and passed.
+
+**Run 1, not a pass** (`summary.txt`, unedited):
+
+```
+commit 877d6d3bcc91117f4b617efe739d82ac6043cabf
+suite viewer-browser exit 0 seconds 978
+suite viewer-node exit 0 seconds 547
+suite machine exit 1 seconds 591
+suite test-support exit 0 seconds 77
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 28
+suite install exit 0 seconds 43
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+suite code-checks exit 0 seconds 32
+```
+
+- Two of the 45 tests in `machine/test/service-live-restart.test.js` failed. The runner keeps only the last 40 lines of a failed file, so their names and errors are lost.
+- That file does not load `viewer/app/sessions.js`. The build's only changes under `machine/` and `connectors/` are the path in `name-guard.test.js:28` and a comment at `connectors/contract.js:22`.
+- Reruns at `877d6d3bc`: 11 of 11 passed (3 alone, 8 at once).
+- Reruns at the comparison commit `420b4c516`: 10 of 11 passed. One of the 8 run at once failed test 40, "aborted idle start kills a pane that becomes ready late without emitting ready", with `listen EADDRINUSE`, then hung until its 400 s limit.
+- Cause of that base failure: `machine/test/helpers/service-fixture.js:86` finds a free port, releases it and binds it later, so another process can take it. This build does not change that file.
+- Run 1's two failures were probably the same thing, but without their names that is not proven. The pass rests on run 2, not on this explanation.
+
+Focused checks on later commits: none. Later commits change only plan files.
 
 ## Known gaps / residual risks
 
@@ -130,6 +179,7 @@ Not run yet. It follows verification.
 - Guide citations that supported their sentence only weakly before the split still do; `reports/T4.md` lists them.
 - The comment at `viewer/test/app-quiet.test.js:1952` names `sessions.js` for saved data from an old commit, and is right as history.
 - No bug in the moved code was noticed.
+- `machine/test/service-live-restart.test.js` can fail on a busy machine, on the base commit too (see Full run and later checks). Not fixed here.
 
 ## Remediation rounds
 

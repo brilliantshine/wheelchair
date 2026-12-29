@@ -407,3 +407,4 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29 — Choice: T2, `compare.js`: follows nested import patterns by one general rule for the base and the split.
 - 2026-12-29 — T2 accepted (band: self): `compare.js` passes on the real split against 420b4c516. The sub-lead read it whole, then made 14 breakages on clones of the real tree; each failed for the right reason and an untouched clone passed. No T2 worker saw `split.js` or `manifest.js`.
 - 2026-12-29: All tasks merged. The S9 checks and C1 to C5 pass on the integrated build at e067e210c. Verification attempt 1 starts.
+- 2026-12-29: Verification attempt 1 passed at 877d6d3bc with no gaps and no rare paths. The first full run there had two failures in `machine/test/service-live-restart.test.js`, which does not load the split code. The second full run on the same commit passed every suite. COMPLETION.md has both.
