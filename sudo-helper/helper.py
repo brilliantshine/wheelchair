@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-import grp
 import json
 import os
 import pwd

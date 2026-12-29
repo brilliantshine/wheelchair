@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 // Claude replaces long text written before a tool call with a one-block summary, saved as a thinking
 // block. staysIfReplyIsCut marks that summary; the model's own reasoning never carries it.

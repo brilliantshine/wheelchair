@@ -9,7 +9,6 @@ const WATCHDOG_DEFAULTS = {
   idleMs: 3 * 60 * 1000,
   busyMs: 30 * 60 * 1000,
 };
-const PROVIDER_QUEUED_BOUND_MS = 10 * 60 * 1000;
 
 function queueHeadKey(head) {
   if (!head) return null;

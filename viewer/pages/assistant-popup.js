@@ -1063,7 +1063,7 @@
     details.append(body);
     return details;
   }
-  const cardErrors = {}, drafts = {}, pressing = {}, dismissedWarnings = {};
+  const cardErrors = {}, drafts = {}, pressing = {};
   let answerFocus = null; const answerCaret = {};
   function drawCard(c, card) {
     const data = c.data, T = threadApi(c);

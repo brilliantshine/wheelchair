@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool, consultationTool, memoryTool } = require('../hub-common');
+const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, resultText, foldResults, snapshotTurn, makeTool, consultationTool, memoryTool } = require('../hub-common');
 
 function isCodexHuman(row, codexTurn, text) {
   const payload = row.payload || row;

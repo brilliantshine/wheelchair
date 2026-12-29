@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced, never run. Refuses an install-time write from anywhere but the canonical clone.
 #
 # Every writer that install.sh calls renders this checkout's absolute path into machine-wide state

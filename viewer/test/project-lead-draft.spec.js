@@ -101,13 +101,13 @@ test('merges disjoint edits and notifies another tab after committed writes', as
   });
   await expect.poll(() => other.evaluate(() => window.signals.length)).toBeGreaterThan(0);
   const result = await other.evaluate(async () => {
-    await store.edit('abcd', 'Abcd');
-    return store.edit('abcd', 'abcD');
+    await window.store.edit('abcd', 'Abcd');
+    return window.store.edit('abcd', 'abcD');
   });
   expect(result.text).toBe('AbcD');
   expect(result.conflicts).toEqual([]);
-  await page.evaluate(() => store.close());
-  await other.evaluate(() => store.close());
+  await page.evaluate(() => window.store.close());
+  await other.evaluate(() => window.store.close());
   await other.close();
 });
 
@@ -194,26 +194,26 @@ test('stale resolution preserves recovery and metadata-only changes do not block
   for (const script of ['credential-guard.js', 'project-lead-draft.js']) await other.addScriptTag({ path: path.join(__dirname, '../pages', script) });
   await page.evaluate(async () => {
     window.store = WCProjectLeadDraft.open('resolution');
-    await store.edit('', 'current');
-    window.visible = await store.edit('', 'alternative');
+    await window.store.edit('', 'current');
+    window.visible = await window.store.edit('', 'alternative');
   });
   await other.evaluate(async () => {
     window.store = WCProjectLeadDraft.open('resolution');
-    await store.pending('recovery');
-    await store.restore('recovery', 'recovered body', [{ id: 'file', file: new File(['x'], 'recovered.txt') }]);
+    await window.store.pending('recovery');
+    await window.store.restore('recovery', 'recovered body', [{ id: 'file', file: new File(['x'], 'recovered.txt') }]);
   });
-  const stale = await page.evaluate(() => store.reconcile('alternative', { expected: visible }));
+  const stale = await page.evaluate(() => window.store.reconcile('alternative', { expected: window.visible }));
   expect(stale.text).toBe('current\n\nrecovered body');
   expect(stale.conflicts).toEqual(['alternative']);
   expect(stale.entries.map(e => e.id)).toEqual(['file']);
   expect(stale.restored.recovery).toEqual({ ack: false });
-  await other.evaluate(() => store.acknowledge('recovery'));
-  const resolved = await page.evaluate(expected => store.reconcile(expected.text + '\n\n' + expected.conflicts[0], { expected }), stale);
+  await other.evaluate(() => window.store.acknowledge('recovery'));
+  const resolved = await page.evaluate(expected => window.store.reconcile(expected.text + '\n\n' + expected.conflicts[0], { expected }), stale);
   expect(resolved.text).toBe('current\n\nrecovered body\n\nalternative');
   expect(resolved.conflicts).toEqual([]);
   expect(resolved.entries.map(e => e.id)).toEqual(['file']);
   expect(resolved.restored.recovery).toEqual({ ack: true });
-  await page.evaluate(() => store.close());
-  await other.evaluate(() => store.close());
+  await page.evaluate(() => window.store.close());
+  await other.evaluate(() => window.store.close());
   await other.close();
 });

@@ -10,10 +10,6 @@
     'voice-rate': 1,
   });
 
-  function hasFileExtension(token) {
-    return /\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(token);
-  }
-
   function stripProse(markdown) {
     let text = String(markdown == null ? '' : markdown);
     let dropped = false;

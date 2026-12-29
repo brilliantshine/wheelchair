@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function kimiReport(raw, turnId) {
   const turns = [];

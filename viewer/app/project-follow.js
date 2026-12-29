@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { collectNeeds, doneBoundary, resolveThreadStatus } = require('./status.js');
+const { collectNeeds, doneBoundary } = require('./status.js');
 const completion = require('./completion-merges.js');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
@@ -444,12 +444,10 @@ function deriveSourceFacts(previous, thread, now = Date.now()) {
     }
   }
 
-  const priorSessions = new Map((old.sessions || []).map((s) => [s.name, s]));
   for (const session of thread.sessions || []) {
     if (session.role !== 'lead' || !session.name) continue;
     const sessionId = safeId(session.name);
     if (!sessionId) continue;
-    const prior = priorSessions.get(session.name);
 
     const isWaiting = session.status === 'waiting';
     const wCat = isWaiting ? waitCategory(session.waiting_reason) : null;

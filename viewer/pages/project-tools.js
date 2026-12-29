@@ -720,7 +720,6 @@
     }
 
     function toolCard(name) {
-      const r = state.read;
       const raw = state.tools[name];
       const p = parseEntry(raw);
       const checks = checksFor(name);

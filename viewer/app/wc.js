@@ -497,7 +497,7 @@ async function main(argv) {
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
-    process.stdout.write(`${JSON.stringify({ ok: false, ...(memory ? { memory_result: true } : {}), ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
+    process.stdout.write(`${JSON.stringify(Object.assign({ ok: false, ...(memory ? { memory_result: true } : {}), ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed') }, { ok: false }))}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
     let message = result.output;

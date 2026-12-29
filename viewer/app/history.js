@@ -50,7 +50,6 @@ async function threadHistory(hub, thread, { before, limit } = {}) {
   const { result } = await require('./chat.js').chatWithSnapshot(hub, thread.id);
   const items = visibleRows(result, thread).map(item => {
     const text = item.text || '';
-    const session = item.session || item.to;
     const id = require('./chat-mockups.js').publicMessageId(item);
     return { id, who: item.type === 'human' ? 'user' : 'lead', text: text.slice(0, 4000), ...(text.length > 4000 ? { truncated: true } : {}), at: item.at, order_at: item.at };
   });

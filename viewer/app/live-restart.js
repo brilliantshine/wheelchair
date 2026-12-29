@@ -407,7 +407,6 @@ async function failUnlaunchedReplacement(hub, thread, op, error) {
 
 async function sweepAndReserveReplacement(hub, thread, op) {
   const sessions = require('./sessions.js');
-  const threads = require('./threads.js');
   const now = new Date().toISOString();
   op.replacement_name ||= sessions.newSessionName(thread, 'lead');
   op.replacement_token ||= crypto.randomBytes(32).toString('hex');

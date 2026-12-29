@@ -1,6 +1,6 @@
 'use strict';
 const { userInputText } = require('./input');
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function agyCoord(rec, row, ordinal) {
   const uuid = (typeof row.uuid === 'string' && row.uuid) || (typeof row.id === 'string' && row.id) || null;

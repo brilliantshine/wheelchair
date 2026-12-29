@@ -31,6 +31,7 @@ function registerCapture(stateDir, session, filename) {
   try {
     fs.writeFileSync(tmp, JSON.stringify({ thread_id: session.thread_id, session: session.name, session_instance: session.session_instance, captures }), { mode: 0o600 });
     fs.renameSync(tmp, file);
+  // eslint-disable-next-line no-unsafe-finally -- Cleanup failure intentionally overrides a pending failure.
   } finally { try { fs.unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
 }
 // Match only the already-opened descriptor and its canonical path. The caller must

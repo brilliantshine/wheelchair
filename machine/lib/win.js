@@ -526,7 +526,7 @@ class WinBridge {
     if (!this.exists(ctx)) return { state: 'ready' };
     return this.withCopyLock(ctx.key, async () => {
       this.clearMergeReady(ctx);
-      const state = readState(this.stateDir, ctx.key);
+      readState(this.stateDir, ctx.key);
       if (!this.gateList(ctx).length) return { state: 'ready' };
       const blocked = await this.quitGate(ctx, { prepare: true, restricted: sandboxed(session) });
       if (blocked) return { state: blocked.needsOwner ? 'needs-owner-close' : 'blocked', reason: `${blocked.reason} ${blocked.action}` };
@@ -615,7 +615,7 @@ class WinBridge {
           writeState(this.stateDir, ctx.key, state);
           return { kept: true, reason: message, engine };
         };
-        const state = readState(this.stateDir, ctx.key);
+        readState(this.stateDir, ctx.key);
         const gateList = this.gateList(ctx, true);
         const unityCopy = gateList.length > 0;
         const syncEngine = gateList.length === 1 ? gateList[0] : undefined;

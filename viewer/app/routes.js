@@ -9,7 +9,7 @@ const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, isAgentRefusal, normalizeProjectPath } = require('./state.js');
 const { publicQueues, publicSession, retryWaiting } = require('./sessions.js');
-const { discoverSlug, findSlug } = require('./views.js');
+const { discoverSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
 const diagramSensitivity = require('./diagram-sensitivity.js');
