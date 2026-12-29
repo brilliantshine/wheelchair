@@ -240,7 +240,19 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Say which built picture belongs to each gallery screen (`gallery_built`) | viewer/app/gallery-built.js, chat.js, compact.js, API.md, app-comparisons.test.js | standard | | app-comparisons, app-gallery, app-chat, app-mockup-access tests; check row 2 (data) | pending |
+| T2 | Prepare safe usable mockup HTML and the arrangement maths; add the new files to the page | mockup-html.js, mockup-layout.js, skeletons, thread.html, their tests | standard | | mockup-layout test, app-mockup-html spec; check row 1 | pending |
+| T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard | | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | pending |
+| T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard | | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | pending |
+| T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard | | app-mockup-board spec; check row 3 (loading) | pending |
+| T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard | | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | pending |
+| T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
+| T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
+| T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 
 ## Log
 
 - 2026-12-29 Ready check: machine service and hub answer, Claude and GPT signed in, Codex preflight passed.
+- 2026-12-29 Nine tasks. T1 to T4 run together (T4 alone edits thread.js), then T5 and T6, then T7, T8, T9 in turn. Check Once Built: row 1 T2 and T6, row 2 T1 and T8, row 3 T5 and T7, row 4 T7 and T8.
+- 2026-12-29 Choice: build, tests: module tests go in app-mockup-html.spec.js and app-mockup-board.spec.js beside app-mockup-views.spec.js, so tasks can run together and no spec passes 1,000 lines. The Spec section 12 command for app-mockup-views.spec.js gains those two files.
+- 2026-12-29 Checked in Chromium and Firefox: a srcdoc frame is always laid out in standards mode, with or without a doctype. Section 5's "keeps standards or quirks mode" can only mean keeping the doctype as written. All 340 mockups in this repo have a doctype.
