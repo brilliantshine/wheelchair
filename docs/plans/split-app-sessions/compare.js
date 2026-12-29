@@ -165,6 +165,14 @@ function exportsOf(unit) {
   return result;
 }
 
+function patternBindings(pattern, path = [], result = []) {
+  if (pattern.type === 'Identifier') result.push([pattern.name, path]);
+  else if (pattern.type === 'ObjectPattern') for (const prop of pattern.properties) {
+    if (prop.type === 'Property' && !prop.computed) patternBindings(prop.value, [...path, prop.key.name || prop.key.value], result);
+  }
+  return result;
+}
+
 function importBindings(unit) {
   const result = new Map();
   for (const node of unit.ast.body) {
@@ -172,9 +180,7 @@ function importBindings(unit) {
     for (const item of node.declarations) {
       const call = item.init;
       if (call?.type !== 'CallExpression' || call.callee.name !== 'require' || typeof call.arguments[0]?.value !== 'string') continue;
-      const target = call.arguments[0].value;
-      if (item.id.type === 'Identifier') result.set(item.id.name, { target, exported: null });
-      if (item.id.type === 'ObjectPattern') for (const prop of item.id.properties) result.set(prop.value?.name, { target, exported: prop.key?.name || prop.key?.value });
+      for (const [name, path] of patternBindings(item.id)) result.set(name, { target: call.arguments[0].value, exported: path.length ? path.join('.') : null });
     }
   }
   return result;
@@ -300,23 +306,27 @@ function resolveBinding(unit, name, units, seen = new Set()) {
   for (const node of unit.ast.body) {
     if (node.type !== 'VariableDeclaration') continue;
     for (const decl of node.declarations) {
-      let property = null;
-      if (decl.id.type === 'Identifier' && decl.id.name !== name) continue;
-      if (decl.id.type === 'ObjectPattern') {
-        const prop = decl.id.properties.find(p => p.value?.name === name);
-        if (!prop) continue;
-        property = prop.key?.name || prop.key?.value;
-      } else if (decl.id.type !== 'Identifier') continue;
+      const binding = patternBindings(decl.id).find(([local]) => local === name);
+      if (!binding) continue;
+      const properties = [...binding[1]];
       let init = decl.init;
-      if (init?.type === 'Identifier') return `${resolveBinding(unit, init.name, units, seen).replace(/#\*$/, '')}#${property}`;
-      if (init?.type === 'MemberExpression' && init.object?.name === 'connectors' && init.property?.name === 'antigravitySelection') return `module:connectors/agy/selection.js#${property}`;
+      while (init?.type === 'MemberExpression' && !init.computed) {
+        properties.unshift(init.property.name);
+        init = init.object;
+      }
+      if (init?.type === 'Identifier') {
+        const origin = resolveBinding(unit, init.name, units, seen).replace(/#\*$/, '');
+        return properties.length ? `${origin}${origin.includes('#') ? '.' : '#'}${properties.join('.')}` : origin;
+      }
       if (init?.type !== 'CallExpression' || init.callee?.name !== 'require' || typeof init.arguments[0]?.value !== 'string') return `local:${key}`;
       const target = resolvedFile(unit, init.arguments[0].value);
       const other = units.find(entry => entry.file === target);
-      if (!other) return `module:${target}#${property || '*'}`;
+      if (!other) return `module:${target}#${properties.join('.') || '*'}`;
+      const property = properties.shift();
       const exportProp = exportsOf(other).flatMap(entry => entry.properties).find(p => (p.key?.name || p.key?.value) === property);
       if (!exportProp || exportProp.value?.type !== 'Identifier') return `missing-export:${target}#${property}`;
-      return resolveBinding(other, exportProp.value?.name, units, seen);
+      const origin = resolveBinding(other, exportProp.value.name, units, seen).replace(/#\*$/, '');
+      return properties.length ? `${origin}${origin.includes('#') ? '.' : '#'}${properties.join('.')}` : origin;
     }
   }
   return `global:${name}`;
@@ -412,7 +422,7 @@ function checkImports(base, units, errors, accepted) {
     for (const name of bindings.keys()) {
       const variables = manager.scopes.flatMap(scope => scope.variables).filter(variable => variable.name === name);
       const imported = variables.find(variable => variable.defs.some(def => def.node?.init?.callee?.name === 'require'));
-      if (!imported?.references.length) errors.push(`${unit.file}: ${name}: unused import`);
+      if (!imported?.references.some(ref => ref.isRead())) errors.push(`${unit.file}: ${name}: unused import`);
       checkShadow(unit, name, imported, variables, baseline, errors, accepted);
       if (resolveBinding(unit, name, units).startsWith('missing-export:')) errors.push(`${unit.file}: ${name}: imported export is missing`);
     }
