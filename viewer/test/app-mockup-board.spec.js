@@ -313,12 +313,16 @@ test.describe('All screens board', () => {
     expect(await zoom.textContent()).toBe(beforeZoom);
     expect(after.x).toBeCloseTo(before.x, 2);
     expect(after.y).toBeCloseTo(before.y, 2);
-    const button = page.getByRole('button', { name: 'Open screen Screen 2' });
-    await button.focus();
+    const canvas = page.locator('.picture-viewport').last();
+    const beforeMove = await canvas.locator('.picture-stage').getAttribute('style');
+    await canvas.dispatchEvent('wheel', { deltaX: 100, deltaY: 100 });
+    await expect(canvas.locator('.picture-stage')).not.toHaveAttribute('style', beforeMove);
     const focusedPoint = await point();
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
     const unchanged = await point();
     expect(unchanged).toEqual(focusedPoint);
+    const button = page.getByRole('button', { name: 'Open screen Screen 2' });
+    await button.focus();
     await page.evaluate(() => {
       window.boardScreens.reverse();
       window.boardScreens.push(window.extraScreen);
