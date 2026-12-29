@@ -59,7 +59,7 @@ All in `viewer/pages/thread/`, `.js` left out, with the trial's line count. All 
 - composer 338 (message box, files, sending): DRAFT_KEY PAUSED_DRAFT_KEY readDraft writeDraft mergeScrubbedDraft readPausedDraft writePausedDraft sizeMsg uploading guardApi hasCredential stripCredentials makeDraftWarn plUploadingId plFailedIds attachments fileInput chips attachmentError DRAFT_FILES_KEY saveDraftFiles loadDraftFiles renderAttachments addFiles enterSends syncComposerControls
 - drafts 453 (paused and shared drafts): composerBoxEl composerWarnEl composerPaused pausedSafeDraft pausedLiveDraft persistPausedState syncComposerGuard draftReady plStore plUnsub plSnap plBaseText plInitPromise plFlushPromise plFlushNeeded plSignalPromise plSignalNeeded plReconcilePromise plReconcileNeeded composerConflictEl newEntryId applyPlSnapshot closePlDraft flushPlDraft onPlSignal acknowledgePlTakeBack reconcilePlPending initLegacyDraft initDraftForThread
 - messages 304 (pending, send now, take back): pending startError takingBack restoredTakeBacks pendingRecoveries sendingNow sendAsUser humanMatchesText findWaitingIndex pendingText matchedLegacyRows reconcilePending humanCount sendNow showTakeBackNote removePending restoreTakenBack takeBack
-- waiting-bubbles 230: buildPendingEntries archivedQueueEntries refreshPendingBubbles splitAttached attachedRow syncQueuedNote deliveryRetrying resumingChat queuedNoteSig retryDelivery resumeChat renderDeliveryNote
+- waiting-bubbles 230 (messages not yet delivered, the delivery note, Retry and Resume chat): buildPendingEntries archivedQueueEntries refreshPendingBubbles splitAttached attachedRow syncQueuedNote deliveryRetrying resumingChat queuedNoteSig retryDelivery resumeChat renderDeliveryNote
 - head-menu 172 (menu, Stop, verification, group): groupSaving groupSeq groupError verifySaving verifySeq verifyError menuOpen stoppingTurn stopError headDirty pointerDownInHead pressedMenuAction verifyRefocus stopTurn LEVELS verificationControl setVerification setGroup focusHead groupFocused setMenuOpen flushHead holdingMenuAction pointerReleased closeMenuSoon menuDot headControl menuToggle updateMenuIndicator
 - head 293 (header, handoff card): TRY_MULTI EXPORT_MULTI handoffState handoffKey renderHead download handoffAction renderHandoff headSignature
 - archive 168: archiveAsk exportAsk ARCHIVE_REQUEST_KEY readArchiveRequest archiveRequest archiveSending archiveEpoch archiveFocusHead mergedArchiveAsk ARCHIVE_TITLES archiveReasons archiveStatusNode archiveBusy saveArchiveRequest newConfirmationId archiveWarnings archiveWarningsNode archiveRefused archiveReceipt ARCHIVE_NOTE redrawArchive doArchive sendArchive acceptArchive reconcileArchiveRequest moveMergedConfirmToHeader
@@ -80,13 +80,15 @@ All in `viewer/pages/thread/`, `.js` left out, with the trial's line count. All 
 - gallery 388 (gallery row, comparison groups): gallerySelection galleryDefault gallerySet galleryMember gallerySignature galleryShortcut selectGallery renderGallery historyDate updateGalleryHistorySummary populateGallery updateGallery comparisonFile comparisonStatus renderComparison
 - mockups 330 (versions, groups, replies, approvals): groupPicks LABELLED_SETS setLabel changedOf memberOf versionAt versionName sourceVersion screenRows screenLabels chip buildGroup replyEyebrow replyScope replyByline renderMockupReply approvalLabel approvalStatus approvalClosed renderApprovalGroup
 - mockup-overlay 422 (Mockups popup): overlay overlayVersions overlaySet overlayVersion overlayDefault draftScreens heldCard popupGone popupResolve popupClick popupOpenerKey filesEntry openMockups stepScreen closeMockups popupDeps paintTool updateOverlay
-- refresh 368 (fetching and drawing the page): POLL_MS render refreshLocalDisplays rememberSeen chatEtags pollInFlight poll fetchChat reviewing deciding reviewKey reviewHelper reviewingLead clearReview refreshReview tick
+- refresh 368 (fetching and drawing the page, and the agent permission prompt): POLL_MS render refreshLocalDisplays rememberSeen chatEtags pollInFlight poll fetchChat reviewing deciding reviewKey reviewHelper reviewingLead clearReview refreshReview tick
+
+**Existing hidden names.** Some functions already have a parameter or local with the same name as a page-wide value (`attachedRow` takes its own `pending`, 3565). These stay unrenamed, and the file may import the page-wide value too. It is allowed only when the same local in the same function already hid that name in the old file and every use still means the same thing as before. The split must not create a new case.
 
 **Owners:** each file above owns the values listed for it. Callers import them. No other new rule or saved state.
 
 ### S3. Values changed from outside their owner
 
-89 falls to **22 values, 46 writes**. A setter is `export function setX(value) { return x = value; }`; `x++` becomes `setX(x + 1)`.
+89 falls to **22 values, 46 writes**. A setter is exactly `export function setX(value) { return x = value; }`, because callers use the returned value (359, 370); `x++` becomes `setX(x + 1)`.
 
 | Setter (owner) | Callers |
 |---|---|
@@ -113,7 +115,7 @@ Six more disappeared by moving one whole statement of `render` (6819-6823) into 
 
 ### S4. Load rules and start order
 
-1. A file's top level only declares functions and initialises values.
+1. A file's top level only declares functions and initialises values, in the old source order within that file (`tools` before `PROVIDER_LABEL`, for example).
 2. While loading, a file may read another file's value or call its function only if that file is `page.js`, which imports nothing. It is therefore always ready first, whatever the loop order. The script must refuse anything else.
 3. Everything with an effect is in an exported start function, called once from `thread.js`.
 
@@ -125,7 +127,7 @@ Six more disappeared by moving one whole statement of `render` (6819-6823) into 
 
 All initialisers now run before all effects. By reading, none depends on an earlier effect: they look up fixed page elements, `searchTools` was already read before its element moves, and `archiveRequest` reads a key nothing has written yet.
 
-**Calls, in order (old lines):** startDelegationBar layout 28-32; startSearch navigation 108-116; startOlderButton chat-view 304; startChatFocus navigation 419-443; startDrafts drafts 907-937; startPins pins 956; startColumns layout 962-1003; startFilesToggle files 1135-1137; startHeadMenu head-menu 1433-1448; startFollows follows 1515-1722; startCopy files 1983-2187; startFilesPanel files 2370-2373; startOverlayKeys mockup-overlay 2384-2400; startFilesKeys files 2401-2407; startTakeBackNote messages 3649; startPrivateEntry private-entry 4113-4120; startStickyHeights layout 6527-6531; startSelection chat 6654; startNoticeMarks layout 6739-6741; startReview refresh 7009-7018; startComposer composer 7238-7371; startVoice voice-replies 7373-7379; startJumps layout 7417-7527; startHelpers lead-status 7536-7628; startPolling refresh 7658-7660.
+**Calls, in order (old lines):** startDelegationBar follows 28-32; startSearch navigation 108-116; startOlderButton chat-view 304; startChatFocus navigation 419-443; startDrafts drafts 907-937; startPins pins 956; startColumns layout 962-1003; startFilesToggle files 1135-1137; startHeadMenu head-menu 1433-1448; startFollows follows 1515-1722; startCopy files 1983-2187; startFilesPanel files 2370-2373; startOverlayKeys mockup-overlay 2384-2400; startFilesKeys files 2401-2407; startTakeBackNote messages 3649; startPrivateEntry private-entry 4113-4120; startStickyHeights layout 6527-6531; startSelection chat 6654; startNoticeMarks layout 6739-6741; startReview refresh 7009-7018; startComposer composer 7238-7371; startVoice voice-replies 7373-7379; startJumps layout 7417-7527; startHelpers lead-status 7536-7628; startPolling refresh 7658-7660.
 
 ### S5. `renderCard`
 
@@ -169,29 +171,29 @@ Bugs noticed while moving code go in this plan's Log and are reported; they are 
 
 One pull request. Two scripts in `docs/plans/split-thread-page/`, marked as used once: `split.js` with `manifest.js`, and `compare.js`, whose author must not see `split.js`, `manifest.js` or their output's construction. The split is generated; generated files are never edited by hand. If main changes `thread.js`, take main's version whole, rerun `split.js` (it stops on an unassigned name or a moved anchor), then rerun everything in S10.
 
-`split.js` refuses: an unassigned or doubly assigned name, a load-time read of any file but `page`, an effect at a file's top level, a local name that hides an imported name or setter, and a write to a name owned elsewhere that has no setter.
+`split.js` refuses: an unassigned or doubly assigned name, a load-time read of any file but `page`, an effect at a file's top level, a local name that newly hides an imported name or setter, and a write to a name owned elsewhere that has no setter.
 
 `compare.js --base <commit>` checks:
 
 1. Every old name exists once, with the same syntax tree after undoing setters.
 2. Start bodies, joined in the real call order of `thread.js`, equal the old effect statements.
-3. Every import resolves to a real export of the owner; no renames; no old name used without an import; no local hides an imported name or setter.
-4. Each setter assigns only its own value, in its owner.
+3. Every import resolves to a real export of the owner; no renames; no old name used without an import; no local hides an imported name or setter, except the existing cases described in S2, each of which it works out from the old source and prints.
+4. Each setter has exactly the S3 body, in its owner. First-value lines keep their old order within each file.
 5. `renderCard` joined back equals the old one, including argument order.
 6. Load rules 1-2.
 7. `thread.html` lists every file in the folder exactly once, after `thread.js`.
 8. Anything not in section 6 fails, including comments.
 
-It must fail for each of these made on purpose: two start calls swapped; a start call dropped; an import dropped; an import from the wrong file; a constant or first value changed; a wrong value passed to a setter; a setter assigning another value; a card kind calling another kind's function; a dropped card argument; a lost early return; a second copy of a value; an effect at a file's top level; a missing HTML tag; a changed comment; a local hiding an imported name.
+It must fail for each of these made on purpose: two start calls swapped; a start call dropped; an import dropped; an import from the wrong file; a constant or first value changed; a wrong value passed to a setter; a setter assigning another value; a card kind calling another kind's function; a dropped card argument; a lost early return; a second copy of a value; an effect at a file's top level; a missing HTML tag; a changed comment; a new local hiding an imported name; two first-value lines swapped within a file (`tools` and `PROVIDER_LABEL`); a setter that returns nothing.
 
 ### S8. What else changes
 
 - `viewer/test/app-packages.spec.js:58`: also match `/pages/thread/`. It expects zero matches, so left alone it would pass without checking anything. Prove it by making the page request package summaries on purpose: the test must fail.
 - `test-support/test-map.json:27` and the entry with `viewer/pages/{thread.js,thread.css,picture.js}` near `:147`: also match `viewer/pages/thread/**`. Keep both additive. Add no narrow non-additive entry: it would stop the picker from running both whole viewer suites for these files, which it does for `thread.js` today.
 - New `viewer/test/thread-modules.test.js` (Node, reads source only): every file in the folder has exactly one tag in `thread.html`, after `thread.js` and before `aside.js`; every import names a real export; load rule 2 of S4 holds. These are the mistakes lint cannot see.
-- `viewer/AGENTS.md:191,206,208`: one row per file with its job; the setter table; the load rules; how to add a file (tag, router row); and that shared objects (`sigs`, `cardErrors`, `pressing`, `copy`) can still be changed in place by any file.
+- `viewer/AGENTS.md:191,206,208`: one row per file with its job and **every changing value it owns** (each `let`, and each object, map or set that is changed after creation; page elements are left out), taken from the manifest; the setter table; the load rules; how to add a file (tag, router row); and that shared objects (`sigs`, `cardErrors`, `pressing`, `copy`) can still be changed in place by any file.
 - Comments naming moved code: `viewer/app/peers.js:37`, `viewer/pages/mockup-popup.js:4`, `viewer/pages/thread.css:33,80`, `viewer/pages/aside.js:128`, `viewer/pages/settings.js:892`.
-- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that matches trimmed text and refuses ambiguous matches; then each is opened.
+- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that works from where each old line went, not from matching text. A reference spanning code that now lives in two files (such as `asides-diagrams-mockups.md:73`) becomes one reference per file. Then each is opened.
 - No change to `code-checks.js`, `cached-run.js`, `dep-tracer.js`, `server.js`, or the sample paths in `voice.test.js`, `report-filter.test.js`, `test-cache.test.js` and `app-thread-helpers.spec.js`.
 
 ### S9. Tasks
@@ -205,6 +207,8 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 ### S10. Validation
 
+The rows for chat, drafts, cards, popups and phone show which browser specs cover each promise. The whole-suite run in the last row meets them; they are not run a second time.
+
 | Item | Check |
 |---|---|
 | S1-S7 | `node docs/plans/split-thread-page/compare.js --base 5083936be` passes, and fails for every breakage in S7. `split.js` rerun changes nothing |
@@ -217,7 +221,7 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 | Popups | `app-mockups`, `app-mockup-views`, `app-mockup-split`, `app-mockup-board`, `app-mockup-opening`, `app-picture-zoom`, `app-asides`, `app-spot-comment` |
 | Phone and desktop | The specs above already cover both widths where behaviour differs; run them in every browser the suite assigns them |
 | Whole change | `node test-support/pick-tests.js --base <comparison commit>` on the committed split, then every command it prints |
-| S8 router and guide | Every file has one router row and every router path exists; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes |
+| S8 router and guide | Every file has one router row, every router path exists, and the rows together name every changing value in the manifest exactly once, under its owner; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes |
 
 ## Deferred
 
@@ -243,14 +247,21 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 ### Round 1 — 2026-12-29
 
-**Lanes:** pending; pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `e0280258e`. **State:** reserved.
+**Input:** `e0280258e`. **Outcome:** unclean
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Router names owners for only the 22 values with setters | upheld | S8, S10: each router row names every value it owns |
+| intent | minor | Three file jobs do not match their contents | upheld | S2 jobs; `startDelegationBar` moves to `follows` |
+| intent | minor | Browser specs listed twice in S10 | upheld | S10 intro line |
+| mechanics | blocking | S7 bans locals that already hide a page-wide name | upheld | S2 "Existing hidden names", S7 |
+| mechanics | minor | Order of first values within a file unchecked | upheld | S4 rule 1, S7 |
+| mechanics | minor | Setter return value unchecked | upheld | S3, S7 |
+| mechanics | minor | Guide remap: ambiguous lines and references across two files | upheld | S8 |
 
 ## Implementation Tasks
 
