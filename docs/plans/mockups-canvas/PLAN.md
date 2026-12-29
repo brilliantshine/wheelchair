@@ -249,7 +249,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
-| T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | | app-mockup-board spec; check row 3 (loading) | pending |
+| T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | in_progress |
 
 ## Log
 
