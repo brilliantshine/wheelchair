@@ -241,10 +241,10 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Say which built picture belongs to each gallery screen (`gallery_built`) | viewer/app/gallery-built.js, chat.js, compact.js, API.md, app-comparisons.test.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker | app-comparisons, app-gallery, app-chat, app-mockup-access tests; check row 2 (data) | done |
-| T2 | Prepare safe usable mockup HTML and the arrangement maths; add the new files to the page | mockup-html.js, mockup-layout.js, skeletons, thread.html, their tests | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-2 | mockup-layout test, app-mockup-html spec; check row 1 | in_progress |
-| T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-3 | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | in_progress |
+| T2 | Prepare safe usable mockup HTML and the arrangement maths; add the new files to the page | mockup-html.js, mockup-layout.js, skeletons, thread.html, their tests | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-2 | mockup-layout test, app-mockup-html spec; check row 1 | done |
+| T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-3 | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | done |
 | T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-4 | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | in_progress |
-| T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard | | app-mockup-board spec; check row 3 (loading) | pending |
+| T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-5 | app-mockup-board spec; check row 3 (loading) | in_progress |
 | T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard | | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | pending |
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
@@ -260,3 +260,10 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T1, gallery-built.js: a picture is offered only for a screen still held by a version or Earlier mockups and still live.
 - 2026-12-29 Choice: T1, gallery-built.js: a row with an unreadable time counts as oldest.
 - 2026-12-29 Choice: T1, app-comparisons.test.js: the matcher cases are grouped into three tests, plus one endpoint test.
+- 2026-12-29 T2 accepted (band: bigger-scout): safe HTML, arrangement and skeletons; check row 1 passes on the real download route in both browsers. Small follow-ups go to T5 (phone rows centered, stronger layout tests) and T6 (load's catch, template links, stronger link tests).
+- 2026-12-29 Choice: T2, mockup-layout.js: 30px padding wide and 16px on a phone, on all four sides; phone returns a top-level scale of 1; bad sizes count as zero.
+- 2026-12-29 Choice: T2, mockup-html.js: the doctype text is kept exactly; the touch rule goes last in the head; the download's own policy is moved first, and none is added.
+- 2026-12-29 Choice: T2, app-mockup-html.spec.js: outside requests are checked at the network routing layer.
+- 2026-12-29 T3 accepted (band: bigger-scout): viewport options; 156 existing zoom and comment tests pass here. Follow-ups go to T5: panning at Fit must count as leaving Fit, linked resize shifts once, level button scale, weak tests.
+- 2026-12-29 Choice: T3, picture-viewport.js: 0.005 scale tolerance for being at Fit's zoom; a custom hint also replaces the touch hint.
+- 2026-12-29 Choice: T3, app-mockup-board.spec.js: real pinch is tested in Chromium only, since Firefox offers no way to send one.
