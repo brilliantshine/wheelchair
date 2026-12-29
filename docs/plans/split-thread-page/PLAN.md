@@ -215,7 +215,7 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 | # | Objective | Owns | After |
 |---|---|---|---|
-| T1 | Split script and manifest; run it; page tags and lint line; the `nav.js` wait (D12) | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`, `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-voice.spec.js` or the assistant popup spec | - |
+| T1 | Split script and manifest; run it; page tags and lint line; the `nav.js` wait (D12) | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`, `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | - |
 | T2 | Independent comparison | `docs/plans/split-thread-page/compare.js` | -, parallel with T1 |
 | T3 | Module test, picker entries, package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | T1 |
 | T4 | Guide remap, router, comments | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | T1, parallel with T3 |
@@ -235,7 +235,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | Cards | `app-ui`, `app-merged`, `app-command-card`, `app-sudo`, `app-needs`, `app-permit`, `app-reach`, `app-check-card`, `app-post-verify`, `app-private-secret-card`, `app-packages` |
 | Popups | `app-mockups`, `app-mockup-views`, `app-mockup-split`, `app-mockup-board`, `app-mockup-opening`, `app-picture-zoom`, `app-asides`, `app-spot-comment` |
 | Phone and desktop | The specs above already cover both widths where behaviour differs; run them in every browser the suite assigns them |
-| S6 item 10 | The voice shortcut test in `app-voice.spec.js` passes 60 of 60 on the split; a new test holds back a page script and shows `nav.js` loads no second copy, and it fails with the `nav.js` change undone |
+| S6 item 10 | The voice shortcut test in `app-voice.spec.js` passes 60 of 60 on the split; a new test, `app-popup-loader.spec.js`, holds back a page script and shows `nav.js` loads no second copy, and it fails with the `nav.js` change undone |
 | Whole change | `node test-support/pick-tests.js --base <comparison commit>` on the committed split, then every command it prints |
 | S8 router and guide | Every file has one router row, every router path exists, the manifest's changing values are checked against the source by scope analysis and by the map's list of values changed through another name, and the rows together name every changing value in the manifest exactly once, under its owner; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes, including both halves of the old `4692-4699` reference in `asides-diagrams-mockups.md:73` |
 
@@ -303,7 +303,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-voice.spec.js` or the popup spec | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | in_progress |
+| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | in_progress |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
@@ -346,3 +346,4 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — T5 accepted (band: scout; the scripts sit under `docs/plans/`, which the size count leaves out, so the sub-lead read them whole). The sub-lead reran C1 (3 loads), C2 in Chromium and C3 on the old page: all pass.
 - 2026-12-29: `compare.js` run early on the T1 worker's commit 50323054c passes with no difference.
 - 2026-12-29: The T1 worker found that the split widens a race in `nav.js` (D12). The lead added `nav.js` and one browser spec to T1; the sub-lead confirmed it to the worker.
+- 2026-12-29: The new test for D12 goes in its own file, `viewer/test/app-popup-loader.spec.js`, because `app-voice.spec.js` is over the size limit and may not grow.
