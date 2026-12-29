@@ -1,6 +1,6 @@
 ---
 slug: split-app-sessions
-status: ready-for-review
+status: approved
 created: 2026-12-29
 ---
 
@@ -34,6 +34,25 @@ Empty. W1 is settled in D7, W2 in D8.
 Bare line numbers are `viewer/app/sessions.js` at 420b4c516. "Trial" means a throwaway split made while planning, in which every file loaded first in its own process, size and lint checks passed, and 87 viewer Node files passed (2,699 tests), including all 82 the picker selects for `sessions.js`.
 
 **Design.** The functions move, unchanged, into plain files under `viewer/app/sessions/` that require each other. `viewer/app/sessions.js` stays as a front door with the same 75 exports. `event` becomes a loop over 15 named steps that hold its original statements in order.
+
+The same thing as a picture: the rest of the app keeps using one front door, and a message or event goes through small files behind it.
+
+```mermaid
+flowchart TD
+  A[Rest of the app and the tests] --> B[sessions.js, the front door]
+  B --> C[Start files: start an agent]
+  B --> D[queue: a message waits]
+  B --> E[event: an agent reports something]
+  D --> F{delivery-gates: may it be sent now?}
+  F -- no --> D
+  F -- yes --> G[deliver files: send it]
+  G -- outcome recorded --> E
+  E --> H{next of the 15 steps}
+  H -- step says stop --> I[answer the machine]
+  H -- last step --> J[save the thread]
+  J --> F
+  K[queue-retries and reconcile: timer and app restart] --> F
+```
 
 **Owners**
 - Public entrance and export list: `viewer/app/sessions.js`. Callers: everything outside the folder.
@@ -126,29 +145,31 @@ All happen inside functions, never while loading.
 
 Each module-level value exists once, unexported, in the file that uses it: `defaultTraceLogger`, `limitRoomAsked`, `splitStates`, `activeWatchCalls`, `rosterWork`, `queueRetrySlots` (files in S1). That is five WeakMaps and one logger.
 
-Shared fields. This lists every session, thread or message field that two or more of the new files assign, from a scan of direct assignments. Copies made in `public-view.js` are left out. The owner is the file whose router row documents what the field means; nothing enforces it, and files outside the split write many of them too.
+Shared fields. This lists every session, thread or message field that two or more of the new files assign, from a scan of direct assignments. Copies made in `public-view.js` are left out. A row covers the field and anything nested in it (for example `send-now` clears a retry time inside `_lead_input`). The owner is the file whose router row documents what the field means; nothing enforces it, and files outside the split write many of them too.
 
-| Fields | Owner | Main writers outside the split |
-|---|---|---|
-| `queue`, `thread.queues` | `queue` | lead-input, lead-recovery, succession, threads, live-restart, quiet, planning, follow-through, helper-recovery, project-follow-delivery, archive-confirmed |
-| in-flight sends (`splitState`) | `delivery-wakes` | none |
-| `live`, `status`, `ended_at`, `end_reason` | `stop` | live-restart, planning, succession, threads, project-lead |
-| `pending_start`, `unanswered_start`, `start_failure`, `start_unconfirmed`, `dispatch_attempt_id`, `local_run_id`, `build_press`, `comparison_build`, `expected_version`, `_comparison_plan`, `_placement`, `_previous_lead` | `start` | live-restart, planning, threads, succession |
-| `turn_started_at`, `turn_ended`, `turn_ended_at`, `active_submit_id`, `context_tokens` | `turns` | lead-input, lead-recovery, project-follow-delivery, succession |
-| `owes_reply`, `awaiting_answer`, `finished`, `_finished_at`, `_working_after_finish` | `reports` | planning, live-restart, comparison-recovery |
-| `min_turn_end_seq`, `managed_turn_*`, `applied_turn_end_seqs`, `awaiting_turn_end_seq`, `awaiting_restart_context_start_seq`, `restart_context_min_turn_end_seq`, `legacy_completion_hold`, `thread.delivered_ids` | `event-finish` | lead-recovery, live-restart |
-| `_native_empty_turn_streak`, `_carry_on_at` | `event-turns` | none found |
-| `limited_until`, `native_limit`, `limit_resume`, `limit_observed_at` | `usage-holds` | lead-recovery, routes, succession |
-| `compacting`, `compacting_since` | `delivery-gates` | live-restart, planning, project-follow-delivery |
-| `switching`, `last_switch` | `switching` | lead-recovery |
-| `ready`, `launch_confirmed`, `roster_*`, `pane_generation`, `session_instance`, `hook_transport` | `readiness` | live-restart, succession, threads, lead-recovery, lead-input |
-| `project_tools` | `tool-status` | none found |
-| `_helper_stop_pending` | `stop` | none found |
-| `quiet_check_at` | `viewer/app/quiet.js` | - |
-| `submit_id`, `_lead_input`, `_managed_retry`, `delivery_error`, `style_version` | `viewer/app/lead-input.js` | message-start, project-follow-* |
-| a card's `answered` | `viewer/app/cards.js` | - |
+| Fields | Owner | Other new files that write it | Main writers outside the split |
+|---|---|---|---|
+| `queue`, `thread.queues` | `queue` | deliver, deliver-legacy, delivery-gates, delivery-wakes, event-turns, follow-up-prompts, message-watch, roster-poll, send-now, start | lead-input, lead-recovery, succession, threads, live-restart, quiet, planning, follow-through, helper-recovery, project-follow-delivery, archive-confirmed |
+| in-flight sends (`splitState`) | `delivery-wakes` | deliver, deliver-enrolled, send-now | none |
+| `live`, `status`, `ended_at`, `end_reason` | `stop` | event-finish, event-turns, readiness, roster-poll, start, start-resume, start-split, turns, verifier-recovery | live-restart, planning, succession, threads, project-lead |
+| `pending_start`, `unanswered_start`, `start_failure`, `start_unconfirmed`, `dispatch_attempt_id`, `local_run_id`, `build_press`, `comparison_build`, `expected_version`, `_comparison_plan`, `_placement`, `_previous_lead` | `start` | placement, roster-poll, start-checks, start-request, start-resume, stop, verifier-recovery | live-restart, planning, threads, succession |
+| `turn_started_at`, `turn_ended`, `turn_ended_at`, `active_submit_id` | `turns` | deliver-enrolled, deliver-legacy, event-finish, event-intake, event-limits, event-turns, message-watch, readiness, reports, roster-poll, start, start-resume, verifier-recovery | lead-input, lead-recovery, project-follow-delivery, succession |
+| `context_tokens` | `event-turns` | event-finish | none found |
+| `owes_reply`, `awaiting_answer`, `finished`, `_finished_at`, `_working_after_finish` | `reports` | deliver-enrolled, deliver-legacy, start, start-resume, turns | planning, live-restart, comparison-recovery |
+| `min_turn_end_seq`, `managed_turn_*`, `applied_turn_end_seqs`, `awaiting_turn_end_seq`, `awaiting_restart_context_start_seq`, `restart_context_min_turn_end_seq`, `legacy_completion_hold`, `thread.delivered_ids` | `event-finish` | deliver, deliver-enrolled, deliver-legacy, event-intake, event-limits, event-turns, roster-poll, stop, switching | lead-recovery, live-restart |
+| `_native_empty_turn_streak`, `_carry_on_at` | `event-turns` | queue, start-resume | none found |
+| `limited_until`, `native_limit`, `limit_resume`, `limit_observed_at` | `usage-holds` | deliver-enrolled, event-limits, event-turns, switching | lead-recovery, routes, succession |
+| `compacting`, `compacting_since` | `delivery-gates` | deliver-enrolled, deliver-legacy, event-finish, stop | live-restart, planning, project-follow-delivery |
+| `switching`, `last_switch` | `switching` | event-limits, event-turns | lead-recovery |
+| `ready`, `launch_confirmed`, `roster_*`, `pane_generation`, `session_instance` | `readiness` | event-intake, event-limits, event-turns, message-watch, roster-poll, start, turns, verifier-recovery | live-restart, succession, threads, lead-recovery, lead-input |
+| `hook_transport` | `event-intake` | deliver-legacy, event-limits | none found |
+| `project_tools` | `tool-status` | start, start-resume | none found |
+| `_helper_stop_pending` | `stop` | roster-poll | none found |
+| `quiet_check_at` | `viewer/app/quiet.js` | deliver-enrolled, deliver-legacy, event-limits, event-turns, switching | - |
+| `submit_id`, `_lead_input`, `_managed_retry`, `delivery_error`, `style_version` | `viewer/app/lead-input.js` | deliver, deliver-enrolled, deliver-legacy, send-now | message-start, project-follow-* |
+| a card's `answered` | `viewer/app/cards.js` | event-finish, event-turns, tool-status | - |
 
-T4 repeats the scan on the built files, including `Object.assign` and object-literal writes, adds any field with two or more writing files that is missing here, and corrects the outside writers by reading them.
+T4 repeats the scan on the built files, including `Object.assign` and object-literal writes, adds any field with two or more writing files that is missing here, treats a write to a nested value as a write to its parent field, and corrects the outside writers by reading them.
 
 ### S4. `event()` in 15 steps (Q2)
 
@@ -225,7 +246,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 ### S7. Compatibility
 
-- **Test picker.** Without an entry, a change to `start.js` loses 88 of today's 91 picks, because its name matches `start-problems.test.js`; five other files tried fell back to both whole viewer suites. Add one **non-additive** entry, `viewer/app/sessions/**`, listing the 90 test files picked for `sessions.js` today (82 viewer Node, 4 browser, 4 machine) and the new `sessions-modules.test.js`. In the trial, all files then selected exactly today's set. Keep the existing entries. A later test of this code must be added by hand; the picker test in S9 fails until it is.
+- **Test picker.** Without an entry, a change to `start.js` loses 88 of today's 91 picks, because its name matches `start-problems.test.js`; five other files tried fell back to both whole viewer suites. Add one **non-additive** entry, `viewer/app/sessions/**`, listing the 90 test files picked for `sessions.js` today (82 viewer Node, 4 browser, 4 machine) and the new `sessions-modules.test.js`. In the trial, all files then selected exactly today's set. Keep the existing entries. A later test of this code must be added by hand; the picker test in S9 fails until it is, whether the test loads `sessions.js` or a file in the folder.
 - **Guide:** 29 references in five pages. None spans two new files. Remap by script, then open each.
 - **Routers and comments:** `viewer/AGENTS.md:28` and `:49`, one row per new file using its S1 job, the S3 table; `connectors/contract.js:22` (`checkEffort` is now in `placement.js`); the `sessions.js` path in `machine/test/name-guard.test.js:28` becomes `placement.js` (that test passes either way).
 - **Lint suppressions:** none for `sessions.js`. No test was found that reads its text or line numbers.
@@ -254,7 +275,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | Restart recovery | `app-restart-queue`, `app-restart-routing`, `app-live-restart`, `app-message-start-recovery.test.js:436` |
 | Switching, limits, compaction | `app-switch`, `app-lead-receipt-limits`, `app-codex-stop`, `app-compaction` |
 | Starts, stops | `start-problems`, `app-ended`, `app-planning-split`, `app-kimi-hub` |
-| S7 picker | `node --test test-support/test/pick-tests.test.js machine/test/name-guard.test.js`. New case: a change only to `sessions/start.js`, and one only to `sessions/event.js`, each pick exactly, suite by suite, what a change to `sessions.js` picks at that moment plus `sessions-modules.test.js`. Comparing with the live selection, not a fixed list, makes a test missing from the entry fail |
+| S7 picker | `node --test test-support/test/pick-tests.test.js machine/test/name-guard.test.js`. New case: a change only to `sessions/start.js`, and one only to `sessions/event.js`, each pick exactly, suite by suite, what a change to `sessions.js` picks at that moment plus `sessions-modules.test.js`. Comparing with the live selection, not a fixed list, makes a test missing from the entry fail. The same case searches `viewer/test` and `machine/test` for files that require anything under `viewer/app/sessions/` and fails if one is not in the entry |
 | S3, S7 routers and guide | Every new file has one router row and every router path exists; the S3 scan rerun on the built files finds no unlisted shared field; each of the 29 guide references opens on the code it describes |
 | Staged verifier events | `app-comparison-launch-integration.test.js:672` (evidence that arrives before the replacement start is confirmed) |
 | Whole change | `node test-support/pick-tests.js --base <commit>` on the committed split, then every command it prints |
@@ -274,6 +295,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | C1 | Isolated hub with a fake machine that marks the agent busy on each accepted message. Three messages wait for a busy agent. Stop the hub and start it on the same state, then send the turn end for the original turn and for each of the first two messages. Each turn end releases exactly the next message; all three arrive once, in order | planning, round 1 |
 | C2 | The hub stops after a send is saved but before its answer arrives, then restarts. The receipt is reconciled and the message is not sent twice | planning |
 | C3 | A turn end posted to the real hub route, with a report and a queued message. The event is saved, the starter gets one report, then the next message goes out | planning |
+| C5 | A starting lead with no first prompt has a waiting message, and the fake machine reports it ready for that exact launch. The real retry route saves that it is ready and sends the message once | round 2 |
 | C4 | In a disposable clone, the real updater moves from the old commit to the split commit. The viewer restarts and serves threads from the new files | planning |
 
 ## Review Rounds
@@ -305,9 +327,9 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 ### Round 2 — 2026-12-29
 
-**Lanes:** pending
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `90c11ae1f`. **State:** reserved.
+**Input:** `90c11ae1f`. **Outcome:** clean
 
 **Changed since Round 1** (`git diff c5606753c 90c11ae1f -- docs/plans/split-app-sessions/PLAN.md`):
 - S1: a job for every file; new `session-lookup.js`, `send-now.js` and `manual-retry.js`; `stopSession` moved to `stop.js`
@@ -319,6 +341,12 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | S3 lost which other new files write a field | upheld | Column restored from the scan |
+| intent | minor | `context_tokens` and `hook_transport` have unfitting owners | upheld | S3 |
+| intent | minor | Picker guard misses tests that load a folder file directly | upheld | S7, S9 |
+| mechanics | minor | Same picker gap, with `send-now` as the example | upheld | S7, S9 |
+| mechanics | minor | Nested writes such as `_lead_input` unclear | upheld | S3, T4 |
+| mechanics | minor | Real retry route on a starting lead unproven | check-once-built | C5 |
 
 ## Implementation Tasks
 
@@ -329,3 +357,5 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 - 2026-12-29: checked other threads. No thread with a live lead changes message delivery; "Mockups side by side" is gallery work. PR #437 is the only open pull request that does (W1).
 - 2026-12-29: second look at other threads before review: no thread with a live lead changes message delivery.
+- 2026-12-29: round 2 clean; plan ready for approval.
+- 2026-12-29: Ready check passed: the app and machine service answer, claude and codex are installed, Codex preflight passed.
