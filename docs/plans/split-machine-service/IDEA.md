@@ -1,6 +1,7 @@
 ---
 slug: split-machine-service
 status: draft
+mode: thorough
 created: 2026-12-28
 ---
 
