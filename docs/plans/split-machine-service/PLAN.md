@@ -347,8 +347,8 @@ things live now.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard | | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | pending |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard | | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | pending |
+| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra) | wc-af428753ee88-worker | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-2 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
 | T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard | | S10 rows S2, S7 | pending |
 | T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard | | remap script check; field grep; code-checks | pending |
 
