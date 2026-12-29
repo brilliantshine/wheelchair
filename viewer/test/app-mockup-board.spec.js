@@ -485,6 +485,7 @@ test.describe('All screens board', () => {
     await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
     await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'width:0;height:0;flex:none'; });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(0);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(await page.locator('.mockup-board').evaluate((node) => !node.style.cssText.includes('NaN'))).toBe(true);
     await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'display:flex;flex:1;min-height:0'; });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(700);
