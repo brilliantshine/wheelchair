@@ -351,7 +351,7 @@ things live now.
 | T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-7 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | done |
 | T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-5 | S10 rows S2, S7 | done |
-| T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-6 | remap script check; field grep; code-checks | in_progress |
+| T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-6 | remap script check; field grep; code-checks | done |
 
 ## Log
 
@@ -377,3 +377,7 @@ things live now.
 - 2026-12-28 — Choice: T2, `compare.js`: the `__dirname` to `ROOT` change is excused only inside the two listed expressions, and `ROOT` must still resolve to `constants.js`.
 - 2026-12-28 — Choice: T2, validation: each deliberate failure ran on its own copy of the real tree, with extra cases for the `ROOT` import, a quote change on an allowed path and the shorthand context.
 - 2026-12-28 — T2 accepted (band: self): `compare.js` passes on the merged branch against 6f25a0575 with only the S6 differences. The sub-lead read the four corrections and made its own breakages on copies of the real tree: a changed token, a newline after `return`, swapped routes, the agent gate moved late, a changed import, a file left out of the install list and a removed export. Each failed for the right reason, and an untouched copy passed.
+- 2026-12-28 — Choice: T4, `remap-guide.js`: matches each cited line by its surrounding text, adjusting changed `require` paths and widening the context until it is unique.
+- 2026-12-28 — Choice: T4, `docs/guide/machines.md`: the citation of base line 603 was already weak, so the script points it at the temporary root selection (`machine/service.js:98-102`).
+- 2026-12-28 — Choice: T4, `machine/AGENTS.md`: the wording of each file's row, and a separate note that the constructor creates the initial state.
+- 2026-12-28 — T4 accepted (band: scout): the scout found two router rows that said something untrue (`succession.js`, `adapters.js`) and a dropped word in a third. The sub-lead corrected four rows after the merge. The remap was rerun with no change. The worker's one failing test was the one T3 fixes; it passes on the merged branch.

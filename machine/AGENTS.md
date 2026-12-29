@@ -12,7 +12,7 @@ agents own neither tmux nor the machine secret.
 | `lib/service/files.js` | Create directories and read or atomically write JSON files. |
 | `lib/service/http.js` | Read request bodies, send responses and make HTTP requests. |
 | `lib/service/run-command.js` | Run commands and prepare Git identity arguments. |
-| `lib/service/adapters.js` | Build the shared connector adapters and check account and effort values. |
+| `lib/service/adapters.js` | Build the shared connector adapters, name the default account and check effort values. |
 | `lib/service/repositories.js` | Normalize GitHub origins, prepare pull request bases and link installed packages. |
 | `lib/service/plan-files.js` | Read plan files and archived artifacts from Git. |
 | `lib/service/submissions.js` | Recognize and record structured and legacy submissions. |
@@ -24,7 +24,7 @@ agents own neither tmux nor the machine secret.
 | `lib/service/startup.js` | Load state and recover sessions at startup. |
 | `lib/service/cleanup.js` | Remove leftovers from ended sessions and retry deferred cleanup. |
 | `lib/service/uploads.js` | Validate and store uploads and attachments, including staged handoff copies. |
-| `lib/service/succession.js` | Lead succession: idle candidate starts and the fence, release, activate and abort routes; Archive cancels gated launches. |
+| `lib/service/succession.js` | Lead succession: idle candidate starts and the fence, release, activate and abort routes. |
 | `lib/service/worktrees.js` | Checkouts and bases; new worktrees link installed node_modules and list links in Git excludes; from_remote_branch uses an exact pushed commit. |
 | `lib/service/tool-prep-runs.js` | Prepare tools and manage preparation runs. |
 | `lib/service/comparison-launch.js` | Check and record comparison and verifier launches. |
@@ -41,9 +41,9 @@ agents own neither tmux nor the machine secret.
 | `lib/service/submit-records.js` | Submission records and private attempt custody after Stop. |
 | `lib/service/follow-updates.js` | Track, submit and stop retained follow-up updates. |
 | `lib/service/stop.js` | Stop and restart. |
-| `lib/service/archive.js` | Archive sessions, fence and commit archive state, and tear down worktrees. |
+| `lib/service/archive.js` | Archive sessions, cancel their gated launches, fence and commit archive state, and tear down worktrees. |
 | `lib/service/transcripts.js` | Serialized transcript copies and append-proven range reads. |
-| `lib/service/spool.js` | Deliver events to the hub and relay agent session requests. |
+| `lib/service/spool.js` | Durable spools: deliver events to the hub and relay agent session requests. |
 | `lib/service/verifier-stops.js` | Admit and settle verifier report stops and raw stop events. |
 | `lib/service/hooks.js` | Handle connector hook events. |
 | `lib/service/git.js` | Run Git operations, track busy state and publish committed progress. |
