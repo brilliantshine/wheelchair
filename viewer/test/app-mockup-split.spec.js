@@ -122,3 +122,61 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await page.setViewportSize({ width: 1100, height: 800 });
   await same();
 });
+
+test('all three views keep their toolbar controls visible at each width', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  for (const width of [1440, 1100, 600, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const view of ['One screen', 'All screens', 'Built vs mockup']) {
+      await dialog.getByRole('button', { name: view }).click();
+      const boxes = await dialog.locator('.mo-tool').evaluate(node => {
+        const r = node.getBoundingClientRect();
+        return [...node.querySelectorAll('button')].filter(button => button.getClientRects().length && getComputedStyle(button).visibility !== 'hidden').map(button => {
+          const box = button.getBoundingClientRect();
+          return { name: button.getAttribute('aria-label') || button.textContent, x: box.x, y: box.y, right: box.right, bottom: box.bottom, left: r.left, top: r.top, limit: r.right, end: r.bottom };
+        });
+      });
+      for (const box of boxes) {
+        expect(box.x, `${width} ${view} ${box.name}`).toBeGreaterThanOrEqual(box.left - 1);
+        expect(box.right, `${width} ${view} ${box.name}`).toBeLessThanOrEqual(box.limit + 1);
+        expect(box.bottom, `${width} ${view} ${box.name}`).toBeLessThanOrEqual(box.end + 1);
+      }
+      for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i], b = boxes[j];
+        expect(a.x < b.right - 1 && a.right > b.x + 1 && a.y < b.bottom - 1 && a.bottom > b.y + 1, `${width} ${view} ${a.name} / ${b.name}`).toBe(false);
+      }
+      const views = await dialog.locator('.mo-views').boundingBox();
+      const zoom = await dialog.locator('.mo-zoom').boundingBox();
+      if (width === 390) expect(views.y).toBeLessThan(zoom.y);
+      if (width === 1100 && view !== 'All screens') expect(views.y).toBeLessThan(zoom.y);
+    }
+  }
+});
+
+test('missing built side keeps the mockup and drafts move in both directions', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'One screen' }).click();
+  await expect(dialog.locator('iframe')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
+  await dialog.getByRole('button', { name: 'Place pin at center' }).click();
+  await dialog.locator('.spot-text').fill('First draft');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await expect(dialog.locator('.spot-text')).toHaveValue('First draft');
+  await expect(dialog.locator('.mockup-split .spot-pin')).toBeVisible();
+  await dialog.locator('.spot-text').fill('Edited in split');
+  await dialog.getByRole('button', { name: 'One screen' }).click();
+  await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await dialog.locator('.mo-rail .mg-item').last().click();
+  await expect(dialog.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByText('Nothing built to compare yet.')).toBeVisible();
+  await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+  await dialog.locator('.mo-rail .mg-item').first().click();
+  await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
+});
