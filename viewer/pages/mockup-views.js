@@ -2,5 +2,85 @@
 // The popup supplies the set, selection and callbacks.
 (function () {
   'use strict';
-  window.WCMockupViews = {};
+  function popupScreen(card, ctx, T) {
+    const file = window.WCDiagram.artifactName(card);
+    const spec = { plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title || file };
+    const base = { id: card.id, card, spec, fileName: file, draftKey: 'popup|' + card.id + '|' + file, sig: JSON.stringify([card.id, card.plan, file, card.width, card.height, card.title]) };
+    const x = card.popup;
+    if (x && x.kind === 'comparison') {
+      const url = T + '/comparison/' + encodeURIComponent(x.group) + '/' + encodeURIComponent(x.entry);
+      return { ...base, draftKey: 'popup|' + card.id + '|' + x.file, htmlHref: url + '/download', pngSrc: url + '/mockup' };
+    }
+    if (x && x.kind === 'image') {
+      const src = window.WCDiagram.source({ format: 'mockup', id: null, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
+      return { ...base, htmlHref: src + '&download=1', pngSrc: src };
+    }
+    const src = window.WCDiagram.source({ format: 'mockup', id: card.id, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
+    return { ...base, htmlHref: T + '/mockups/' + encodeURIComponent(card.id) + '/download', pngSrc: src };
+  }
+  async function downloadPng(o, current) {
+    const a = o?.viewer?.actions();
+    if (!o || !a || !a.available || a.id !== o.state.member) return;
+    const mine = o.png.get(a.id) || { busy: false, failed: false };
+    if (mine.busy) return;
+    o.png.set(a.id, mine);
+    mine.busy = true; mine.failed = false; paintFilesView(o);
+    try { await a.png(); } catch { mine.failed = true; }
+    mine.busy = false;
+    if (current() === o) paintFilesView(o);
+  }
+  function paintFilesView(o) {
+    if (!o) return;
+    o.filesBtn.setAttribute('aria-expanded', String(o.filesOpen));
+    o.filesView.hidden = !o.filesOpen;
+    const sel = o.state?.member;
+    const a = o.viewer?.actions();
+    const live = !!(a && a.id === sel && a.available);
+    if (live) { o.htmlLink.href = a.htmlHref; o.htmlLink.setAttribute('download', (a.name || 'mockup') + '.html'); o.htmlLink.removeAttribute('aria-disabled'); }
+    else { o.htmlLink.removeAttribute('href'); o.htmlLink.removeAttribute('download'); o.htmlLink.setAttribute('aria-disabled', 'true'); }
+    o.htmlLink.classList.toggle('disabled', !live);
+    const mine = (sel && o.png.get(sel)) || { busy: false, failed: false };
+    o.pngBtn.disabled = !live || mine.busy;
+    o.pngBtn.setAttribute('aria-busy', String(mine.busy));
+    o.filesNote.textContent = window.WCMockupPopup.PNG_FAILED;
+    o.filesNote.hidden = !(o.filesOpen && mine.failed);
+  }
+  function showSelected(o, cardId, deps) {
+    if (deps.current() !== o || !o.stage) return;
+    if (!o.viewer) o.viewer = window.WCMockupPopup.create({ canvasHost: o.stage, zoomEl: o.zoomEl, spotHostEl: o.spotHostEl,
+      canSend: deps.canSend, send: deps.send, hasDraft: (screen) => deps.drafts.has(screen.id),
+      onDraft: (screen, active) => { if (active) deps.drafts.set(screen.id, screen.card); else deps.drafts.delete(screen.id); },
+      onChange: () => paintFilesView(deps.current()), onComment: (active) => o.views.setDisabled(active), mode: () => o.views.mode() });
+    if (!cardId) { o.viewer.empty('There are no screens to show.'); return; }
+    const result = deps.resolve(o, cardId);
+    if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
+    else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
+  }
+  function create(onMode) {
+    let mode = 'use';
+    const views = document.createElement('div');
+    views.className = 'mo-views'; views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Mockup view');
+    const offered = [{ id: 'one', label: 'One screen' }];
+    let view = 'one'; let keys = null;
+    for (const item of offered) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = item.label;
+      button.setAttribute('aria-pressed', String(item.id === view));
+      button.addEventListener('click', () => { view = item.id; }); views.append(button);
+    }
+    views.hidden = offered.length < 2;
+    const modes = document.createElement('div');
+    modes.className = 'mo-modes'; modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Mockup interaction');
+    const buttons = ['move', 'use'].map((value) => {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = value === 'move' ? 'Move' : 'Use it';
+      button.addEventListener('click', () => { mode = value; refresh(); onMode(mode); });
+      modes.append(button); return button;
+    });
+    function refresh() {
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
+      if (keys) keys.textContent = mode === 'use' ? 'Click outside the mockup first, then Esc closes.' : 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.';
+    }
+    refresh();
+    return { views, modes, mode: () => mode, setKeys: (element) => { keys = element; refresh(); }, setDisabled: (disabled) => buttons.forEach((button) => { button.disabled = disabled; }) };
+  }
+  window.WCMockupViews = { showSelected, downloadPng, paintFilesView, create };
 })();

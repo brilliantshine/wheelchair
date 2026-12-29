@@ -783,7 +783,7 @@ test.describe('mockups popup: unavailable original', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   // The popup rechecks its exact route on its own timer (15 s). Under a fake clock, advance it until that route's fetch is actually
   // answered and return the status, so every step waits on a real probe response instead of a guessed poll time.
-  const ORIGIN = /\/mockups\/[^/]+\/html$/;
+  const ORIGIN = /\/mockups\/[^/]+\/download$/;
   async function nextProbe(page) {
     for (let i = 0; i < 20; i++) {
       const seen = page.waitForResponse((r) => ORIGIN.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 1500 }).catch(() => null);
@@ -854,7 +854,7 @@ test.describe('mockups popup: unavailable original', () => {
   test('a 404 on the exact original keeps the name and draft and disables Send, Move pin, HTML and PNG; a normal original stays usable', async ({ page }) => {
     const { made, card } = await seedGallery();
     let htmlHits = 0; let gone = false; let failing = 0;
-    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: failing || 404, body: 'gone' }); else await route.continue(); });
+    await page.route(/\/mockups\/[^/]+\/download$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: failing || 404, body: 'gone' }); else await route.continue(); });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const open = () => page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
     const o = page.locator('.mo-dialog');
@@ -923,7 +923,7 @@ test.describe('mockups popup: comparison draft after the exact route is gone', (
       await route.fulfill({ status: response.status(), headers: out, json });
     });
     let status = 200;
-    await page.route('**/comparison/group/*/mockup', (route) => status === 200
+    await page.route('**/comparison/group/*/{mockup,download}', (route) => status === 200
       ? route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="proof">Exact mockup</h1></body>' })
       : route.fulfill({ status }));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1009,7 +1009,7 @@ test.describe('mockups popup: a retracted legacy original', () => {
 test.describe('mockups popup: a bound comparison original that goes 404', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-  const EXACT = /\/comparison\/group\/[^/]+\/mockup$/;
+  const EXACT = /\/comparison\/group\/[^/]+\/download$/;
   async function comparisonWorld(page) {
     const { made } = await seed();
     const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
@@ -1033,7 +1033,7 @@ test.describe('mockups popup: a bound comparison original that goes 404', () => 
       const out = { ...response.headers() }; delete out['content-length']; delete out['content-encoding'];
       await route.fulfill({ status: 200, headers: out, json });
     });
-    await page.route('**/comparison/group/*/mockup', async (route) => {
+    await page.route('**/comparison/group/*/{mockup,download}', async (route) => {
       world.exact.push(world.status); world.inflight += 1;
       if (world.hold) { const h = world.hold; world.hold = null; h.started(); await h.release; }
       if (world.status === 200) await route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="proof">Exact mockup</h1></body>' });

@@ -11,15 +11,19 @@
   function isGone(screen) { return gone.has(key(screen)); }
   function prepare(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    for (const link of doc.querySelectorAll('a, area')) {
-      for (const attr of Array.from(link.attributes)) {
-        if (attr.name.toLowerCase() === 'href' || attr.name.toLowerCase() === 'xlink:href') {
-          const value = attr.value.trimStart();
-          attr.value = value.startsWith('#') ? 'about:srcdoc' + value : 'javascript:void 0';
+    function rewrite(root) {
+      for (const template of root.querySelectorAll('template')) rewrite(template.content);
+      for (const link of root.querySelectorAll('a, area')) {
+        for (const attr of Array.from(link.attributes)) {
+          if (attr.name.toLowerCase() === 'href' || attr.name.toLowerCase() === 'xlink:href') {
+            const value = attr.value.trimStart();
+            attr.value = value.startsWith('#') ? 'about:srcdoc' + value : 'javascript:void 0';
+          }
+          if (['target', 'ping', 'download'].includes(attr.name.toLowerCase())) link.removeAttributeNode(attr);
         }
-        if (['target', 'ping', 'download'].includes(attr.name.toLowerCase())) link.removeAttributeNode(attr);
       }
     }
+    rewrite(doc);
     const policy = Array.from(doc.querySelectorAll('meta[http-equiv]')).find((meta) => meta.getAttribute('http-equiv').toLowerCase() === 'content-security-policy');
     if (policy) doc.head.prepend(policy);
     const style = doc.createElement('style');
@@ -29,15 +33,17 @@
     return (doc.doctype && doctype ? doctype[1] : '') + doc.documentElement.outerHTML;
   }
   async function load(screen) {
+    let response; let html;
     try {
-      const response = await fetch(screen.htmlHref, { cache: 'no-store', credentials: 'same-origin' });
-      if (response.ok) {
-        const html = prepare(await response.text());
-        note(screen, 'ok');
-        return { state: 'ok', html };
-      }
-      if (response.status === 404 || response.status === 410) note(screen, 'gone');
-    } catch (_) { /* Network errors use the remembered state. */ }
+      response = await fetch(screen.htmlHref, { cache: 'no-store', credentials: 'same-origin' });
+      if (response.ok) html = await response.text();
+    } catch (_) { return { state: isGone(screen) ? 'gone' : 'failed' }; }
+    if (response.ok) {
+      const prepared = prepare(html);
+      note(screen, 'ok');
+      return { state: 'ok', html: prepared };
+    }
+    if (response.status === 404 || response.status === 410) note(screen, 'gone');
     return { state: isGone(screen) ? 'gone' : 'failed' };
   }
   window.WCMockupHtml = { prepare, load, note, isGone };

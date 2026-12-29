@@ -499,6 +499,7 @@ test('gallery member opens full size with download and archived comments hidden'
   await popup.getByRole('button', { name: 'Zoom out' }).click();
   expect(Number(await viewport.getAttribute('data-zoom'))).toBeLessThanOrEqual(before + 0.01);
   const position = await viewport.evaluate(n => [Number(n.dataset.tx), Number(n.dataset.ty)]);
+  await popup.getByRole('button', { name: 'Move', exact: true }).click();
   const bounds = await viewport.boundingBox(); const x = bounds.x + bounds.width / 2; const y = bounds.y + bounds.height / 2;
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 30, y + 20, { steps: 4 }); await page.mouse.up();
   expect(await viewport.evaluate(n => [Number(n.dataset.tx), Number(n.dataset.ty)])).not.toEqual(position);
@@ -1534,7 +1535,7 @@ test.describe('comparison row fixture', () => {
       await fulfillChatJson(route, response, json);
     });
     if (media) await page.route('**/files/**', route => route.fulfill({ path: media + '-built.png' }));
-    await page.route('**/comparison/group/*/mockup', route => route.fulfill(media
+    await page.route('**/comparison/group/*/{mockup,download}', route => route.fulfill(media
       ? { contentType: 'text/html', path: media + '-screen.html' }
       : { contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="comparison-proof">Exact mockup</h1></body>' }));
     return { made, group: page.locator('[data-key="comparison:group"]'), entries, state };
@@ -1773,14 +1774,14 @@ test.describe('comparison row fixture', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
-    await page.route('**/comparison/group/e0/mockup', (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.route('**/comparison/group/e0/download', (route) => route.fulfill({ status: 503 }), { times: 1 });
     await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
     const o = page.locator('.mo-dialog');
     await expect(o.locator('.mp-message')).toHaveText(/Mockup unavailable\. Please try again\./);
     await o.locator('.mp-message').getByRole('button', { name: 'Retry' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').locator('#comparison-proof')).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.route('**/comparison/group/e0/mockup', (route) => route.fulfill({ status: 404 }), { times: 1 });
+    await page.route('**/comparison/group/e0/download', (route) => route.fulfill({ status: 404 }), { times: 1 });
     await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
     await expect(o.locator('.mp-message')).toHaveText('Mockup unavailable.');
     await expect(o.locator('.mp-message').getByRole('button', { name: 'Retry' })).toHaveCount(0);
@@ -1795,7 +1796,7 @@ test.describe('comparison row fixture', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
     let release, held; const gate = new Promise((resolve) => { release = resolve; }); const arrived = new Promise((resolve) => { held = resolve; });
-    await page.route('**/comparison/group/e0/mockup', async (route) => { held(); await gate; await route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="late-proof">Late original</h1></body>' }); });
+    await page.route('**/comparison/group/e0/download', async (route) => { held(); await gate; await route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="late-proof">Late original</h1></body>' }); });
     await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
     const o = page.locator('.mo-dialog');
     await arrived; // the request is held at the route before the popup closes
@@ -1811,7 +1812,7 @@ test.describe('comparison row fixture', () => {
     const c = await popupVp(page).boundingBox(); await page.mouse.click(c.x + c.width / 2, c.y + c.height / 3);
     await o.locator('.spot-text').fill('Seeded on Thread');
     const before = { state: await popupState(page), pin: await o.locator('.spot-pin').boundingBox(), srcdoc: await o.locator('iframe').getAttribute('srcdoc') };
-    const late = page.waitForResponse((r) => r.url().includes('/comparison/group/e0/mockup'));
+    const late = page.waitForResponse((r) => r.url().includes('/comparison/group/e0/download'));
     release(); await (await late).finished(); // the stale response has completed before anything is asserted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     expect(await popupState(page)).toEqual(before.state);
@@ -1996,7 +1997,7 @@ test.describe('Mockups popup, desktop', () => {
     near(list.top - listHead.bottom, 6, 3); near(keys.top - list.bottom, 12, 3);
     expect(rail.bottom - keys.bottom).toBeGreaterThan(300); // the rest of the rail is empty, as approved
     await expect(o.locator('.mo-rail p:visible')).toHaveCount(1);
-    await expect(o.locator('.mo-keys')).toHaveText('Esc closes. Arrow keys pan, + and − zoom, 0 fits.');
+    await expect(o.locator('.mo-keys')).toHaveText('Click outside the mockup first, then Esc closes.');
     // Fit and 100%: Fit is the one marked while the view is fitted.
     const s = await popupState(page);
     expect(s.k).toBeLessThan(1);
@@ -2046,7 +2047,7 @@ test.describe('Mockups popup, desktop', () => {
   // Spec validation (6): wheel axes, mouse drag, pinch/ctrl-wheel, keyboard shortcuts, actual size and fit.
   test('the wheel moves the view along its own axes, pinch and ctrl-wheel zoom, and the thread behind stays put', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
+    await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page); await page.locator('.mo-modes').getByRole('button', { name: 'Move' }).click();
     const before = await popupState(page); const scrollY = await page.evaluate(() => window.scrollY);
     const box = await popupVp(page).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -2086,7 +2087,7 @@ test.describe('Mockups popup, desktop', () => {
 
   test('Fit and actual size buttons, drag to pan, and zoom limits', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    const fit = (await popupState(page)).k;
+    const fit = (await popupState(page)).k; await page.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('button', { name: 'Actual size' }).click(); near((await popupState(page)).k, 1, 0.0001);
     await expect(page.locator('.mo-dialog [data-action="zoom-reset"]')).toHaveText('100%');
     const box = await popupVp(page).boundingBox(); const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -2102,7 +2103,7 @@ test.describe('Mockups popup, desktop', () => {
   // Spec validation (7): coordinates after zoom and pan, and a failed send keeps the draft.
   test('a pin placed after zoom and pan sends the original coordinates; a failed send keeps the draft', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    const o = page.locator('.mo-dialog');
+    const o = page.locator('.mo-dialog'); await o.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click();
     const box = await popupVp(page).boundingBox(); const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await page.mouse.move(mid.x, mid.y); await page.mouse.down(); await page.mouse.move(mid.x - 80, mid.y - 50, { steps: 4 }); await page.mouse.up();
@@ -2583,7 +2584,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
 
   // Spec validation (3): an opener names one original; it gets exactly that one, in its version's order only when that version is known and holds it.
   test('a reply whose version is unknown, or does not hold its screen, opens that screen alone and never another original', { tag: '@firefox' }, async ({ page }) => {
-    const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
+    const made = await seed(); const { reply } = await phoneOnlyReply(made);
     const aged = { ...reply, id: 'r2', version_id: 'v-aged-out' };              // a version the thread no longer has
     const wrong = { ...reply, id: 'r3', version_id: 'v1' };                       // v1 exists but holds phone1 and desktop, not phone2
     await injectDesign(page, made, { replies: [aged, wrong], dropLegacy: true, after: 'card:fill-0:1' });
@@ -2595,8 +2596,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
       await expect(o.locator('.mg-eyebrow').first()).toHaveText('Mockup');
       await expect(o.locator('.mo-title')).toHaveText(page.viewportSize().width < 600 ? 'Today · phone' : 'Today · phone');
       await expect(o.locator('.mg-item')).toHaveCount(1); await expect(o.locator('.mo-rail')).toBeHidden();
-      await expect(o.locator('iframe')).toHaveAttribute('src', new RegExp(`/mockups/${phone2.id}/html`)); // not phone1, not desktop
-      expect(await o.locator('iframe').getAttribute('src')).not.toContain(phone1.id); expect(await o.locator('iframe').getAttribute('src')).not.toContain(desktop.id);
+      await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Today · phone');
       await page.keyboard.press('Escape'); await expect(o).toHaveCount(0); await expect(link).toBeFocused();
     }
   });

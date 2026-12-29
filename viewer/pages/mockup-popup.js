@@ -13,38 +13,17 @@
   const isCoarse = () => window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600;
   // How long an exact source route's status is trusted while the popup stays on it; unchanged polls inside this window fetch nothing.
   const RECHECK_MS = 15000;
-  // A screen with an exact source to re-check: its own route, or (a bound comparison original) the exact fetch that drew it.
-  const hasSource = (screen) => !!(screen.load || screen.src);
-  // The exact original route's status: 'gone' for a 404 or 410, 'ok' for a success, 'unknown' for anything else (a 503, a network error).
-  // An unknown answer never changes what is known: a first mount draws the frame as before, and an original already known to be gone
-  // stays unavailable until a real success.
-  // needHtml: the caller will draw the body (a ghost coming back); otherwise a screen that offers `check` validates the same route and drops the body.
   async function probe(screen, needHtml) {
-    if (screen.load && screen.check && !needHtml) {
-      try { const r = await screen.check(); if (r.body) r.body.cancel().catch(() => {}); return { res: r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown' }; } catch { return { res: 'unknown' }; }
+    if (needHtml) {
+      const result = await window.WCMockupHtml.load(screen);
+      return { res: result.state === 'failed' ? 'unknown' : result.state, html: result.html };
     }
-    if (screen.load) {
-      // A comparison original is drawn from its exact authorized fetch; the check is that same fetch, and its body is only read on success.
-      try { const r = await screen.load(); return { res: r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown', html: r.html }; } catch { return { res: 'unknown' }; }
-    }
-    return { res: await probeRoute(screen) };
-  }
-  async function probeRoute(screen) {
-    try {
-      const r = await fetch(screen.src, { cache: 'no-store', credentials: 'same-origin' });
-      if (r.body) r.body.cancel().catch(() => {});
-      return r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown';
-    } catch { return 'unknown'; }
-  }
-  // Exact routes confirmed gone (404/410), kept across popups: only a confirmed success on the same route clears one, so a 503 on reopening
-  // cannot revive an original already known to be gone. Nothing here is shared with any other route.
-  const goneRoutes = new Set();
-  // A bound comparison original has no src: its exact identity is its draft key (card and file) plus its authorized route.
-  const goneKeys = new Set();
-  const goneKey = (screen) => (screen.load ? [screen.draftKey, screen.pngSrc].join('|') : null);
-  function noteGone(screen, res) {
-    const k = goneKey(screen); if (k === null) return;
-    if (res === 'gone') goneKeys.add(k); else if (res === 'ok') goneKeys.delete(k);
+    let response;
+    try { response = await fetch(screen.htmlHref, { cache: 'no-store', credentials: 'same-origin' }); }
+    catch { return { res: 'unknown' }; }
+    if (response.body) response.body.cancel().catch(() => {});
+    return { res: response.status === 404 || response.status === 410 ? 'gone' : response.ok ? 'ok' : 'unknown' };
+
   }
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
@@ -68,6 +47,7 @@
         m.viewport.viewportEl.remove();
       }
       host.textContent = '';
+      if (opts.onComment) opts.onComment(false);
       host.classList.remove('mp-placing', 'mp-unavailable', 'mp-has-viewer');
       opts.zoomEl.textContent = ''; opts.zoomEl.hidden = true;
     }
@@ -81,7 +61,7 @@
       return box;
     }
 
-    // content: {html} draws fetched HTML, {} draws the screen's own route, {ghost: true} draws an empty frame of the declared size for an
+    // content: {html} draws fetched HTML; {ghost: true} draws an empty frame of the declared size for an
     // original that is gone: it is never fetched, and exists so an unsent draft can still be shown where it was placed.
     function build(screen, content) {
       unmount();
@@ -91,8 +71,8 @@
       if (!ghost) {
         frame.setAttribute('sandbox', '');
         frame.title = spec.title;
-        if (content.html === undefined) frame.src = screen.src; else frame.srcdoc = content.html;
-        frame.setAttribute('scrolling', 'no'); frame.tabIndex = -1;
+        frame.srcdoc = content.html;
+        frame.setAttribute('scrolling', 'no');
       }
       frame.style.width = spec.width + 'px'; frame.style.height = spec.height + 'px';
       const wrap = el('div', 'picture-mockup-wrap'); wrap.appendChild(frame);
@@ -110,6 +90,10 @@
       function refresh() {
         if (!viewport) return;
         const on = placing();
+        if (opts.onComment) opts.onComment(!!(api && api.state().active));
+        const interactive = !ghost && !unavailable && opts.mode() === 'use' && !(api && api.state().active);
+        host.classList.toggle('mp-interactive', interactive);
+        if (!ghost) frame.tabIndex = interactive ? 0 : -1;
         host.classList.toggle('mp-placing', on);
         if (centerEl) { centerEl.hidden = !on; centerEl.classList.toggle('off', !centerInside()); }
         // The toolbar button starts a comment; once one is open the composer carries its own Cancel, so the button steps aside.
@@ -118,7 +102,7 @@
       }
       function hint() {
         const st = api && api.state();
-        if (!st || !st.active) viewport.setHint(hintDefault());
+        if (!st || !st.active) viewport.setHint(opts.mode() === 'use' ? 'Use links and simple controls · scripts do not run' : hintDefault());
         else if (placing()) viewport.setHint((isCoarse() ? 'Tap' : 'Click') + ' or drag to mark a spot or area, or use Place pin at center');
         else viewport.setHint('Drag to pan · pinch to zoom');
       }
@@ -160,7 +144,7 @@
         send: opts.send,
       });
       api = btn.spot;
-      mounted = { screen, viewport, api, btn, ghost, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
+      mounted = { screen, viewport, api, btn, ghost, refreshMode() { refresh(); hint(); }, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
         unavailable = !!flag; veil.hidden = !unavailable; host.classList.toggle('mp-unavailable', unavailable);
         if (unavailable) api.cancelDrag();
         refresh();
@@ -177,20 +161,16 @@
     async function load(screen, mine) {
       pending = { id: screen.id, sig: screen.sig };
       message('Loading mockup…');
-      let response;
-      try { response = await screen.load(); } catch { response = { status: 503, ok: false }; }
-      if (destroyed || mine !== token) return; // a later screen, or a closed popup, owns the canvas now
+      const response = await window.WCMockupHtml.load(screen);
+      if (destroyed || mine !== token) return;
       pending = null;
-      noteGone(screen, response.ok ? 'ok' : response.status === 404 || response.status === 410 ? 'gone' : 'unknown');
-      const knownGone = response.status === 404 || (!response.ok && response.status !== 404 && goneKeys.has(goneKey(screen)));
-      if (!response.ok && knownGone && opts.hasDraft && opts.hasDraft(screen)) {
-        // An original that is gone but has an unsent draft: show the draft where it was placed, read-only, on an empty frame.
+      if (response.state === 'gone' && opts.hasDraft && opts.hasDraft(screen)) {
         build(screen, { ghost: true, routeGone: true });
         return;
       }
-      if (!response.ok) {
-        const retryable = response.status !== 404;
+      if (response.state !== 'ok') {
         failure = { id: screen.id, sig: screen.sig };
+        const retryable = response.state === 'failed';
         message(retryable ? 'Mockup unavailable. Please try again.' : 'Mockup unavailable.', retryable ? () => { if (!destroyed && mine === token) { failure = null; load(screen, ++token); } } : null);
         return;
       }
@@ -201,41 +181,29 @@
     // The popup's own timer drives this, so it keeps running when the thread's polls answer 304 and never call show().
     function schedule(m) {
       clearTimeout(timer); timer = null;
-      if (destroyed || mounted !== m || !hasSource(m.screen) || m.dataGone) return;
+      if (destroyed || mounted !== m || !m.screen.htmlHref || m.dataGone) return;
       timer = setTimeout(() => { timer = null; if (!destroyed && mounted === m) recheck(m, true); }, Math.max(0, RECHECK_MS - (Date.now() - m.checkedAt)));
     }
     function recheck(m, force) {
-      if (!hasSource(m.screen) || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
+      if (!m.screen.htmlHref || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
       m.checking = true;
       clearTimeout(timer); timer = null;
-      const src = m.screen.src;
       probe(m.screen, m.ghost).then(({ res, html }) => {
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
-        noteGone(m.screen, res);
-        if (src) { if (res === 'gone') goneRoutes.add(src); else if (res === 'ok') goneRoutes.delete(src); }
+        window.WCMockupHtml.note(m.screen, res);
         if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
         else if (res === 'ok' && m.routeGone) {
           m.routeGone = false;
           // A gone original is drawn again only from a confirmed success on the exact source, and never when the thread's own data says it is gone.
-          if (m.ghost && !m.dataGone) { token += 1; build(m.screen, m.screen.load ? { html } : {}); return; }
+          if (m.ghost && !m.dataGone) { token += 1; build(m.screen, { html }); return; }
           m.setUnavailable(m.dataGone);
         }
         schedule(m);
         opts.onChange();
       });
     }
-    async function mountRoute(screen, mine) {
-      pending = { id: screen.id, sig: screen.sig };
-      message('Loading mockup…');
-      const { res } = await probe(screen);
-      if (destroyed || mine !== token) return;
-      pending = null;
-      if (res === 'gone') goneRoutes.add(screen.src); else if (res === 'ok') goneRoutes.delete(screen.src);
-      build(screen, res === 'gone' || (res === 'unknown' && goneRoutes.has(screen.src)) ? { ghost: true, routeGone: true } : {});
-    }
-
     // state: {gone} — the original is no longer reachable. Calling show() again for the screen already drawn only refreshes its
     // availability, so the thread's polls never rebuild or move a viewer; an exact source route is re-checked at most every RECHECK_MS.
     function show(screen, state = {}) {
@@ -250,12 +218,12 @@
       pending = null; failure = null;
       const mine = ++token;
       if (gone) { build(screen, { ghost: true }); return; }
-      if (!screen.load) { if (hasSource(screen)) mountRoute(screen, mine); else build(screen, {}); return; }
       load(screen, mine);
     }
 
     return {
       show,
+      setMode() { if (mounted) mounted.refreshMode(); },
       // A screen the popup never saw and cannot find: keep it identified, say so, and draw nothing that could belong to another original.
       markUnavailable(id, text) {
         if (mounted && mounted.screen.id === id) { mounted.setUnavailable(true); opts.onChange(); return; }

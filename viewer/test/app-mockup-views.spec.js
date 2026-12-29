@@ -8,7 +8,7 @@ test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 test.afterAll(async () => { await ctx?.close(); });
 
-test('a card preview is an inert picture that opens its screen', { tag: '@firefox' }, async ({ page }) => {
+test('a card preview opens its screen and Tab goes from Next to Open full size', { tag: '@firefox' }, async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   const worktree = path.join(ctx.state, 'worktree');
   const dir = path.join(worktree, 'docs/plans/dark/graphs');
@@ -36,8 +36,7 @@ test('a card preview is an inert picture that opens its screen', { tag: '@firefo
   const next = page.locator('.gallery-actions a.btn');
   await next.focus();
   await page.keyboard.press('Shift+Tab');
-  const before = page.locator(':focus');
-  await expect(before).not.toHaveClass(/mockup-preview-link/);
+  await expect(page.locator('.gallery-next')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(next).toBeFocused();
   const preview = card.locator('.mockup-preview-link');
@@ -121,7 +120,7 @@ test.describe('approval and themed stages', () => {
       await route.fulfill({ response, json });
     });
     await page.route('**/files/**', (route) => route.fulfill({ path: image, contentType: 'image/png' }));
-    await page.route('**/comparison/group/*/mockup', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Comparison original</h1>' }));
+    await page.route('**/comparison/group/*/{mockup,download}', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Comparison original</h1>' }));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const group = page.locator('#card-q-approve .mgroup-approval');
     const link = group.getByRole('link', { name: 'Open full size' });
@@ -178,11 +177,6 @@ test.describe('approval and themed stages', () => {
         return [getComputedStyle(stage).backgroundColor, getComputedStyle(frame).borderColor];
       });
       expect(comparisonColours).toEqual([colours[1], colours[3]]);
-      if (process.env.T4_CAPTURE_DIR) {
-        await reply.screenshot({ path: path.join(process.env.T4_CAPTURE_DIR, `t4-reply-${mode}.png`) });
-        await comparison.screenshot({ path: path.join(process.env.T4_CAPTURE_DIR, `t4-comparison-${mode}.png`) });
-        await group.screenshot({ path: path.join(process.env.T4_CAPTURE_DIR, `t4-approval-${mode}.png`) });
-      }
       await reply.locator('.mg-item').last().click();
       const unavailable = reply.locator('.mg-unavailable');
       await expect(unavailable).toBeVisible();
@@ -211,3 +205,129 @@ test.describe('approval and themed stages', () => {
     await expect(page.locator('.mo-dialog')).toHaveCount(0);
   });
 });
+
+test.describe('interactive popup', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('Use it accepts controls, preserves them for comments, and Move changes gestures', { tag: '@firefox' }, async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'interactive');
+    const dir = path.join(worktree, 'docs/plans/dark/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'home.html'), '<!doctype html><style>a:hover{color:rgb(1, 2, 3)} #panel:target{color:rgb(4, 5, 6)}</style><a href="#panel">Jump</a> <a href="https://outside.invalid/">Outside</a><details><summary>Details</summary>Open content</details><label><input type="checkbox">Choice</label><p id="panel">Panel</p>');
+    await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+    await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Interactive', format: 'mockup', width: 390, height: 300 });
+    const outside = [];
+    await page.route('https://outside.invalid/**', (route) => { outside.push(route.request().url()); return route.abort(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.card-diagram .mockup-preview-link').click();
+    const dialog = page.locator('.mo-dialog'), frame = page.frameLocator('.mo-dialog iframe');
+    const use = dialog.getByRole('button', { name: 'Use it' }), move = dialog.getByRole('button', { name: 'Move', exact: true });
+    await expect(use).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.locator('.mo-views')).toBeHidden();
+    await frame.getByText('Jump').hover(); await expect(frame.getByText('Jump')).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await frame.getByText('Jump').click(); await expect(frame.locator('#panel')).toHaveCSS('color', 'rgb(4, 5, 6)');
+    await frame.getByText('Details').click(); await frame.getByRole('checkbox').check();
+    await frame.getByText('Outside').click();
+    await expect(frame.getByText('Open content')).toBeVisible(); expect(outside).toEqual([]);
+    await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
+    await expect(use).toBeDisabled(); await expect(move).toBeDisabled();
+    await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
+    await expect(frame.getByText('Open content')).toBeVisible(); await expect(use).toHaveAttribute('aria-pressed', 'true');
+    await move.click(); await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
+    await use.click(); await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '0');
+    await frame.getByRole('checkbox').focus(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+    await dialog.locator('.mo-title').click(); await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  });
+});
+
+async function popupFixture(page, html) {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'popup-fixture');
+  const dir = path.join(worktree, 'docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'one.html'), html);
+  await fs.writeFile(path.join(dir, 'two.html'), '<h1>Second screen</h1>');
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  const cards = [];
+  for (const name of ['one', 'two']) cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title: name, format: 'mockup', width: 390, height: 300 }));
+  await ctx.patch(made.id, (t) => { t.gallery = { versions: [{ id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: cards.map((card) => card.id) }], current: 'v1', publications: {}, recoveries: {}, warning: null }; });
+  return { made, cards };
+}
+
+test.describe('popup modes and loading', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('mode follows selection and resets on reopening; Retry loads a failed first response', async ({ page }) => {
+    const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+    let fail = true;
+    await page.route(`**/mockups/${cards[0].id}/download`, (route) => fail ? route.fulfill({ status: 503 }) : route.continue());
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const dialog = page.locator('.mo-dialog'), move = dialog.getByRole('button', { name: 'Move', exact: true });
+    await expect(dialog.locator('.mp-message')).toContainText('Mockup unavailable. Please try again.');
+    fail = false; await dialog.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+    await move.click(); await dialog.getByRole('button', { name: 'Next ›' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+    await expect(move).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    await expect(dialog.getByRole('button', { name: 'Use it' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('Use it gives picture gestures to the frame and Move pans; empty canvas and zoom work', { tag: '@firefox' }, async ({ page, browserName }) => {
+    const { made } = await popupFixture(page, '<h1>First screen</h1>');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const dialog = page.locator('.mo-dialog'), vp = dialog.locator('.picture-viewport'), frame = dialog.locator('iframe');
+    await expect(frame).toHaveAttribute('tabindex', '0');
+    const state = () => vp.evaluate((node) => [node.dataset.tx, node.dataset.ty, node.dataset.zoom]);
+    const drag = async (x, y) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y + 25); await page.mouse.up(); };
+    let rect = await frame.boundingBox(), before = await state();
+    if (browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page); const x = rect.x + rect.width - 60, y = rect.y + rect.height - 60;
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 40, y: y + 25, buttons: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 40, y: y + 25, button: 'left', clickCount: 1 });
+      await cdp.detach();
+    } else await drag(rect.x + rect.width - 60, rect.y + rect.height - 60);
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2); await page.mouse.wheel(0, 80); expect(await state()).toEqual(before);
+    const box = await vp.boundingBox(); await drag(box.x + 10, box.y + 10); expect(await state()).not.toEqual(before);
+    await dialog.getByRole('button', { name: 'Zoom in' }).click(); const zoomed = await state(); expect(zoomed[2]).not.toBe(before[2]);
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click(); before = await state(); rect = await frame.boundingBox();
+    await drag(rect.x + rect.width - 60, rect.y + rect.height - 60); expect(await state()).not.toEqual(before);
+    before = await state(); await page.mouse.wheel(0, 80); await expect.poll(async () => (await state())[1]).not.toBe(before[1]);
+    await dialog.getByRole('button', { name: 'Zoom in' }).click(); expect((await state())[2]).not.toBe(before[2]);
+  });
+
+  test('Tab reaches the frame only in Use it and wraps both ways', { tag: '@firefox' }, async ({ page }) => {
+    const { made } = await popupFixture(page, '<button>Inside</button>');
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const dialog = page.locator('.mo-dialog'), viewport = dialog.locator('.picture-viewport'), frame = dialog.locator('iframe');
+    await expect(frame).toHaveAttribute('tabindex', '0');
+    await viewport.focus(); await page.keyboard.press('Tab'); await expect(frame).toBeFocused();
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click(); await expect(frame).toHaveAttribute('tabindex', '-1');
+    await viewport.focus(); await page.keyboard.press('Tab'); await expect(frame).not.toBeFocused();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).focus(); await page.keyboard.press('Shift+Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+    for (let i = 0; i < 30; i++) { await page.keyboard.press('Tab'); expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true); }
+  });
+
+  test('popup draws hostile HTML without external requests or script execution', { tag: '@firefox' }, async ({ page }) => {
+    const { made } = await popupFixture(page, '<!doctype html><meta http-equiv="refresh" content="0;url=https://outside.invalid/refresh"><script>parent.postMessage("ran", "*")</script><img src="https://outside.invalid/image"><h1>Safe original</h1>');
+    const outside = [];
+    await page.route('https://outside.invalid/**', (route) => { outside.push(route.request().url()); return route.abort(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.evaluate(() => addEventListener('message', (event) => { if (event.data === 'ran') document.body.dataset.ran = 'yes'; }));
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Safe original')).toBeVisible();
+    await expect(page.locator('.mo-dialog iframe')).toHaveAttribute('sandbox', '');
+    await page.evaluate(async () => { await (await fetch(location.href, { cache: 'no-store' })).text(); });
+    expect(outside).toEqual([]); await expect(page.locator('body')).not.toHaveAttribute('data-ran', 'yes');
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Safe original')).toBeVisible();
+  });
+});
+

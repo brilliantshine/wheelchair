@@ -35,7 +35,8 @@ async function mount(page, href) {
 }
 
 test('safe links retain targets and block outside navigation', { tag: '@firefox' }, async ({ page, context }) => {
-  const href = await openThread(page, `<!DOCTYPE html><style>body{margin:0} #panel{margin-top:500px} #panel:target{color:rgb(1, 2, 3)}</style><a id="jump" href="  #panel">jump</a><a id="outside" href="https://outside.invalid/" target="_blank" ping="https://outside.invalid/" download>outside</a><img width="20" height="20" usemap="#m" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="><map name="m"><area id="area" shape="rect" coords="0,0,20,20" href="https://outside.invalid/"></map><svg width="100" height="30"><a id="svg" xlink:href="https://outside.invalid/"><rect width="100" height="30"/></a></svg><div id="panel">panel</div>`);
+  const outside = []; await page.route('https://outside.invalid/**', (route) => { outside.push(route.request().url()); return route.abort(); });
+  const href = await openThread(page, `<!DOCTYPE html><style>body{margin:0} #panel{margin-top:500px} #panel:target{color:rgb(1, 2, 3)}</style><a id="jump" href="  #panel">jump</a><a id="outside" href="https://outside.invalid/" target="_blank" ping="https://outside.invalid/" download>outside</a><img width="20" height="20" usemap="#m" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="><map name="m"><area id="area" shape="rect" coords="0,0,20,20" href="HtTpS://outside.invalid/" target="_blank" ping="https://outside.invalid/" download></map><svg width="100" height="30"><a id="svg" xlink:href="https://outside.invalid/" target="_blank" ping="https://outside.invalid/" download><rect width="100" height="30"/></a></svg><div id="panel">panel</div>`);
   expect(await mount(page, href)).toBe('ok');
   const frame = page.frameLocator('#test-frame');
   await frame.locator('#jump').click();
@@ -47,14 +48,16 @@ test('safe links retain targets and block outside navigation', { tag: '@firefox'
     for (const options of [{}, { modifiers: ['Control'] }, { button: 'middle' }]) {
       await frame.locator('#jump').evaluate(() => scrollTo(0, 0));
       await frame.locator(selector === '#area' ? 'img[usemap]' : selector).click({ ...options, force: true });
+      await page.evaluate(async () => { await (await fetch(location.href, { cache: 'no-store' })).text(); });
       expect(await frame.locator('#panel').evaluate((el) => el.matches(':target'))).toBe(true);
+      expect(outside).toEqual([]);
     }
   }
   expect(context.pages()).toHaveLength(pages);
   await expect(frame.locator('#outside')).toHaveAttribute('href', 'javascript:void 0');
   await expect(frame.locator('#area')).toHaveAttribute('href', 'javascript:void 0');
   await expect(frame.locator('#svg')).toHaveAttribute('xlink:href', 'javascript:void 0');
-  await expect(frame.locator('#outside')).not.toHaveAttribute('target', /.+/);
+  for (const selector of ['#outside', '#area', '#svg']) for (const attr of ['target', 'ping', 'download']) await expect(frame.locator(selector)).not.toHaveAttribute(attr, /.*/);
 });
 
 test('downloaded hostile HTML stays inert and preserves its doctype', { tag: '@firefox' }, async ({ page }) => {
@@ -91,6 +94,23 @@ test('load tracks confirmed gone by original and clears it on success', async ({
   expect(await page.evaluate(() => window.WCMockupHtml.isGone({ draftKey: 'other', htmlHref: '/test-mockup-load' }))).toBe(false);
   status = 200; expect((await load()).state).toBe('ok');
   status = 410; expect((await load()).state).toBe('gone');
-  await page.evaluate(() => window.WCMockupHtml.note({ draftKey: 'key', htmlHref: '/test-mockup-load' }, 'ok'));
+  status = 200; expect((await load()).state).toBe('ok');
   status = 503; expect((await load()).state).toBe('failed');
+});
+
+
+test('preparation rewrites links inside nested templates and exposes preparation errors', async ({ page }) => {
+  await openThread(page, '<p>fixture</p>');
+  const result = await page.evaluate(() => window.WCMockupHtml.prepare('<template><template><a href="HtTpS://outside.invalid" target="_blank" ping="/ping" download>link</a></template></template>'));
+  expect(result).toContain('href="javascript:void 0"');
+  expect(result).not.toMatch(/target=|ping=|download=/);
+  await page.route('**/test-prepare-fault', (route) => route.fulfill({ body: '<p>ok</p>' }));
+  const error = await page.evaluate(async () => {
+    const original = DOMParser.prototype.parseFromString;
+    DOMParser.prototype.parseFromString = () => { throw new Error('preparation fault'); };
+    try { await window.WCMockupHtml.load({ draftKey: 'fault', htmlHref: '/test-prepare-fault' }); return ''; }
+    catch (e) { return e.message; }
+    finally { DOMParser.prototype.parseFromString = original; }
+  });
+  expect(error).toBe('preparation fault');
 });

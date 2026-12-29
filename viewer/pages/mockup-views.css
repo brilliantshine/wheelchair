@@ -5,6 +5,13 @@
 .mg-controls:has(.mg-actions:not([hidden])) .mg-opt.primary { margin-left: 0; }
 
 /* Popup toolbar and views */
+.mo-modes, .mo-views { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.mo-modes button, .mo-views button { border: 0; border-radius: 0; background: transparent; color: var(--ink); padding: 0 12px; }
+.mo-modes button[aria-pressed="true"], .mo-views button[aria-pressed="true"] { background: var(--panel-3); }
+.mo .mp-interactive .picture-viewport .picture-mockup { pointer-events: auto; }
+@media (min-width: 600px) and (max-width: 1100px) { .mo-tool::before { content: ""; flex-basis: 100%; order: 1; } .mo-zoom, .mo-modes, .mo-spot-host { order: 2; } }
+.mo-dialog.short .mo-tool::before { display: none; }
+@media (max-width: 599px) { .mo-views { order: -2; flex-basis: 100%; } .mo-tool::before { content: ""; flex-basis: 100%; order: 1; } .mo-modes, .mo-spot-host { order: 2; } }
 
 
 
