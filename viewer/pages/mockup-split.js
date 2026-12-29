@@ -1,0 +1,83 @@
+// The paired view shares one transform while each picture keeps its own loading state.
+(function () {
+  'use strict';
+  function create({ host, zoomEl, built, screen, base }) {
+    const root = document.createElement('div');
+    root.className = 'mockup-split';
+    const pane = (label, hint) => {
+      const half = document.createElement('section');
+      half.className = 'mockup-split-half';
+      const head = document.createElement('div');
+      head.className = 'mockup-split-label';
+      head.append(document.createTextNode(label));
+      if (hint) {
+        const note = document.createElement('span');
+        note.className = 'mockup-split-note';
+        note.textContent = hint;
+        head.append(note);
+      }
+      const body = document.createElement('div');
+      body.className = 'mockup-split-body';
+      half.append(head, body);
+      root.append(half);
+      return body;
+    };
+    const left = pane('Built');
+    const right = pane('Mockup', 'Comments apply here');
+    host.replaceChildren(root);
+    const content = document.createElement('div');
+    const img = document.createElement('img');
+    img.alt = 'Built';
+    content.append(img);
+    const status = document.createElement('div');
+    status.className = 'mockup-split-status';
+    left.append(status);
+    const width = screen?.spec.width || built?.width || 1;
+    let builtHeight = built?.width && built?.height ? built.height * width / built.width : 0;
+    let a = null, b = null, dead = false;
+    const size = () => ({ width, height: Math.max(screen?.spec.height || 0, builtHeight || 0, 1) });
+    function sync(from, to, state) {
+      if (!dead && from && to) to.setView(state, { fitted: state.isFitted, silent: true });
+    }
+    const options = { contentSize: size, popup: true, keyScope: true, wheelPan: true };
+    a = window.WCPictureViewport.attach({ ...options, toolbarEl: zoomEl, bodyEl: left, contentEl: content,
+      label: 'Built preview', onRender: (state) => sync(a, b, state) });
+    function setViewport(viewport) {
+      b = viewport;
+      if (b && a) sync(a, b, a.getState());
+    }
+    function failed() {
+      status.replaceChildren(document.createTextNode('Built image unavailable. '));
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn small'; retry.textContent = 'Retry';
+      retry.addEventListener('click', load);
+      status.append(retry);
+      status.hidden = false;
+    }
+    function load() {
+      status.hidden = true;
+      img.src = base + '/files/' + encodeURIComponent(built.card.file) + '?retry=' + Date.now();
+    }
+    img.addEventListener('load', () => {
+      if (dead) return;
+      builtHeight = img.naturalHeight * width / img.naturalWidth;
+      img.style.width = width + 'px';
+      img.style.height = builtHeight + 'px';
+      status.hidden = true;
+      a.refresh();
+    });
+    img.addEventListener('error', failed);
+    if (built?.card?.file) load();
+    else {
+      img.hidden = true;
+      status.textContent = 'Nothing built to compare yet.';
+    }
+    return {
+      right,
+      viewportOptions: { ...options, onRender: (state) => sync(b, a, state) },
+      setViewport,
+      destroy() { dead = true; a.destroy(); root.remove(); },
+    };
+  }
+  window.WCMockupSplit = { create };
+})();

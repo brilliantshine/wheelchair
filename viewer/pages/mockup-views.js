@@ -90,8 +90,11 @@
     if (deps.current() !== o || !o.stage) return;
     if (!o.viewer)
       o.viewer = window.WCMockupPopup.create({
-        canvasHost: o.stage,
-        zoomEl: o.zoomEl,
+        canvasHost: o.split ? o.split.right : o.stage,
+        zoomEl: o.split ? o.splitZoom : o.zoomEl,
+        viewportOptions: o.split?.viewportOptions,
+        onViewport: o.split?.setViewport,
+        commentLabel: o.split ? 'Comment on mockup' : null,
         spotHostEl: o.spotHostEl,
         canSend: deps.canSend,
         send: deps.send,
@@ -102,7 +105,7 @@
         },
         onChange: () => paintFilesView(deps.current()),
         onComment: (active) => o.views.setDisabled(active),
-        mode: () => o.views.mode(),
+        mode: () => o.split ? 'move' : o.views.mode(),
       });
     if (!cardId) {
       o.viewer.empty('There are no screens to show.');
@@ -114,10 +117,22 @@
     if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
   }
+  // Gallery pictures and future comparison-entry pictures are selected here.
+  function builtFor(o, deps) {
+    return deps.built?.[o.state.member] || null;
+  }
+  function clearSplit(o) {
+    if (!o.split) return;
+    o.viewer?.destroy();
+    o.viewer = null;
+    o.split.destroy();
+    o.split = null;
+  }
   function showView(o, deps) {
     if (!o.stage || !o.stage.isConnected) return;
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
+    if (builtFor(o, deps) || o.views.view() === 'split') choices.push({ id: 'split', label: 'Built vs mockup' });
     const canvasFocused = o.stage.contains(document.activeElement);
     const switchFocused = o.views.views.contains(document.activeElement);
     const previousView = o.renderedView;
@@ -128,12 +143,15 @@
       o.views.setView(initial);
     }
     const all = o.views.view() === 'all';
+    const split = o.views.view() === 'split';
+    if (o.split && (!split || o.splitMember !== o.state.member)) clearSplit(o);
     if ((canvasFocused && previousView && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
       o.views.modes.querySelector('button')?.focus();
     }
     o.renderedView = o.views.view();
     o.dialog.classList.toggle('mo-all', all);
-    o.views.modes.hidden = all;
+    o.dialog.classList.toggle('mo-split', split);
+    o.views.modes.hidden = all || split;
     o.spotHostEl.hidden = all;
     o.prevBtn.hidden = o.nextBtn.hidden = all || o.ids.length < 2;
     o.nameEl.hidden = all;
@@ -141,6 +159,15 @@
       if (o.board) {
         o.board.destroy();
         o.board = null;
+      }
+      if (split && !o.split) {
+        o.viewer?.destroy();
+        o.viewer = null;
+        const card = deps.resolve(o, o.state.member).card;
+        o.splitMember = o.state.member;
+        o.splitZoom = document.createElement('div');
+        o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
+          built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, base: deps.base });
       }
       showSelected(o, o.state.member, deps);
       return;
@@ -181,6 +208,7 @@
   function destroy(o) {
     o.viewer?.destroy();
     o.board?.destroy();
+    o.split?.destroy();
   }
   function reveal(o, id) {
     o.board?.reveal(id);
@@ -189,6 +217,12 @@
     if (!how.fromBoard) reveal(o, id);
   }
   function paintHeading(o, count, version) {
+    if (o.views.view() === 'split') {
+      o.title.textContent = 'Built vs mockup · ' + count + (count === 1 ? ' screen' : ' screens');
+      o.title.removeAttribute('title');
+      o.title.removeAttribute('aria-label');
+      return;
+    }
     if (!o.phone.matches || o.views.view() !== 'all') return;
     o.title.textContent = count + (count === 1 ? ' screen' : ' screens') + (version ? ' · V' + version : '');
     o.title.removeAttribute('title');

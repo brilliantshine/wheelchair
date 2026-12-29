@@ -5266,7 +5266,7 @@
   }
   function popupDeps(o) {
     return {
-      resolve: popupResolve, drafts: draftScreens, current: () => overlay,
+      resolve: popupResolve, drafts: draftScreens, current: () => overlay, built: data?.gallery_built,
       context: { id, archived: thread().archived, worktree: planRoot(thread()) }, base: T,
       canSend: canSendNow,
       send: async (text) => {
