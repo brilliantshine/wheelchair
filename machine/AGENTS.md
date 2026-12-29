@@ -6,7 +6,53 @@ agents own neither tmux nor the machine secret.
 
 | File | Role |
 |---|---|
-| `service.js` | Dependency-free Node HTTP service, session registry, `heldNativeNames()` for native launch liveness and sweeps, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, staged legacy submission and private attempt custody after Stop, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
+| `service.js` | Service entrypoint, argument parsing, initial state, listener, method installation and exports. Add each new method file to its install list. |
+| `lib/service/constants.js` | Shared service constants, limits and paths. |
+| `lib/service/values.js` | Small validation, naming, quoting and formatting helpers. |
+| `lib/service/files.js` | Create directories and read or atomically write JSON files. |
+| `lib/service/http.js` | Read request bodies, send responses and make HTTP requests. |
+| `lib/service/run-command.js` | Run commands and prepare Git identity arguments. |
+| `lib/service/adapters.js` | Build the shared connector adapters and check account and effort values. |
+| `lib/service/repositories.js` | Normalize GitHub origins, prepare pull request bases and link installed packages. |
+| `lib/service/plan-files.js` | Read plan files and archived artifacts from Git. |
+| `lib/service/submissions.js` | Recognize and record structured and legacy submissions. |
+| `lib/service/session-view.js` | Build public session and pane snapshots. |
+| `lib/service/start-options.js` | Start options and role prompt composition, including the package coordinator layer. |
+| `lib/service/install.js` | Install method classes on the service prototype and reject invalid or duplicate members. |
+| `lib/service/state.js` | Locks, saved state including durable archive markers, credentials, request permission and shared lookups. |
+| `lib/service/tmux.js` | Panes, liveness including held native names, and raw keys. |
+| `lib/service/startup.js` | Load state and recover sessions at startup. |
+| `lib/service/cleanup.js` | Remove leftovers from ended sessions and retry deferred cleanup. |
+| `lib/service/uploads.js` | Validate and store uploads and attachments, including staged handoff copies. |
+| `lib/service/succession.js` | Lead succession: idle candidate starts and the fence, release, activate and abort routes; Archive cancels gated launches. |
+| `lib/service/worktrees.js` | Checkouts and bases; new worktrees link installed node_modules and list links in Git excludes; from_remote_branch uses an exact pushed commit. |
+| `lib/service/tool-prep-runs.js` | Prepare tools and manage preparation runs. |
+| `lib/service/comparison-launch.js` | Check and record comparison and verifier launches. |
+| `lib/service/start.js` | Admit, settle and cancel starts, including unconfirmed lead starts. |
+| `lib/service/launch.js` | Build commands and environments and launch sessions. |
+| `lib/service/switch.js` | Switch accounts and models and recover protected switches. |
+| `lib/service/accounts.js` | Manage sign-in, quotas and model availability. |
+| `lib/service/status.js` | Report session status, versions, previews and projects. |
+| `lib/service/readiness.js` | Detect readiness, prompts and fatal exits. |
+| `lib/service/turn-activity.js` | Observe steps, turns and idle activity. |
+| `lib/service/compaction.js` | Watch and recover session compaction. |
+| `lib/service/message-start-records.js` | Record whether a sent message started a turn. |
+| `lib/service/submit.js` | Staged legacy submission and structured turn completion. |
+| `lib/service/submit-records.js` | Submission records and private attempt custody after Stop. |
+| `lib/service/follow-updates.js` | Track, submit and stop retained follow-up updates. |
+| `lib/service/stop.js` | Stop and restart. |
+| `lib/service/archive.js` | Archive sessions, fence and commit archive state, and tear down worktrees. |
+| `lib/service/transcripts.js` | Serialized transcript copies and append-proven range reads. |
+| `lib/service/spool.js` | Deliver events to the hub and relay agent session requests. |
+| `lib/service/verifier-stops.js` | Admit and settle verifier report stops and raw stop events. |
+| `lib/service/hooks.js` | Handle connector hook events. |
+| `lib/service/git.js` | Run Git operations, track busy state and publish committed progress. |
+| `lib/service/handoff.js` | Hub handoff actions including claims, branch inspection, kill and running. |
+| `lib/service/update.js` | Check, apply and track service updates. |
+| `lib/service/routes.js` | Request dispatch order, agent gate, errors and final 404. |
+| `lib/service/routes-machine.js` | Machine, project tools, account and hub service routes. |
+| `lib/service/routes-threads.js` | Thread, session and lead input routes. |
+| `lib/service/routes-agent.js` | Agent files, cards, tools, and assistant, project lead, package, board and gallery relays. |
 | `lib/branches.js` | Lists and creates remote branches and fetches a named base. |
 | `lib/thread-branch.js` | The single owner of thread branch format and identity. |
 | `lib/branch-rename.js` | Checked rename of every member checkout. |
@@ -18,7 +64,7 @@ agents own neither tmux nor the machine secret.
 | `lib/comparison-authority.js`, `lib/comparison-worker-results.js`, `lib/comparison-service.js` | Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy. |
 | `lib/comparison-runtime.js`, `lib/comparison-cleanup.js` | Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement. |
 | `lib/verifier-report-lookup.js`, `lib/verifier-recovery-custody.js`, `lib/verifier-replacement.js`, `lib/verifier-launch-gate.js` | Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners. |
-| `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. `service.js` resolves thread uploads and journals staged, restart-safe handoff copies under the upload and archive locks. |
+| `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. `lib/service/uploads.js` resolves thread uploads and journals staged, restart-safe handoff copies under the upload and archive locks. |
 | `test/comparison-{authority,custody,exact-entrypoint,fallback,launch,runtime,service,worker-cleanup,worker-results}.test.js`, `test/upload-{scope,source,source-integration}.test.js` | Focused comparison authority, custody, launch, provider fallback, HTTP, cleanup, exact mockup read and upload guard fixtures. |
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
 | `test/update.test.js` | Update endpoints and detached runner tests against isolated repositories. |
@@ -128,6 +174,24 @@ agents own neither tmux nor the machine secret.
 
 Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`), which removes them when the test process ends; never allocate from `os.tmpdir()` directly in a test.
 
+## Shared fields
+
+The constructor in `service.js` creates initial state. Bare file names below are in `lib/service/`; `lib/` means `machine/lib/`.
+
+| Fields | Owner | Other writers |
+|---|---|---|
+| retiredRestarts, durableRetiredRestarts | `state.js` | startup, start, stop, comparison-launch, `lib/native/lifecycle.js:21` |
+| archivingThreads, archivedThreads, closingThreads | `archive.js` | startup, handoff, `lib/archive-confirmed.js:72,617,704`, `lib/commands.js:132` |
+| cancelledStarts | `start.js` | stop, handoff, `lib/native/lifecycle.js:18`, `lib/archive-confirmed.js:442` |
+| startingBranches, startingWorktrees | `worktrees.js` | start |
+| submitting, pendingPastes, pendingPasteMeta, legacySubmitClaims | `submit.js` | submit-records; `lib/lead-input.js:1239,1554` for submitting |
+| idleSince | `readiness.js` | hooks, submit, submit-records, tmux, message-start-records, verifier-stops, `lib/managed-turns.js:239-301`, `lib/lead-input.js:1240`, `lib/structured-turns.js:155` |
+| copyHashes | `transcripts.js` | readiness, stop |
+| successionAttempts | `succession.js` | startup |
+| config | `startup.js` | `routes-machine.js` (agent transport), `listen` in `machine/service.js` (bound port) |
+
+`sessions` has no single owner: records change through local aliases in most files, including `lib/lead-input.js` and `lib/native/lead.js`. `state.js` owns its locks and saving only.
+
 ## Boundaries
 
 - Never put the machine secret in an agent environment. Session tokens authorize only their
@@ -140,4 +204,4 @@ Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`
 
 `lib/steps.js` classifies Claude and Codex tool calls into compact activity labels and timing keys. `connectors/codex/steps.js` (the Codex connector's `readSteps`) parses Codex rollout steps and context; the service tails bound live sessions and flushes them at turn end. Claude tool hooks emit step start/end events; its statusline emits context and rate-limit events on independent throttles.
 
-Native start availability and allowed CLIs belong to `lib/native/selection.js`; `service.js` settles unconfirmed lead starts through `settleStart`. Agent refusal results and sanitized reasons belong to `lib/native/tools.js`; Kimi report steering is in `connectors/native-acp.js`.
+Native start availability and allowed CLIs belong to `lib/native/selection.js`; `lib/service/start.js` settles unconfirmed lead starts through `settleStart`. Agent refusal results and sanitized reasons belong to `lib/native/tools.js`; Kimi report steering is in `connectors/native-acp.js`.
