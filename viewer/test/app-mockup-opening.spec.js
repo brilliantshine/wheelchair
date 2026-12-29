@@ -348,6 +348,7 @@ test.describe('legacy preview loading', () => {
       await page.route('**/artifact-html?**', async route => {
         requests += 1;
         if (requests === 1) { arrive(); await gate; await route.fulfill({ status, body: 'failure' }); }
+        else if (requests === 2 && status === 500) await route.fulfill({ status, body: 'failure' });
         else await route.continue();
       });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -358,16 +359,25 @@ test.describe('legacy preview loading', () => {
       await pair.getByRole('button', { name: 'Comment on a spot' }).click();
       await pair.locator('.spot-layer').click({ position: { x: 30, y: 30 } });
       await pair.locator('.spot-text').fill('Keep this draft');
+      const cardHeight = await pair.evaluate(node => node.getBoundingClientRect().height);
       release();
       await expect(pair.getByText(status === 404 ? 'Mockup not found' : 'Mockup unavailable.')).toBeVisible();
       if (status === 404) await expect(pair.locator('.mockup-preview-link')).toHaveCount(0);
-      else await expect(pair.locator('.mockup-preview-link')).toBeHidden();
+      else {
+        await expect(pair.getByRole('link', { name: 'Open full size' }).last()).toBeVisible();
+        await expect(pair.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      }
       await expect(pair.locator('.spot-text')).toHaveValue('Keep this draft');
       expect(await frame.evaluate(node => node.getBoundingClientRect().height)).toBe(height);
       if (status === 404) {
         await expect(pair.locator('.mockup-load-error button')).toBeHidden();
       } else {
-        await pair.getByRole('button', { name: 'Retry' }).click();
+        expect(await pair.evaluate(node => node.getBoundingClientRect().height)).toBe(cardHeight);
+        const retry = pair.getByRole('button', { name: 'Retry' });
+        await retry.click();
+        await expect(retry).toBeFocused();
+        await retry.click();
+        await expect(pair.getByRole('link', { name: 'Open full size' }).last()).toBeFocused();
         await expect(pair.locator('.mockup-preview-link')).toBeVisible();
         await expect(pair.locator('.spot-text')).toHaveValue('Keep this draft');
         await pair.locator('.spot-text').fill('');

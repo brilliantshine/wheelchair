@@ -320,11 +320,13 @@
       iframe.hidden = true;
       cover.hidden = true;
       if (missing) cover.remove();
-      controls.hidden = true;
+      controls.hidden = missing;
       message.hidden = false;
       message.firstChild.textContent = missing ? 'Mockup not found' : 'Mockup unavailable.';
       retry.hidden = missing;
       retry.disabled = false;
+      if (retryWasFocused && !missing) retry.focus();
+      retryWasFocused = false;
     }
     function loaded(response) {
       if (!frame.isConnected) return;
@@ -335,8 +337,12 @@
       controls.hidden = false;
       message.hidden = true;
       setAvailable(true);
+      if (retryWasFocused) controls.querySelector('a').focus();
+      retryWasFocused = false;
     }
+    let retryWasFocused = false;
     function load() {
+      retryWasFocused = document.activeElement === retry;
       retry.disabled = true;
       comparisonHtml(url).then(loaded, () => { if (frame.isConnected) showFailure(false); });
     }
