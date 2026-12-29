@@ -613,6 +613,7 @@ test('offered views update the switch and keep the toolbar ordered at each width
   const views = dialog.locator('.mo-views');
   await views.getByRole('button', { name: 'All screens' }).click();
   await expect(views.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'all');
   await page.evaluate(() => window.testViews.setView('split'));
   await expect(views.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');

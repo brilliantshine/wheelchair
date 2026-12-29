@@ -136,15 +136,7 @@
       onView(view);
     }
     function refresh() {
-      views.replaceChildren();
-      for (const item of offered) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = item.label;
-        button.setAttribute('aria-pressed', String(item.id === view));
-        button.addEventListener('click', () => setView(item.id));
-        views.append(button);
-      }
+      Array.from(views.children).forEach((button, i) => button.setAttribute('aria-pressed', String(offered[i].id === view)));
       views.hidden = offered.length < 2;
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
       if (keys)
@@ -153,13 +145,20 @@
     }
     function setOffered(list) {
       offered = list.slice();
-      if (!offered.some((item) => item.id === view)) {
-        view = offered[0]?.id;
-        refresh();
-        onView(view);
-      } else refresh();
+      views.replaceChildren();
+      for (const item of offered) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = item.label;
+        button.addEventListener('click', () => setView(item.id));
+        views.append(button);
+      }
+      const changed = !offered.some((item) => item.id === view);
+      if (changed) view = offered[0]?.id;
+      refresh();
+      if (changed) onView(view);
     }
-    refresh();
+    setOffered(offered);
     return {
       views,
       modes,
