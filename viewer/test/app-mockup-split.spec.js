@@ -363,19 +363,27 @@ test.describe('split media failures', () => {
     await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
     let imageReads = 0, mockupReads = 0;
     const imageUrls = [];
+    let releaseMockup;
+    const mockupGate = new Promise(resolve => { releaseMockup = resolve; });
     await page.route(`**/files/${filename}*`, route => {
       imageReads += 1;
       imageUrls.push(route.request().url());
       return imageReads === 1 ? route.fulfill({ status: 503 }) : route.continue();
     });
-    await page.route(`**/mockups/${cards[0].id}/download`, route => {
+    await page.route(`**/mockups/${cards[0].id}/download`, async route => {
       mockupReads += 1;
-      return mockupReads === 1 ? route.fulfill({ status: 503 }) : route.continue();
+      if (mockupReads === 1) { await mockupGate; return route.fulfill({ status: 503 }); }
+      return route.continue();
     });
     const dialog = page.locator('.mo-dialog');
     await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
     const left = dialog.locator('.mockup-split-half').first(), right = dialog.locator('.mockup-split-half').last();
     await expect(left.getByText('Built image unavailable.')).toBeVisible();
+    await expect(right.getByText('Loading mockup…')).toBeVisible();
+    const loading = await right.locator('.mp-message').evaluate(node => { const a = node.getBoundingClientRect(), b = node.parentElement.getBoundingClientRect(); return [Math.abs(a.x + a.width / 2 - b.x - b.width / 2), Math.abs(a.y + a.height / 2 - b.y - b.height / 2)]; });
+    expect(loading[0]).toBeLessThan(0.5);
+    expect(loading[1]).toBeLessThan(0.5);
+    releaseMockup();
     await expect(right.getByText('Mockup unavailable. Please try again.')).toBeVisible();
     const placement = await right.locator('.mp-message').evaluate(node => { const a = node.getBoundingClientRect(), b = node.parentElement.getBoundingClientRect(); return [Math.abs(a.x + a.width / 2 - b.x - b.width / 2), Math.abs(a.y + a.height / 2 - b.y - b.height / 2)]; });
     expect(placement[0]).toBeLessThan(0.5);
