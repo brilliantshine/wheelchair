@@ -29,6 +29,8 @@ popups.
 - In the full view, you can click links, hover, and use simple controls on a mockup. Moving
   around the picture and commenting on a spot still work.
 - The area behind previews in mockup cards and built vs mockup cards fits the app's theme.
+- In the card that asks you to approve mockups, the Open full size button sits on the same
+  line as the approve and change buttons.
 - When a built screen has a matching mockup, the popup can show both side by side.
 
 ## Not doing
