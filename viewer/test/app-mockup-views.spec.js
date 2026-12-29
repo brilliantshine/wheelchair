@@ -856,6 +856,13 @@ test('phone All screens heading names the set', async ({ page }) => {
   await expect(dialog.locator('.mo-title')).toHaveText('2 screens · V1');
   await expect(dialog.getByRole('button', { name: 'Choose a screen' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '‹ Prev' })).toBeHidden();
+  for (let i = 0; i < 5; i++) await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await dialog.getByRole('button', { name: 'Choose a screen' }).click();
+  await dialog.locator('.mo-rail .mg-item').last().click();
+  await expect.poll(() => dialog.locator('.mockup-board-tile').last().evaluate((tile) => {
+    const p = tile.getBoundingClientRect(), v = tile.closest('.picture-viewport').getBoundingClientRect();
+    return p.right > v.left && p.left < v.right && p.bottom > v.top && p.top < v.bottom;
+  }), { intervals: [50] }).toBe(true);
 });
 
 test.describe('All screens late downloads', () => {
