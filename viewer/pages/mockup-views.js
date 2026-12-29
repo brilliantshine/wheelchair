@@ -2,6 +2,9 @@
 // The popup supplies the set, selection and callbacks.
 (function () {
   'use strict';
+  function openingView(opts, member) {
+    return opts.openingView || (member || opts.card ? 'one' : 'all');
+  }
   function popupScreen(card, ctx, T) {
     const file = window.WCDiagram.artifactName(card);
     const spec = {
@@ -87,8 +90,12 @@
     if (deps.current() !== o || !o.stage) return;
     if (!o.viewer)
       o.viewer = window.WCMockupPopup.create({
-        canvasHost: o.stage,
-        zoomEl: o.zoomEl,
+        canvasHost: o.split ? o.split.right : o.stage,
+        zoomEl: o.split ? o.splitZoom : o.zoomEl,
+        viewportOptions: o.split?.viewportOptions,
+        onViewport: o.split?.setViewport,
+        panelHost: o.split ? o.stage : null,
+        commentLabel: o.split ? 'Comment on mockup' : null,
         spotHostEl: o.spotHostEl,
         canSend: deps.canSend,
         send: deps.send,
@@ -99,7 +106,7 @@
         },
         onChange: () => paintFilesView(deps.current()),
         onComment: (active) => o.views.setDisabled(active),
-        mode: () => o.views.mode(),
+        mode: () => o.split ? 'move' : o.views.mode(),
       });
     if (!cardId) {
       o.viewer.empty('There are no screens to show.');
@@ -111,21 +118,42 @@
     if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
   }
+  // Gallery pictures and future comparison-entry pictures are selected here.
+  function builtFor(o, deps) {
+    return deps.built?.[o.state.member] || null;
+  }
+  function clearSplit(o) {
+    if (!o.split) return;
+    o.viewer?.destroy();
+    o.viewer = null;
+    o.split.destroy();
+    o.split = null;
+  }
   function showView(o, deps) {
     if (!o.stage || !o.stage.isConnected) return;
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
-    const boardFocused = o.board && o.stage.contains(document.activeElement);
+    if (builtFor(o, deps) || o.views.view() === 'split') choices.push({ id: 'split', label: 'Built vs mockup' });
+    const canvasFocused = o.stage.contains(document.activeElement);
+    const switchFocused = o.views.views.contains(document.activeElement);
+    const previousView = o.renderedView;
     o.views.setOffered(choices);
-    if (boardFocused && o.views.view() !== 'all') o.views.modes.querySelector('button')?.focus();
     if (o.openingView) {
       const initial = o.openingView;
       o.openingView = null;
       o.views.setView(initial);
     }
     const all = o.views.view() === 'all';
+    const split = o.views.view() === 'split';
+    if (o.split && (!split || o.splitMember !== o.state.member)) clearSplit(o);
+    if ((canvasFocused && previousView && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
+      const target = all || split ? o.views.views.querySelector('[aria-pressed="true"]') : o.views.modes.querySelector('button');
+      target?.focus();
+    }
+    o.renderedView = o.views.view();
     o.dialog.classList.toggle('mo-all', all);
-    o.views.modes.hidden = all;
+    o.dialog.classList.toggle('mo-split', split);
+    o.views.modes.hidden = all || split;
     o.spotHostEl.hidden = all;
     o.prevBtn.hidden = o.nextBtn.hidden = all || o.ids.length < 2;
     o.nameEl.hidden = all;
@@ -134,6 +162,16 @@
         o.board.destroy();
         o.board = null;
       }
+      if (split && !o.split) {
+        o.viewer?.destroy();
+        o.viewer = null;
+        const card = deps.resolve(o, o.state.member).card;
+        o.splitMember = o.state.member;
+        o.splitZoom = document.createElement('div');
+        o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
+          built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, base: deps.base });
+      }
+      if (split) o.split.updateBuilt(builtFor(o, deps));
       showSelected(o, o.state.member, deps);
       return;
     }
@@ -173,11 +211,23 @@
   function destroy(o) {
     o.viewer?.destroy();
     o.board?.destroy();
+    o.split?.destroy();
   }
   function reveal(o, id) {
     o.board?.reveal(id);
   }
+  function picked(o, id, how) {
+    if (!how.fromBoard) reveal(o, id);
+  }
   function paintHeading(o, count, version) {
+    if (o.views.view() === 'split') {
+      const full = 'Built vs mockup · ' + count + (count === 1 ? ' screen' : ' screens');
+      o.title.textContent = o.phone.matches ? 'Built vs mockup' : full;
+      if (o.phone.matches) o.title.setAttribute('aria-label', full);
+      else o.title.removeAttribute('aria-label');
+      o.title.removeAttribute('title');
+      return;
+    }
     if (!o.phone.matches || o.views.view() !== 'all') return;
     o.title.textContent = count + (count === 1 ? ' screen' : ' screens') + (version ? ' · V' + version : '');
     o.title.removeAttribute('title');
@@ -221,7 +271,7 @@
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
       if (keys)
         keys.textContent =
-          view === 'all' || mode === 'move' ? 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.' : 'Click outside the mockup first, then Esc closes.';
+          view !== 'one' || mode === 'move' ? 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.' : 'Click outside the mockup first, then Esc closes.';
     }
     function setOffered(list) {
       if (list.length === offered.length && list.every((item, i) => item.id === offered[i].id && item.label === offered[i].label)) return;
@@ -242,7 +292,7 @@
       if (changed) onView(view);
       if (focusedId) {
         const index = offered.findIndex((item) => item.id === focusedId);
-        (views.hidden ? modes.querySelector('button') : views.children[index >= 0 ? index : 0])?.focus();
+        if (!views.hidden) views.children[index >= 0 ? index : 0]?.focus();
       }
     }
     setOffered(initial);
@@ -263,5 +313,5 @@
         }),
     };
   }
-  window.WCMockupViews = { showSelected, showView, destroy, reveal, paintHeading, downloadPng, paintFilesView, create };
+  window.WCMockupViews = { openingView, showSelected, showView, destroy, reveal, picked, paintHeading, downloadPng, paintFilesView, create };
 })();

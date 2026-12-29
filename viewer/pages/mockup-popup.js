@@ -38,6 +38,7 @@
       const m = mounted; mounted = null;
       if (m) {
         if (m.api) m.api.release();
+        if (opts.onViewport) opts.onViewport(null);
         m.viewport.destroy();
         m.btn.remove();
         m.viewport.viewportEl.remove();
@@ -95,6 +96,7 @@
         // The toolbar button starts a comment; once one is open the composer carries its own Cancel, so the button steps aside.
         if (btn) { const open = !!(api && api.state().active); btn.hidden = open; btn.disabled = unavailable && !open; }
         if (api) api.repaint();
+        if (btn && opts.commentLabel && !(api && api.state().active)) btn.textContent = opts.commentLabel;
       }
       function hint() {
         const st = api && api.state();
@@ -106,8 +108,10 @@
         toolbarEl: opts.zoomEl, bodyEl: host, contentEl: wrap, width: spec.width, height: spec.height,
         popup: true, keyScope: true, wheelPan: true, label: 'Mockup preview: ' + spec.title,
         getSpotActive: () => placing(),
-        onRender: () => { if (mounted || api) refresh(); },
+        ...opts.viewportOptions,
+        onRender: (state) => { if (mounted || api) refresh(); opts.viewportOptions?.onRender?.(state); },
       });
+      if (opts.onViewport) opts.onViewport(viewport);
       viewport.setHint(hintDefault());
       centerEl = el('div', 'mp-center'); centerEl.hidden = true; centerEl.setAttribute('aria-hidden', 'true');
       veil = el('div', 'mp-veil', 'This screen is no longer available.'); veil.hidden = true; veil.setAttribute('role', 'status');
@@ -139,6 +143,7 @@
         },
         send: opts.send,
       });
+      if (opts.panelHost) opts.panelHost.append(viewport.viewportEl.nextElementSibling);
       api = btn.spot;
       mounted = { screen, viewport, api, btn, ghost, refreshMode() {
         refresh();
@@ -149,6 +154,7 @@
         refresh();
         hint();
       } };
+      if (opts.commentLabel) btn.textContent = opts.commentLabel;
       opts.spotHostEl.append(btn);
       ready = true;
       schedule(mounted);
