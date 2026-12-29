@@ -616,12 +616,14 @@ test('offered views update the switch and keep the toolbar ordered at each width
   await expect(views.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
   await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'all');
+  const originalButton = await views.getByRole('button', { name: 'All screens' }).elementHandle();
   await page.evaluate(() => window.testViews.setOffered([
     { id: 'one', label: 'One screen' },
     { id: 'all', label: 'All screens' },
     { id: 'split', label: 'Built vs mockup' },
   ]));
   await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
+  expect(await views.getByRole('button', { name: 'All screens' }).evaluate((node, old) => node === old, originalButton)).toBe(true);
   await page.evaluate(() => window.testViews.setOffered([
     { id: 'one', label: 'One screen' },
     { id: 'all', label: 'All screens' },
