@@ -1,6 +1,6 @@
 ---
 slug: split-thread-page
-status: ready-for-review
+status: approved
 created: 2026-12-29
 ---
 
@@ -35,6 +35,17 @@ Empty. W1 (older browsers), W2 (package-fetch test) and W3 (test picker) are set
 ## Spec
 
 Base: `5083936be`. Bare line numbers are `viewer/pages/thread.js` at that commit. A throwaway trial of this exact layout passed the size and lint checks and the whole browser suite (2,709 passed, 0 failed, 49 skipped as before). The trial is gone; its script must be written again.
+
+```mermaid
+flowchart TD
+  A[Thread page opens] --> B[Browser fetches the entry file and all 30 feature files together]
+  B --> C[Each file sets its own first values]
+  C --> D[Entry file starts each feature in the same order as today]
+  D --> E[Fetch the thread and draw it]
+  E --> F{Something changes: a tap, typing, or new chat}
+  F --> G[The file that owns the value changes it]
+  G --> E
+```
 
 ### S1. How the files work together (Q1)
 
@@ -88,7 +99,7 @@ All in `viewer/pages/thread/`, `.js` left out, with the trial's line count. All 
 
 ### S3. Values changed from outside their owner
 
-89 falls to **22 values, 46 writes**. A setter is exactly `export function setX(value) { return x = value; }`, because callers use the returned value (359, 370); `x++` becomes `setX(x + 1)`.
+89 falls to **22 values, 46 writes**. A setter is exactly `export function setX(value) { return x = value; }`, because callers use the returned value (359); `x++` becomes `setX(x + 1)`.
 
 | Setter (owner) | Callers |
 |---|---|
@@ -171,7 +182,9 @@ Bugs noticed while moving code go in this plan's Log and are reported; they are 
 
 One pull request. Two scripts in `docs/plans/split-thread-page/`, marked as used once: `split.js` with `manifest.js`, and `compare.js`, whose author must not see `split.js`, `manifest.js` or their output's construction. The split is generated; generated files are never edited by hand. If main changes `thread.js`, take main's version whole, rerun `split.js` (it stops on an unassigned name or a moved anchor), then rerun everything in S10.
 
-`split.js` refuses: an unassigned or doubly assigned name, a load-time read of any file but `page`, an effect at a file's top level, a local name that newly hides an imported name or setter, and a write to a name owned elsewhere that has no setter.
+`manifest.js` also marks every changing value (the S8 definition). The list starts from the map's inventory in `docs/maps/thread-page-state.md` and includes values changed through another name, such as `formCache`, which `WCDiagram.draw` fills. `split.js` also writes a map from each old line to its new file and line, for T4.
+
+`split.js` refuses: a `let` not marked as changing, an unassigned or doubly assigned name, a load-time read of any file but `page`, an effect at a file's top level, a local name that newly hides an imported name or setter, and a write to a name owned elsewhere that has no setter.
 
 `compare.js --base <commit>` checks:
 
@@ -193,7 +206,7 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 - New `viewer/test/thread-modules.test.js` (Node, reads source only): every file in the folder has exactly one tag in `thread.html`, after `thread.js` and before `aside.js`; every import names a real export; load rule 2 of S4 holds. These are the mistakes lint cannot see.
 - `viewer/AGENTS.md:191,206,208`: one row per file with its job and **every changing value it owns** (each `let`, and each object, map or set that is changed after creation; page elements are left out), taken from the manifest; the setter table; the load rules; how to add a file (tag, router row); and that shared objects (`sigs`, `cardErrors`, `pressing`, `copy`) can still be changed in place by any file.
 - Comments naming moved code: `viewer/app/peers.js:37`, `viewer/pages/mockup-popup.js:4`, `viewer/pages/thread.css:33,80`, `viewer/pages/aside.js:128`, `viewer/pages/settings.js:892`.
-- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that works from where each old line went, not from matching text. A reference spanning code that now lives in two files (such as `asides-diagrams-mockups.md:73`) becomes one reference per file. Then each is opened.
+- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that works from where each old line went, not from matching text. It uses the line map from `split.js` and refuses a reference it cannot place. A reference spanning code that now lives in two files (such as `asides-diagrams-mockups.md:73`) becomes one reference per file. Then each is opened.
 - No change to `code-checks.js`, `cached-run.js`, `dep-tracer.js`, `server.js`, or the sample paths in `voice.test.js`, `report-filter.test.js`, `test-cache.test.js` and `app-thread-helpers.spec.js`.
 
 ### S9. Tasks
@@ -207,7 +220,7 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 ### S10. Validation
 
-The rows for chat, drafts, cards, popups and phone show which browser specs cover each promise. The whole-suite run in the last row meets them; they are not run a second time.
+The rows for chat, drafts, cards, popups and phone show which browser specs cover each promise. The whole-suite run in the "Whole change" row meets them; they are not run a second time.
 
 | Item | Check |
 |---|---|
@@ -221,7 +234,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | Popups | `app-mockups`, `app-mockup-views`, `app-mockup-split`, `app-mockup-board`, `app-mockup-opening`, `app-picture-zoom`, `app-asides`, `app-spot-comment` |
 | Phone and desktop | The specs above already cover both widths where behaviour differs; run them in every browser the suite assigns them |
 | Whole change | `node test-support/pick-tests.js --base <comparison commit>` on the committed split, then every command it prints |
-| S8 router and guide | Every file has one router row, every router path exists, and the rows together name every changing value in the manifest exactly once, under its owner; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes |
+| S8 router and guide | Every file has one router row, every router path exists, the manifest's changing values are checked against the source by scope analysis and by the map's list of values changed through another name, and the rows together name every changing value in the manifest exactly once, under its owner; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes, including both halves of the old `4692-4699` reference in `asides-diagrams-mockups.md:73` |
 
 ## Deferred
 
@@ -265,9 +278,9 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 ### Round 2 — 2026-12-29
 
-**Lanes:** pending; pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `b7ad08381`. **State:** reserved.
+**Input:** `b7ad08381`. **Outcome:** clean
 
 **Changed since Round 1** (`git diff e0280258e b7ad08381 -- docs/plans/split-thread-page/PLAN.md`):
 - S2: jobs for `waiting-bubbles` and `refresh`; rule for locals that already hide a page-wide name
@@ -277,6 +290,11 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Nobody marks changing values in the manifest | upheld | S7 |
+| intent | minor | S10 intro points at the wrong row | upheld | S10 |
+| intent | minor | Line 370 does not use a returned value | upheld | S3 |
+| mechanics | minor | Manifest and router could both miss a value changed through another name | upheld | S7, S10 |
+| mechanics | minor | No task produces the line map the guide remap needs | upheld | S7, S8, S10 |
 
 ## Implementation Tasks
 
@@ -288,3 +306,5 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: design trial adopted from the planning assignment (result f85bff5e). Its suggested layout, setters, start order and measurements are in the Spec; the Safari check and the download-failure item were added by the lead.
 - 2026-12-29: checked other threads after creating this plan. "Mockups side by side" is done and merged; no other live thread changes the thread page. PR 437 is the only open pull request; the package's earlier plans record that Collin will not merge it.
 - 2026-12-29: second look at other threads before review: no other live thread changes the thread page.
+- 2026-12-29: round 2 clean; its five minor findings are fixed. Plan ready for approval.
+- 2026-12-29: Ready check passed: the app and machine service answer, claude and codex are installed, Codex preflight passed. Main has nothing newer than this branch's base.
