@@ -261,7 +261,8 @@ Only T1 touches `service.js`, so workers never conflict there. T2's author must 
 | S7 | `node --test viewer/test/app-verification-options.test.js test-support/test/pick-tests.test.js`; in `pick-tests.test.js`, a diff whose only changed path is `machine/lib/service/switch.js` selects the whole machine suite, `secret-helper`, `app-send-now.spec.js` and the 22 viewer Node tests |
 
 Run `compare.js` and `code-checks.js` with `WHEELCHAIR_LINT_MODULES` set to a `node_modules` folder that
-holds `eslint` and `espree`; planning used `/home/collin/.npm/_npx/33bebada849c89f8/node_modules`.
+holds the versions pinned in `viewer/package.json` (`eslint` 9.39.5, `espree` 10.4.0, `globals` 17.15.1),
+installed outside the repository with `npm install --ignore-scripts`.
 `compare.js` takes `--base <commit>` and reads the base `service.js` with `git show`. If a Python or shell
 checker is missing, run without `--require-all` and say which part was skipped; CI runs all of it.
 
@@ -357,3 +358,4 @@ things live now.
 - 2026-12-28: Ready check passed. App and machine service answer, claude and codex are installed, Codex sign-in is fresh. Installed clone is at 6f25a0575.
 - 2026-12-28: Build started. T1 and T2 go first. C1, C2 and C3 are checked by the sub-lead on the integrated build.
 - 2026-12-28: T1 and T2 first attempts sent back no files, each saying the work was too large for one session. Both briefs were rewritten as committed steps and restarted fresh with effort raised one level, medium to high.
+- 2026-12-28: S10 corrected at the lead's direction. The lint folder planning named holds ESLint 8.57.1, which cannot run `code-checks.js`.
