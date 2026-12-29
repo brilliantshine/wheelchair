@@ -168,6 +168,16 @@
     o.boardScreens = screens;
     o.board.update({ screens, selected: o.state.member });
   }
+  function keepsSelected(o, id, drafts) {
+    return drafts.has(id) || o.viewer?.mounts(id) || o.views.view() === 'all';
+  }
+  function destroy(o) {
+    o.viewer?.destroy();
+    o.board?.destroy();
+  }
+  function reveal(o, id) {
+    o.board?.reveal(id);
+  }
   function paintHeading(o, count, version) {
     if (!o.phone.matches || o.views.view() !== 'all') return;
     o.title.textContent = count + (count === 1 ? ' screen' : ' screens') + (version ? ' · V' + version : '');
@@ -254,5 +264,5 @@
         }),
     };
   }
-  window.WCMockupViews = { showSelected, showView, paintHeading, downloadPng, paintFilesView, create };
+  window.WCMockupViews = { showSelected, showView, keepsSelected, destroy, reveal, paintHeading, downloadPng, paintFilesView, create };
 })();

@@ -5232,8 +5232,7 @@
   function closeMockups(how = {}) {
     if (!overlay) return;
     const o = overlay; overlay = null;
-    o.viewer?.destroy();
-    o.board?.destroy();
+    window.WCMockupViews.destroy(o);
     if (o.visual) { o.visual.removeEventListener('resize', o.fitVisual); o.visual.removeEventListener('scroll', o.fitVisual); }
     o.phone.removeEventListener('change', o.onPhone);
     o.wrap.remove();
@@ -5328,7 +5327,7 @@
       // The original the reader has selected and is working on (drawn, or holding an unsent draft) stays in its place when a poll drops it from
       // its set (a retracted original of "Earlier mockups"): it stands as unavailable, and its neighbor is never selected for it.
       const sel = o.state.member;
-      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && (draftScreens.has(sel) || o.viewer?.mounts(sel) || o.views.view() === 'all')) {
+      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && window.WCMockupViews.keepsSelected(o, sel, draftScreens)) {
         const at = o.keptSet.ids.indexOf(sel);
         const live = o.known.ids.filter((x) => x !== sel);
         live.splice(Math.min(at, live.length), 0, sel);
@@ -5371,7 +5370,7 @@
           o.state.member = id;
           if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
           updateOverlay();
-          o.board?.reveal(id);
+          window.WCMockupViews.reveal(o, id);
         },
         mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; } });
       o.body.replaceChildren(o.group.node);
