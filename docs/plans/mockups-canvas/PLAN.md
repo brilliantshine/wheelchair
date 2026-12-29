@@ -249,7 +249,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
-| T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | in_progress |
+| T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
 
 ## Log
 
@@ -282,3 +282,9 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T5, mockup-board.js: the phone settle animation is 180ms, ends on any new input, and has a 220ms fallback.
 - 2026-12-29 Choice: T5, mockup-board.js: onChange fires once per screen whose drawn state changed, not once per update.
 - 2026-12-29 T6 first attempt sent back: it stopped on a picture-page test in Chromium. That failure is a test fault from T4, seen equally without T6 (Playwright misses a background tab's first navigation under load; the tab itself is right). The review also found the pressed buttons too faint, a view switch that cannot take more views, a second copy of the gone rule, and one weakened test. A second attempt starts from its work.
+- 2026-12-29 T10 accepted (band: bigger-scout): 154 canvas, zoom and picture tests pass here and the screens match the agreed files. Small leftovers go to T7: Retry covers its message, the cursor on a missing screen, three weak tests and unused options.
+- 2026-12-29 Choice: T10, mockup-board.js: 40px is kept free at the bottom of the arrangement for the hint.
+- 2026-12-29 Choice: T10, mockup-board.js: the thin screen edges are drawn in their own layer, so they stay the same thickness at every zoom.
+- 2026-12-29 Choice: T10, mockup-board.js: when the screen at the centre goes away, the view centres on the selected one.
+- 2026-12-29 Choice: T10, mockup-board.js: a screen removed while loading frees its loading slot at once. This replaces the earlier note that it keeps the slot.
+- 2026-12-29 Choice: T10, picture-viewport.js: every listener now ends when a view is destroyed.
