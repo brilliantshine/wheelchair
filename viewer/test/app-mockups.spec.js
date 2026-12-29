@@ -2043,11 +2043,11 @@ test.describe('Mockups popup, desktop', () => {
     expect(look.canvas).toBe(look.figure); expect(look.scrim).toBe('rgba(0, 0, 0, 0.4)');
     const [r, g, b] = look.canvas.match(/\d+/g).map(Number); expect((r + g + b) / 3).toBeGreaterThan(180); // a light theme's canvas is light
   });
-
   // Spec validation (6): wheel axes, mouse drag, pinch/ctrl-wheel, keyboard shortcuts, actual size and fit.
   test('the wheel moves the view along its own axes, pinch and ctrl-wheel zoom, and the thread behind stays put', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page); await page.locator('.mo-modes').getByRole('button', { name: 'Move' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
+    await page.locator('.mo-modes').getByRole('button', { name: 'Move' }).click();
     const before = await popupState(page); const scrollY = await page.evaluate(() => window.scrollY);
     const box = await popupVp(page).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -2084,10 +2084,10 @@ test.describe('Mockups popup, desktop', () => {
     await page.locator('.mo-dialog .mo-files').focus(); await page.keyboard.press('+');
     near((await popupState(page)).k, fit, 0.0001);
   });
-
   test('Fit and actual size buttons, drag to pan, and zoom limits', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    const fit = (await popupState(page)).k; await page.getByRole('button', { name: 'Move', exact: true }).click();
+    const fit = (await popupState(page)).k;
+    await page.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('button', { name: 'Actual size' }).click(); near((await popupState(page)).k, 1, 0.0001);
     await expect(page.locator('.mo-dialog [data-action="zoom-reset"]')).toHaveText('100%');
     const box = await popupVp(page).boundingBox(); const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -2099,11 +2099,11 @@ test.describe('Mockups popup, desktop', () => {
     expect((await popupState(page)).k).toBeLessThanOrEqual(4.0001);
     await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
   });
-
   // Spec validation (7): coordinates after zoom and pan, and a failed send keeps the draft.
   test('a pin placed after zoom and pan sends the original coordinates; a failed send keeps the draft', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
-    const o = page.locator('.mo-dialog'); await o.getByRole('button', { name: 'Move', exact: true }).click();
+    const o = page.locator('.mo-dialog');
+    await o.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click();
     const box = await popupVp(page).boundingBox(); const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await page.mouse.move(mid.x, mid.y); await page.mouse.down(); await page.mouse.move(mid.x - 80, mid.y - 50, { steps: 4 }); await page.mouse.up();
