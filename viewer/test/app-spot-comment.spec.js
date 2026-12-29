@@ -542,12 +542,17 @@ for (const legacy of LEGACY) {
       await fs.writeFile(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
       const card = await ctx.post(made.id, legacy.payload(shot));
 
-      const bodies = [];
+      const bodies = [], loads = [];
+      page.on('response', (r) => { const u = new URL(r.url()); loads.push({ url: u.pathname + u.search, status: r.status() }); });
       await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       const iframe = page.locator(`${legacy.box} .mockup-box iframe`);
       const liveSrc = legacy.name === 'a legacy diagram mockup card' ? `/wheelchair/api/threads/${made.id}/mockups/${card.id}/html` : `/wheelchair/artifact-html?path=${encodeURIComponent(file)}`;
-      await expect(iframe).toHaveAttribute('src', liveSrc);
+      if (legacy.name === 'a legacy diagram mockup card') await expect(iframe).toHaveAttribute('src', liveSrc);
+      else {
+        await expect(iframe).toHaveAttribute('srcdoc', /Upgraded mockup/);
+        await expect.poll(() => loads.some(load => load.url === liveSrc + '&download=1' && load.status === 200), { intervals: [50] }).toBe(true);
+      }
       const frame = page.frameLocator(`${legacy.box} .mockup-box iframe`);
       await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
       await sendSpot(page, legacy.host, bodies);
@@ -556,16 +561,16 @@ for (const legacy of LEGACY) {
       // With the checkout's copy gone, the archived view can only be reading the branch.
       await fs.rm(file);
       const archived = legacy.name === 'a legacy diagram mockup card' ? `/wheelchair/api/threads/${made.id}/mockups/${card.id}/html` : `/wheelchair/api/threads/${made.id}/artifact-html?file=mockup-home.html&dir=artifacts`;
-      const loads = [];
-      page.on('response', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === archived) loads.push(r.status()); });
       // The hub may still be writing the thread after the send and undo a direct file edit, so edit until it sticks.
       // The gallery member URL is the same live and archived, so a load only counts once the archive edit has stuck.
       await expect(async () => {
         await ctx.patch(made.id, (t) => { t.archived = true; t.branch = 'wc/gone'; t.project = repo; });
         loads.length = 0;
         await page.reload();
-        await expect(iframe).toHaveAttribute('src', archived, { timeout: 2000 });
-        await expect.poll(() => loads.at(-1), { timeout: 2000 }).toBe(200);
+        if (legacy.name === 'a legacy diagram mockup card') await expect(iframe).toHaveAttribute('src', archived, { timeout: 2000 });
+        else await expect(iframe).toHaveAttribute('srcdoc', /Upgraded mockup/, { timeout: 2000 });
+        const url = archived + (legacy.name === 'a legacy diagram mockup card' ? '' : '&download=1');
+        await expect.poll(() => loads.some(load => load.url === url && load.status === 200), { timeout: 2000, intervals: [50] }).toBe(true);
       }).toPass({ timeout: 15000 });
       await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
     } finally { await fs.rm(repo, { recursive: true, force: true }); }
