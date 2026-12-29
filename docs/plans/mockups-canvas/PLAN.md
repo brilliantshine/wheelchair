@@ -1,0 +1,72 @@
+---
+slug: mockups-canvas
+status: planning
+created: 2026-12-28
+---
+
+# See mockups side by side
+
+**Idea:** `IDEA.md`. Current behaviour: `MAP.md`.
+
+## Open Questions
+
+### Q1: What should clicking the small preview in the chat do?
+- **Context:** the preview accepts clicks on the mockup itself at a tiny size, while the full view does not. Collin called that backwards.
+- **Options:** open the full view; keep passing clicks to the mockup.
+- **Recommendation:** open the full view.
+
+### Q2: Agree the mockups
+- **Context:** designer started 2026-12-28 with eight screens. Includes the choice between a pan and zoom canvas and a sideways-scrolling row on desktop.
+- **Options:** the drawn versions, or changes to them.
+- **Recommendation:** canvas on desktop, sideways swipe on a phone.
+
+### Q3: Does the popup open on one screen or on all of them?
+- **Context:** it always opens on one screen today. A card names a particular screen; the header's Mockups button names none.
+- **Options:** always one; all from the header button and one from a card; remember the last choice.
+- **Recommendation:** all from the header button, one from a card.
+
+### Q4: In the full view, does a drag move the picture or go to the mockup at first?
+- **Context:** both need the same mouse and touch input, so there has to be a switch with a starting state.
+- **Options:** start in move; start in use.
+- **Recommendation:** decide with the drawn control in front of Collin.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+| 1 | A link in a mockup can replace the frame's page with another one (MAP, Security and interaction) | How to keep jumps within a mockup working while links that leave it do nothing, in Chromium and Firefox | no | |
+| 2 | Built vs mockup rows that are not on the loaded chat page are missing from page data (MAP, Comparison data) | Where the popup gets the built picture that matches a gallery mockup, and what happens when several match | no | |
+| 3 | The viewer holds one mounted mockup, one timer and one load (MAP, Viewport) | How many mockups can be shown at once without slowing a phone, and which are loaded | no | |
+| 4 | thread.js, thread.css and other files over 1,000 lines may not grow | New code goes in new files; what must move out of thread.js and thread.css | no | |
+| 5 | The unavailable text colour relies on the light background | Theme colours for that text once the background changes | no | |
+| 6 | "Split up giant code files and add linting" (fe85c7628f70) may touch the same page files | Asked its lead whether it is splitting thread.js or thread.css | no | |
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Plan thoroughly | Collin's choice on the planning card | user |
+| 2 | Scripts stay blocked in mockups; links, hover and simple controls are what the full view enables | In the confirmed IDEA.md | user |
+
+## Spec
+
+Not written yet.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
