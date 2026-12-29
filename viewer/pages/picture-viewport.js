@@ -32,7 +32,7 @@
     const stage = el('div', 'picture-stage');
     stage.appendChild(contentEl); viewportEl.appendChild(stage);
 
-    const hintEl = el('span', 'picture-hint');
+    const hintEl = opts.hintEl || el('span', 'picture-hint');
     const group = el('div', 'picture-zoom-controls');
     group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Zoom controls');
     function control(action, text, label) {
@@ -52,7 +52,7 @@
     if (pageEl) pageEl.classList.add('has-viewport');
     bodyEl.classList.add('is-viewport');
     bodyEl.appendChild(viewportEl);
-    if (popup) viewportEl.appendChild(hintEl);
+    if (popup && !opts.hintEl) viewportEl.appendChild(hintEl);
     if (keyScope) {
       viewportEl.tabIndex = 0;
       viewportEl.setAttribute('role', 'group');
@@ -141,7 +141,7 @@
     }
 
     // ---- Toolbar ----
-    const defaultHint = () => opts.hint !== undefined ? (typeof opts.hint === 'function' ? opts.hint() : opts.hint) : isCoarse() ? 'Drag to pan · pinch to zoom' : wheelPan ? 'Scroll or drag to move · pinch to zoom' : 'Drag to pan · scroll to zoom';
+    const defaultHint = () => (typeof opts.hint === 'function' ? opts.hint() : opts.hint) ?? (isCoarse() ? 'Drag to pan · pinch to zoom' : wheelPan ? 'Scroll or drag to move · pinch to zoom' : 'Drag to pan · scroll to zoom');
     const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + (placed ? ' or drag to move the selection' : ' or drag to mark a spot or area');
     const setHint = (text) => { hintEl.textContent = text; };
     setHint(defaultHint());

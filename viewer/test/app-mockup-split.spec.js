@@ -113,9 +113,9 @@ async function assertLinked(halves) {
     const viewport = node.getBoundingClientRect(), picture = node.querySelector('img, iframe').getBoundingClientRect();
     return { x: picture.left - viewport.left, y: picture.top - viewport.top, width: picture.width };
   }));
-  expect(Math.abs(geometry[0].x - geometry[1].x)).toBeLessThan(2);
-  expect(Math.abs(geometry[0].y - geometry[1].y)).toBeLessThan(2);
-  expect(Math.abs(geometry[0].width - geometry[1].width)).toBeLessThan(9);
+  expect(Math.abs(geometry[0].x - geometry[1].x)).toBeLessThan(0.5);
+  expect(Math.abs(geometry[0].y - geometry[1].y)).toBeLessThan(0.5);
+  expect(Math.abs(geometry[0].width - geometry[1].width)).toBeLessThan(0.5);
 }
 
 test('split shows the stored picture and linked original', { tag: '@firefox' }, async ({ page }) => {
@@ -176,7 +176,6 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
 test('all three views keep their toolbar controls visible at each width', async ({ page }) => {
   const { made } = await setupSplit(page);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  if (process.env.T8_SHOTS) await setTheme(page, 'dark');
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
   const dialog = page.locator('.mo-dialog');
   for (const width of [1440, 1100, 600, 390]) {
@@ -213,33 +212,13 @@ test('all three views keep their toolbar controls visible at each width', async 
           await expect(dialog.locator('.mo-title')).toHaveText('Built vs mockup');
           await expect(dialog.locator('.mo-title')).toHaveAttribute('aria-label', 'Built vs mockup · 3 screens');
           await expect(dialog.getByRole('button', { name: 'Comment on mockup' })).toHaveCSS('font-size', '14px');
-          expect(await dialog.locator('.mockup-split-hint').evaluate(node => getComputedStyle(node, '::after').content)).toContain('Comments apply to Mockup');
+          await expect(dialog.locator('.mockup-split .picture-hint')).toHaveText('Comments apply to Mockup');
         }
       }
-      if (process.env.T8_SHOTS && view === 'Built vs mockup' && [1440, 1100, 390].includes(width)) {
-        if (width === 390) {
-          await dialog.getByRole('button', { name: 'Choose a screen' }).click();
-          await dialog.locator('.mo-rail .mg-item').nth(1).click();
-        }
-        await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBe(width === 390 ? 390 : 1200);
-        await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
-        await page.screenshot({ path: path.join(process.env.T8_SHOTS, `split-dark-${width}.png`) });
-      }
+
     }
   }
-  if (process.env.T8_SHOTS) {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await dialog.locator('.mo-rail .mg-item').last().click();
-    await expect(dialog.getByText('Nothing built to compare yet.')).toBeVisible();
-    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
-    await page.screenshot({ path: path.join(process.env.T8_SHOTS, 'split-nothing-built.png') });
-    await setTheme(page, 'light');
-    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
-    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
-    await expect(dialog.locator('.mockup-split img')).toBeVisible();
-    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
-    await page.screenshot({ path: path.join(process.env.T8_SHOTS, 'split-light-1440.png') });
-  }
+
 });
 
 test('missing built side keeps the mockup and drafts move in both directions', async ({ page }) => {
@@ -293,7 +272,9 @@ test.describe('split media failures', () => {
     let release, arrived;
     let held = new Promise(resolve => { arrived = resolve; });
     let gate = new Promise(resolve => { release = resolve; });
-    await page.route(`**/files/${filename}*`, async route => { arrived(); await gate; await route.continue(); });
+    await page.route(`**/files/${filename}*`, async route => { arrived(); await gate; const response = await route.fetch(); await route.fulfill({ response, headers: { ...response.headers(), 'cache-control': 'no-store' } }); });
+    let holdPhone = false;
+    await page.route('**/files/0-wc-comparison-phone.png*', async route => { if (!holdPhone) return route.abort(); arrived(); await gate; return route.continue(); });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
     const dialog = page.locator('.mo-dialog');
@@ -307,15 +288,15 @@ test.describe('split media failures', () => {
     await expect.poll(async () => Number(await left.getAttribute('data-zoom')), { intervals: [50] }).toBeLessThan(initial);
     await expect(right).toHaveAttribute('data-zoom', await left.getAttribute('data-zoom'));
     await assertLinked(dialog.locator('.mockup-split .picture-viewport'));
-    await dialog.getByRole('button', { name: 'One screen' }).click();
     held = new Promise(resolve => { arrived = resolve; });
     gate = new Promise(resolve => { release = resolve; });
-    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    holdPhone = true;
+    await dialog.locator('.mo-rail .mg-item').nth(1).click();
     await held;
     await dialog.getByRole('button', { name: 'Actual size' }).click();
     await expect(left).toHaveAttribute('data-zoom', '1.0000');
     release();
-    await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(2400);
+    await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(844);
     await expect(left).toHaveAttribute('data-zoom', '1.0000');
     await expect(right).toHaveAttribute('data-zoom', '1.0000');
     await assertLinked(dialog.locator('.mockup-split .picture-viewport'));
@@ -398,14 +379,15 @@ test('a built-only entry fits at its natural dimensions', async ({ page }) => {
     host.style.cssText = 'position:fixed;inset:0;width:600px;height:400px;z-index:999;background:white';
     const zoom = document.createElement('div');
     document.body.append(host, zoom);
-    window.testSplit = window.WCMockupSplit.create({ host, zoomEl: zoom, built, screen: null, base: '/wheelchair/api/threads/' + id });
+    window.testSplit = window.WCMockupSplit.create({ host, zoomEl: zoom, built, screen: null, fileUrl: card => '/wheelchair/api/threads/' + id + '/files/' + encodeURIComponent(card.file) });
   }, { built, id: made.id });
   const image = page.locator('.mockup-split img');
   await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
   await expect(image).toHaveCSS('width', '1200px');
   await expect(page.getByText('No mockup for this screen.')).toBeVisible();
   const viewport = page.locator('.mockup-split .picture-viewport');
-  await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo((300 - 16) / 1200, 3);
+  const expected = await viewport.evaluate(node => { const img = node.querySelector('img'); return Math.min(1, (node.clientWidth - 16) / (img.naturalWidth + 2), (node.clientHeight - 16) / (img.naturalHeight + 2)); });
+  await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo(expected, 3);
   await page.evaluate(() => window.testSplit.destroy());
 });
 
