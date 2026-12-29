@@ -333,3 +333,53 @@ test.describe('popup modes and loading', () => {
   });
 });
 
+
+test('offered views update the switch and keep the toolbar ordered at each width', async ({ page }) => {
+  const { made } = await popupFixture(page, '<h1>First screen</h1>');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+  await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+  await page.evaluate(() => {
+    const current = document.querySelector('.mo-views');
+    const controller = window.WCMockupViews.create(() => {}, (id) => { document.body.dataset.view = id; });
+    controller.setOffered([{ id: 'one', label: 'One screen' }, { id: 'all', label: 'All screens' }, { id: 'split', label: 'Built vs mockup' }]);
+    current.replaceWith(controller.views);
+    document.querySelector('.mo-name').textContent = 'A very long screen name that must fit beside the view switch without overlapping anything';
+    window.testViews = controller;
+  });
+  const dialog = page.locator('.mo-dialog');
+  const views = dialog.locator('.mo-views');
+  await views.getByRole('button', { name: 'All screens' }).click();
+  await expect(views.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'all');
+  await page.evaluate(() => window.testViews.setView('split'));
+  await expect(views.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');
+  for (const width of [1440, 1100, 600, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const boxes = await dialog.locator('.mo-tool').evaluate((tool) => {
+      const rect = (selector) => {
+        const r = (selector === '.mo-tool' ? tool : tool.querySelector(selector)).getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+      };
+      return { tool: rect('.mo-tool'), views: rect('.mo-views'), zoom: rect('.mo-zoom'), modes: rect('.mo-modes'), spot: rect('.mo-spot-host'), name: rect(innerWidth <= 599 ? '.mo-picker' : '.mo-name') };
+    });
+    for (const box of [boxes.views, boxes.zoom, boxes.modes, boxes.spot, boxes.name]) {
+      expect(box.x).toBeGreaterThanOrEqual(boxes.tool.x);
+      expect(box.right).toBeLessThanOrEqual(boxes.tool.right);
+    }
+    if (width === 390) {
+      expect(boxes.views.bottom).toBeLessThanOrEqual(boxes.name.y);
+      expect(boxes.name.bottom).toBeLessThanOrEqual(boxes.modes.y);
+    } else if (width <= 1100) {
+      expect(boxes.views.bottom).toBeLessThanOrEqual(boxes.zoom.y);
+      expect(boxes.name.y).toBeGreaterThanOrEqual(boxes.views.y);
+      expect(boxes.name.bottom).toBeLessThanOrEqual(boxes.views.bottom);
+    }
+    if (width > 599) expect(boxes.zoom.right).toBeLessThanOrEqual(boxes.modes.x);
+    expect(boxes.modes.right).toBeLessThanOrEqual(boxes.spot.x);
+  }
+  await page.evaluate(() => window.testViews.setOffered([{ id: 'one', label: 'One screen' }]));
+  await expect(views).toBeHidden();
+  expect(await page.evaluate(() => window.testViews.view())).toBe('one');
+});

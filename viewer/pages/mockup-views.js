@@ -21,6 +21,7 @@
   async function downloadPng(o, current) {
     const a = o?.viewer?.actions();
     if (!o || !a || !a.available || a.id !== o.state.member) return;
+    // PNG progress belongs to the original that started it, even if the selection changes.
     const mine = o.png.get(a.id) || { busy: false, failed: false };
     if (mine.busy) return;
     o.png.set(a.id, mine);
@@ -52,7 +53,9 @@
       onDraft: (screen, active) => { if (active) deps.drafts.set(screen.id, screen.card); else deps.drafts.delete(screen.id); },
       onChange: () => paintFilesView(deps.current()), onComment: (active) => o.views.setDisabled(active), mode: () => o.views.mode() });
     if (!cardId) { o.viewer.empty('There are no screens to show.'); return; }
+    // Resolve fresh on every call so a poll cannot change the identity being drawn.
     const result = deps.resolve(o, cardId);
+    // Draw a gone original only when it is mounted or holds the reader’s draft.
     if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
   }

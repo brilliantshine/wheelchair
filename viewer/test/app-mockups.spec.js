@@ -2584,19 +2584,21 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
 
   // Spec validation (3): an opener names one original; it gets exactly that one, in its version's order only when that version is known and holds it.
   test('a reply whose version is unknown, or does not hold its screen, opens that screen alone and never another original', { tag: '@firefox' }, async ({ page }) => {
-    const made = await seed(); const { reply } = await phoneOnlyReply(made);
+    const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
     const aged = { ...reply, id: 'r2', version_id: 'v-aged-out' };              // a version the thread no longer has
     const wrong = { ...reply, id: 'r3', version_id: 'v1' };                       // v1 exists but holds phone1 and desktop, not phone2
     await injectDesign(page, made, { replies: [aged, wrong], dropLegacy: true, after: 'card:fill-0:1' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const o = page.locator('.mo-dialog');
+    const downloads = [];
+    page.on('request', (r) => { if (r.url().includes('/download')) downloads.push(r.url()); });
     for (const key of ['r2', 'r3']) {
       const g = designGroup(page, key); await g.scrollIntoViewIfNeeded();
       const link = g.getByRole('link', { name: 'Open full size' }); await link.click();
-      await expect(o.locator('.mg-eyebrow').first()).toHaveText('Mockup');
-      await expect(o.locator('.mo-title')).toHaveText(page.viewportSize().width < 600 ? 'Today · phone' : 'Today · phone');
       await expect(o.locator('.mg-item')).toHaveCount(1); await expect(o.locator('.mo-rail')).toBeHidden();
       await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Today · phone');
+      expect(downloads.some((url) => url.includes('/mockups/' + phone2.id + '/download'))).toBe(true);
+      expect(downloads.some((url) => [phone1.id, desktop.id].some((id) => url.includes('/mockups/' + id + '/download')))).toBe(false);
       await page.keyboard.press('Escape'); await expect(o).toHaveCount(0); await expect(link).toBeFocused();
     }
   });
