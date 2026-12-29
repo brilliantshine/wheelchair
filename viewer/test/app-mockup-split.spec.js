@@ -200,8 +200,18 @@ test('all three views keep their toolbar controls visible at each width', async 
       }
       const views = await dialog.locator('.mo-views').boundingBox();
       const zoom = await dialog.locator('.mo-zoom').boundingBox();
-      if (width === 390) expect(views.y).toBeLessThan(zoom.y);
-      if (width === 1100 && view !== 'All screens') expect(views.y).toBeLessThan(zoom.y);
+      if (width === 1440 || (width >= 600 && view === 'All screens')) expect(Math.abs(views.y - zoom.y)).toBeLessThan(1);
+      if ((width === 1100 || width === 600) && view !== 'All screens') expect(views.y).toBeLessThan(zoom.y);
+      if (width === 390) {
+        expect(views.y).toBeLessThan(zoom.y);
+        if (view !== 'All screens') {
+          const picker = await dialog.locator('.mo-picker').boundingBox();
+          const comment = await dialog.locator('.mo-spot-host').boundingBox();
+          expect(Math.abs(picker.y - zoom.y)).toBeLessThan(3);
+          expect(comment.y).toBeGreaterThan(zoom.y);
+          if (view === 'One screen') expect(Math.abs((await dialog.locator('.mo-modes').boundingBox()).y - comment.y)).toBeLessThan(3);
+        }
+      }
       if (view === 'Built vs mockup') {
         await expect(dialog.locator('.mo-keys')).toContainText('Arrow keys pan');
         const geometry = await dialog.locator('.mockup-split .picture-viewport').evaluateAll(nodes => nodes.map(node => {
@@ -260,6 +270,52 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await expect(dialog.getByRole('button', { name: 'All screens' })).toBeFocused();
 });
 
+test('built movement refreshes comment placement and the single live hint', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  ctx.enrollForSendNow(ctx.lead(made.id));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  const hint = dialog.locator('.mockup-split .picture-hint');
+  await expect(hint).toHaveCount(1);
+  await expect(hint).toHaveText('Scroll or drag to move · pinch to zoom');
+  await dialog.getByRole('button', { name: 'Comment on mockup' }).click();
+  await expect(hint).toContainText('mark a spot or area');
+  const center = dialog.getByRole('button', { name: 'Place pin at center' });
+  const mark = dialog.locator('.mp-center');
+  await expect(center).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Actual size' }).click();
+  const left = dialog.locator('.mockup-split .picture-viewport').first();
+  await left.focus();
+  for (let i = 0; i < 25; i += 1) await page.keyboard.press('ArrowLeft');
+  await expect(center).toBeDisabled();
+  await expect(mark).toHaveClass(/off/);
+  await dialog.getByRole('button', { name: 'Fit to view' }).click();
+  await expect(center).toBeEnabled();
+  await expect(mark).not.toHaveClass(/off/);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(hint).toHaveText('Comments apply to Mockup');
+  await dialog.getByRole('button', { name: 'Comment on mockup' }).click();
+  await expect(hint).toContainText('mark a spot or area');
+});
+
+test('changing a screen retains canvas or control focus', async ({ page }) => {
+  const { made, cards } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  const next = dialog.getByRole('button', { name: 'Next', exact: false });
+  await next.click();
+  await expect(next).toBeFocused();
+  const left = dialog.locator('.mockup-split .picture-viewport').first();
+  await left.focus();
+  await page.evaluate(id => { location.hash = 'mockups-' + id; }, cards[0].id);
+  await expect(dialog.locator('.picture-viewport:focus')).toHaveCount(1);
+});
+
 test.describe('split media failures', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('late image size refits only while still at Fit', { tag: '@firefox' }, async ({ page }) => {
@@ -306,8 +362,10 @@ test.describe('split media failures', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
     let imageReads = 0, mockupReads = 0;
+    const imageUrls = [];
     await page.route(`**/files/${filename}*`, route => {
       imageReads += 1;
+      imageUrls.push(route.request().url());
       return imageReads === 1 ? route.fulfill({ status: 503 }) : route.continue();
     });
     await page.route(`**/mockups/${cards[0].id}/download`, route => {
@@ -319,6 +377,9 @@ test.describe('split media failures', () => {
     const left = dialog.locator('.mockup-split-half').first(), right = dialog.locator('.mockup-split-half').last();
     await expect(left.getByText('Built image unavailable.')).toBeVisible();
     await expect(right.getByText('Mockup unavailable. Please try again.')).toBeVisible();
+    const placement = await right.locator('.mp-message').evaluate(node => { const a = node.getBoundingClientRect(), b = node.parentElement.getBoundingClientRect(); return [Math.abs(a.x + a.width / 2 - b.x - b.width / 2), Math.abs(a.y + a.height / 2 - b.y - b.height / 2)]; });
+    expect(placement[0]).toBeLessThan(0.5);
+    expect(placement[1]).toBeLessThan(0.5);
     await left.getByRole('button', { name: 'Retry' }).click();
     await expect(left.locator('img')).toBeVisible();
     await expect.poll(() => left.locator('img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
@@ -326,27 +387,47 @@ test.describe('split media failures', () => {
     await right.getByRole('button', { name: 'Retry' }).click();
     await expect(right.locator('iframe')).toBeVisible();
     expect(imageReads).toBe(2);
+    expect(new URL(imageUrls[0]).search).toBe('');
+    expect(new URL(imageUrls[1]).searchParams.has('retry')).toBe(true);
     expect(mockupReads).toBe(2);
   });
 });
 
-test('a newer built picture waits until the shown picture is gone', async ({ page }) => {
-  const { made, cards, filename, image } = await setupSplit(page);
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
-  const dialog = page.locator('.mo-dialog');
-  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
-  const picture = dialog.locator('.mockup-split img');
-  await expect.poll(() => picture.evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
-  const newer = await publishComparison(made, cards[0].id, image, 'two');
-  await expect.poll(async () => {
-    const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
-    return (await response.json()).gallery_built?.[cards[0].id]?.card?.file;
-  }, { intervals: [50] }).toBe(newer);
-  await expect(page.locator('.comparison-reply')).toHaveCount(3, { timeout: 20000 });
-  await expect(picture).toHaveAttribute('src', new RegExp(filename));
-  await ctx.patch(made.id, thread => { thread.cards.find(card => card.file === filename).retracted_at = new Date().toISOString(); });
-  await expect(picture).toHaveAttribute('src', new RegExp(newer), { timeout: 20000 });
+test.describe('built rechecks', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('checks at most once per interval and catches a later withdrawal', async ({ page }) => {
+    const { made, cards, filename, image } = await setupSplit(page);
+    await page.clock.install();
+    let checks = 0;
+    await page.route(`**/files/${filename}*`, route => {
+      if (route.request().resourceType() === 'fetch') checks += 1;
+      return route.continue();
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    const picture = dialog.locator('.mockup-split img');
+    await expect.poll(() => picture.evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
+    const newer = await publishComparison(made, cards[0].id, image, 'two');
+    const firstCheck = page.waitForResponse(response => response.url().includes('/files/' + filename) && response.request().resourceType() === 'fetch');
+    await page.clock.runFor(5000);
+    await firstCheck;
+    await expect(page.locator('.comparison-reply')).toHaveCount(3);
+    await expect.poll(() => checks, { intervals: [50] }).toBe(1);
+    await page.clock.runFor(10000);
+    expect(checks).toBe(1);
+    await expect(picture).toHaveAttribute('src', new RegExp(filename));
+    await ctx.patch(made.id, thread => { thread.cards.find(card => card.file === filename).retracted_at = new Date().toISOString(); });
+    const withdrawal = page.waitForResponse(response => response.url().includes('/files/' + filename) && response.request().resourceType() === 'fetch');
+    await page.clock.runFor(16000);
+    await withdrawal;
+    await expect(picture).toHaveAttribute('src', new RegExp(newer));
+    expect(checks).toBe(2);
+    await dialog.getByRole('button', { name: 'One screen' }).click();
+    await page.clock.runFor(30000);
+    expect(checks).toBe(2);
+  });
 });
 
 test('the gallery opens the exact built picture after its comparison row leaves the loaded page', async ({ page }) => {
@@ -385,6 +466,7 @@ test('a built-only entry fits at its natural dimensions', async ({ page }) => {
   await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
   await expect(image).toHaveCSS('width', '1200px');
   await expect(page.getByText('No mockup for this screen.')).toBeVisible();
+  await expect(page.locator('.mockup-split .picture-hint')).toHaveText('Scroll or drag to move · pinch to zoom');
   const viewport = page.locator('.mockup-split .picture-viewport');
   const expected = await viewport.evaluate(node => { const img = node.querySelector('img'); return Math.min(1, (node.clientWidth - 16) / (img.naturalWidth + 2), (node.clientHeight - 16) / (img.naturalHeight + 2)); });
   await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo(expected, 3);
