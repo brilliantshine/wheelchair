@@ -1,6 +1,6 @@
 ---
 slug: split-thread-page
-status: approved
+status: implementing
 created: 2026-12-29
 ---
 
@@ -300,6 +300,11 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js` | standard | - | S10 rows S1-S7 (rerun) and S1, S2; ten browser specs | pending |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js`, `breakages.js` | standard | - | S7 breakages on its own real-size sample; on the real split by the sub-lead | pending |
+| T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
+| T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
+| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard | - | each passes on the old code; the sub-lead runs them on the split | pending |
 
 ## Log
 
@@ -308,3 +313,5 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: second look at other threads before review: no other live thread changes the thread page.
 - 2026-12-29: round 2 clean; its five minor findings are fixed. Plan ready for approval.
 - 2026-12-29: Ready check passed: the app and machine service answer, claude and codex are installed, Codex preflight passed. Main has nothing newer than this branch's base.
+- 2026-12-29: Build started. T1, T2 and T5 run first; T3 and T4 follow T1. The exact form of the new files (exports, start functions, setters, card functions, comments) is fixed in the same words in the T1 and T2 briefs, so neither author needs the other's file.
+- 2026-12-29 — Choice: decomposition: T2 also owns `breakages.js`, which makes every S7 breakage on the real split and can be rerun; T5 is added for the C1 to C3 scripts.
