@@ -352,7 +352,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the session file into focused files with a repeatable script | `docs/plans/split-app-sessions/split.js`, `manifest.js`; `viewer/app/sessions.js`; `viewer/app/sessions/**` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker | split rerun, load check, code-checks, S9 behaviour rows | in_progress |
+| T1 | tricky: Split the session file into focused files with a repeatable script | `docs/plans/split-app-sessions/split.js`, `manifest.js`; `viewer/app/sessions.js`; `viewer/app/sessions/**` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker | split rerun, load check, code-checks, S9 behaviour rows | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-app-sessions/compare.js` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-4 | S9 row 1 breakages on its own real-size sample; on the real split by the sub-lead | in_progress |
 | T3 | Load test, picker entry and name-guard path | `viewer/test/sessions-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/test/name-guard.test.js` | standard (gpt-6.1-terra) | - | S9 rows S2-S4 and S7 picker | pending |
 | T4 | Point the guide, routers and comments at the new files; repeat the field scan | `docs/guide/`, `viewer/AGENTS.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | - | S9 row S3, S7; code-checks | pending |
@@ -368,3 +368,8 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29: Build started. T1, T2 and T5 run first; T3 and T4 follow T1. T5 writes the C1 to C5 scripts against the old code, and the sub-lead runs them on the finished split. The shape of the step functions (how `ctx` is read and written) is fixed in both the T1 and T2 briefs so that neither author needs the other's file.
 - 2026-12-29: The first T2 worker returned no files and no blocker. The brief was rewritten as six committed steps and restarted fresh with effort raised one level, medium to high.
 - 2026-12-29: The first T5 worker finished only the C1 script and named no blocker. C4 became its own task, T6. T5 restarts fresh from the C1 commit with effort raised one level, medium to high.
+- 2026-12-29 — Choice: T1, `split.js`: uses `viewer/node_modules` unless `WHEELCHAIR_LINT_MODULES` names the pinned lint packages.
+- 2026-12-29 — Choice: T1, `split.js`: prints each step's reads and writes on every run.
+- 2026-12-29 — Choice: T1, `split.js`: refuses `this`, `__dirname`, `__filename`, non-literal requires and unexpected `module` or `exports` uses.
+- 2026-12-29 — Choice: T1, generated files: the Antigravity names come from `connectors/agy/selection.js`, which is the same object as `connectors.antigravitySelection` (checked). The worker did not list this one.
+- 2026-12-29 — T1 accepted (band: self): `send-now.js`, `manual-retry.js`, `session-lookup.js` and `stop.js` keep the load rules, so S1 stands. The sub-lead read `split.js`, the front door, the step wiring and several files, regenerated the split with no change, ran code-checks, and checked with a separate small script that the joined step bodies equal the old `event` body. All 18 S9 test files passed in the worker's run. `compare.js` still has to prove the moved bodies.
