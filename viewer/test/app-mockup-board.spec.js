@@ -386,6 +386,17 @@ test.describe('All screens board', () => {
       window.board.update({ screens: window.boardScreens, selected: cards[0].id });
     }, { id: made.id, cards, sizes });
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    const secondTile = page.locator('.mockup-board-tile').nth(1);
+    const oldWidth = await secondTile.evaluate((node) => node.style.width);
+    await page.evaluate(() => {
+      window.boardScreens[1] = { ...window.boardScreens[1], width: 500 };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
+    expect(await secondTile.evaluate((node) => node.style.width)).not.toBe(oldWidth);
+    await page.evaluate(() => {
+      window.boardScreens[1] = { ...window.boardScreens[1], width: 390 };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
     const control = page.locator('.mockup-board-open').first();
     const height = await control.evaluate((node) => node.getBoundingClientRect().height);
     const changes = await page.evaluate(() => window.changeCount);
@@ -395,6 +406,11 @@ test.describe('All screens board', () => {
     expect(await page.evaluate(() => window.changeCount)).toBe(changes);
     const namesFit = () => page.locator('.mockup-board-label').evaluateAll((nodes) => nodes.every((node) => [...node.children].filter((child) => !child.hidden).every((child) => child.getBoundingClientRect().right <= node.getBoundingClientRect().right + 0.5)));
     expect(await namesFit()).toBe(true);
+    const smallLabel = page.locator('.mockup-board-label').nth(1);
+    expect(await smallLabel.evaluate((node) => node.getBoundingClientRect().width)).toBeCloseTo(130, 0);
+    for (const selector of ['.mockup-board-name', '.mockup-board-size', '.mockup-board-selected']) {
+      expect(await smallLabel.locator(selector).evaluate((node) => getComputedStyle(node).overflow)).toBe('hidden');
+    }
     if (process.env.BOARD_SHOTS) {
       const theme = async (mode) => page.evaluate((value) => { const token = window.wcTheme.acquire(); window.wcTheme.preview(token, { mode: value, preset: 'default', accent: null, custom: [], revision: 999 }); }, mode);
       await theme('dark'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-dark.png') });

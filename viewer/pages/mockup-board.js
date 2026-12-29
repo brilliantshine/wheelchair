@@ -202,7 +202,8 @@
       });
       const keep = new Set(next.screens.map((screen) => screen.id));
       for (const [id, tile] of tiles) if (!keep.has(id)) { tile.request = null; tile.root.remove(); tile.control.remove(); tiles.delete(id); }
-      screens = next.screens; selected = next.selected;
+      screens = next.screens.map((screen) => ({ ...screen, screen: screen.screen ? { ...screen.screen } : screen.screen }));
+      selected = next.selected;
       for (const data of screens) {
         let tile = tiles.get(data.id);
         if (!tile) { tile = makeTile(data); tiles.set(data.id, tile); }
