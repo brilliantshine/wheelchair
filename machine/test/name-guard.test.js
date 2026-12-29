@@ -25,7 +25,7 @@ const js = [
 const shell = new RegExp(String.raw`(?:^|[| (])(?:${word})(?:[|)]|\s*\]\])|\bfor\s+\w+\s+in\s+[^;\n]*(?:\\\n[^;\n]*)*\b(?:${word})\b`);
 const python = new RegExp(`(?:==|!=|\\bin\\b)\\s*${literal}|${literal}\\s*(?:==|!=|,)|[[(,]\\s*${literal}\\s*[,\\])]`);
 const allow = [
-  ...['viewer/app/balancer.js', 'viewer/app/sessions.js', 'viewer/app/settings.js'].map(file => ({ file, pattern: /path\.join\(hub\.root, 'codex', 'model\.sh'\)/, tag: 'not-tool', reason: 'This is the model script directory.' })),
+  ...['viewer/app/balancer.js', 'viewer/app/sessions/placement.js', 'viewer/app/settings.js'].map(file => ({ file, pattern: /path\.join\(hub\.root, 'codex', 'model\.sh'\)/, tag: 'not-tool', reason: 'This is the model script directory.' })),
   { file: 'viewer/pages/settings.js', pattern: /class: toolOf\(provider\)\.settings\.modelHeadsUp \? 'gpt'/, tag: 'not-tool', reason: 'This is a CSS class.' },
   { file: 'viewer/server.js', pattern: /(?:\['claude', 'codex', 'other'\]\.includes\((?:body\.harness|entry\??\.harness)\)|process\.env\.CLAUDECODE === '1' \? 'claude' : 'other'|name === 'claude' \|\| name === 'codex')/, tag: 'compat', reason: 'Graph caller labels remain compatible.' },
   { file: 'install.sh', pattern: /(?:claude|codex)\) (?:claude|codex)_present=/, tag: 'legacy', reason: 'Legacy cleanup derives these flags.' },
