@@ -323,6 +323,11 @@ test.describe('All screens board', () => {
     await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
     await expect(page.locator('.mockup-board-open').first()).toHaveAttribute('aria-label', 'Open screen Screen 1');
     await expect(page.locator('.mockup-board-open').last()).toHaveAttribute('aria-label', 'Open screen Screen 0');
+    await page.locator('.picture-viewport').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.mockup-board-open').first()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.mockup-board-open').last()).toBeFocused();
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
     await page.locator('.mockup-board-open').nth(1).click();
     expect(await page.evaluate(() => window.opened)).toBe(cards[1].id);
@@ -400,6 +405,16 @@ test.describe('All screens board', () => {
     await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
     expect(await control.evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(height, 0);
     expect(await namesFit()).toBe(true);
+    const scaleBeforeResize = await page.locator('.picture-viewport').last().getAttribute('data-zoom');
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1200);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator('.picture-viewport').last().getAttribute('data-zoom')).toBe(scaleBeforeResize);
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(parseInt(await page.locator('[data-action=zoom-reset]').last().textContent(), 10)).toBeLessThanOrEqual(400);
     const transform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
     expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
@@ -414,6 +429,15 @@ test.describe('All screens board', () => {
       window.board.update({ screens: window.boardScreens, selected: window.boardScreens[7].id });
       window.board.reveal(window.boardScreens[7].id);
     });
+    const canvasAtFit = page.locator('.picture-viewport').last();
+    await canvasAtFit.dispatchEvent('wheel', { deltaX: -2000 });
+    await expect.poll(async () => (await page.locator('.mockup-board-tile.is-selected .mockup-board-picture').boundingBox()).x).toBeGreaterThan(599);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const selectedAtFit = page.locator('.mockup-board-tile.is-selected .mockup-board-picture');
+    await expect.poll(async () => {
+      const rect = await selectedAtFit.boundingBox();
+      return rect.x >= 0 && rect.x + rect.width <= 390;
+    }).toBe(true);
     await page.setViewportSize({ width: 600, height: 844 });
     await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
     const selected = page.locator('.mockup-board-tile.is-selected .mockup-board-picture');
@@ -422,6 +446,8 @@ test.describe('All screens board', () => {
     expect(visible.x).toBeLessThan(600);
     await page.setViewportSize({ width: 700, height: 844 });
     await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.width = '400px'; });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(400);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
     await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'width:0;height:0;flex:none'; });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(0);
@@ -526,6 +552,7 @@ test.describe('All screens board', () => {
     await expect.poll(() => pending.length).toBe(7);
     await pending[6].route.continue(); pending[6].resolve();
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(4);
+    await fs.writeFile(path.join(dir, 's2.html'), '<h1>Changed after destroy</h1>');
     await page.evaluate(() => {
       const screen = window.boardScreens[2];
       window.oldFrame = document.querySelectorAll('.mockup-board-frame')[2];
