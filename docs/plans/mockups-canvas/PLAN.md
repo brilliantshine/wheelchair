@@ -10,13 +10,8 @@ created: 2026-12-28
 
 ## Open Questions
 
-### Q1: What should clicking the small preview in the chat do?
-- **Context:** the preview accepts clicks on the mockup itself at a tiny size, while the full view does not. Collin called that backwards.
-- **Options:** open the full view; keep passing clicks to the mockup.
-- **Recommendation:** open the full view.
-
 ### Q2: Agree the mockups
-- **Context:** designer started 2026-12-28 with eight screens. Includes the choice between a pan and zoom canvas and a sideways-scrolling row on desktop.
+- **Context:** the second set of eight screens is published (gallery version gv-b7d8a468-fd38-4553-86b4-dd26dd7c7a08). Asked first, on its own: pan and zoom canvas or sideways-scrolling row on desktop. Then the final set is put up for approval without the one not chosen.
 - **Options:** the drawn versions, or changes to them.
 - **Recommendation:** canvas on desktop, sideways swipe on a phone.
 
@@ -52,6 +47,7 @@ created: 2026-12-28
 |---|----------|-----------|--------|
 | 1 | Plan thoroughly | Collin's choice on the planning card | user |
 | 2 | Scripts stay blocked in mockups; links, hover and simple controls are what the full view enables | In the confirmed IDEA.md | user |
+| 3 | Clicking a small mockup preview in the chat opens that mockup in the full view; the preview itself no longer takes clicks | Things in the preview are too small to hit (card 84276bad-ba95-4e4d-d415-fbc0ec46b3e8) | user |
 
 ## Spec
 
