@@ -147,7 +147,8 @@
     const split = o.views.view() === 'split';
     if (o.split && (!split || o.splitMember !== o.state.member)) clearSplit(o);
     if ((canvasFocused && previousView && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
-      o.views.modes.querySelector('button')?.focus();
+      const target = all || split ? o.views.views.querySelector('[aria-pressed="true"]') : o.views.modes.querySelector('button');
+      target?.focus();
     }
     o.renderedView = o.views.view();
     o.dialog.classList.toggle('mo-all', all);

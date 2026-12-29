@@ -250,6 +250,10 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
   await dialog.locator('.mo-rail .mg-item').first().click();
   await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
+  await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
+  await dialog.locator('.mockup-split .picture-viewport').first().focus();
+  await page.evaluate(() => { location.hash = 'mockups'; });
+  await expect(dialog.getByRole('button', { name: 'All screens' })).toBeFocused();
 });
 
 test.describe('split media failures', () => {
