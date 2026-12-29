@@ -421,7 +421,14 @@ test.describe('All screens board', () => {
     await page.locator('[data-action=zoom-fit]').last().click();
     await page.setViewportSize({ width: 599, height: 844 });
     await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
-    if (process.env.BOARD_SHOTS) await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-phone.png') });
+    if (process.env.BOARD_SHOTS) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(390);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.evaluate(() => { const token = window.wcTheme.acquire(); window.wcTheme.preview(token, { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 999 }); });
+      await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-phone.png') });
+      await page.setViewportSize({ width: 599, height: 844 });
+    }
     for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
     await expect(page.locator('[data-action=zoom-reset]').last()).toHaveText('400%');
     await page.locator('[data-action=zoom-fit]').last().click();
