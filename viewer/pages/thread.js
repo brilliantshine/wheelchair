@@ -4954,7 +4954,7 @@
     if (reply.caption) box.append(el('p', 'mg-caption', reply.caption));
     const ids = reply.members || [];
     const openVersion = (label) => {
-      const b = button(label, 'btn small mg-open-version', () => openMockups({ version: reply.version_id, member: ids[0], opener: b, row: key }));
+      const b = button(label, 'btn small mg-open-version', () => openMockups({ version: reply.version_id, member: ids[0], openingView: 'all', opener: b, row: key }));
       return b;
     };
     if (!ids.length) {
@@ -5108,16 +5108,17 @@
   function openMockups(opts = {}) {
     const g = data?.gallery;
     let fixed = opts.fixed || null;
-    const member = opts.member ? (g?.aliases?.[opts.member] || opts.member) : null;
-    if (!fixed && opts.card) fixed = { ids: [opts.card], eyebrow: 'Mockup' };
-    // An opener that names one original gets exactly that original: in its version's order when that version is known and holds it,
-    // alone otherwise (a version that aged out, or a set that no longer lists it). Never another screen of some other set.
-    if (!fixed && member) {
-      const set = g && overlaySet(opts.version || overlayVersion(g));
-      if (!set || !set.members.includes(member)) fixed = { ids: [member], eyebrow: 'Mockup' };
+    const named = opts.member || (!opts.descriptor && opts.card);
+    const member = named ? (g?.aliases?.[named] || named) : null;
+    let version = opts.version;
+    if (!fixed && member && !version && g) {
+      const current = overlaySet(overlayVersion(g));
+      version = current?.members.includes(member) ? overlayVersion(g) : [...g.versions].reverse().find((v) => v.members.includes(member))?.id;
     }
+    if (!fixed && opts.card && (!member || !version)) fixed = { ids: [opts.card], eyebrow: 'Mockup' };
+    if (!fixed && member && !overlaySet(version)?.members.includes(member)) fixed = { ids: [member], eyebrow: 'Mockup' };
     if (!fixed && !g) return;
-    const pick = () => fixed ? { version: null, member: (member && fixed.ids.includes(member) ? member : opts.member && fixed.ids.includes(opts.member) ? opts.member : fixed.ids[0]) || null } : overlayDefault({ ...opts, member });
+    const pick = () => fixed ? { version: null, member: (member && fixed.ids.includes(member) ? member : opts.member && fixed.ids.includes(opts.member) ? opts.member : fixed.ids[0]) || null } : overlayDefault({ ...opts, version, member });
     if (overlay) {
       overlay.fixed = fixed; overlay.state = pick(); overlay.known = null;
       if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
@@ -5179,7 +5180,7 @@
     const infoEl = el('span', 'mo-info dim');
     const zoomEl = el('div', 'mo-zoom'); zoomEl.hidden = true;
     const spotHostEl = el('div', 'mo-spot-host');
-    const views = window.WCMockupViews.create(() => overlay?.viewer?.setMode());
+    const views = window.WCMockupViews.create(() => overlay?.viewer?.setMode(), () => updateOverlay());
     tool.append(prevBtn, nameEl, nextBtn, pickerBtn, el('span', 'mo-grow'), infoEl, views.views, zoomEl, views.modes, spotHostEl);
     const body = el('div', 'mo-body');
     // The way back is said to assistive technology with the dialog, and not as a paragraph among the screens.
@@ -5215,7 +5216,7 @@
     const onPhone = () => { if (overlay && overlay.dialog === dialog) updateOverlay(); };
     phone.addEventListener('change', onPhone);
     overlay = { wrap, dialog, title, eyebrow, historyBtn, filesBtn, historyPanel, filesView, htmlLink, pngBtn, filesNote, tool, prevBtn, nextBtn, nameEl, pickerBtn, infoEl, zoomEl, spotHostEl,
-      warning, body, hint, views, state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
+      warning, body, hint, views, openingView: opts.openingView || (member || opts.card ? 'one' : 'all'), state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
       place, opener, openerRow: opts.row || null, reopen: opts.reopen || null, files: opts.files ? { href: opts.files.key, sheet } : null, marked, inertBefore,
       markedKey: marked?.dataset.key || null, visual, fitVisual, phone, onPhone };
     if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
@@ -5231,7 +5232,7 @@
   function closeMockups(how = {}) {
     if (!overlay) return;
     const o = overlay; overlay = null;
-    o.viewer?.destroy();
+    window.WCMockupViews.destroy(o);
     if (o.visual) { o.visual.removeEventListener('resize', o.fitVisual); o.visual.removeEventListener('scroll', o.fitVisual); }
     o.phone.removeEventListener('change', o.onPhone);
     o.wrap.remove();
@@ -5294,6 +5295,7 @@
     o.title.textContent = short ? short + version : o.setTitle;
     if (short) { o.title.title = name + version.replace('\u00a0', ' '); o.title.setAttribute('aria-label', o.title.title); }
     else { o.title.removeAttribute('title'); o.title.removeAttribute('aria-label'); }
+    window.WCMockupViews.paintHeading(o, ids.length, vid && vid !== 'earlier' ? versionAt(vid) + 1 : null);
     const many = ids.length > 1;
     o.prevBtn.hidden = o.nextBtn.hidden = o.pickerBtn.hidden = !many;
     o.prevBtn.disabled = i <= 0; o.nextBtn.disabled = i >= ids.length - 1;
@@ -5325,7 +5327,7 @@
       // The original the reader has selected and is working on (drawn, or holding an unsent draft) stays in its place when a poll drops it from
       // its set (a retracted original of "Earlier mockups"): it stands as unavailable, and its neighbor is never selected for it.
       const sel = o.state.member;
-      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && (draftScreens.has(sel) || o.viewer?.mounts(sel))) {
+      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && window.WCMockupViews.keepsSelected(o, sel, draftScreens)) {
         const at = o.keptSet.ids.indexOf(sel);
         const live = o.known.ids.filter((x) => x !== sel);
         live.splice(Math.min(at, live.length), 0, sel);
@@ -5368,8 +5370,9 @@
           o.state.member = id;
           if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
           updateOverlay();
+          window.WCMockupViews.reveal(o, id);
         },
-        mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; window.WCMockupViews.showSelected(o, sel, popupDeps(o)); } });
+        mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; } });
       o.body.replaceChildren(o.group.node);
       // The list and the keys sit in the rail beside the canvas.
       const main = o.group.node.querySelector('.mg-main');
@@ -5381,7 +5384,7 @@
     else o.group.update(ids);
     o.sig = sig;
     o.state.member = o.group.selected();
-    window.WCMockupViews.showSelected(o, o.state.member, popupDeps(o));
+    window.WCMockupViews.showView(o, popupDeps(o));
     paintTool(o, ids, o.state.member, Math.max(0, ids.indexOf(o.state.member)), set, vid);
     window.WCMockupViews.paintFilesView(o);
     // History: every saved version, "Earlier mockups" and the way back to the latest.

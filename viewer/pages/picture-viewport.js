@@ -327,7 +327,7 @@
       const dw = vpW - prevW; const dh = vpH - prevH;
       prevW = vpW; prevH = vpH;
       if (!ready) return;
-      if (isFitted || (opts.fitOnResize && atFitScale())) { fit(); return; }
+      if (isFitted) { fit(); return; }
       tx += dw / 2; ty += dh / 2;
       clampPan(); render();
     });
@@ -362,7 +362,6 @@
         clampPan(); render(silent);
       },
       refresh() { if (isFitted) fit(); else { clampPan(); render(); } },
-      refreshControls() { render(true); },
       destroy() {
         listeners.abort();
         observer.disconnect();
