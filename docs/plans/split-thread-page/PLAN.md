@@ -301,7 +301,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; ten browser specs | in_progress |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-3 | each passes on the old code; the sub-lead runs them on the split | in_progress |
@@ -321,3 +321,14 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: The second T2 worker (gpt-6.1-terra, effort high, rewritten brief) sent a result with nothing committed and no blocker. Asked the lead whether the next attempt may use another provider instead of one more effort step.
 - 2026-12-29: Provider change, agreed by the lead: the third T2 attempt runs on Claude Standard (sonnet, effort high), because two GPT Standard attempts stopped without the work and more effort did not help. T1 does the same if its second attempt stops early. If a Claude attempt also stops, the lead is asked first. With both providers building, verification uses one verifier on each.
 - 2026-12-29: The second T1 worker (gpt-6.1-terra, effort high) corrected the manifest (523653a29) and stopped with an unfinished, uncommitted generator. As the lead agreed, the third attempt runs on Claude Standard (sonnet, effort high) from that manifest.
+- 2026-12-29 — Choice: T2, `compare.js`: line breaks between tokens inside a statement must match too, since a moved line break can change what code does.
+- 2026-12-29 — Choice: T2, `compare.js`: functions may sit anywhere in their file; only `const` and `let` statements must keep their old order.
+- 2026-12-29 — Choice: T2, `compare.js`: a `renderCard` case may keep braces around its call and `break`.
+- 2026-12-29 — Choice: T2, `compare.js`: a setter must be written on one line.
+- 2026-12-29 — Choice: T2, `compare.js`: at load time it follows direct calls, functions called where they are written, array-method callbacks and `new Promise`; a function only passed on, such as a click handler, counts as not run.
+- 2026-12-29 — Choice: T2, `compare.js`: whitespace between the new tags in `thread.html` is free; the rest of the page must be identical.
+- 2026-12-29 — Choice: T2, `compare.js`: for a declaration cut across files, a leading comment belongs to the first piece and a trailing one to the last (none exists today).
+- 2026-12-29 — Choice: T2, `compare.js`: the job comment must be a `//` first line; its wording is not judged.
+- 2026-12-29 — Choice: T2, `compare.js`: no comment may sit between `export` and its declaration; indentation inside a block comment is ignored.
+- 2026-12-29 — Choice: T2, `compare.js`: in a statement that already differs, a new hiding local is found by counting locals of that name.
+- 2026-12-29 — T2 accepted (band: self): the sub-lead read `compare.js` whole and ran it on the unsplit tree, where it fails clearly. The worker's run passes on its own full-size sample and catches 21 breakages; the sample was not committed, so the sub-lead did not rerun those. The proof that counts, on the real split, follows T1, and T6 repeats the breakages there. No T2 author saw `split.js` or `manifest.js`.
