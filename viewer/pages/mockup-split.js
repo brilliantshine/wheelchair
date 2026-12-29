@@ -1,8 +1,8 @@
 // The paired view shares one transform while each picture keeps its own loading state.
 (function () {
   'use strict';
-  function create({ host, zoomEl, built: initialBuilt, screen, base }) {
-    let built = initialBuilt, latestBuilt = initialBuilt, checking = false;
+  function create({ host, zoomEl, built: initialBuilt, screen, fileUrl }) {
+    let built = initialBuilt, latestBuilt = initialBuilt, checking = false, checkedAt = 0, timer = null;
     const root = document.createElement('div');
     root.className = 'mockup-split';
     const pane = (label, hint) => {
@@ -32,8 +32,8 @@
       right.append(empty);
     }
     const hint = document.createElement('span');
-    hint.className = 'mockup-split-hint';
-    hint.textContent = 'Scroll or drag to move · pinch to zoom';
+    hint.className = 'picture-hint mp-hint';
+    hint.setAttribute('aria-hidden', 'true');
     root.append(hint);
     host.replaceChildren(root);
     const content = document.createElement('div');
@@ -46,12 +46,15 @@
     left.append(status);
     let width = screen?.spec.width || built?.width || 1;
     let builtHeight = built?.width && built?.height ? built.height * width / built.width : 0;
-    let a = null, b = null, dead = false;
-    const size = () => ({ width, height: Math.max(screen?.spec.height || 0, builtHeight || 0, 1) });
+    let a = null, b = null, dead = false, syncing = false;
+    const size = () => ({ width: width + 2, height: Math.max(screen?.spec.height || 0, builtHeight || 0, 1) + 2 });
     function sync(from, to, state) {
-      if (!dead && from && to) to.setView(state, { fitted: state.isFitted, silent: true });
+      if (dead || syncing || !from || !to) return;
+      syncing = true;
+      try { to.setView(state, { fitted: state.isFitted }); } finally { syncing = false; }
     }
-    const options = { contentSize: size, popup: true, keyScope: true, wheelPan: true };
+    const options = { contentSize: size, popup: true, keyScope: true, wheelPan: true, hintEl: hint,
+      hint: () => window.innerWidth <= 599 ? 'Comments apply to Mockup' : undefined };
     a = window.WCPictureViewport.attach({ ...options, toolbarEl: zoomEl, bodyEl: left, contentEl: content,
       label: 'Built preview', onRender: (state) => sync(a, b, state) });
     function setViewport(viewport) {
@@ -62,14 +65,14 @@
       status.replaceChildren(document.createTextNode('Built image unavailable. '));
       const retry = document.createElement('button');
       retry.type = 'button'; retry.className = 'btn small'; retry.textContent = 'Retry';
-      retry.addEventListener('click', load);
+      retry.addEventListener('click', () => load(true));
       status.append(retry);
       status.hidden = false;
     }
-    function load() {
+    function load(retry = false) {
       img.hidden = false;
       status.hidden = true;
-      img.src = base + '/files/' + encodeURIComponent(built.card.file) + '?retry=' + Date.now();
+      img.src = fileUrl(built.card) + (retry ? '?retry=' + Date.now() : '');
     }
     img.addEventListener('load', () => {
       if (dead) return;
@@ -86,19 +89,25 @@
       img.hidden = true;
       status.textContent = 'Nothing built to compare yet.';
     }
-    function updateBuilt(next) {
-      latestBuilt = next;
-      if (built?.card?.file === next?.card?.file || checking || dead) return;
-      if (!built?.card?.file) {
-        built = next;
-        if (built?.card?.file) load();
-        return;
-      }
+    function schedule() {
+      clearTimeout(timer); timer = null;
+      if (dead || !built?.card?.file || built.card.file === latestBuilt?.card?.file) return;
+      timer = setTimeout(check, Math.max(0, window.WCMockupPopup.RECHECK_MS - (Date.now() - checkedAt)));
+    }
+    async function check() {
+      if (dead || checking || !built?.card?.file || built.card.file === latestBuilt?.card?.file) return;
       checking = true;
       const shown = built;
-      fetch(base + '/files/' + encodeURIComponent(shown.card.file), { cache: 'no-store' }).then((response) => {
-        if (dead || built !== shown || (response.status !== 404 && response.status !== 410)) return;
+      let response;
+      try { response = await fetch(fileUrl(shown.card), { cache: 'no-store' }); }
+      catch { checking = false; checkedAt = Date.now(); schedule(); return; }
+      response.body?.cancel().catch(() => {});
+      checking = false;
+      checkedAt = Date.now();
+      if (dead || built !== shown) return;
+      if (response.status === 404 || response.status === 410) {
         built = latestBuilt;
+        checkedAt = 0;
         if (built?.card?.file) load();
         else {
           img.hidden = true;
@@ -107,14 +116,24 @@
           status.hidden = false;
           a.refresh();
         }
-      }).catch(() => {}).finally(() => { checking = false; });
+      }
+      schedule();
+    }
+    function updateBuilt(next) {
+      latestBuilt = next;
+      if (dead) return;
+      if (!built?.card?.file) {
+        built = next;
+        if (built?.card?.file) load();
+      } else if (!checking) schedule();
     }
     return {
       right,
       updateBuilt,
+      focus() { a.viewportEl.focus({ preventScroll: true }); },
       viewportOptions: { ...options, onRender: (state) => sync(b, a, state) },
       setViewport,
-      destroy() { dead = true; a.destroy(); root.remove(); },
+      destroy() { dead = true; clearTimeout(timer); a.destroy(); root.remove(); },
     };
   }
   window.WCMockupSplit = { create };

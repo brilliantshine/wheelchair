@@ -134,7 +134,7 @@
     let d = drafts.get(opts.key);
     if (d && d.cancelDrag) d.cancelDrag();
     let drag = null;
-    const btn = el('button', 'btn small spot-btn', 'Comment on a spot'); btn.type = 'button';
+    const btn = el('button', 'btn small spot-btn', opts.label || 'Comment on a spot'); btn.type = 'button';
     btn.style.visibility = opts.canSend() ? '' : 'hidden';
     const layer = el('div', 'spot-layer'); layer.hidden = true; if (opts.inset) layer.classList.add('inset');
     const pin = el('div', 'spot-pin'); pin.hidden = true;
@@ -154,13 +154,13 @@
     const center = opts.popup ? el('button', 'btn small spot-center', 'Place pin at center') : null; if (center) center.type = 'button';
     const err = el('span', 'spot-error'); err.setAttribute('role', 'alert');
     // The shared composer keeps Send then Cancel; the popup's reads Move pin, Cancel, Send comment (Place pin at center first while unplaced).
-    row.append(...(opts.popup ? [center, movePin, cancel, send, err] : [send, cancel, err]).filter(Boolean)); panel.append(...[heading, hint, text, row].filter(Boolean)); after.after(panel);
+    row.append(...(opts.popup ? [center, movePin, cancel, send, err] : [send, cancel, err]).filter(Boolean)); panel.append(...[heading, hint, text, row].filter(Boolean)); if (opts.panelHost) opts.panelHost.append(panel); else after.after(panel);
     let told = 'false,false';
     function paint() {
       const on = !!(d && d.active); const placed = on && d.selection !== null;
       layer.hidden = !on; panel.hidden = !on;
       if (opts.toggleCancel) {
-        btn.textContent = on ? 'Cancel spot comment' : 'Comment on a spot';
+        btn.textContent = on ? 'Cancel spot comment' : (opts.label || 'Comment on a spot');
         btn.classList.toggle('active', on); btn.disabled = !!(on && d.pending);
       }
       const state = on + ',' + placed;

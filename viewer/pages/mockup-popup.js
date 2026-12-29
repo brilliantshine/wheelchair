@@ -96,7 +96,6 @@
         // The toolbar button starts a comment; once one is open the composer carries its own Cancel, so the button steps aside.
         if (btn) { const open = !!(api && api.state().active); btn.hidden = open; btn.disabled = unavailable && !open; }
         if (api) api.repaint();
-        if (btn && opts.commentLabel && !(api && api.state().active)) btn.textContent = opts.commentLabel;
       }
       function hint() {
         const st = api && api.state();
@@ -109,7 +108,7 @@
         popup: true, keyScope: true, wheelPan: true, label: 'Mockup preview: ' + spec.title,
         getSpotActive: () => placing(),
         ...opts.viewportOptions,
-        onRender: (state) => { if (mounted || api) refresh(); opts.viewportOptions?.onRender?.(state); },
+        onRender: (state) => { if (mounted || api) { refresh(); hint(); } opts.viewportOptions?.onRender?.(state); },
       });
       if (opts.onViewport) opts.onViewport(viewport);
       viewport.setHint(hintDefault());
@@ -117,7 +116,7 @@
       veil = el('div', 'mp-veil', 'This screen is no longer available.'); veil.hidden = true; veil.setAttribute('role', 'status');
       viewport.viewportEl.append(centerEl, veil);
       btn = window.WCDiagram.spot(wrap, viewport.viewportEl, spec, {
-        popup: true, toggleCancel: true, touchDrag: true, inset: true,
+        popup: true, toggleCancel: true, touchDrag: true, inset: true, label: opts.commentLabel, panelHost: opts.panelHost,
         key: screen.draftKey,
         canStart: () => !blocked() && placing() && viewport.canStartSpot(),
         canPlace: () => !blocked() && !viewport.consumeSuppressedClick(),
@@ -143,7 +142,6 @@
         },
         send: opts.send,
       });
-      if (opts.panelHost) opts.panelHost.append(viewport.viewportEl.nextElementSibling);
       api = btn.spot;
       mounted = { screen, viewport, api, btn, ghost, refreshMode() {
         refresh();
@@ -154,7 +152,6 @@
         refresh();
         hint();
       } };
-      if (opts.commentLabel) btn.textContent = opts.commentLabel;
       opts.spotHostEl.append(btn);
       ready = true;
       schedule(mounted);
@@ -264,5 +261,5 @@
     };
   }
 
-  window.WCMockupPopup = { create, actionsFor, PNG_FAILED };
+  window.WCMockupPopup = { create, actionsFor, PNG_FAILED, RECHECK_MS };
 })();

@@ -93,7 +93,10 @@
         canvasHost: o.split ? o.split.right : o.stage,
         zoomEl: o.split ? o.splitZoom : o.zoomEl,
         viewportOptions: o.split?.viewportOptions,
-        onViewport: o.split?.setViewport,
+        onViewport: (viewport) => {
+          o.split?.setViewport(viewport);
+          if (viewport && o.focusCanvas) { viewport.viewportEl.focus({ preventScroll: true }); o.focusCanvas = false; }
+        },
         panelHost: o.split ? o.stage : null,
         commentLabel: o.split ? 'Comment on mockup' : null,
         spotHostEl: o.spotHostEl,
@@ -146,7 +149,8 @@
     const all = o.views.view() === 'all';
     const split = o.views.view() === 'split';
     if (o.split && (!split || o.splitMember !== o.state.member)) clearSplit(o);
-    if ((canvasFocused && previousView && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
+    if (canvasFocused && previousView === 'split' && o.views.view() === 'one') o.focusCanvas = true;
+    if ((canvasFocused && previousView && (previousView !== 'split' || all) && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
       const target = all || split ? o.views.views.querySelector('[aria-pressed="true"]') : o.views.modes.querySelector('button');
       target?.focus();
     }
@@ -169,7 +173,8 @@
         o.splitMember = o.state.member;
         o.splitZoom = document.createElement('div');
         o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
-          built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, base: deps.base });
+          built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, fileUrl: deps.sentUrl });
+        if (canvasFocused) { o.split.focus(); o.focusCanvas = false; }
       }
       if (split) o.split.updateBuilt(builtFor(o, deps));
       showSelected(o, o.state.member, deps);
@@ -207,6 +212,7 @@
     });
     o.boardScreens = screens;
     o.board.update({ screens, selected: o.state.member });
+    if (o.focusCanvas) { o.views.views.querySelector('[aria-pressed="true"]')?.focus(); o.focusCanvas = false; }
   }
   function destroy(o) {
     o.viewer?.destroy();
