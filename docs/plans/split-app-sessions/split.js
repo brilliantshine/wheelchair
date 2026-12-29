@@ -15,3 +15,83 @@ const expected = Object.entries(manifest).flatMap(([file, item]) => item.names.m
 for (const { names } of items) for (const name of names) if (expected.filter(item => item.name === name).length !== 1) throw Error(`Unassigned or duplicated item: ${name}`);
 for (const { name } of expected) if (items.filter(item => item.names.includes(name)).length !== 1) throw Error(`Unknown item: ${name}`);
 console.log(`Manifest covers ${items.length} declarations across ${Object.keys(manifest).length} files`);
+const fs = require('node:fs');
+const scope = require(path.join(process.env.WHEELCHAIR_LINT_MODULES || '/tmp/wc-3eabe44fed12/lint/node_modules', 'eslint-scope'));
+const out = args.includes('--out') ? path.resolve(args[args.indexOf('--out') + 1]) : repo;
+const owners = new Map(expected.map(({ name, file }) => [name, file]));
+const deps = new Map();
+for (const node of tree.body.filter(n => n.type === 'VariableDeclaration')) for (const d of node.declarations) {
+  if (d.init?.type !== 'CallExpression' || d.init.callee.name !== 'require') continue;
+  if (d.init.arguments.length !== 1 || typeof d.init.arguments[0].value !== 'string') throw Error('Nonliteral require');
+  const target = d.init.arguments[0].value;
+  if (d.id.type === 'Identifier') deps.set(d.id.name, { target });
+  else for (const prop of d.id.properties) deps.set(prop.value.name, { target, imported: prop.key.name });
+}
+for (const name of ['chooseSwitch', 'slotFor', 'reviewFamilies']) deps.set(name, { target: './balancer.js', imported: name });
+for (const name of ['PHYSICAL_PROVIDER', 'PHYSICAL_CLI', 'poolForModel', 'selectionKeyForPool']) deps.set(name, { target: '../../connectors/agy/selection.js', imported: name });
+function movedPath(target) { return target.startsWith('.') ? `../${target.replace(/^\.\//, '')}` : target; }
+function rewrite(text) { return text.replace(/require\((['"])(\.{1,2}\/[^'"]+)\1\)/g, (_, q, target) => `require(${q}${movedPath(target)}${q})`); }
+function free(text) {
+  const ast = espree.parse(text, { ecmaVersion: 'latest', range: true });
+  return [...new Set(scope.analyze(ast, { ecmaVersion: 2022 }).globalScope.through.map(ref => ref.identifier.name))];
+}
+function slice(node) {
+  const index = tree.body.indexOf(node);
+  let prefix = source.slice(tree.body[index - 1].range[1], node.range[0]);
+  prefix = prefix.replace(/\n\/\/ Spec "Agents start and stop sessions"[^\n]*\n/, '\n');
+  return prefix + source.slice(node.range[0], node.range[1]);
+}
+const outputNode = tree.body.find(n => n.type === 'ExpressionStatement' && n.expression.type === 'AssignmentExpression' && source.slice(n.range[0], n.range[1]).startsWith('module.exports'));
+const exported = outputNode.expression.right.properties.map(p => p.key.name);
+const bodies = new Map(Object.keys(manifest).map(file => [file, rewrite(items.filter(item => owners.get(item.names[0]) === file).map(item => slice(item.node)).join(''))]));
+const imports = new Map();
+const needed = new Map(Object.keys(manifest).map(file => [file, new Set()]));
+for (const name of exported) needed.get(owners.get(name)).add(name);
+for (const [file, body] of bodies) {
+  const groups = new Map();
+  for (const name of free(body)) {
+    const owner = owners.get(name);
+    let dep;
+    if (owner && owner !== file) { dep = { target: `./${owner.replace(/\.js$/, '')}`, imported: name }; needed.get(owner).add(name); }
+    else if (deps.has(name)) { dep = { ...deps.get(name), target: movedPath(deps.get(name).target) }; }
+    if (!dep) continue;
+    if (!groups.has(dep.target)) groups.set(dep.target, []);
+    groups.get(dep.target).push({ name, imported: dep.imported });
+  }
+  imports.set(file, groups);
+}
+function importLines(groups) {
+  return [...groups].flatMap(([target, entries]) => {
+    const lines = entries.filter(e => !e.imported).map(e => `const ${e.name} = require('${target}');`);
+    const named = entries.filter(e => e.imported).map(e => e.name === e.imported ? e.name : `${e.imported}: ${e.name}`);
+    if (named.length) lines.push(`const { ${named.join(', ')} } = require('${target}');`);
+    return lines;
+  }).join('\n');
+}
+const graph = new Map([...imports].map(([file, groups]) => [file, [...groups.keys()].filter(target => target.startsWith('./')).map(target => `${target.slice(2)}.js`).filter(target => bodies.has(target))]));
+function cyclic(start, current = start, seen = new Set()) {
+  for (const next of graph.get(current)) {
+    if (next === start) return true;
+    if (!seen.has(next)) { seen.add(next); if (cyclic(start, next, seen)) return true; }
+  }
+  return false;
+}
+for (const [file, body] of bodies) {
+  const names = [...needed.get(file)];
+  const constExport = names.some(name => items.find(item => item.names.includes(name)).node.type !== 'FunctionDeclaration');
+  if (constExport && cyclic(file)) throw Error(`Const-exporting file in loop: ${file}: ${names.join(', ')}`);
+  const line = `module.exports = { ${names.join(', ')} };`;
+  const content = `'use strict';\n// ${manifest[file].job}\n${constExport ? '' : `${line}\n`}${importLines(imports.get(file))}\n${body}\n${constExport ? `${line}\n` : ''}`;
+  bodies.set(file, content);
+}
+const entryGroups = new Map();
+for (const name of exported) {
+  const target = `./sessions/${owners.get(name).replace(/\.js$/, '')}`;
+  if (!entryGroups.has(target)) entryGroups.set(target, []);
+  entryGroups.get(target).push({ name, imported: name });
+}
+const entry = `'use strict';\n// Spec "Agents start and stop sessions", "Prompts mid-run", and Edge cases.\n${importLines(entryGroups)}\n\n${source.slice(outputNode.range[0], outputNode.range[1])}\n`;
+const dir = path.join(out, 'viewer/app/sessions');
+fs.mkdirSync(dir, { recursive: true });
+for (const [file, content] of bodies) fs.writeFileSync(path.join(dir, file), content);
+fs.writeFileSync(path.join(out, 'viewer/app/sessions.js'), entry);
