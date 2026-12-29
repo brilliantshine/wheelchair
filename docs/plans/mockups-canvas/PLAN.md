@@ -350,3 +350,4 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T15, app-mockup-opening.spec.js and app-mockup-views.spec.js: held real downloads and a virtual clock drive the loading and recheck checks; an HTML details element is the opened section.
 - 2026-12-29 Choice: T15, app-mockup-split.spec.js: two new browser tests on really published data, and an earlier gallery version added to the draft test.
 - 2026-12-29 Choice: T15, test-map.json: the new entries add to existing mappings instead of replacing them.
+- 2026-12-29 Verification attempt 1 passed with no gaps on 80cb0cf4 (Gemini verifier). Full run on 80cb0cf4: passes, with two failures confirmed on main (a hub test that fails at random under load, and a test-support test that cannot pass with the cache switched off). An earlier full run had one cancelled test in app-native-pilot.test.js that did not repeat and stays unexplained. Details in COMPLETION.md.

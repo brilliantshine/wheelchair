@@ -2,7 +2,10 @@
 slug: mockups-canvas
 date: 2026-12-29
 implemented-by: standard / gpt-6.1-terra for every task (T5, T6, T8, T13 at effort high, T12 at effort xhigh)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini / gemini-4-neon
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — See mockups side by side
@@ -110,11 +113,53 @@ Earlier runs by the sub-lead, each on that task's code: T14 452 passed, 2 skippe
 
 ### Full run and later checks
 
-- Full run: to be run by the sub-lead after independent verification passes.
+Independent verification, attempt 1, checked `80cb0cf4` and passed with no gaps. The sub-lead then ran the full run on that commit twice.
+
+- Full run (second, `WHEELCHAIR_NO_CACHE=1`, no result reused):
+
+```text
+commit 80cb0cf4164f02fbc4335d0bc765a17e0089ef93
+suite viewer-browser exit 0 seconds 817
+suite viewer-node exit 1 seconds 421
+suite machine exit 0 seconds 464
+suite test-support exit 1 seconds 58
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 2
+suite secret-helper exit 0 seconds 11
+suite code-checks exit 0 seconds 26
+```
+
+  Browser suite: 2,709 passed, 49 skipped. Hub Node suite: 5,247 of 5,248. Test-support: 190 of 191. Both failures are confirmed on main at the comparison commit `75a90616`, same test and same error:
+
+  - `viewer/test/app-agy-succession.test.js:707` "same-commit status gates the replay of a lost pooled POST", `assert.ok(f.inspects > inspects)` false at line 715. On main, run many times at once, it failed 33 of 144 times with that error. It is a timing fault in the test under load.
+  - `test-support/test/test-cache.test.js:423` "cached-run supports external repos ...", `0 !== 1` at line 478. It fails on main every time `WHEELCHAIR_NO_CACHE=1` is set, and passes without it, so the no-cache setting of this run caused it. It passed in the first full run and in the verifier's run.
+
+- First full run, same commit, with the cache. It did not pass and is not the evidence used:
+
+```text
+commit 80cb0cf4164f02fbc4335d0bc765a17e0089ef93
+suite viewer-browser exit 0 seconds 647
+suite viewer-node exit 1 seconds 351
+suite machine exit 0 seconds 2
+suite test-support exit 0 seconds 96
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 48
+```
+
+  One test in `viewer/test/app-native-pilot.test.js` was cancelled (55 of 56 passed; the file took 223 s against about 115 s normally). The runner keeps only the end of a failed file's output, so the test's name is not known. It was not reproduced: the file passed 56 of 56 alone, passed in the second full run, and passed five runs at once on main. So it is not confirmed as a fault on main. This branch does not change that test, the machine service or session code.
+
+Focused checks on later commits: None. The commit after `80cb0cf4` changes only this report and the plan.
 
 ## Known gaps / residual risks
 
-- The first hub Node run after merging main had one failure in 5,248. It did not repeat, and its name was not kept. The full run is the check on it.
+- The first hub Node run after merging main had one failure in 5,248, whose name was not kept. The full runs show at least one hub test on main that fails at random under load (above), which may be the same one.
+- One test in `app-native-pilot.test.js` was cancelled once in the first full run and is unexplained (above).
 - `app-spot-comment.spec.js:109` failed once in Firefox during a long T4 run and passed alone.
 - No test asserts any more that focus goes to Open full size after a successful Retry on an older image card. The code still does it (`diagram.js:340`).
 - `mockup-split.js:120` has an early return with no visible effect.
