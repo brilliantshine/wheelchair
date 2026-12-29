@@ -356,7 +356,8 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-app-sessions/compare.js` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-4 | S9 row 1 breakages on its own real-size sample; on the real split by the sub-lead | in_progress |
 | T3 | Load test, picker entry and name-guard path | `viewer/test/sessions-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/test/name-guard.test.js` | standard (gpt-6.1-terra) | - | S9 rows S2-S4 and S7 picker | pending |
 | T4 | Point the guide, routers and comments at the new files; repeat the field scan | `docs/guide/`, `viewer/AGENTS.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | - | S9 row S3, S7; code-checks | pending |
-| T5 | Write a script for each Check Once Built row, C1 to C5 | `docs/plans/split-app-sessions/checks/**` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-3 | each script passes on the old code; the sub-lead runs them on the split | in_progress |
+| T5 | Write scripts for Check Once Built rows C1, C2, C3 and C5 | `docs/plans/split-app-sessions/checks/c1-*`, `c2-*`, `c3-*`, `c5-*` | standard (gpt-6.1-terra, effort high) | - | each passes on the old code and fails when broken; the sub-lead runs them on the split | pending |
+| T6 | Write the script for Check Once Built row C4, a real update onto the split | `docs/plans/split-app-sessions/checks/c4-*` | standard (gpt-6.1-terra) | - | passes between two commits; the sub-lead runs it on the split | pending |
 
 ## Log
 
@@ -366,3 +367,4 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29: Ready check passed: the app and machine service answer, claude and codex are installed, Codex preflight passed.
 - 2026-12-29: Build started. T1, T2 and T5 run first; T3 and T4 follow T1. T5 writes the C1 to C5 scripts against the old code, and the sub-lead runs them on the finished split. The shape of the step functions (how `ctx` is read and written) is fixed in both the T1 and T2 briefs so that neither author needs the other's file.
 - 2026-12-29: The first T2 worker returned no files and no blocker. The brief was rewritten as six committed steps and restarted fresh with effort raised one level, medium to high.
+- 2026-12-29: The first T5 worker finished only the C1 script and named no blocker. C4 became its own task, T6. T5 restarts fresh from the C1 commit with effort raised one level, medium to high.
