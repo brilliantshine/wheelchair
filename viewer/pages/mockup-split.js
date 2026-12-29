@@ -25,6 +25,12 @@
     };
     const left = pane('Built');
     const right = pane('Mockup', 'Comments apply here');
+    if (!screen) {
+      const empty = document.createElement('div');
+      empty.className = 'mockup-split-status';
+      empty.textContent = 'No mockup for this screen.';
+      right.append(empty);
+    }
     const hint = document.createElement('span');
     hint.className = 'mockup-split-hint';
     hint.textContent = 'Scroll or drag to move · pinch to zoom';

@@ -348,3 +348,25 @@ test('the gallery opens the exact built picture after its comparison row leaves 
   await expect(image).toHaveAttribute('src', new RegExp(filename));
   await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
 });
+
+test('a built-only entry fits at its natural dimensions', async ({ page }) => {
+  const { made, cards } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
+  const built = (await response.json()).gallery_built[cards[0].id];
+  delete built.width; delete built.height;
+  await page.evaluate(({ built, id }) => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;width:600px;height:400px;z-index:999;background:white';
+    const zoom = document.createElement('div');
+    document.body.append(host, zoom);
+    window.testSplit = window.WCMockupSplit.create({ host, zoomEl: zoom, built, screen: null, base: '/wheelchair/api/threads/' + id });
+  }, { built, id: made.id });
+  const image = page.locator('.mockup-split img');
+  await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
+  await expect(image).toHaveCSS('width', '1200px');
+  await expect(page.getByText('No mockup for this screen.')).toBeVisible();
+  const viewport = page.locator('.mockup-split .picture-viewport');
+  await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo((300 - 16) / 1200, 3);
+  await page.evaluate(() => window.testSplit.destroy());
+});
