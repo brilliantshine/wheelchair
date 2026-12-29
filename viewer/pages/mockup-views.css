@@ -20,7 +20,7 @@
 
 
 .mo-all .mo-info { display: none; }
-@media (min-width: 600px) and (max-width: 1100px) { .mo-all .mo-tool::before { display: none; } .mo-all .mo-zoom { order: 0; } }
+@media (min-width: 600px) and (max-width: 1100px) { .mo-all .mo-tool::before { display: none; } .mo-all .mo-zoom { order: 0; margin-left: auto; } }
 .mo-all .mo-modes[hidden], .mo-all .mo-spot-host[hidden] { display: none; }
 
 /* All screens board */

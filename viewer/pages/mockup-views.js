@@ -2,6 +2,9 @@
 // The popup supplies the set, selection and callbacks.
 (function () {
   'use strict';
+  function openingView(opts, member) {
+    return opts.openingView || (member || opts.card ? 'one' : 'all');
+  }
   function popupScreen(card, ctx, T) {
     const file = window.WCDiagram.artifactName(card);
     const spec = {
@@ -115,15 +118,20 @@
     if (!o.stage || !o.stage.isConnected) return;
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
-    const boardFocused = o.board && o.stage.contains(document.activeElement);
+    const canvasFocused = o.stage.contains(document.activeElement);
+    const switchFocused = o.views.views.contains(document.activeElement);
+    const previousView = o.renderedView;
     o.views.setOffered(choices);
-    if (boardFocused && o.views.view() !== 'all') o.views.modes.querySelector('button')?.focus();
     if (o.openingView) {
       const initial = o.openingView;
       o.openingView = null;
       o.views.setView(initial);
     }
     const all = o.views.view() === 'all';
+    if ((canvasFocused && previousView && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
+      o.views.modes.querySelector('button')?.focus();
+    }
+    o.renderedView = o.views.view();
     o.dialog.classList.toggle('mo-all', all);
     o.views.modes.hidden = all;
     o.spotHostEl.hidden = all;
@@ -176,6 +184,9 @@
   }
   function reveal(o, id) {
     o.board?.reveal(id);
+  }
+  function picked(o, id, how) {
+    if (!how.fromBoard) reveal(o, id);
   }
   function paintHeading(o, count, version) {
     if (!o.phone.matches || o.views.view() !== 'all') return;
@@ -242,7 +253,7 @@
       if (changed) onView(view);
       if (focusedId) {
         const index = offered.findIndex((item) => item.id === focusedId);
-        (views.hidden ? modes.querySelector('button') : views.children[index >= 0 ? index : 0])?.focus();
+        if (!views.hidden) views.children[index >= 0 ? index : 0]?.focus();
       }
     }
     setOffered(initial);
@@ -263,5 +274,5 @@
         }),
     };
   }
-  window.WCMockupViews = { showSelected, showView, destroy, reveal, paintHeading, downloadPng, paintFilesView, create };
+  window.WCMockupViews = { openingView, showSelected, showView, destroy, reveal, picked, paintHeading, downloadPng, paintFilesView, create };
 })();

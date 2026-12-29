@@ -5120,7 +5120,7 @@
     if (!fixed && !g) return;
     const pick = () => fixed ? { version: null, member: (member && fixed.ids.includes(member) ? member : opts.member && fixed.ids.includes(opts.member) ? opts.member : fixed.ids[0]) || null } : overlayDefault({ ...opts, version, member });
     if (overlay) {
-      overlay.fixed = fixed; overlay.state = pick(); overlay.known = null; overlay.openingView = opts.openingView || (member || opts.card ? 'one' : 'all');
+      overlay.fixed = fixed; overlay.state = pick(); overlay.known = null; overlay.openingView = window.WCMockupViews.openingView(opts, member);
       if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
       updateOverlay(); window.WCMockupViews.reveal(overlay, overlay.state.member); return;
     }
@@ -5216,7 +5216,7 @@
     const onPhone = () => { if (overlay && overlay.dialog === dialog) updateOverlay(); };
     phone.addEventListener('change', onPhone);
     overlay = { wrap, dialog, title, eyebrow, historyBtn, filesBtn, historyPanel, filesView, htmlLink, pngBtn, filesNote, tool, prevBtn, nextBtn, nameEl, pickerBtn, infoEl, zoomEl, spotHostEl,
-      warning, body, hint, views, openingView: opts.openingView || (member || opts.card ? 'one' : 'all'), state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
+      warning, body, hint, views, openingView: window.WCMockupViews.openingView(opts, member), state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
       place, opener, openerRow: opts.row || null, reopen: opts.reopen || null, files: opts.files ? { href: opts.files.key, sheet } : null, marked, inertBefore,
       markedKey: marked?.dataset.key || null, visual, fitVisual, phone, onPhone };
     if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
@@ -5370,7 +5370,7 @@
           o.state.member = id;
           if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
           updateOverlay();
-          if (!how.fromBoard) window.WCMockupViews.reveal(o, id);
+          window.WCMockupViews.picked(o, id, how);
         },
         mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; } });
       o.body.replaceChildren(o.group.node);
