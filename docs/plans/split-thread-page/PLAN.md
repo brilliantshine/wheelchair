@@ -300,11 +300,11 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js` | standard | - | S10 rows S1-S7 (rerun) and S1, S2; ten browser specs | pending |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js`, `breakages.js` | standard | - | S7 breakages on its own real-size sample; on the real split by the sub-lead | pending |
+| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker | S10 rows S1-S7 (rerun) and S1, S2; ten browser specs | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js`, `breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-2 | S7 breakages on its own real-size sample; on the real split by the sub-lead | in_progress |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
-| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard | - | each passes on the old code; the sub-lead runs them on the split | pending |
+| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-3 | each passes on the old code; the sub-lead runs them on the split | in_progress |
 
 ## Log
 
