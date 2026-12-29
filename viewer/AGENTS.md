@@ -25,7 +25,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/session-briefs.js` | Private content-addressed session brief storage outside `threads/`, also holding large hidden `sent` bodies offloaded by `compactRecord` (which also drops duplicate `visible_text` and trims old ended sessions into the sessions sidecar); fallback titles, and compaction of finished, non-recoverable session payloads. |
 | `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks and hot callers (`aside_pump`, `aside_cancel`, `archive_operation`, `private_secret`, `queue_retry`, `quiet_check`, `project_follow_reconcile`, `project_schedule`, `live_restart`, `post_verify_cancel`, `non_archived`, `waiting_on_parent`, `limited_live`, `waiting_command`, `merge_watch`, `package_merge_watch`, `package_reconcile`, `package_reconcile_pending`, `retry_waiting`, `maybe_active`, `project_lead_stop`, `has_live_session`). The `queue_retry` index includes native usage-limit candidates; placement preview checks quota room without reserving it. `snapshotsFor(hub, kind)` returns the snapshots in one bucket whose predicate still holds, so a job reads only those thread files. |
 | `app/archive-confirmed.js` | Browser Archive admission, private operation and queue history, shared cleanup dispatch and write fences, exact machine receipts and retry scheduler, and public warnings and cleanup status. |
-| `app/message-start.js` | Ordinary non-lead message start confirmation, durable attempt identity, proof settlement, retry timing, private stall reports and acknowledgement. The queue and first-delivery effects remain in `app/sessions.js`. |
+| `app/message-start.js` | Ordinary non-lead message start confirmation, durable attempt identity, proof settlement, retry timing, private stall reports and acknowledgement. The queue and first-delivery effects live in `app/sessions/queue.js` and `app/sessions/deliver-legacy.js`. |
 | `app/machine-client.js` | The authenticated client for machine-service routes, native-only launch routing and receipt checks, JSON status and body pass-through. |
 | `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
 | `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
@@ -46,7 +46,48 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/delivery-checks.js` | Hub idle verdicts, queue and screen stall detection, safe cancellation and reports to the quiet ladder. |
 | `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler; the page shows a queue count and an available retry action. |
 | `app/quota-pending.js` | Durable pending quota evidence, exact launch holds and background attribution. |
-| `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/sessions.js` | The only entrance to session modules from outside the folder. |
+| `app/wc.js` | Agent-side CLI, including `wc.js git` and `wc.js screen`. |
+| `app/sessions/agent-requests.js` | Requests agents make about other agents. |
+| `app/sessions/applied-trace.js` | Log when an event was applied. |
+| `app/sessions/deliver-enrolled.js` | Sends with a saved receipt. |
+| `app/sessions/deliver-legacy.js` | Sends without a saved receipt. |
+| `app/sessions/deliver.js` | Send the next waiting message. |
+| `app/sessions/delivery-gates.js` | Decide whether a message may be sent now. |
+| `app/sessions/delivery-wakes.js` | Run sends outside the thread lock and wake waiting messages. |
+| `app/sessions/event-continue.js` | The signal to go on to the next step. |
+| `app/sessions/event-finish.js` | Prompts, bookkeeping, save and deliver. |
+| `app/sessions/event-intake.js` | Load, check and classify an event. |
+| `app/sessions/event-limits.js` | Readings and usage limits. |
+| `app/sessions/event-turns.js` | Failed, ready and ended turns. |
+| `app/sessions/event.js` | Run the steps for one agent event. |
+| `app/sessions/follow-up-prompts.js` | Text of automatic follow-ups, and which waiting messages are pinned. |
+| `app/sessions/manual-retry.js` | Retry a message or agent check when the user asks. |
+| `app/sessions/message-watch.js` | Check that a sent message really started a turn. |
+| `app/sessions/placement.js` | Choose the provider, account, model and effort. |
+| `app/sessions/public-view.js` | What the browser may see of an agent and its waiting messages. |
+| `app/sessions/queue-retries.js` | Retry waiting messages on a timer. |
+| `app/sessions/queue.js` | Add, take back and restore waiting messages. |
+| `app/sessions/quota-pools.js` | Tell which quota pool a start uses. |
+| `app/sessions/readiness.js` | Decide that an agent is ready or idle. |
+| `app/sessions/reconcile.js` | Restore threads after an app restart. |
+| `app/sessions/reports.js` | Pass a helper's report to whoever started it. |
+| `app/sessions/roster-poll.js` | Notice agents that ended. |
+| `app/sessions/send-now.js` | Send now, and moving a message to the front. |
+| `app/sessions/session-lookup.js` | Find an agent in a thread by name. |
+| `app/sessions/start-checks.js` | Rules for who may start what, and how a waiting start is recorded. |
+| `app/sessions/start-request.js` | Build a start and send it to the machine. |
+| `app/sessions/start-resume.js` | Resume a start the machine never answered. |
+| `app/sessions/start-split.js` | Starts that draw on a split quota. |
+| `app/sessions/start.js` | Start an agent. |
+| `app/sessions/stop.js` | Stop an agent and tell its starter. |
+| `app/sessions/switching.js` | Move an agent to another account. |
+| `app/sessions/tool-status.js` | Record project tool problems and their card. |
+| `app/sessions/turns.js` | Begin and end a turn, and record its steps and thinking. |
+| `app/sessions/usage-holds.js` | Hold messages at a usage limit and release them. |
+| `app/sessions/verifier-recovery.js` | Open, settle and recover verification rounds. |
+| `app/sessions/waiting-starts.js` | Retry starts that are waiting. |
+| `app/sessions/work-reads.js` | Read a thread for background work. |
 | `app/launch-admission.js` | Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop. |
 | `app/planning.js`, `app/planning-contract.js` | The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker reporting a committed task. `test/app-planning-remote-single.test.js` covers pinned multi-repository drafts, pinned verifiers, missing verdicts, early delivery and replacement races. Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
@@ -200,3 +241,38 @@ Every spec runs in Chromium; whole rendering, touch, pixel, zoom, and scroll-anc
 Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`), which removes them when the test process ends; never allocate from `os.tmpdir()` directly in a test.
 
 Each isolated test server receives its own `--state-dir`. Reusing an explicit state directory is supported only for sequential restart tests after stopping its previous server; concurrent hub writers sharing state are unsupported.
+
+Session modules exporting only function declarations export before imports; modules exporting any `const` export at the bottom and must not be in a cycle. No module in the folder requires the front door, and imports between modules belong at the top (existing lazy requires stay lazy); `STEPS` in `app/sessions/event.js` owns event step order.
+
+## Shared fields
+
+A row covers a field and its nested values. Ownership documents meaning; it does not restrict writes. Copies in `public-view.js` are excluded.
+
+| Fields | Owner | Other new files that write it | Main writers outside the split |
+|---|---|---|---|
+| `queue`, `thread.queues` | `queue` | deliver, deliver-legacy, delivery-gates, delivery-wakes, event-turns, follow-up-prompts, message-watch, roster-poll, send-now, start | lead-input, lead-recovery, succession, threads, live-restart, quiet, planning, follow-through, helper-recovery, project-follow-delivery, archive-confirmed, cards, handoff-ops, native-control, private-secrets, typing-transfers |
+| in-flight sends (`splitState`) | `delivery-wakes` | deliver, deliver-enrolled, send-now | none |
+| `live`, `status`, `ended_at`, `end_reason` | `stop` | event-finish, event-turns, readiness, roster-poll, start, start-resume, start-split, turns, verifier-recovery | live-restart, planning, succession, threads, project-lead, archive-confirmed, handoff-ops, project-follow-recovery |
+| `pending_start`, `unanswered_start`, `start_failure`, `start_unconfirmed`, `dispatch_attempt_id`, `local_run_id`, `build_press`, `comparison_build`, `expected_version`, `_comparison_plan`, `_placement`, `_previous_lead` | `start` | placement, roster-poll, start-checks, start-request, start-resume, stop, verifier-recovery | live-restart, planning, threads, succession |
+| `turn_started_at`, `turn_ended`, `turn_ended_at`, `active_submit_id` | `turns` | deliver-enrolled, deliver-legacy, event-finish, event-intake, event-limits, event-turns, message-watch, readiness, reports, roster-poll, start, start-resume, verifier-recovery | lead-input, lead-recovery, project-follow-delivery, succession |
+| `context_tokens` | `event-turns` | event-finish | none found |
+| `owes_reply`, `awaiting_answer`, `finished`, `_finished_at`, `_working_after_finish` | `reports` | deliver-enrolled, deliver-legacy, start, start-resume, turns | planning, live-restart, comparison-recovery, cards |
+| `min_turn_end_seq`, `managed_turn_*`, `applied_turn_end_seqs`, `awaiting_turn_end_seq`, `awaiting_restart_context_start_seq`, `restart_context_min_turn_end_seq`, `legacy_completion_hold`, `thread.delivered_ids` | `event-finish` | deliver, deliver-enrolled, deliver-legacy, event-intake, event-limits, event-turns, roster-poll, stop, switching | lead-recovery, live-restart, cards, delivery-checks, project-follow-delivery |
+| `_native_empty_turn_streak`, `_carry_on_at` | `event-turns` | queue, start-resume | cards |
+| `limited_until`, `native_limit`, `limit_resume`, `limit_observed_at` | `usage-holds` | deliver-enrolled, event-limits, event-turns, switching | lead-recovery, routes, succession |
+| `compacting`, `compacting_since` | `delivery-gates` | deliver-enrolled, deliver-legacy, event-finish, stop | live-restart, planning, project-follow-delivery |
+| `switching`, `last_switch` | `switching` | event-limits, event-turns | lead-recovery |
+| `ready`, `launch_confirmed`, `roster_*`, `pane_generation`, `session_instance` | `readiness` | event-intake, event-limits, event-turns, message-watch, roster-poll, start, turns, verifier-recovery | live-restart, succession, threads, lead-recovery, lead-input |
+| `hook_transport` | `event-intake` | deliver-legacy, event-limits | none found |
+| session `project_tools` | `start` | start-resume | live-restart, planning, project-follow-recovery |
+| `_helper_stop_pending` | `stop` | roster-poll | none found |
+| `quiet_check_at` | `viewer/app/quiet.js` | deliver-enrolled, deliver-legacy, event-limits, event-turns, switching | lead-recovery |
+| message `submit_id`, `_lead_input`, `_managed_retry` | `viewer/app/lead-input.js` | deliver, deliver-enrolled, deliver-legacy, send-now | message-start, project-follow-delivery |
+| session `delivery_error` | `viewer/app/lead-input.js` | deliver-enrolled, deliver-legacy | lead-input, project-follow-delivery |
+| session `style_version` | `start` | deliver-legacy | lead-input, lead-recovery, live-restart |
+| a card's `answered` | `viewer/app/cards.js` | event-finish, event-turns, tool-status | lead-input, lead-recovery, live-restart, private-secrets, project-follow-recovery, threads |
+| `name`, `attempt_id`, `started_by`, `token` | `start` | start-resume | live-restart |
+| `model`, `effort`, `quota_pool`, `sign_in_generation`, `provider`, `cli`, `account` (session placement) | `start` | start-resume, switching (account) | live-restart, planning, lead-recovery, lead-input, succession |
+| `thread.provider`, `thread.cli`, `thread.quota_pool` | `placement` | start-checks | succession |
+| `first_message` | `start` | start-resume, verifier-recovery | live-restart, planning, project-follow-recovery |
+| `error`, `waiting_until`, `waiting_reason`, `waiting_provider` (session) | `start` | start-checks, start-resume, start-split | live-restart, planning |
