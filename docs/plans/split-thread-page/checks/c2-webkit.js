@@ -43,8 +43,16 @@ async function main() {
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', e => errors.push(`page error: ${e.stack}`));
-    page.on('console', m => { if (m.type() === 'error') errors.push(`console error: ${m.text()} ${JSON.stringify(m.location())}`); });
-    page.on('requestfailed', r => { if (r.resourceType() === 'script') errors.push(`failed script: ${r.url()}: ${r.failure()?.errorText}`); });
+    // The page got these 404s before the split.
+    const known404Paths = ['project-lead-schedules', 'try'].map(route => `/wheelchair/api/threads/${made.id}/${route}`);
+    const responses = [];
+    const consoleErrors = [];
+    page.on('response', r => {
+      responses.push({ url: r.url(), status: r.status() });
+      if (['script', 'stylesheet'].includes(r.request().resourceType()) && r.status() !== 200) errors.push(`asset returned ${r.status()}: ${r.url()}`);
+    });
+    page.on('console', m => { if (m.type() === 'error') consoleErrors.push({ text: m.text(), location: m.location().url }); });
+    page.on('requestfailed', r => errors.push(`failed resource: ${r.url()}: ${r.failure()?.errorText}`));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('#chat > [data-key]').first().waitFor();
     await page.locator('#chat .card-diagram').first().waitFor();
@@ -69,6 +77,24 @@ async function main() {
     assert.notDeepEqual(after, before, 'mockup did not move');
     await popup.locator('.mo-close').click();
     await popup.waitFor({ state: 'hidden' });
+    const available = new Map();
+    for (const response of responses) {
+      if (response.status === 404 && known404Paths.includes(new URL(response.url).pathname)) available.set(response.url, (available.get(response.url) || 0) + 1);
+    }
+    const missingLocation = [];
+    for (const entry of consoleErrors) {
+      const failedResource = /failed to load resource|load failed/i.test(entry.text);
+      if (failedResource && !entry.location) { missingLocation.push(entry); continue; }
+      if (failedResource && entry.location && known404Paths.includes(new URL(entry.location).pathname) && available.get(entry.location) > 0) {
+        available.set(entry.location, available.get(entry.location) - 1);
+        console.log(`allowed console error: ${entry.text} ${entry.location}`);
+      } else errors.push(`console error: ${entry.text} ${entry.location}`);
+    }
+    for (const entry of missingLocation) {
+      const match = [...available].find(([, count]) => count > 0);
+      if (match) { available.set(match[0], match[1] - 1); console.log(`allowed console error without location: ${entry.text} (404 ${match[0]})`); }
+      else errors.push(`console error without location: ${entry.text}`);
+    }
     assert.deepEqual(errors, [], errors.join('\n'));
     console.log('mockup opened, moved and closed; no page, console or script errors');
   } finally { await work.cleanup(); }
