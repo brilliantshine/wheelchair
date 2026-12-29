@@ -271,7 +271,6 @@ test('history rows show dates, tags and return to latest', async ({ page }) => {
   await expect(g.locator('.gallery-count')).toHaveText('1 of 2');
   await expect(g.locator('.gallery-return')).toHaveCount(0);
 });
-
 test('Return to latest keeps focus when a new version arrives', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [[cards[0]], [cards[1]]], 2);
@@ -292,7 +291,6 @@ test('Return to latest keeps focus when a new version arrives', async ({ page })
   await expect(page.locator('.mo-dialog')).toHaveCount(0);
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
 });
-
 test('phone preview has matching side insets', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await seed(); const cards = await galleryCards(made, 1); await setVersions(made, [cards], 1);
@@ -304,7 +302,6 @@ test('phone preview has matching side insets', { tag: '@firefox' }, async ({ pag
   expect(gaps.left).toBeGreaterThanOrEqual(12); expect(gaps.right).toBeGreaterThanOrEqual(12);
   expect(Math.abs(gaps.left - gaps.top)).toBeLessThanOrEqual(2);
 });
-
 test('open history shows a compact heading naming the screen', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 2); await setVersions(made, [[cards[0]], [cards[1]]], 2);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1028,6 +1025,9 @@ test.describe('keyboard', () => {
     await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(3);
     await expect(page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.mo-title')).toHaveText('3 screens · latest Version 2');
+    await page.locator('.mo-history-toggle').click();
+    await page.locator('.mo-history-item[data-version="v1"]').click();
+    await expect(page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
     expect([a1, b1, a2, b2].every(Boolean)).toBe(true);
