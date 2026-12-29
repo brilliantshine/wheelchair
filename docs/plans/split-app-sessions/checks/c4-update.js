@@ -52,8 +52,15 @@ async function main() {
   assert.ok(made.id); console.log(`old viewer ${viewer.pid} saved thread ${made.id}`);
   console.log(`from ${from} to ${to}`);
   fs.mkdirSync(bin); fs.mkdirSync(path.join(tmp, 'systemd'));
+  fs.writeFileSync(path.join(tmp, 'loaded.js'), `const fs = require('node:fs'), crypto = require('node:crypto'), Module = require('node:module');
+const original = Module._extensions['.js'];
+Module._extensions['.js'] = function(mod, filename) { const data = fs.readFileSync(filename); original(mod, filename); if (filename.startsWith(process.env.C4_CLONE + '/viewer/app/sessions/')) fs.appendFileSync(process.env.C4_TMP + '/loaded.jsonl', JSON.stringify({file: filename, hash: crypto.createHash('sha256').update(data).digest('hex'), pid: process.pid}) + '\\n'); };
+`);
   const wrapper = `#!/bin/bash
-if [[ $1 == */viewer/server.js ]]; then exec "${process.execPath}" "$@" --port "$C4_PORT" --cache-root "$C4_CACHE" --state-dir "$C4_STATE"; fi
+if [[ $1 == */viewer/server.js ]]; then
+  if [[ " $* " == *" --service "* ]]; then exec "${process.execPath}" --require "$C4_TMP/loaded.js" "$@" --port "$C4_PORT" --cache-root "$C4_CACHE" --state-dir "$C4_STATE"; fi
+  exec "${process.execPath}" "$@" --port "$C4_PORT" --cache-root "$C4_CACHE" --state-dir "$C4_STATE"
+fi
 exec "${process.execPath}" "$@"
 `;
   executable('node', wrapper);
