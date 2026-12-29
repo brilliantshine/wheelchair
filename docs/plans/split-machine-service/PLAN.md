@@ -359,3 +359,4 @@ things live now.
 - 2026-12-28: Build started. T1 and T2 go first. C1, C2 and C3 are checked by the sub-lead on the integrated build.
 - 2026-12-28: T1 and T2 first attempts sent back no files, each saying the work was too large for one session. Both briefs were rewritten as committed steps and restarted fresh with effort raised one level, medium to high.
 - 2026-12-28: S10 corrected at the lead's direction. The lint folder planning named holds ESLint 8.57.1, which cannot run `code-checks.js`.
+- 2026-12-28: Collin will not merge PR #437, so the S8 notes about `sweepHandoffs` and `/v1/agent/handoff` no longer apply. The rest of S8 stands.
