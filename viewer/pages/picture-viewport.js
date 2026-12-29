@@ -20,6 +20,7 @@
     // while focus is in the canvas or that element and never on the window), `wheelPan` (a plain wheel moves the view; ctrl or pinch zooms) and
     // `onRender`. The picture page passes none of them and keeps its window-wide keys and wheel zoom.
     const { toolbarEl, bodyEl, contentEl, width, height, getSpotActive, keyScope, wheelPan, popup, onRender, label } = opts;
+    const listeners = new AbortController();
     const isImage = contentEl.tagName === 'IMG';
     let scale = 1; let tx = 0; let ty = 0;
     let isFitted = true;
@@ -144,10 +145,10 @@
     const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + (placed ? ' or drag to move the selection' : ' or drag to mark a spot or area');
     const setHint = (text) => { hintEl.textContent = text; };
     setHint(defaultHint());
-    outBtn.addEventListener('click', () => zoomCentre(1 / STEP));
-    inBtn.addEventListener('click', () => zoomCentre(STEP));
-    fitBtn.addEventListener('click', fit);
-    if (actualBtn) actualBtn.addEventListener('click', () => showAt(1 / levelScale()));
+    outBtn.addEventListener('click', () => zoomCentre(1 / STEP), { signal: listeners.signal });
+    inBtn.addEventListener('click', () => zoomCentre(STEP), { signal: listeners.signal });
+    fitBtn.addEventListener('click', fit, { signal: listeners.signal });
+    if (actualBtn) actualBtn.addEventListener('click', () => showAt(1 / levelScale()), { signal: listeners.signal });
     function panBy(dx, dy) {
       if (!ready) return;
       tx += dx; ty += dy; isFitted = false;
@@ -157,10 +158,10 @@
       if (Math.abs(scale * levelScale() - 1) > 0.01) showAt(1 / levelScale());
       else if (Math.abs(fitScale() * levelScale() - 1) > 0.01) fit();
       else { isFitted = true; centerAt(1 / levelScale()); }
-    });
+    }, { signal: listeners.signal });
 
     // Native focus scrolling must never move an overflow:hidden canvas away from tx/ty.
-    viewportEl.addEventListener('scroll', () => { viewportEl.scrollTop = 0; viewportEl.scrollLeft = 0; });
+    viewportEl.addEventListener('scroll', () => { viewportEl.scrollTop = 0; viewportEl.scrollLeft = 0; }, { signal: listeners.signal });
 
     viewportEl.addEventListener('wheel', (ev) => {
       ev.preventDefault();
@@ -174,7 +175,7 @@
       const delta = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * viewportEl.clientHeight : ev.deltaY;
       const p = inner(ev.clientX, ev.clientY);
       zoomAt(p.x, p.y, clamp(Math.exp(-delta * (ev.ctrlKey ? 0.01 : 0.0025)), 0.5, 2));
-    }, { passive: false });
+    }, { passive: false, signal: listeners.signal });
 
 
     // ---- Drag and pinch ----
@@ -218,7 +219,7 @@
         basePinch();
         pinchIds.forEach(capture);
       }
-    });
+    }, { signal: listeners.signal });
     viewportEl.addEventListener('pointermove', (ev) => {
       const p = pointers.get(ev.pointerId);
       if (!p) return;
@@ -252,7 +253,7 @@
       p.x = ev.clientX; p.y = ev.clientY;
       isFitted = false;
       clampPan(); render();
-    });
+    }, { signal: listeners.signal });
     const preventMiddle = (ev) => { if (ev.button === 1) ev.preventDefault(); };
     viewportEl.addEventListener('mousedown', preventMiddle);
     viewportEl.addEventListener('auxclick', preventMiddle);
@@ -274,7 +275,7 @@
         const p = inner(ev.clientX, ev.clientY);
         zoomAt(p.x, p.y, Math.min(maxScale(), Math.max(1 / levelScale(), f * 2)) / scale);
       } else fit();
-    });
+    }, { signal: listeners.signal });
 
     const keys = {
       '+': () => zoomCentre(STEP), '=': () => zoomCentre(STEP), '-': () => zoomCentre(1 / STEP), '_': () => zoomCentre(1 / STEP),
@@ -341,7 +342,7 @@
       fit();
     }
     render();
-    if (isImage && !(contentEl.complete && contentEl.naturalWidth > 0)) contentEl.addEventListener('load', open, { once: true });
+    if (isImage && !(contentEl.complete && contentEl.naturalWidth > 0)) contentEl.addEventListener('load', open, { once: true, signal: listeners.signal });
     else open();
     observer.observe(viewportEl);
 
@@ -363,6 +364,7 @@
       refresh() { if (isFitted) fit(); else { clampPan(); render(); } },
       refreshControls() { render(true); },
       destroy() {
+        listeners.abort();
         observer.disconnect();
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
