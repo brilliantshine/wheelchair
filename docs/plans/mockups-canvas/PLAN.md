@@ -10,10 +10,7 @@ created: 2026-12-28
 
 ## Open Questions
 
-### Q5: Overlap with fe85c7628f70 (Split up giant code files and add linting): it will later move the popup and comparison code out of viewer/pages/thread.js
-- **Context:** its lead says the thread.js split is the last part of its package, has no date, and waits for the machine/service.js and viewer/app/sessions.js splits to merge. It covers the whole file and changes no behaviour. It starts from this thread's version if this merges first; otherwise the two conflict in thread.js. thread.css, mockup-popup.js and picture-viewport.js are not in its roadmap.
-- **Options:** keep the plan as it is; move the popup and comparison code into their own files here; leave the thread.js parts out of this plan (they can come back later as a follow-up).
-- **Recommendation:** keep the plan as it is, with new code in new files.
+None.
 
 ## Watch List
 
@@ -38,6 +35,7 @@ created: 2026-12-28
 | 6 | In the Approve mockups card, Open full size and the approve/change buttons share one line: Open full size on the left, the answers on the right. When the card is too narrow they wrap | Collin asked for it in the same message. Today they are two separate rows (viewer/pages/thread.css:1095,1105) | idea-change |
 | 7 | A mockup opened in the full view starts in Use it; Move is one press away and zoom buttons work in both | It opens fitted, so dragging is rarely needed first (card ff6ce53f-62ff-64ee-4fc0-79167504aad2) | user |
 | 8 | The thread header's Mockups button opens All screens; opening a particular mockup from the chat opens One screen on it. A set with one mockup always opens on One screen | The header button is about the set, a card is about one screen (card 68aa80fe-f887-dd38-ba8d-d629be532792) | user |
+| 9 | Overlap with fe85c7628f70: keep the plan as it is. New code goes in new files; the later behaviour-free split of thread.js (shared work, not started by that thread) stays with that thread and starts from this version if this merges first (overlap card 4a562e49-1afe-b164-757d-346d1524aaf6) | Nothing to untangle if this merges first | user |
 
 ## Spec
 
