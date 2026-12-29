@@ -17,7 +17,13 @@ const to = git('-C', root, 'rev-parse', '--verify', `${args[3]}^{commit}`);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wheelchair-c4-'));
 const home = path.join(tmp, 'home'), clone = path.join(tmp, 'clone'), cache = path.join(home, '.cache/agent-graphs'), state = path.join(home, '.local/state/wheelchair');
 fs.mkdirSync(home, { recursive: true });
-let viewer, machine, servicePid;
+let viewer, machine, servicePid, runner;
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
+  process.exitCode = signal === 'SIGINT' ? 130 : 143;
+  for (const child of [runner, viewer]) if (child && child.exitCode === null) child.kill(signal);
+  const file = path.join(tmp, 'viewer.pid');
+  if (fs.existsSync(file)) { try { process.kill(Number(fs.readFileSync(file)), signal); } catch {} }
+});
 const bin = path.join(tmp, 'bin');
 function executable(name, contents) { const file = path.join(bin, name); fs.writeFileSync(file, contents, { mode: 0o755 }); }
 async function main() {
@@ -28,8 +34,10 @@ async function main() {
   machine = await startMachine();
   fs.writeFileSync(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
   const port = await freePort();
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'), XDG_STATE_HOME: path.join(home, '.local/state'), WHEELCHAIR_AGY: '', WHEELCHAIR_NO_BROWSER: '1' };
-  delete env.WHEELCHAIR_CODE_VERSION;
+  fs.mkdirSync(path.join(tmp, 'runtime')); fs.mkdirSync(path.join(tmp, 'tmp'));
+  const env = { ...process.env, HOME: home, TMPDIR: path.join(tmp, 'tmp'), XDG_RUNTIME_DIR: path.join(tmp, 'runtime'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'), XDG_STATE_HOME: path.join(home, '.local/state'), WHEELCHAIR_AGY: '', WHEELCHAIR_NO_BROWSER: '1' };
+  for (const key of Object.keys(env)) if (key.startsWith('WHEELCHAIR_') || key === 'NODE_OPTIONS' || key.startsWith('GIT_')) delete env[key];
+  Object.assign(env, { WHEELCHAIR_AGY: '', WHEELCHAIR_NO_BROWSER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
   viewer = spawn(process.execPath, [path.join(clone, 'viewer/server.js'), '--port', String(port), '--cache-root', cache, '--state-dir', state], { cwd: clone, env, stdio: 'ignore' });
   const tokenFile = path.join(cache, '.token');
   for (let i = 0; i < 100 && !fs.existsSync(tokenFile); i++) await new Promise(resolve => setTimeout(resolve, 100));
@@ -55,6 +63,7 @@ exec "${process.execPath}" "$@"
   executable('systemctl', `#!/bin/bash
 set -eu
 if [[ "$*" == '--user restart wheelchair-viewer.service' ]]; then
+  [[ \${C4_TEST_NO_RESTART:-0} != 1 ]] || exit 0
   kill "$(cat "$C4_PID")" 2>/dev/null || true
   for i in $(seq 1 100); do kill -0 "$(cat "$C4_PID")" 2>/dev/null || break; sleep .05; done
   command=$(sed -n 's/^ExecStart=//p' "$HOME/.config/systemd/user/wheelchair-viewer.service")
@@ -65,19 +74,46 @@ fi
 `);
   fs.writeFileSync(path.join(tmp, 'viewer.pid'), String(viewer.pid));
   fs.writeFileSync(path.join(cache, '.serving'), JSON.stringify({ serve: true, origin: 'https://fixture.invalid' }));
-  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, C4_PORT: String(port), C4_CACHE: cache, C4_STATE: state, C4_BIN: bin, C4_CLONE: clone, C4_TMP: tmp, C4_PID: path.join(tmp, 'viewer.pid'), WHEELCHAIR_SKIP_DEPS: '1', WHEELCHAIR_PRESENT: '', WHEELCHAIR_SYSTEMD_RUN_DIR: path.join(tmp, 'systemd'), WHEELCHAIR_TTY: '0' });
+  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, C4_PORT: String(port), C4_CACHE: cache, C4_STATE: state, C4_BIN: bin, C4_CLONE: clone, C4_TMP: tmp, C4_PID: path.join(tmp, 'viewer.pid'), WHEELCHAIR_SKIP_DEPS: '1', WHEELCHAIR_PRESENT: '', WHEELCHAIR_SYSTEMD_RUN_DIR: path.join(tmp, 'systemd'), WHEELCHAIR_TTY: '0', WHEELCHAIR_SUDO_TEST_ROOT: tmp });
   delete env.WHEELCHAIR_UPDATE_INSTALL_CMD;
   git('-C', clone, 'update-ref', 'refs/remotes/origin/main', to);
-  const runner = spawn(process.execPath, [path.join(clone, 'machine/update-runner.js'), '--root', clone, '--state-file', path.join(state, 'update-result.json'), '--log-file', path.join(tmp, 'update.log'), '--channel', 'main', '--target-sha', to, '--target-label', 'C4', '--from-sha', from], { cwd: clone, env, stdio: 'ignore' });
+  runner = spawn(process.execPath, [path.join(clone, 'machine/update-runner.js'), '--root', clone, '--state-file', path.join(state, 'update-result.json'), '--log-file', path.join(tmp, 'update.log'), '--channel', 'main', '--target-sha', to, '--target-label', 'C4', '--from-sha', from], { cwd: clone, env, stdio: 'ignore' });
   const status = await new Promise(resolve => runner.once('exit', resolve));
   if (fs.existsSync(path.join(tmp, 'viewer.pid'))) servicePid = Number(fs.readFileSync(path.join(tmp, 'viewer.pid')));
   const result = JSON.parse(fs.readFileSync(path.join(state, 'update-result.json')));
   if (status !== 0) throw Error(`updater failed: ${JSON.stringify(result)}\n${fs.readFileSync(path.join(tmp, 'update.log'), 'utf8')}`);
   assert.equal(result.state, 'succeeded'); console.log('real updater and installer succeeded');
+  assert.notEqual(servicePid, viewer.pid, 'viewer was not restarted');
+  let version;
+  for (let i = 0; i < 100; i++) { try { version = await api('/settings/updates'); if (version.current_sha === to) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.equal(version?.current_sha, to, 'running viewer reports the target commit');
+  const threads = await api('/threads');
+  assert.ok(threads.threads.some(t => t.id === made.id && t.title === 'C4 saved thread'), 'new viewer serves old saved thread');
+  const expected = git('-C', clone, 'ls-files', 'viewer/app/sessions/').split('\n').filter(f => f.endsWith('.js'));
+  if (expected.length) {
+    const crypto = require('node:crypto');
+    const records = fs.readFileSync(path.join(tmp, 'loaded.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    for (const file of expected) {
+      const full = path.join(clone, file), hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+      assert.ok(records.some(r => r.file === full && r.hash === hash && r.pid === servicePid), `target module not loaded: ${file}`);
+    }
+    console.log(`loaded ${expected.length} target session modules in process ${servicePid}`);
+  }
+  console.log(`new viewer ${servicePid} reports ${version.current_sha} and serves saved thread ${made.id}`);
 }
 main().catch(e => { console.error(e.stack); process.exitCode = 1; }).finally(async () => {
   if (viewer && viewer.exitCode === null) { viewer.kill('SIGTERM'); await new Promise(resolve => viewer.once('exit', resolve)); }
-  if (servicePid && servicePid !== viewer?.pid) { try { process.kill(servicePid, 'SIGTERM'); } catch {} }
+  const pidFile = path.join(tmp, 'viewer.pid');
+  if (fs.existsSync(pidFile)) servicePid = Number(fs.readFileSync(pidFile));
+  if (servicePid && servicePid !== viewer?.pid) {
+    try { process.kill(servicePid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    for (let i = 0; i < 100; i++) {
+      let stat; try { stat = fs.readFileSync(`/proc/${servicePid}/stat`, 'utf8'); } catch { break; }
+      if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z')) break;
+      if (i === 99) { process.kill(servicePid, 'SIGKILL'); throw Error('service did not stop after SIGTERM'); }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
   if (machine) await machine.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
