@@ -287,6 +287,23 @@ test('built movement refreshes comment placement and the single live hint', asyn
   await expect(center).toBeEnabled();
   await dialog.getByRole('button', { name: 'Actual size' }).click();
   const left = dialog.locator('.mockup-split .picture-viewport').first();
+  const verifyCenter = async () => {
+    const inside = await dialog.locator('.mockup-split .picture-viewport').last().evaluate(node => {
+      const v = node.getBoundingClientRect(), f = node.querySelector('iframe').getBoundingClientRect();
+      return v.left + v.width / 2 >= f.left && v.left + v.width / 2 < f.right && v.top + v.height / 2 >= f.top && v.top + v.height / 2 < f.bottom;
+    });
+    if (inside) { await expect(center).toBeEnabled(); await expect(mark).not.toHaveClass(/off/); }
+    else { await expect(center).toBeDisabled(); await expect(mark).toHaveClass(/off/); }
+  };
+  await verifyCenter();
+  await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await verifyCenter();
+  const box = await left.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 40); await page.mouse.up();
+  await verifyCenter();
+  await page.mouse.wheel(0, 90);
+  await verifyCenter();
   await left.focus();
   for (let i = 0; i < 25; i += 1) await page.keyboard.press('ArrowLeft');
   await expect(center).toBeDisabled();
