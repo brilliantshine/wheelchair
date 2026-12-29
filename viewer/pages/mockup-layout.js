@@ -74,7 +74,7 @@
       row.forEach((s, i) => {
         const pictureWidth = s.width * scales[i], pictureHeight = s.height * scales[i];
         const slotWidth = Math.max(MIN_SLOT, pictureWidth);
-        items.push({ x, y, slotWidth, slotHeight: label + rowHeight + button, scale: scales[i], picture: { x: x + (slotWidth - pictureWidth) / 2, y: y + label + rowHeight - pictureHeight, width: pictureWidth, height: pictureHeight } });
+        items.push({ x, y, slotWidth, slotHeight: label + rowHeight + button, scale: scales[i], picture: { x: x + (slotWidth - pictureWidth) / 2, y: y + label + (options.phone ? (rowHeight - pictureHeight) / 2 : rowHeight - pictureHeight), width: pictureWidth, height: pictureHeight } });
         x += slotWidth + GAP;
       });
       totalWidth = Math.max(totalWidth, x - GAP + padding);

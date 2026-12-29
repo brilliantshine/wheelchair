@@ -150,19 +150,18 @@
     if (actualBtn) actualBtn.addEventListener('click', () => showAt(1 / levelScale()));
     function panBy(dx, dy) {
       if (!ready) return;
-      tx += dx; ty += dy; if (opts.bounds !== 'edges' || !atFitScale()) isFitted = false;
+      tx += dx; ty += dy; isFitted = false;
       clampPan(); render();
     }
     levelBtn.addEventListener('click', () => {
       if (Math.abs(scale * levelScale() - 1) > 0.01) showAt(1 / levelScale());
-      else if (fitScale() < 0.99) fit();
+      else if (Math.abs(fitScale() * levelScale() - 1) > 0.01) fit();
       else { isFitted = true; centerAt(1 / levelScale()); }
     });
 
     // Native focus scrolling must never move an overflow:hidden canvas away from tx/ty.
     viewportEl.addEventListener('scroll', () => { viewportEl.scrollTop = 0; viewportEl.scrollLeft = 0; });
 
-    function setupWheel() {
     viewportEl.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       if (wheelPan && !ev.ctrlKey) {
@@ -177,8 +176,6 @@
       zoomAt(p.x, p.y, clamp(Math.exp(-delta * (ev.ctrlKey ? 0.01 : 0.0025)), 0.5, 2));
     }, { passive: false });
 
-    }
-    setupWheel();
 
     // ---- Drag and pinch ----
     const pointers = new Map();
@@ -253,7 +250,7 @@
       if (!ready) return;
       tx += ev.clientX - p.x; ty += ev.clientY - p.y;
       p.x = ev.clientX; p.y = ev.clientY;
-      if (opts.bounds !== 'edges' || !atFitScale()) isFitted = false;
+      isFitted = false;
       clampPan(); render();
     });
     const preventMiddle = (ev) => { if (ev.button === 1) ev.preventDefault(); };
@@ -275,7 +272,7 @@
       const f = fitScale();
       if (Math.abs(scale - f) < 0.02) {
         const p = inner(ev.clientX, ev.clientY);
-        zoomAt(p.x, p.y, Math.min(maxScale(), Math.max(1, f * 2)) / scale);
+        zoomAt(p.x, p.y, Math.min(maxScale(), Math.max(1 / levelScale(), f * 2)) / scale);
       } else fit();
     });
 
@@ -360,9 +357,11 @@
       setView(view, { fitted = false, silent = false } = {}) {
         scale = clamp(view.scale, minScale(), maxScale());
         tx = view.tx; ty = view.ty; isFitted = fitted;
+        prevW = viewportEl.clientWidth; prevH = viewportEl.clientHeight;
         clampPan(); render(silent);
       },
       refresh() { if (isFitted) fit(); else { clampPan(); render(); } },
+      refreshControls() { render(true); },
       destroy() {
         observer.disconnect();
         window.removeEventListener('pointerup', onPointerEnd);
