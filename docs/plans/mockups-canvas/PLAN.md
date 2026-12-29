@@ -10,11 +10,6 @@ created: 2026-12-28
 
 ## Open Questions
 
-### Q3: Does the popup open on one screen or on all of them?
-- **Context:** it always opens on one screen today. A card names a particular screen; the header's Mockups button names none.
-- **Options:** always one; all from the header button and one from a card; remember the last choice.
-- **Recommendation:** all from the header button, one from a card.
-
 ### Q5: Overlap with fe85c7628f70 (Split up giant code files and add linting): it will later move the popup and comparison code out of viewer/pages/thread.js
 - **Context:** its lead says the thread.js split is the last part of its package, has no date, and waits for the machine/service.js and viewer/app/sessions.js splits to merge. It covers the whole file and changes no behaviour. It starts from this thread's version if this merges first; otherwise the two conflict in thread.js. thread.css, mockup-popup.js and picture-viewport.js are not in its roadmap.
 - **Options:** keep the plan as it is; move the popup and comparison code into their own files here; leave the thread.js parts out of this plan (they can come back later as a follow-up).
@@ -42,6 +37,7 @@ created: 2026-12-28
 | 5 | The mockups are agreed. Question d8cbf385-68c3-4604-b02a-c454af3287ec, group ga-f002e47b-ba4d-47b6-8be4-a3cb476396fc. Files, in order, all under docs/plans/mockups-canvas/artifacts/: mockup-all-canvas-v2.html "All screens on a canvas" 1440x900 (a01da065-ad3b-4b4b-b088-bc5d9c14e3f4); mockup-all-phone.html "All screens on a phone" 390x844 (35c857ce-21e6-4a76-a42b-2766046486dd); mockup-one-use-v2.html "One screen with use mode" 1440x900 (6c446a1d-f673-4407-a17f-465ffd461444); mockup-split-desktop-v3.html "Built and mockup side by side" 1440x900 (5bf71024-bb2a-4be2-80ff-f72d66f640c2); mockup-split-phone-v2.html "Built and mockup on a phone" 390x844 (7339f43f-f1a9-4e2e-b51f-459a9a20d7a2); mockup-cards-dark-v5.html "Chat cards in dark theme" 900x1100 (abbed164-f5bc-41a8-8bc7-ce625f6cc770); mockup-cards-light-v5.html "Chat cards in light theme" 900x1100 (0235ceae-359a-4c1c-89c4-a919eb7c25a9) | Collin in chat (message 879ee275-8fc9-4019-8388-357530fc134c): "all the designs in the current mockup are good to me" | user |
 | 6 | In the Approve mockups card, Open full size and the approve/change buttons share one line: Open full size on the left, the answers on the right. When the card is too narrow they wrap | Collin asked for it in the same message. Today they are two separate rows (viewer/pages/thread.css:1095,1105) | idea-change |
 | 7 | A mockup opened in the full view starts in Use it; Move is one press away and zoom buttons work in both | It opens fitted, so dragging is rarely needed first (card ff6ce53f-62ff-64ee-4fc0-79167504aad2) | user |
+| 8 | The thread header's Mockups button opens All screens; opening a particular mockup from the chat opens One screen on it. A set with one mockup always opens on One screen | The header button is about the set, a card is about one screen (card 68aa80fe-f887-dd38-ba8d-d629be532792) | user |
 
 ## Spec
 
