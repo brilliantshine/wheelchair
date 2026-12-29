@@ -333,7 +333,7 @@ test('a newer built picture waits until the shown picture is gone', async ({ pag
 });
 
 test('the gallery opens the exact built picture after its comparison row leaves the loaded page', async ({ page }) => {
-  const { made, filename } = await setupSplit(page);
+  const { made, filename, image: original } = await setupSplit(page);
   const lines = Array.from({ length: 160 }, (_, i) => ['human', `Later chat message ${i}`, new Date(Date.UTC(2028, 0, 1, 0, 0, i)).toISOString()]);
   await ctx.timedTranscript(made.id, lines);
   const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
@@ -347,6 +347,8 @@ test('the gallery opens the exact built picture after its comparison row leaves 
   const image = dialog.locator('.mockup-split img');
   await expect(image).toHaveAttribute('src', new RegExp(filename));
   await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
+  const stored = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/files/${filename}?token=${ctx.server.token}`);
+  expect(await stored.body()).toEqual(await fs.readFile(original));
 });
 
 test('a built-only entry fits at its natural dimensions', async ({ page }) => {
