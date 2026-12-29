@@ -146,8 +146,8 @@
         if (end - start <= limitEnd - limitStart) {
           return start < limitStart ? limitStart - start : end > limitEnd ? limitEnd - end : 0;
         }
-        if (picEnd <= limitStart) return limitStart - picEnd;
-        if (picStart >= limitEnd) return limitEnd - picStart;
+        if (picEnd <= limitStart) return limitStart - picEnd + 1;
+        if (picStart >= limitEnd) return limitEnd - picStart - 1;
         if (nameEnd - nameStart <= limitEnd - limitStart) {
           if (nameStart < limitStart) return limitStart - nameStart;
           if (nameEnd > limitEnd) return limitEnd - nameEnd;

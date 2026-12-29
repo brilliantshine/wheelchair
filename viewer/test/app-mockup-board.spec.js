@@ -468,6 +468,11 @@ test.describe('All screens board', () => {
     const before = await viewport.getAttribute('data-tx');
     await page.evaluate(() => window.board.reveal(window.boardScreens[7].id));
     expect(await viewport.getAttribute('data-tx')).toBe(before);
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.evaluate(() => window.board.reveal(window.boardScreens[0].id));
+    const picture = await page.locator('.mockup-board-picture').first().boundingBox();
+    expect(picture.x).toBeLessThan(box.x + box.width);
+    expect(picture.x + picture.width).toBeGreaterThan(box.x);
   });
   test('limits downloads and drops a late answer for a withdrawn screen', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
