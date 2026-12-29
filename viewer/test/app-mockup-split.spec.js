@@ -182,3 +182,34 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await dialog.locator('.mo-rail .mg-item').first().click();
   await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
 });
+
+test.describe('split media failures', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('each side retries independently', async ({ page }) => {
+    const { made, cards, filename } = await setupSplit(page);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    let imageReads = 0, mockupReads = 0;
+    await page.route(`**/files/${filename}*`, route => {
+      imageReads += 1;
+      return imageReads === 1 ? route.fulfill({ status: 503 }) : route.continue();
+    });
+    await page.route(`**/mockups/${cards[0].id}/download`, route => {
+      mockupReads += 1;
+      return mockupReads === 1 ? route.fulfill({ status: 503 }) : route.continue();
+    });
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    const left = dialog.locator('.mockup-split-half').first(), right = dialog.locator('.mockup-split-half').last();
+    await expect(left.getByText('Built image unavailable.')).toBeVisible();
+    await expect(right.getByText('Mockup unavailable. Please try again.')).toBeVisible();
+    await left.getByRole('button', { name: 'Retry' }).click();
+    await expect(left.locator('img')).toBeVisible();
+    await expect.poll(() => left.locator('img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
+    await expect(right.getByText('Mockup unavailable. Please try again.')).toBeVisible();
+    await right.getByRole('button', { name: 'Retry' }).click();
+    await expect(right.locator('iframe')).toBeVisible();
+    expect(imageReads).toBe(2);
+    expect(mockupReads).toBe(2);
+  });
+});
