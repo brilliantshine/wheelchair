@@ -303,6 +303,23 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | mechanics | minor | Staged verifier events not checked | upheld | S9 row |
 | mechanics | minor | C1 sends too few turn ends | upheld | C1 rewritten |
 
+### Round 2 — 2026-12-29
+
+**Lanes:** pending
+
+**Input:** `90c11ae1f`. **State:** reserved.
+
+**Changed since Round 1** (`git diff c5606753c 90c11ae1f -- docs/plans/split-app-sessions/PLAN.md`):
+- S1: a job for every file; new `session-lookup.js`, `send-now.js` and `manual-retry.js`; `stopSession` moved to `stop.js`
+- S2: rules 1 and 2 (what may export first); which files call into the delivery loop
+- S3: owner table rebuilt from a full scan; what T4 rechecks
+- S6: comparison checks 3 (functions shared between steps) and 6 (export bindings)
+- S7 and S9: picker entry and its test, router and guide checks, staged verifier events, whole-change picker run
+- D4 approval note, C1, one Accepted Risk, #437 text
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
