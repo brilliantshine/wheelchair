@@ -225,7 +225,6 @@ test('gallery navigates one preview through three screens', async ({ page }) => 
   await gallery.getByRole('button', { name: 'Next ›' }).click();
   await expect(gallery.getByRole('button', { name: 'Next ›' })).toHaveAttribute('aria-disabled', 'true');
 });
-
 test('version history opens an earlier set and returns to latest', async ({ page }, testInfo) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(0, 2), cards.slice(2)], 2);
@@ -241,7 +240,6 @@ test('version history opens an earlier set and returns to latest', async ({ page
   await expect(gallery.locator('.gallery-title')).toHaveText('Screen 1');
   await expect(gallery.getByRole('button', { name: 'Return to latest' })).toBeVisible();
 });
-
 test('gallery controls row holds navigation then the screen\'s actions', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 2);
   await setVersions(made, [cards], 1);
@@ -816,7 +814,7 @@ test.describe('Files links and full-size returns', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('a reply\'s Open full size opens the popup on that screen and version and returns to the same reply; the old picture URL still returns there; Files links open the original cards', async ({ page }) => {
-    const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
+    const made = await seed(); const { a1, a2, b2, reply } = await twoScreenReply(made, 4);
     await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const g = designGroup(page, 'r2');
@@ -844,7 +842,9 @@ test.describe('Files links and full-size returns', () => {
     await page.locator('#files').getByRole('link', { name: 'Today · phone', exact: true }).first().click();
     await expect(page).toHaveURL(/\/app\/thread\?id=/);
     await expect(o).toBeVisible();
-    await expect(o.locator('.mo-eyebrow, .mg-eyebrow').first()).toHaveText('Mockup');
+    await expect(o.locator('.mo-eyebrow, .mg-eyebrow').first()).toHaveText('Earlier version');
+    await expect(o.locator(`.mg-item[data-member="${a1.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(o.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(page.locator('#files').getByRole('link', { name: 'Today · phone', exact: true }).first()).toBeFocused();
     expect(a2.id).toBeTruthy();
