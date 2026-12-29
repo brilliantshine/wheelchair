@@ -1,0 +1,124 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { machinePost } = require('./helpers/app');
+const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { execFileSync } = require('node:child_process');
+const root = path.resolve(__dirname, '../..');
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
+
+async function publishComparison(made, member, image) {
+  const stored = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8'));
+  const run = stored.local_run_id;
+  const build = { run_id: run, approval_id: 'approved', mode: 'comparison' };
+  const sharer = { name: 'split-sharer', role: 'sub-lead', live: false, status: 'stopped', local_run_id: run, comparison_build: build };
+  const worker = { name: 'split-worker', role: 'worker', live: false, local_run_id: run, attempt_id: 'attempt', started_by: sharer.name, comparison_build: build, comparison_report: { task: 'T1', acceptance_id: 'accepted' } };
+  await ctx.patch(made.id, thread => { thread.comparison_build = build; thread.sessions.push(sharer, worker); });
+  const revision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const result = await machinePost(ctx, '/machine/cards', { kind: 'result', task: 'T1', outcome: 'done', report: 'report.md', summary: 'Built', commit: revision,
+    session: worker.name, thread_id: made.id, delivery_id: 'result', comparison_result: { id: 'result', key: 'key', revision, report: { path: 'report.md' } } });
+  expect(result.status).toBe(202);
+  const filename = '0-wc-comparison-split.png';
+  await fs.copyFile(image, path.join(ctx.machine.uploadsDir, made.id, filename));
+  const payload = { version: 1, thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint', result_id: 'result', sharing_session: sharer.name,
+    shared_at: Date.now(), sequence: 1, order: 0,
+    entries: [{ id: 'entry', screen: 'First', screenshot: { file: filename, width: 390, height: 300 }, mockup: { member_id: member } }] };
+  const proof = { thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint', result_id: 'result', sharing_session: sharer.name,
+    cohort_id: 'accepted', report_ids: ['result'], scope: { thread_id: made.id, local_run_id: run, reporter: worker.name, attempt: 'attempt', started_by: sharer.name, build, revision, ...worker.comparison_report }, sealed: JSON.stringify(payload) };
+  const proxy = http.createServer((req, res) => {
+    if (req.url === '/v1/comparisons/checkpoint') {
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(proof));
+      return;
+    }
+    const upstream = http.request({ host: '127.0.0.1', port: ctx.machine.port, method: req.method, path: req.url, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode, reply.headers); reply.pipe(res);
+    });
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  try {
+    await fs.writeFile(path.join(ctx.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: ctx.machine.secret } }));
+    const published = await machinePost(ctx, '/machine/comparisons', payload);
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    expect(published.body.receipt.entries[0].mockup_status).toBe('available');
+  } finally {
+    await fs.writeFile(path.join(ctx.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: ctx.machine.port, secret: ctx.machine.secret } }));
+    await new Promise(resolve => proxy.close(resolve));
+  }
+  return filename;
+}
+
+async function setupSplit(page) {
+  const made = await ctx.make({ cli: 'claude', project: root });
+  await ctx.patch(made.id, thread => { thread.worktree = root; thread.slug = 'mockups-canvas'; });
+  const cards = [];
+  for (const name of ['mockup-all-canvas-v2', 'mockup-all-phone']) {
+    cards.push(await ctx.post(made.id, { kind: 'artifact', plan: 'mockups-canvas', artifact: name, title: name, format: 'mockup', width: 390, height: 300 }));
+  }
+  await ctx.patch(made.id, thread => {
+    thread.gallery = { versions: [{ id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: cards.map(card => card.id) }], current: 'v1', publications: {}, recoveries: {}, warning: null };
+  });
+  ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
+  const uploads = path.join(ctx.machine.uploadsDir, made.id);
+  await fs.mkdir(uploads, { recursive: true });
+  const image = path.join(uploads, 'built.png');
+  await page.setViewportSize({ width: 390, height: 300 });
+  await page.setContent(await fs.readFile(path.join(root, 'docs/plans/mockups-canvas/artifacts/mockup-all-phone.html'), 'utf8'));
+  await page.screenshot({ path: image });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const filename = await publishComparison(made, cards[0].id, image);
+  return { made, cards, filename };
+}
+
+test('split shows the stored picture and linked original', { tag: '@firefox' }, async ({ page }) => {
+  const { made, filename } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(filename));
+  await expect(dialog.locator('.mockup-split img')).toBeVisible();
+  await expect(dialog.locator('iframe')).toBeVisible();
+  const halves = dialog.locator('.mockup-split .picture-viewport');
+  await expect(halves).toHaveCount(2);
+  const same = async () => {
+    await expect.poll(() => halves.evaluateAll(nodes => {
+      const rects = nodes.map(node => {
+        const viewport = node.getBoundingClientRect(), picture = node.querySelector('.picture-stage').getBoundingClientRect();
+        return [picture.x - viewport.x, picture.y - viewport.y, Number(node.dataset.zoom)];
+      });
+      return rects[0].map((value, index) => Math.abs(value - rects[1][index]));
+    }), { intervals: [50] }).toEqual([0, 0, 0]);
+  };
+  await same();
+  await dialog.getByRole('button', { name: 'Actual size' }).click();
+  await same();
+  const before = await halves.first().getAttribute('data-tx');
+  const box = await halves.first().boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 35, box.y + box.height / 2 + 25); await page.mouse.up();
+  await expect(halves.first()).not.toHaveAttribute('data-tx', before);
+  await same();
+  const beforeWheel = await halves.last().getAttribute('data-ty');
+  const right = await halves.last().boundingBox();
+  await page.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
+  await page.mouse.wheel(0, 35);
+  await expect(halves.last()).not.toHaveAttribute('data-ty', beforeWheel);
+  await same();
+  await halves.last().focus();
+  await page.keyboard.press('ArrowLeft');
+  await same();
+  await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await same();
+  await dialog.getByRole('button', { name: 'Fit to view' }).click();
+  await same();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await same();
+});

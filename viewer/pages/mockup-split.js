@@ -28,11 +28,12 @@
     const content = document.createElement('div');
     const img = document.createElement('img');
     img.alt = 'Built';
+    img.draggable = false;
     content.append(img);
     const status = document.createElement('div');
     status.className = 'mockup-split-status';
     left.append(status);
-    const width = screen?.spec.width || built?.width || 1;
+    let width = screen?.spec.width || built?.width || 1;
     let builtHeight = built?.width && built?.height ? built.height * width / built.width : 0;
     let a = null, b = null, dead = false;
     const size = () => ({ width, height: Math.max(screen?.spec.height || 0, builtHeight || 0, 1) });
@@ -60,6 +61,7 @@
     }
     img.addEventListener('load', () => {
       if (dead) return;
+      if (!screen) width = img.naturalWidth;
       builtHeight = img.naturalHeight * width / img.naturalWidth;
       img.style.width = width + 'px';
       img.style.height = builtHeight + 'px';
