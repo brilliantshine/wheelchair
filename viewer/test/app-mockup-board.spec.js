@@ -532,6 +532,16 @@ test.describe('All screens board', () => {
     expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
     const viewport = page.locator('.picture-viewport').last();
     const box = await viewport.boundingBox();
+    const parts = await Promise.all([
+      page.locator('.mockup-board-picture').nth(1).boundingBox(),
+      page.locator('.mockup-board-label').nth(1).boundingBox(),
+      page.locator('.mockup-board-open').nth(1).boundingBox(),
+    ]);
+    const expectedMove = Math.max(...parts.map((part) => part.x + part.width)) - (box.x + box.width);
+    const oldTx = Number(await viewport.getAttribute('data-tx'));
+    await page.evaluate(() => window.board.reveal(window.boardScreens[1].id));
+    expect(Number(await viewport.getAttribute('data-tx'))).toBeCloseTo(oldTx - expectedMove, 0);
+    await page.locator('[data-action=zoom-fit]').last().click();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(1100, 0);
     await expect.poll(() => requests.some((url) => url.includes(cards[4].id))).toBe(true);
