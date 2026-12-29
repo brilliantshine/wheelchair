@@ -272,7 +272,7 @@ A row covers a field and its nested values. Ownership documents meaning; it does
 | session `delivery_error` | `viewer/app/lead-input.js` | deliver-enrolled, deliver-legacy | lead-input, project-follow-delivery |
 | session `style_version` | `start` | deliver-legacy | lead-input, lead-recovery, live-restart |
 | a card's `answered` | `viewer/app/cards.js` | event-finish, event-turns, tool-status | lead-input, lead-recovery, live-restart, private-secrets, project-follow-recovery, threads |
-| `name`, `attempt_id`, `started_by`, `token` | `start` | start-resume | live-restart |
+| `name`, `attempt_id`, `started_by`, `token` | `start` | start-resume | live-restart, planning |
 | `model`, `effort`, `quota_pool`, `sign_in_generation`, `provider`, `cli`, `account` (session placement) | `start` | start-resume, switching (account) | live-restart, planning, lead-recovery, lead-input, succession |
 | `thread.provider`, `thread.cli`, `thread.quota_pool` | `placement` | start-checks | succession |
 | `first_message` | `start` | start-resume, verifier-recovery | live-restart, planning, project-follow-recovery |
