@@ -30,6 +30,11 @@ created: 2026-12-28
 - **Options:** start in move; start in use.
 - **Recommendation:** decide with the drawn control in front of Collin.
 
+### Q5: Overlap with fe85c7628f70 (Split up giant code files and add linting): it will later move the popup and comparison code out of viewer/pages/thread.js
+- **Context:** its lead says the thread.js split is the last part of its package, has no date, and waits for the machine/service.js and viewer/app/sessions.js splits to merge. It covers the whole file and changes no behaviour. It starts from this thread's version if this merges first; otherwise the two conflict in thread.js. thread.css, mockup-popup.js and picture-viewport.js are not in its roadmap.
+- **Options:** keep the plan as it is; move the popup and comparison code into their own files here; leave the thread.js parts out of this plan (they can come back later as a follow-up).
+- **Recommendation:** keep the plan as it is, with new code in new files.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -39,7 +44,7 @@ created: 2026-12-28
 | 3 | The viewer holds one mounted mockup, one timer and one load (MAP, Viewport) | How many mockups can be shown at once without slowing a phone, and which are loaded | no | |
 | 4 | thread.js, thread.css and other files over 1,000 lines may not grow | New code goes in new files; what must move out of thread.js and thread.css | no | |
 | 5 | The unavailable text colour relies on the light background | Theme colours for that text once the background changes | no | |
-| 6 | "Split up giant code files and add linting" (fe85c7628f70) may touch the same page files | Asked its lead whether it is splitting thread.js or thread.css | no | |
+| 6 | "Split up giant code files and add linting" (fe85c7628f70) may touch the same page files | Asked its lead whether it is splitting thread.js or thread.css | no | It will split thread.js later: promoted to Q5 |
 
 ## Decision Log
 
