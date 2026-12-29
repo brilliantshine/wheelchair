@@ -33,3 +33,7 @@ More than 130 changing values are shared across the whole file, so a change to o
 - No build step and no new runtime dependency.
 - The project's size and lint rules apply (CONTRIBUTING.md). They compare against main; there is no list of recorded sizes to update.
 - Work starts from main with "Mockups side by side" merged (pull request 454).
+
+## Log
+
+Build accepted: approval 0fd49507-68dd-e353-af50-d6be24e3dadb
