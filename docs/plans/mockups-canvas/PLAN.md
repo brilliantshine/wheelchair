@@ -253,7 +253,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
 | T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort xhigh (raised once: first try left gaps on the older image card) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-17 | split and popup specs; check row 4 | done |
-| T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard | | opening, split, comment and chat specs | pending |
+| T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-18 | opening, split, comment and chat specs | in_progress |
 
 ## Log
 
