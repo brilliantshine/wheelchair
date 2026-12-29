@@ -251,29 +251,29 @@ A row covers a field and its nested values. Ownership documents meaning; it does
 | Fields | Owner | Other new files that write it | Main writers outside the split |
 |---|---|---|---|
 | `queue`, `thread.queues` | `queue` | deliver, deliver-legacy, delivery-gates, delivery-wakes, event-turns, follow-up-prompts, message-watch, roster-poll, send-now, start | lead-input, lead-recovery, succession, threads, live-restart, quiet, planning, follow-through, helper-recovery, project-follow-delivery, archive-confirmed, cards, handoff-ops, native-control, private-secrets, typing-transfers |
-| in-flight sends (`splitState`) | `delivery-wakes` | deliver, deliver-enrolled, send-now | none |
-| `live`, `status`, `ended_at`, `end_reason` | `stop` | event-finish, event-turns, readiness, roster-poll, start, start-resume, start-split, turns, verifier-recovery | live-restart, planning, succession, threads, project-lead, archive-confirmed, handoff-ops, project-follow-recovery |
+| in-flight sends (`splitState`) | `delivery-wakes` | deliver, deliver-enrolled | none |
+| `live`, `status`, `ended_at`, `end_reason` | `stop` | event-finish, event-turns, readiness, roster-poll, start, start-resume, start-split, verifier-recovery | live-restart, planning, succession, threads, project-lead, archive-confirmed, handoff-ops, project-follow-recovery |
 | `pending_start`, `unanswered_start`, `start_failure`, `start_unconfirmed`, `dispatch_attempt_id`, `local_run_id`, `build_press`, `comparison_build`, `expected_version`, `_comparison_plan`, `_placement`, `_previous_lead` | `start` | placement, roster-poll, start-checks, start-request, start-resume, stop, verifier-recovery | live-restart, planning, threads, succession |
-| `turn_started_at`, `turn_ended`, `turn_ended_at`, `active_submit_id` | `turns` | deliver-enrolled, deliver-legacy, event-finish, event-intake, event-limits, event-turns, message-watch, readiness, reports, roster-poll, start, start-resume, verifier-recovery | lead-input, lead-recovery, project-follow-delivery, succession |
+| `turn_started_at`, `turn_ended`, `turn_ended_at`, `active_submit_id` | `turns` | deliver-enrolled, deliver-legacy, event-finish, event-intake, event-limits, event-turns, message-watch, readiness, reports, roster-poll, start, start-resume, verifier-recovery | lead-input, lead-recovery, project-follow-delivery, routes, succession |
 | `context_tokens` | `event-turns` | event-finish | none found |
 | `owes_reply`, `awaiting_answer`, `finished`, `_finished_at`, `_working_after_finish` | `reports` | deliver-enrolled, deliver-legacy, start, start-resume, turns | planning, live-restart, comparison-recovery, cards |
-| `min_turn_end_seq`, `managed_turn_*`, `applied_turn_end_seqs`, `awaiting_turn_end_seq`, `awaiting_restart_context_start_seq`, `restart_context_min_turn_end_seq`, `legacy_completion_hold`, `thread.delivered_ids` | `event-finish` | deliver, deliver-enrolled, deliver-legacy, event-intake, event-limits, event-turns, roster-poll, stop, switching | lead-recovery, live-restart, cards, delivery-checks, project-follow-delivery |
+| `min_turn_end_seq`, `managed_turn_*`, `applied_turn_end_seqs`, `awaiting_turn_end_seq`, `awaiting_restart_context_start_seq`, `restart_context_min_turn_end_seq`, `legacy_completion_hold`, `thread.delivered_ids` | `event-finish` | deliver, deliver-enrolled, deliver-legacy, event-intake, event-limits, event-turns, roster-poll, stop, switching | lead-recovery, live-restart, cards, delivery-checks, project-follow-delivery, routes |
 | `_native_empty_turn_streak`, `_carry_on_at` | `event-turns` | queue, start-resume | cards |
 | `limited_until`, `native_limit`, `limit_resume`, `limit_observed_at` | `usage-holds` | deliver-enrolled, event-limits, event-turns, switching | lead-recovery, routes, succession |
 | `compacting`, `compacting_since` | `delivery-gates` | deliver-enrolled, deliver-legacy, event-finish, stop | live-restart, planning, project-follow-delivery |
 | `switching`, `last_switch` | `switching` | event-limits, event-turns | lead-recovery |
 | `ready`, `launch_confirmed`, `roster_*`, `pane_generation`, `session_instance` | `readiness` | event-intake, event-limits, event-turns, message-watch, roster-poll, start, turns, verifier-recovery | live-restart, succession, threads, lead-recovery, lead-input |
-| `hook_transport` | `event-intake` | deliver-legacy, event-limits | none found |
+| `hook_transport` | `event-intake` | deliver-legacy, event-limits | succession |
 | session `project_tools` | `start` | start-resume | live-restart, planning, project-follow-recovery |
 | `_helper_stop_pending` | `stop` | roster-poll | none found |
 | `quiet_check_at` | `viewer/app/quiet.js` | deliver-enrolled, deliver-legacy, event-limits, event-turns, switching | lead-recovery |
-| message `id`, `text`, `source`, `at`, `private` | `queue` | deliver-legacy, event-turns | planning, lead-input |
+| message `id`, `text`, `source`, `at`, `private` | `queue` | deliver-legacy, event-turns, message-watch | planning, lead-input |
 | message `submit_id`, `_lead_input`, `_managed_retry` | `viewer/app/lead-input.js` | deliver, deliver-enrolled, deliver-legacy, send-now | message-start, project-follow-delivery |
-| session `delivery_error` | `viewer/app/lead-input.js` | deliver-enrolled, deliver-legacy | lead-input, project-follow-delivery |
+| session `delivery_error` | `viewer/app/lead-input.js` | deliver-enrolled, deliver-legacy | project-follow-delivery |
 | session `style_version` | `start` | deliver-legacy | lead-input, lead-recovery, live-restart |
 | a card's `answered` | `viewer/app/cards.js` | event-finish, event-turns, tool-status | lead-input, lead-recovery, live-restart, private-secrets, project-follow-recovery, threads |
 | `name`, `attempt_id`, `started_by`, `token` | `start` | start-resume | live-restart, planning |
 | `model`, `effort`, `quota_pool`, `sign_in_generation`, `provider`, `cli`, `account` (session placement) | `start` | start-resume, switching (account) | live-restart, planning, lead-recovery, lead-input, succession |
-| `thread.provider`, `thread.cli`, `thread.quota_pool` | `placement` | start-checks | succession |
+| `thread.provider`, `thread.cli`, `thread.quota_pool` | `placement` | start-checks | balancer, hub, succession |
 | `first_message` | `start` | start-resume, verifier-recovery | live-restart, planning, project-follow-recovery |
 | `error`, `waiting_until`, `waiting_reason`, `waiting_provider` (session) | `start` | start-checks, start-resume, start-split | live-restart, planning |
