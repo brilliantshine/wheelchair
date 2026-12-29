@@ -4,9 +4,16 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 let ctx;
-test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
-test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
-test.afterAll(async () => { await ctx?.close(); });
+test.beforeAll(async () => {
+  ctx = await startWorld({ allowReset: true });
+});
+test.beforeEach(async ({ page }) => {
+  await ctx.reset();
+  await signIn(page, ctx);
+});
+test.afterAll(async () => {
+  await ctx?.close();
+});
 
 test('a card preview opens its screen and Tab goes from Next to Open full size', { tag: '@firefox' }, async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
@@ -14,13 +21,27 @@ test('a card preview opens its screen and Tab goes from Next to Open full size',
   const dir = path.join(worktree, 'docs/plans/dark/graphs');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'home.html'), '<a href="https://example.com">Inside link</a>');
-  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
-  await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 });
+  await ctx.patch(made.id, (t) => {
+    t.worktree = worktree;
+    t.slug = 'dark';
+  });
+  await ctx.post(made.id, {
+    kind: 'diagram',
+    plan: 'dark',
+    graph: 'home',
+    title: 'Home mockup',
+    format: 'mockup',
+    width: 390,
+    height: 844,
+  });
   ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
   const uploads = path.join(ctx.machine.uploadsDir, made.id);
   await fs.mkdir(uploads, { recursive: true });
   const image = path.join(uploads, 'built.png');
-  await fs.writeFile(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  await fs.writeFile(
+    image,
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'),
+  );
   await ctx.post(made.id, { kind: 'image', path: image, title: 'Legacy image', mockup: { graph: 'home', width: 390, height: 844 } });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const card = page.locator('.card-diagram');
@@ -44,14 +65,32 @@ test('a card preview opens its screen and Tab goes from Next to Open full size',
     const opened = page.context().waitForEvent('page');
     await preview.click(options);
     const picture = await opened;
-    await expect.poll(() => picture.evaluate(() => location.href).catch((error) => {
-      if (!error.message.includes('Execution context was destroyed')) throw error;
-      return '';
-    })).toMatch(/\/app\/picture\?/);
+    await expect
+      .poll(() =>
+        picture
+          .evaluate(() => location.href)
+          .catch((error) => {
+            if (!error.message.includes('Execution context was destroyed')) throw error;
+            return '';
+          }),
+      )
+      .toMatch(/\/app\/picture\?/);
     await picture.close();
   }
   for (const modifier of ['shiftKey', 'metaKey']) {
-    const allowed = await preview.evaluate((node, key) => { let allowed; node.addEventListener('click', (event) => { allowed = !event.defaultPrevented; event.preventDefault(); }, { once: true }); node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, [key]: true })); return allowed; }, modifier);
+    const allowed = await preview.evaluate((node, key) => {
+      let allowed;
+      node.addEventListener(
+        'click',
+        (event) => {
+          allowed = !event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, [key]: true }));
+      return allowed;
+    }, modifier);
     expect(allowed).toBe(true);
   }
   const legacy = page.locator('.card-image .image-half').last();
@@ -59,7 +98,14 @@ test('a card preview opens its screen and Tab goes from Next to Open full size',
   await expect(page.frameLocator('.mo-dialog iframe').getByText('Inside link')).toBeVisible();
   await page.keyboard.press('Escape');
   for (const box of [card.locator('.mockup-box'), legacy.locator('.mockup-box')]) {
-    const colours = await box.evaluate((node) => { const probe = document.createElement('div'); probe.style.borderColor = 'color-mix(in srgb, var(--dim) 60%, var(--panel-3))'; node.append(probe); const values = [getComputedStyle(node).borderColor, getComputedStyle(probe).borderColor]; probe.remove(); return values; });
+    const colours = await box.evaluate((node) => {
+      const probe = document.createElement('div');
+      probe.style.borderColor = 'color-mix(in srgb, var(--dim) 60%, var(--panel-3))';
+      node.append(probe);
+      const values = [getComputedStyle(node).borderColor, getComputedStyle(probe).borderColor];
+      probe.remove();
+      return values;
+    });
     expect(colours[0]).toBe(colours[1]);
   }
   await page.locator('.gallery-actions .spot-btn').click();
@@ -84,15 +130,56 @@ test.describe('approval and themed stages', () => {
     const worktree = path.join(ctx.state, 'worktree');
     const dir = path.join(worktree, 'docs/plans/dark/graphs');
     await fs.mkdir(dir, { recursive: true });
-    const mockup = '<body style="margin:0;padding:28px;background:#21183b;color:white;font:20px sans-serif"><b>◐ Lumen</b><h1>Your evening,<br>made calmer.</h1><div style="height:280px;border-radius:15px;background:#8173ae"></div><p>Tonight’s routine</p><p>Wind down · 20 min</p></body>';
+    const mockup =
+      '<body style="margin:0;padding:28px;background:#21183b;color:white;font:20px sans-serif"><b>◐ Lumen</b><h1>Your evening,<br>made calmer.</h1><div style="height:280px;border-radius:15px;background:#8173ae"></div><p>Tonight’s routine</p><p>Wind down · 20 min</p></body>';
     await fs.writeFile(path.join(dir, 'home.html'), mockup);
     await fs.writeFile(path.join(dir, 'other.html'), '<h1>Second screen</h1>');
-    await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
-    const screen = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Home', format: 'mockup', width: 390, height: 844 });
-    const other = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'other', title: 'Second', format: 'mockup', width: 390, height: 844 });
     await ctx.patch(made.id, (t) => {
-      t.gallery = { versions: [{ id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: [screen.id, other.id] }], current: 'v1', publications: {}, recoveries: {}, warning: null };
-      t.cards.push({ id: 'q-approve', kind: 'question', question: 'Approve?', progress: 'Agree the mockups', options: [{ id: 'swap', label: 'Swap a screen' }, { id: 'revise', label: 'Revise' }, { id: 'approve', label: 'Approve these mockups' }], leaning: 'approve', at: new Date().toISOString(), answered: false });
+      t.worktree = worktree;
+      t.slug = 'dark';
+    });
+    const screen = await ctx.post(made.id, {
+      kind: 'diagram',
+      plan: 'dark',
+      graph: 'home',
+      title: 'Home',
+      format: 'mockup',
+      width: 390,
+      height: 844,
+    });
+    const other = await ctx.post(made.id, {
+      kind: 'diagram',
+      plan: 'dark',
+      graph: 'other',
+      title: 'Second',
+      format: 'mockup',
+      width: 390,
+      height: 844,
+    });
+    await ctx.patch(made.id, (t) => {
+      t.gallery = {
+        versions: [
+          { id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: [screen.id, other.id] },
+        ],
+        current: 'v1',
+        publications: {},
+        recoveries: {},
+        warning: null,
+      };
+      t.cards.push({
+        id: 'q-approve',
+        kind: 'question',
+        question: 'Approve?',
+        progress: 'Agree the mockups',
+        options: [
+          { id: 'swap', label: 'Swap a screen' },
+          { id: 'revise', label: 'Revise' },
+          { id: 'approve', label: 'Approve these mockups' },
+        ],
+        leaning: 'approve',
+        at: new Date().toISOString(),
+        answered: false,
+      });
     });
     const uploads = path.join(ctx.state, 'uploads', made.id);
     ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
@@ -105,24 +192,55 @@ test.describe('approval and themed stages', () => {
     await capture.close();
     const built = await ctx.post(made.id, { kind: 'image', path: image, title: 'Built screen' });
     await ctx.post(made.id, { kind: 'image', path: image, title: 'Legacy image', mockup: { graph: 'home', width: 390, height: 844 } });
-    const entry = { id: 'e1', name: 'Home', status: 'matches', built: { card: built, width: 390, height: 844, availability: 'available' }, mockup: { member: screen.id, file: 'docs/plans/dark/graphs/home.html', width: 390, height: 844, availability: 'available' } };
+    const entry = {
+      id: 'e1',
+      name: 'Home',
+      status: 'matches',
+      built: { card: built, width: 390, height: 844, availability: 'available' },
+      mockup: { member: screen.id, file: 'docs/plans/dark/graphs/home.html', width: 390, height: 844, availability: 'available' },
+    };
     let withdrawn = false;
-    await page.route((url) => url.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
-      const headers = { ...route.request().headers() };
-      delete headers['if-none-match'];
-      const response = await route.fetch({ headers });
-      const json = await response.json();
-      if (json.page?.rows) {
-        json.page.rows.push({ key: 'mockup:r1', mockup_reply: { id: 'r1', version_id: 'v1', members: [screen.id, other.id, 'missing'], caption: 'Here are the screens.', notes: {}, change: 'added' } });
-        json.page.rows.push({ key: 'comparison:group', comparison: { id: 'group', byline: 'Verifier', summary: 'Comparison', entries: [entry] }, at: new Date().toISOString() });
-      }
-      for (const card of [...Object.values(json.card_bodies || {}), ...(json.cards || [])]) {
-        if (card.id === 'q-approve') card.mockup_approval = { id: 'ag-1', version_id: 'v1', members: [screen.id, other.id, 'missing'], state: withdrawn ? 'withdrawn' : 'pending' };
-      }
-      await route.fulfill({ response, json });
-    });
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/threads/${made.id}/chat`),
+      async (route) => {
+        const headers = { ...route.request().headers() };
+        delete headers['if-none-match'];
+        const response = await route.fetch({ headers });
+        const json = await response.json();
+        if (json.page?.rows) {
+          json.page.rows.push({
+            key: 'mockup:r1',
+            mockup_reply: {
+              id: 'r1',
+              version_id: 'v1',
+              members: [screen.id, other.id, 'missing'],
+              caption: 'Here are the screens.',
+              notes: {},
+              change: 'added',
+            },
+          });
+          json.page.rows.push({
+            key: 'comparison:group',
+            comparison: { id: 'group', byline: 'Verifier', summary: 'Comparison', entries: [entry] },
+            at: new Date().toISOString(),
+          });
+        }
+        for (const card of [...Object.values(json.card_bodies || {}), ...(json.cards || [])]) {
+          if (card.id === 'q-approve')
+            card.mockup_approval = {
+              id: 'ag-1',
+              version_id: 'v1',
+              members: [screen.id, other.id, 'missing'],
+              state: withdrawn ? 'withdrawn' : 'pending',
+            };
+        }
+        await route.fulfill({ response, json });
+      },
+    );
     await page.route('**/files/**', (route) => route.fulfill({ path: image, contentType: 'image/png' }));
-    await page.route('**/comparison/group/*/{mockup,download}', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Comparison original</h1>' }));
+    await page.route('**/comparison/group/*/{mockup,download}', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Comparison original</h1>' }),
+    );
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const group = page.locator('#card-q-approve .mgroup-approval');
     const link = group.getByRole('link', { name: 'Open full size' });
@@ -135,25 +253,36 @@ test.describe('approval and themed stages', () => {
     await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
     await page.keyboard.press('Escape');
     await group.locator('.mg-item').first().click();
-    let a = await link.boundingBox(), b = await answer.boundingBox();
+    let a = await link.boundingBox(),
+      b = await answer.boundingBox();
     expect(Math.abs(a.y - b.y)).toBeLessThan(2);
     expect(a.x).toBeLessThan(b.x);
     for (const mode of ['dark', 'light']) {
       await page.evaluate(async (mode) => {
         const url = '/wheelchair/api/settings/theme';
         const now = await (await fetch(url)).json();
-        const response = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preset: 'default', mode, accent: null, revision: now.revision }) });
+        const response = await fetch(url, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ preset: 'default', mode, accent: null, revision: now.revision }),
+        });
         if (!response.ok) throw new Error(await response.text());
       }, mode);
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
       const colours = await group.evaluate((node) => {
-        const stage = node.querySelector('.mg-stage'), frame = node.querySelector('.mockup-box');
+        const stage = node.querySelector('.mg-stage'),
+          frame = node.querySelector('.mockup-box');
         const probe = document.createElement('div');
         probe.style.background = 'var(--panel-3)';
         probe.style.borderColor = 'color-mix(in srgb, var(--dim) 60%, var(--panel-3))';
         node.append(probe);
-        const result = [getComputedStyle(stage).backgroundColor, getComputedStyle(probe).backgroundColor, getComputedStyle(frame).borderColor, getComputedStyle(probe).borderColor];
+        const result = [
+          getComputedStyle(stage).backgroundColor,
+          getComputedStyle(probe).backgroundColor,
+          getComputedStyle(frame).borderColor,
+          getComputedStyle(probe).borderColor,
+        ];
         probe.remove();
         return result;
       });
@@ -175,7 +304,8 @@ test.describe('approval and themed stages', () => {
       await expect(page.frameLocator('.mo-dialog iframe').getByText('Comparison original')).toBeVisible();
       await page.keyboard.press('Escape');
       const comparisonColours = await comparison.locator('.comparison-half:last-child').evaluate((node) => {
-        const stage = node.querySelector('.mg-stage'), frame = node.querySelector('.mockup-box');
+        const stage = node.querySelector('.mg-stage'),
+          frame = node.querySelector('.mockup-box');
         return [getComputedStyle(stage).backgroundColor, getComputedStyle(frame).borderColor];
       });
       expect(comparisonColours).toEqual([colours[1], colours[3]]);
@@ -183,24 +313,41 @@ test.describe('approval and themed stages', () => {
       const unavailable = reply.locator('.mg-unavailable');
       await expect(unavailable).toBeVisible();
       const ink = await unavailable.evaluate((node) => {
-        const probe = document.createElement('span'); probe.style.color = 'var(--ink-2)'; node.append(probe);
-        const result = [getComputedStyle(node).color, getComputedStyle(probe).color]; probe.remove(); return result;
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--ink-2)';
+        node.append(probe);
+        const result = [getComputedStyle(node).color, getComputedStyle(probe).color];
+        probe.remove();
+        return result;
       });
       expect(ink[0]).toBe(ink[1]);
       await reply.locator('.mg-item').first().click();
     }
     await page.setViewportSize({ width: 320, height: 1100 });
-    a = await link.boundingBox(); b = await answer.boundingBox();
+    a = await link.boundingBox();
+    b = await answer.boundingBox();
     expect(a.y).toBeLessThan(b.y);
     const controls = await group.locator('.mg-controls').boundingBox();
-    expect(Math.abs((b.x + b.width) - (controls.x + controls.width - 12))).toBeLessThan(2);
+    expect(Math.abs(b.x + b.width - (controls.x + controls.width - 12))).toBeLessThan(2);
     await group.locator('.mg-item').last().click();
     await expect(group.locator('.mg-actions')).toBeHidden();
-    const unavailablePositions = await group.locator('.mg-opt').evaluateAll((nodes) => nodes.map((node) => { const r = node.getBoundingClientRect(), parent = node.parentElement.getBoundingClientRect(); return [r.x - parent.x, r.y - parent.y]; }));
+    const unavailablePositions = await group.locator('.mg-opt').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const r = node.getBoundingClientRect(),
+          parent = node.parentElement.getBoundingClientRect();
+        return [r.x - parent.x, r.y - parent.y];
+      }),
+    );
     withdrawn = true;
     await page.reload();
     await expect(link).toHaveCount(0);
-    const withdrawnPositions = await group.locator('.mg-opt').evaluateAll((nodes) => nodes.map((node) => { const r = node.getBoundingClientRect(), parent = node.parentElement.getBoundingClientRect(); return [r.x - parent.x, r.y - parent.y]; }));
+    const withdrawnPositions = await group.locator('.mg-opt').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const r = node.getBoundingClientRect(),
+          parent = node.parentElement.getBoundingClientRect();
+        return [r.x - parent.x, r.y - parent.y];
+      }),
+    );
     expect(unavailablePositions).toEqual(withdrawnPositions);
     await expect(group.locator('.mockup-preview-link')).toHaveCount(0);
     await group.locator('.mockup-box').click();
@@ -215,27 +362,52 @@ test.describe('interactive popup', () => {
     const worktree = path.join(ctx.state, 'interactive');
     const dir = path.join(worktree, 'docs/plans/dark/graphs');
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, 'home.html'), '<!doctype html><style>a:hover{color:rgb(1, 2, 3)} #panel:target{color:rgb(4, 5, 6)}</style><a href="#panel">Jump</a> <a href="https://outside.invalid/">Outside</a><details><summary>Details</summary>Open content</details><label><input type="checkbox">Choice</label><p id="panel">Panel</p>');
-    await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
-    await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Interactive', format: 'mockup', width: 390, height: 300 });
+    await fs.writeFile(
+      path.join(dir, 'home.html'),
+      '<!doctype html><style>a:hover{color:rgb(1, 2, 3)} #panel:target{color:rgb(4, 5, 6)}</style><a href="#panel">Jump</a> <a href="https://outside.invalid/">Outside</a><details><summary>Details</summary>Open content</details><label><input type="checkbox">Choice</label><p id="panel">Panel</p>',
+    );
+    await ctx.patch(made.id, (t) => {
+      t.worktree = worktree;
+      t.slug = 'dark';
+    });
+    await ctx.post(made.id, {
+      kind: 'diagram',
+      plan: 'dark',
+      graph: 'home',
+      title: 'Interactive',
+      format: 'mockup',
+      width: 390,
+      height: 300,
+    });
     const outside = [];
-    await page.route('https://outside.invalid/**', (route) => { outside.push(route.request().url()); return route.abort(); });
+    await page.route('https://outside.invalid/**', (route) => {
+      outside.push(route.request().url());
+      return route.abort();
+    });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.card-diagram .mockup-preview-link').click();
-    const dialog = page.locator('.mo-dialog'), frame = page.frameLocator('.mo-dialog iframe');
-    const use = dialog.getByRole('button', { name: 'Use it' }), move = dialog.getByRole('button', { name: 'Move', exact: true });
+    const dialog = page.locator('.mo-dialog'),
+      frame = page.frameLocator('.mo-dialog iframe');
+    const use = dialog.getByRole('button', { name: 'Use it' }),
+      move = dialog.getByRole('button', { name: 'Move', exact: true });
     await expect(use).toHaveAttribute('aria-pressed', 'true');
     await expect(dialog.locator('.mo-views')).toBeHidden();
-    await frame.getByText('Jump').hover(); await expect(frame.getByText('Jump')).toHaveCSS('color', 'rgb(1, 2, 3)');
-    await frame.getByText('Jump').click(); await expect(frame.locator('#panel')).toHaveCSS('color', 'rgb(4, 5, 6)');
-    await frame.getByText('Details').click(); await frame.getByRole('checkbox').check();
+    await frame.getByText('Jump').hover();
+    await expect(frame.getByText('Jump')).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await frame.getByText('Jump').click();
+    await expect(frame.locator('#panel')).toHaveCSS('color', 'rgb(4, 5, 6)');
+    await frame.getByText('Details').click();
+    await frame.getByRole('checkbox').check();
     await frame.getByText('Outside').click();
-    await expect(frame.getByText('Open content')).toBeVisible(); expect(outside).toEqual([]);
+    await expect(frame.getByText('Open content')).toBeVisible();
+    expect(outside).toEqual([]);
     await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
     expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
-    await expect(use).toBeDisabled(); await expect(move).toBeDisabled();
+    await expect(use).toBeDisabled();
+    await expect(move).toBeDisabled();
     await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
-    await expect(frame.getByText('Open content')).toBeVisible(); await expect(use).toHaveAttribute('aria-pressed', 'true');
+    await expect(frame.getByText('Open content')).toBeVisible();
+    await expect(use).toHaveAttribute('aria-pressed', 'true');
     await move.click();
     await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
     await expect(dialog.locator('.mo-keys')).toContainText('Arrow keys pan');
@@ -244,8 +416,12 @@ test.describe('interactive popup', () => {
     await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '0');
     await expect(dialog.locator('.mo-keys')).toContainText('Click outside the mockup first');
     expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
-    await frame.getByRole('checkbox').focus(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
-    await dialog.locator('.mo-title').click(); await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+    await frame.getByRole('checkbox').focus();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('.mo-title').click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 });
 
@@ -256,10 +432,26 @@ async function popupFixture(page, html) {
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'one.html'), html);
   await fs.writeFile(path.join(dir, 'two.html'), '<h1>Second screen</h1>');
-  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  await ctx.patch(made.id, (t) => {
+    t.worktree = worktree;
+    t.slug = 'dark';
+  });
   const cards = [];
-  for (const name of ['one', 'two']) cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title: name, format: 'mockup', width: 390, height: 300 }));
-  await ctx.patch(made.id, (t) => { t.gallery = { versions: [{ id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: cards.map((card) => card.id) }], current: 'v1', publications: {}, recoveries: {}, warning: null }; });
+  for (const name of ['one', 'two'])
+    cards.push(
+      await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title: name, format: 'mockup', width: 390, height: 300 }),
+    );
+  await ctx.patch(made.id, (t) => {
+    t.gallery = {
+      versions: [
+        { id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: cards.map((card) => card.id) },
+      ],
+      current: 'v1',
+      publications: {},
+      recoveries: {},
+      warning: null,
+    };
+  });
   return { made, cards };
 }
 
@@ -268,14 +460,17 @@ test.describe('popup modes and loading', () => {
   test('mode follows selection and resets on reopening; Retry loads a failed first response', async ({ page }) => {
     const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
     let fail = true;
-    await page.route(`**/mockups/${cards[0].id}/download`, (route) => fail ? route.fulfill({ status: 503 }) : route.continue());
+    await page.route(`**/mockups/${cards[0].id}/download`, (route) => (fail ? route.fulfill({ status: 503 }) : route.continue()));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
-    const dialog = page.locator('.mo-dialog'), move = dialog.getByRole('button', { name: 'Move', exact: true });
+    const dialog = page.locator('.mo-dialog'),
+      move = dialog.getByRole('button', { name: 'Move', exact: true });
     await expect(dialog.locator('.mp-message')).toContainText('Mockup unavailable. Please try again.');
-    fail = false; await dialog.getByRole('button', { name: 'Retry' }).click();
+    fail = false;
+    await dialog.getByRole('button', { name: 'Retry' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
-    await move.click(); await dialog.getByRole('button', { name: 'Next ›' }).click();
+    await move.click();
+    await dialog.getByRole('button', { name: 'Next ›' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
     await expect(move).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -283,63 +478,112 @@ test.describe('popup modes and loading', () => {
     await expect(dialog.getByRole('button', { name: 'Use it' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('Use it gives picture gestures to the frame and Move pans; empty canvas and zoom work', { tag: '@firefox' }, async ({ page, browserName }) => {
-    const { made } = await popupFixture(page, '<h1>First screen</h1>');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
-    const dialog = page.locator('.mo-dialog'), vp = dialog.locator('.picture-viewport'), frame = dialog.locator('iframe');
-    await expect(frame).toHaveAttribute('tabindex', '0');
-    const state = () => vp.evaluate((node) => [node.dataset.tx, node.dataset.ty, node.dataset.zoom]);
-    const drag = async (x, y) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y + 25); await page.mouse.up(); };
-    let rect = await frame.boundingBox(), before = await state();
-    if (browserName === 'chromium') {
-      const cdp = await page.context().newCDPSession(page); const x = rect.x + rect.width - 60, y = rect.y + rect.height - 60;
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 40, y: y + 25, buttons: 1 });
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 40, y: y + 25, button: 'left', clickCount: 1 });
-      await cdp.detach();
-    } else await drag(rect.x + rect.width - 60, rect.y + rect.height - 60);
-    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2); await page.mouse.wheel(0, 80); expect(await state()).toEqual(before);
-    const box = await vp.boundingBox(); await drag(box.x + 10, box.y + 10); expect(await state()).not.toEqual(before);
-    await dialog.getByRole('button', { name: 'Zoom in' }).click(); const zoomed = await state(); expect(zoomed[2]).not.toBe(before[2]);
-    await dialog.getByRole('button', { name: 'Move', exact: true }).click(); before = await state(); rect = await frame.boundingBox();
-    await drag(rect.x + rect.width - 60, rect.y + rect.height - 60); expect(await state()).not.toEqual(before);
-    before = await state(); await page.mouse.wheel(0, 80); await expect.poll(async () => (await state())[1]).not.toBe(before[1]);
-    await dialog.getByRole('button', { name: 'Zoom in' }).click(); expect((await state())[2]).not.toBe(before[2]);
-  });
+  test(
+    'Use it gives picture gestures to the frame and Move pans; empty canvas and zoom work',
+    { tag: '@firefox' },
+    async ({ page, browserName }) => {
+      const { made } = await popupFixture(page, '<h1>First screen</h1>');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+      const dialog = page.locator('.mo-dialog'),
+        vp = dialog.locator('.picture-viewport'),
+        frame = dialog.locator('iframe');
+      await expect(frame).toHaveAttribute('tabindex', '0');
+      const state = () => vp.evaluate((node) => [node.dataset.tx, node.dataset.ty, node.dataset.zoom]);
+      const drag = async (x, y) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 40, y + 25);
+        await page.mouse.up();
+      };
+      let rect = await frame.boundingBox(),
+        before = await state();
+      if (browserName === 'chromium') {
+        const cdp = await page.context().newCDPSession(page);
+        const x = rect.x + rect.width - 60,
+          y = rect.y + rect.height - 60;
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 40, y: y + 25, buttons: 1 });
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 40, y: y + 25, button: 'left', clickCount: 1 });
+        await cdp.detach();
+      } else await drag(rect.x + rect.width - 60, rect.y + rect.height - 60);
+      await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      await page.mouse.wheel(0, 80);
+      expect(await state()).toEqual(before);
+      const box = await vp.boundingBox();
+      await drag(box.x + 10, box.y + 10);
+      expect(await state()).not.toEqual(before);
+      await dialog.getByRole('button', { name: 'Zoom in' }).click();
+      const zoomed = await state();
+      expect(zoomed[2]).not.toBe(before[2]);
+      await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+      before = await state();
+      rect = await frame.boundingBox();
+      await drag(rect.x + rect.width - 60, rect.y + rect.height - 60);
+      expect(await state()).not.toEqual(before);
+      before = await state();
+      await page.mouse.wheel(0, 80);
+      await expect.poll(async () => (await state())[1]).not.toBe(before[1]);
+      await dialog.getByRole('button', { name: 'Zoom in' }).click();
+      expect((await state())[2]).not.toBe(before[2]);
+    },
+  );
 
   test('Tab reaches the frame only in Use it and wraps both ways', { tag: '@firefox' }, async ({ page }) => {
     const { made } = await popupFixture(page, '<button>Inside</button>');
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
-    const dialog = page.locator('.mo-dialog'), viewport = dialog.locator('.picture-viewport'), frame = dialog.locator('iframe');
+    const dialog = page.locator('.mo-dialog'),
+      viewport = dialog.locator('.picture-viewport'),
+      frame = dialog.locator('iframe');
     await expect(frame).toHaveAttribute('tabindex', '0');
-    await viewport.focus(); await page.keyboard.press('Tab'); await expect(frame).toBeFocused();
-    await dialog.getByRole('button', { name: 'Move', exact: true }).click(); await expect(frame).toHaveAttribute('tabindex', '-1');
-    await viewport.focus(); await page.keyboard.press('Tab'); await expect(frame).not.toBeFocused();
-    await dialog.getByRole('button', { name: 'Close', exact: true }).focus(); await page.keyboard.press('Shift+Tab');
+    await viewport.focus();
+    await page.keyboard.press('Tab');
+    await expect(frame).toBeFocused();
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(frame).toHaveAttribute('tabindex', '-1');
+    await viewport.focus();
+    await page.keyboard.press('Tab');
+    await expect(frame).not.toBeFocused();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+    await page.keyboard.press('Shift+Tab');
     expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
     await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
-    for (let i = 0; i < 30; i++) { await page.keyboard.press('Tab'); expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true); }
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    }
   });
 
   test('popup draws hostile HTML without external requests or script execution', { tag: '@firefox' }, async ({ page }) => {
-    const { made } = await popupFixture(page, '<!doctype html><meta http-equiv="refresh" content="0;url=https://outside.invalid/refresh"><script>parent.postMessage("ran", "*")</script><img src="https://outside.invalid/image"><h1>Safe original</h1>');
+    const { made } = await popupFixture(
+      page,
+      '<!doctype html><meta http-equiv="refresh" content="0;url=https://outside.invalid/refresh"><script>parent.postMessage("ran", "*")</script><img src="https://outside.invalid/image"><h1>Safe original</h1>',
+    );
     const outside = [];
-    await page.route('https://outside.invalid/**', (route) => { outside.push(route.request().url()); return route.abort(); });
+    await page.route('https://outside.invalid/**', (route) => {
+      outside.push(route.request().url());
+      return route.abort();
+    });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    await page.evaluate(() => addEventListener('message', (event) => { if (event.data === 'ran') document.body.dataset.ran = 'yes'; }));
+    await page.evaluate(() =>
+      addEventListener('message', (event) => {
+        if (event.data === 'ran') document.body.dataset.ran = 'yes';
+      }),
+    );
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').getByText('Safe original')).toBeVisible();
     await expect(page.locator('.mo-dialog iframe')).toHaveAttribute('sandbox', '');
-    await page.evaluate(async () => { await (await fetch(location.href, { cache: 'no-store' })).text(); });
-    expect(outside).toEqual([]); await expect(page.locator('body')).not.toHaveAttribute('data-ran', 'yes');
+    await page.evaluate(async () => {
+      await (await fetch(location.href, { cache: 'no-store' })).text();
+    });
+    expect(outside).toEqual([]);
+    await expect(page.locator('body')).not.toHaveAttribute('data-ran', 'yes');
     await expect(page.frameLocator('.mo-dialog iframe').getByText('Safe original')).toBeVisible();
   });
 });
-
 
 test('offered views update the switch and keep the toolbar ordered at each width', async ({ page }) => {
   const { made } = await popupFixture(page, '<h1>First screen</h1>');
@@ -349,10 +593,20 @@ test('offered views update the switch and keep the toolbar ordered at each width
   await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
   await page.evaluate(() => {
     const current = document.querySelector('.mo-views');
-    const controller = window.WCMockupViews.create(() => {}, (id) => { document.body.dataset.view = id; });
-    controller.setOffered([{ id: 'one', label: 'One screen' }, { id: 'all', label: 'All screens' }, { id: 'split', label: 'Built vs mockup' }]);
+    const controller = window.WCMockupViews.create(
+      () => {},
+      (id) => {
+        document.body.dataset.view = id;
+      },
+    );
+    controller.setOffered([
+      { id: 'one', label: 'One screen' },
+      { id: 'all', label: 'All screens' },
+      { id: 'split', label: 'Built vs mockup' },
+    ]);
     current.replaceWith(controller.views);
-    document.querySelector('.mo-name').textContent = 'A very long screen name that must fit beside the view switch without overlapping anything';
+    document.querySelector('.mo-name').textContent =
+      'A very long screen name that must fit beside the view switch without overlapping anything';
     window.testViews = controller;
   });
   const dialog = page.locator('.mo-dialog');
@@ -369,7 +623,14 @@ test('offered views update the switch and keep the toolbar ordered at each width
         const r = (selector === '.mo-tool' ? tool : tool.querySelector(selector)).getBoundingClientRect();
         return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
       };
-      return { tool: rect('.mo-tool'), views: rect('.mo-views'), zoom: rect('.mo-zoom'), modes: rect('.mo-modes'), spot: rect('.mo-spot-host'), name: rect(innerWidth <= 599 ? '.mo-picker' : '.mo-name') };
+      return {
+        tool: rect('.mo-tool'),
+        views: rect('.mo-views'),
+        zoom: rect('.mo-zoom'),
+        modes: rect('.mo-modes'),
+        spot: rect('.mo-spot-host'),
+        name: rect(innerWidth <= 599 ? '.mo-picker' : '.mo-name'),
+      };
     });
     for (const box of [boxes.views, boxes.zoom, boxes.modes, boxes.spot, boxes.name]) {
       expect(box.x).toBeGreaterThanOrEqual(boxes.tool.x);
@@ -395,8 +656,12 @@ test('a held original cannot replace a screen selected while it loads', async ({
   const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
   let release;
   let started;
-  const held = new Promise((resolve) => { release = resolve; });
-  const requested = new Promise((resolve) => { started = resolve; });
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise((resolve) => {
+    started = resolve;
+  });
   await page.route(`**/mockups/${cards[0].id}/download`, async (route) => {
     started();
     await held;

@@ -5264,8 +5264,19 @@
     else if (!focusHead('gallery')) headEl.focus({ preventScroll: true });
   }
   function popupDeps(o) {
-    return { resolve: popupResolve, drafts: draftScreens, current: () => overlay, context: { id, archived: thread().archived, worktree: planRoot(thread()) }, base: T,
-      canSend: canSendNow, send: async (text) => { const why = cantSendWhy(); if (why) throw new Error(why); await sendAsUser(text); sigs.chat = null; render(); poll(); } };
+    return {
+      resolve: popupResolve, drafts: draftScreens, current: () => overlay,
+      context: { id, archived: thread().archived, worktree: planRoot(thread()) }, base: T,
+      canSend: canSendNow,
+      send: async (text) => {
+        const why = cantSendWhy();
+        if (why) throw new Error(why);
+        await sendAsUser(text);
+        sigs.chat = null;
+        render();
+        poll();
+      },
+    };
   }
   function paintTool(o, ids, sel, i, set, vid) {
     const r = sel ? popupResolve(o, sel) : { card: null };
