@@ -101,6 +101,23 @@ async function setupSplit(page) {
   return { made, cards, filename, image };
 }
 
+async function assertLinked(halves) {
+  await expect.poll(() => halves.evaluateAll(nodes => {
+    const rects = nodes.map(node => {
+      const viewport = node.getBoundingClientRect(), picture = node.querySelector('.picture-stage').getBoundingClientRect();
+      return [picture.x - viewport.x, picture.y - viewport.y, Number(node.dataset.zoom)];
+    });
+    return rects[0].map((value, index) => Math.round(Math.abs(value - rects[1][index]) * 100) / 100);
+  }), { intervals: [50] }).toEqual([0, 0, 0]);
+  const geometry = await halves.evaluateAll(nodes => nodes.map(node => {
+    const viewport = node.getBoundingClientRect(), picture = node.querySelector('img, iframe').getBoundingClientRect();
+    return { x: picture.left - viewport.left, y: picture.top - viewport.top, width: picture.width };
+  }));
+  expect(Math.abs(geometry[0].x - geometry[1].x)).toBeLessThan(2);
+  expect(Math.abs(geometry[0].y - geometry[1].y)).toBeLessThan(2);
+  expect(Math.abs(geometry[0].width - geometry[1].width)).toBeLessThan(9);
+}
+
 test('split shows the stored picture and linked original', { tag: '@firefox' }, async ({ page }) => {
   const { made, filename } = await setupSplit(page);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -109,18 +126,11 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
   await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(filename));
   await expect(dialog.locator('.mockup-split img')).toBeVisible();
+  await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBe(1200);
   await expect(dialog.locator('iframe')).toBeVisible();
   const halves = dialog.locator('.mockup-split .picture-viewport');
   await expect(halves).toHaveCount(2);
-  const same = async () => {
-    await expect.poll(() => halves.evaluateAll(nodes => {
-      const rects = nodes.map(node => {
-        const viewport = node.getBoundingClientRect(), picture = node.querySelector('.picture-stage').getBoundingClientRect();
-        return [picture.x - viewport.x, picture.y - viewport.y, Number(node.dataset.zoom)];
-      });
-      return rects[0].map((value, index) => Math.round(Math.abs(value - rects[1][index]) * 100) / 100);
-    }), { intervals: [50] }).toEqual([0, 0, 0]);
-  };
+  const same = () => assertLinked(halves);
   await same();
   await dialog.getByRole('button', { name: 'Actual size' }).click();
   await same();
@@ -137,7 +147,9 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await expect(halves.last()).not.toHaveAttribute('data-ty', beforeWheel);
   await same();
   await halves.last().focus();
+  const beforeKey = await halves.last().getAttribute('data-tx');
   await page.keyboard.press('ArrowLeft');
+  await expect(halves.last()).not.toHaveAttribute('data-tx', beforeKey);
   await same();
   const scaleBeforePinch = Number(await halves.first().getAttribute('data-zoom'));
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -148,9 +160,14 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await finger(halves.first(), 'pointerup', 2, x + 60, y);
   await expect.poll(async () => Number(await halves.first().getAttribute('data-zoom')), { intervals: [50] }).toBeGreaterThan(scaleBeforePinch);
   await same();
+  const beforeButton = Number(await halves.first().getAttribute('data-zoom'));
   await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => Number(await halves.first().getAttribute('data-zoom')), { intervals: [50] }).toBeGreaterThan(beforeButton);
+  await same();
+  await dialog.getByRole('button', { name: 'Zoom out' }).click();
   await same();
   await dialog.getByRole('button', { name: 'Fit to view' }).click();
+  await expect(dialog.getByRole('button', { name: 'Fit to view' })).toHaveAttribute('aria-pressed', 'true');
   await same();
   await page.setViewportSize({ width: 1100, height: 800 });
   await same();
@@ -281,6 +298,7 @@ test.describe('split media failures', () => {
     release();
     await expect.poll(async () => Number(await left.getAttribute('data-zoom')), { intervals: [50] }).toBeLessThan(initial);
     await expect(right).toHaveAttribute('data-zoom', await left.getAttribute('data-zoom'));
+    await assertLinked(dialog.locator('.mockup-split .picture-viewport'));
     await dialog.getByRole('button', { name: 'One screen' }).click();
     held = new Promise(resolve => { arrived = resolve; });
     gate = new Promise(resolve => { release = resolve; });
@@ -292,6 +310,7 @@ test.describe('split media failures', () => {
     await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(2400);
     await expect(left).toHaveAttribute('data-zoom', '1.0000');
     await expect(right).toHaveAttribute('data-zoom', '1.0000');
+    await assertLinked(dialog.locator('.mockup-split .picture-viewport'));
   });
   test('each side retries independently', async ({ page }) => {
     const { made, cards, filename } = await setupSplit(page);
