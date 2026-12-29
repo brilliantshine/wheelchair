@@ -253,7 +253,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
 | T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort xhigh (raised once: first try left gaps on the older image card) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-17 | split and popup specs; check row 4 | done |
-| T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-18 | opening, split, comment and chat specs | in_progress |
+| T14 | The older image card keeps its place and controls while its mockup loads (runs after T12) | image card in thread.js, mockup() in diagram.js, opening and comment specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-18 | opening, split, comment and chat specs | done |
 
 ## Log
 
@@ -332,3 +332,6 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T12, mockup-views.js: a press on a view button puts focus on that button, also in browsers that do not do so themselves.
 - 2026-12-29 Choice: T12, not listed by the worker: an older image card that was replaced counts as withdrawn; its mockup HTML comes from the download form of the same address.
 - 2026-12-29 Choice: T12, helpers/mockup-popup.js: the split fixture moved here from the split spec to stay under the size limit.
+- 2026-12-29 T14 accepted (band: scout): merged 4d28775c as fd98c089; my rerun 452 passed, 2 skipped, code checks passed. Left for T9: keep the link and comment button on a temporary failure, and focus after Retry.
+- 2026-12-29 Choice: T14, diagram.js: the older card's preview, its loading, failure and Retry live in one new function there; a comment draft stays open through a failure.
+- 2026-12-29 Choice: T14, mockup-views.css: Retry sits above the comment layer so it can be pressed while a draft is open.
