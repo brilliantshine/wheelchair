@@ -251,7 +251,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
-| T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | in_progress |
+| T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard | | split and popup specs; check row 4 | pending |
 
 ## Log
@@ -315,3 +315,10 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T8, mockup-views.css: the side labels are 61px high from 600 to 800px, where the comment note wraps.
 - 2026-12-29 Choice: T8, not listed by the worker: the words "Built image unavailable.", a comment button with words on phones, an outline on the chat card's built picture, and "Nothing built" once a withdrawn picture has no successor.
 - 2026-12-29 Choice: T8, app-mockup-split.spec.js: a disposable project with three sample screens and two published built pictures; synthetic pinch in both browsers.
+- 2026-12-29 T13 accepted (band: bigger-scout): merged 8838909d as 91c03d5a; my rerun 458 passed, 3 skipped, code checks passed. Small leftovers on focus, label alignment and three weak tests go to T12.
+- 2026-12-29 Choice: T13, picture-viewport.js: both halves share one hint element; a hint function that returns nothing means the usual words.
+- 2026-12-29 Choice: T13, mockup-split.js: the shown built picture is checked at once when a newer one appears, then every 15 seconds, also after a failed check.
+- 2026-12-29 Choice: T13, mockup-views.js: an address that leaves the split for One screen puts focus in its canvas.
+- 2026-12-29 Choice: T13, mockup-views.css: the note beside Mockup is hidden on phones, where the hint says it.
+- 2026-12-29 Choice: T13, not listed by the worker: focus kept inside the split always goes to the Built half, and the popup refreshes its hint on every movement.
+- 2026-12-29 Choice: T13, app-mockup-split.spec.js: a virtual clock drives page updates and rechecks.
