@@ -166,15 +166,6 @@ function realTree() {
 }
 test('split session files select the live front-door tests and direct readers', () => {
   const t = realTree();
-  t.edit('viewer/app/sessions.js');
-  const expected = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
-  const node = expected.find(suite => suite.suite === 'viewer-node');
-  node.files = [...new Set([...node.files, 'viewer/test/sessions-modules.test.js'])].sort();
-  for (const file of ['viewer/app/sessions/start.js', 'viewer/app/sessions/event.js']) {
-    t.reset(); t.edit(file);
-    const actual = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
-    assert.deepEqual(actual, expected, file);
-  }
   const map = JSON.parse(fs.readFileSync(path.join(t.dir, 'test-support/test-map.json'), 'utf8'));
   const entry = map.find(item => item.glob === 'viewer/app/sessions/**');
   assert.ok(entry && !entry.additive);
@@ -191,6 +182,15 @@ test('split session files select the live front-door tests and direct readers', 
         }
       }
     }
+  }
+  t.edit('viewer/app/sessions.js');
+  const expected = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
+  const node = expected.find(suite => suite.suite === 'viewer-node');
+  node.files = [...new Set([...node.files, 'viewer/test/sessions-modules.test.js'])].sort();
+  for (const file of ['viewer/app/sessions/start.js', 'viewer/app/sessions/event.js']) {
+    t.reset(); t.edit(file);
+    const actual = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
+    assert.deepEqual(actual, expected, file);
   }
 });
 test('split service changes select the full machine suite and its external readers', () => {
