@@ -232,3 +232,20 @@ test('a newer built picture waits until the shown picture is gone', async ({ pag
   await ctx.patch(made.id, thread => { thread.cards.find(card => card.file === filename).retracted_at = new Date().toISOString(); });
   await expect(picture).toHaveAttribute('src', new RegExp(newer), { timeout: 20000 });
 });
+
+test('the gallery opens the exact built picture after its comparison row leaves the loaded page', async ({ page }) => {
+  const { made, filename } = await setupSplit(page);
+  const lines = Array.from({ length: 160 }, (_, i) => ['human', `Later chat message ${i}`, new Date(Date.UTC(2028, 0, 1, 0, 0, i)).toISOString()]);
+  await ctx.timedTranscript(made.id, lines);
+  const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
+  const data = await response.json();
+  expect(data.page.rows.some(row => row.comparison)).toBe(false);
+  expect(data.page.older).toBeTruthy();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  const image = dialog.locator('.mockup-split img');
+  await expect(image).toHaveAttribute('src', new RegExp(filename));
+  await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(390);
+});
