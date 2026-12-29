@@ -311,7 +311,6 @@ test('open history shows a compact heading naming the screen', async ({ page }) 
   expect(await summary.evaluate(n => parseFloat(getComputedStyle(n).borderTopWidth))).toBe(0);
   await summary.click(); await expect(summary).toHaveText('Version history (2)');
 });
-
 test('closed version history looks like a button with a caret', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await seed(); const cards = await galleryCards(made, 2);
@@ -326,7 +325,6 @@ test('closed version history looks like a button with a caret', { tag: '@firefox
   await summary.click();
   expect(await summary.evaluate(node => getComputedStyle(node, '::after').content)).toContain('▴');
 });
-
 test('a new version by poll preserves selection focus and iframe', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 4);
   await setVersions(made, [cards.slice(0, 3)], 1);
@@ -342,7 +340,6 @@ test('a new version by poll preserves selection focus and iframe', async ({ page
   await expect(next).toBeFocused();
   expect(await gallery.locator('iframe').evaluate((node, old) => node === old, frame)).toBe(true);
 });
-
 test('Mockups shortcut opens the current set over a thread whose gallery row is off the loaded page', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 2);
   await setVersions(made, [[cards[1]]], 1);
@@ -358,7 +355,6 @@ test('Mockups shortcut opens the current set over a thread whose gallery row is 
   await expect(page.locator('.mo-title')).toBeFocused();
   await expect(page.locator('.gallery')).toHaveCount(0); // the chat was not moved or loaded to show it
 });
-
 test('gallery keyboard navigation announces screens and exposes focus', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(0, 2), cards], 2);
@@ -392,9 +388,9 @@ test('gallery keyboard navigation announces screens and exposes focus', async ({
 });
 
 test('legacy picture and Files links open standalone and aliased mockups', async ({ page }) => {
-  const made = await seed(); const cards = await galleryCards(made, 2);
+  const made = await seed(); const cards = await galleryCards(made, 3);
   const duplicate = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'screen2', title: 'Old duplicate', format: 'mockup', width: 390, height: 260 });
-  await setVersions(made, [[cards[1]]], 1);
+  await setVersions(made, [[cards[1], cards[2]]], 1);
   await ctx.patch(made.id, t => { t.gallery.versions[0].label = 'Agreed mockups'; t.gallery.versions[0].origin = 'recovery'; });
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${cards[0].id}`);
   await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 1');
@@ -406,6 +402,10 @@ test('legacy picture and Files links open standalone and aliased mockups', async
   await expect(page.locator('.gallery-title')).toHaveText('Screen 2');
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${duplicate.id}`);
   await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 2');
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#mockups-${duplicate.id}`);
+  await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(2);
+  await expect(page.locator(`.mo-dialog .mg-item[data-member="${cards[1].id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('gallery controls have phone touch targets and fit 320 pixels', { tag: '@firefox' }, async ({ page }) => {
