@@ -50,4 +50,4 @@ Source: `viewer/app/handoff.js:200`, `viewer/app/handoff.js:203`, `viewer/app/ha
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:115`, `viewer/app/handoff-ops.js:121`, `machine/service.js:8142`, `machine/service.js:8151-8162`
+Source: `viewer/app/handoff-ops.js:115`, `viewer/app/handoff-ops.js:121`, `machine/lib/service/handoff.js:157`, `machine/lib/service/handoff.js:166-177`

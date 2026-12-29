@@ -1,0 +1,13 @@
+# Machine service: existing extraction patterns
+
+Checked against `6f25a05755ea52d8dfaad79ad7d024495d552aef`; files below and `machine/service.js`. These are current interfaces, not a recommended split.
+
+The service commonly passes its instance into existing extracted code. For example, its HTTP dispatcher passes `this` and injected Git functions to `base-switch.run` (`machine/service.js:8732`); that module reads the state directory and serializes work through `service.withThreadLock` (`machine/lib/base-switch.js:84`, `machine/lib/base-switch.js:991`). The lead-input route passes `this`, adapters and default-account logic (`machine/service.js:8895-8899`; `machine/lib/lead-input.js:639`). Native selection and launch also take the service (`machine/service.js:2674`, `machine/service.js:2853`); the owners class retains it (`machine/service.js:619`, `machine/lib/native/owners.js:16`). `ArchiveConfirmed` retains the service plus persistence callbacks and mutates its archive fences (`machine/service.js:694`, `machine/lib/archive-confirmed.js:29`, `machine/lib/archive-confirmed.js:69`). This means that counting only assignments in service.js misses external writers.
+
+Callback interfaces also exist. The lead-terminal controller receives session access, locks, persistence, tmux, event and logging callbacks (`machine/service.js:706-720`, `machine/lib/lead-terminal.js:352`). The lazily created message-start controller is built from callbacks which close over session and pane state, validate generation and typing ownership, persist records, and spool verdicts (`machine/service.js:4306-4436`, `machine/lib/message-start.js:9`). Terminal typing combines both forms: it receives the service and extra callbacks (`machine/service.js:699`, `machine/lib/terminal-typing.js:21`). WriterLedger gets an explicit file and callbacks (`machine/service.js:693`).
+
+Adapters sometimes receive the instance as `this` via `.call`, for example transcript binding and turn polling (`machine/service.js:3450-3451`, `machine/service.js:3486`); moving those wrappers must preserve the receiver. Other helpers take only values, such as `projects.browse` (`machine/lib/projects.js:362`) and session-name and input validation helpers (`machine/service.js:102-112`). No prototype mixin was found in the searched `machine/service.js` and `machine/lib/` sources; this does not exclude other dynamic attachment patterns. Passing the service is visibly frequent in the sampled call sites; no whole-repository frequency comparison was made.
+
+## Not checked
+
+A complete quantitative classification of every extracted module and the mutation effects of each service reference.

@@ -126,7 +126,7 @@ Source: `protocol/app/project-lead.md:233-248`, `protocol/app/project-lead.md:11
 
 Yes, from project chat (never during a background follow-update turn), a project lead can start `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on Codex, Claude, and OpenRouter through Pi. Claude and OpenRouter helpers get only reading tools. A Codex helper is told only to read, but nothing in Codex enforces it. Coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:194-210`, `viewer/app/sessions.js:879-880`, `viewer/app/sessions.js:5035-5044`
+Source: `protocol/app/project-lead.md:194-210`, `viewer/app/sessions/placement.js:81-82`, `viewer/app/sessions/agent-requests.js:34-43`
 
 ### What does a project lead remember, and how can I correct it?
 
@@ -166,7 +166,7 @@ Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:30`, `viewer/p
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3414`, `viewer/pages/thread.js:3435`, `viewer/pages/thread.js:6714-6718`, `viewer/pages/thread.js:3435-3451`, `viewer/pages/assistant-popup.js:927-951`, `viewer/pages/assistant-popup.js:1523`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1857-1868`, `machine/lib/lead-input.js:1778`
+Source: `viewer/pages/thread.js:3414`, `viewer/pages/thread.js:3435`, `viewer/pages/thread.js:6714-6718`, `viewer/pages/thread.js:3435-3451`, `viewer/pages/assistant-popup.js:927-951`, `viewer/pages/assistant-popup.js:1523`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions/queue.js:136-147`, `machine/lib/lead-input.js:1778`
 
 ### What happens if a project lead stops unexpectedly?
 
