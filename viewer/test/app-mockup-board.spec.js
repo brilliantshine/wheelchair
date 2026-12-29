@@ -104,9 +104,16 @@ test('8 setView and refresh', async ({ page }) => {
 test('9 linked viewports mirror without echo through gestures and resize', { tag: '@firefox' }, async ({ page }) => {
   await page.evaluate(() => {
     window.renders = 0;
-    const relay = (s) => { window.renders++; if (window.b) { window.relaying = true; window.b.api.setView(s, { fitted: s.isFitted, silent: true }); window.relaying = false; } };
-    window.a = window.makeViewport({ onRender: relay });
-    window.b = window.makeViewport({ onRender: () => { if (window.relaying) window.renders += 1000; } });
+    const relay = (target) => (s) => {
+      window.renders += window.relaying ? 1000 : 1;
+      if (window[target]) {
+        window.relaying = true;
+        window[target].api.setView(s, { fitted: s.isFitted, silent: true });
+        window.relaying = false;
+      }
+    };
+    window.a = window.makeViewport({ onRender: relay('b') });
+    window.b = window.makeViewport({ onRender: relay('a') });
     window.renders = 0;
   });
   const same = async () => {
