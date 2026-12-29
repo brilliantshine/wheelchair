@@ -220,9 +220,11 @@
   }
   function paintHeading(o, count, version) {
     if (o.views.view() === 'split') {
-      o.title.textContent = 'Built vs mockup · ' + count + (count === 1 ? ' screen' : ' screens');
+      const full = 'Built vs mockup · ' + count + (count === 1 ? ' screen' : ' screens');
+      o.title.textContent = o.phone.matches ? 'Built vs mockup' : full;
+      if (o.phone.matches) o.title.setAttribute('aria-label', full);
+      else o.title.removeAttribute('aria-label');
       o.title.removeAttribute('title');
-      o.title.removeAttribute('aria-label');
       return;
     }
     if (!o.phone.matches || o.views.view() !== 'all') return;

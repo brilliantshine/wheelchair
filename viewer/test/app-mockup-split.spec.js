@@ -193,6 +193,8 @@ test('all three views keep their toolbar controls visible at each width', async 
         }));
         expect(geometry[0]).toEqual(geometry[1]);
         if (width === 390) {
+          await expect(dialog.locator('.mo-title')).toHaveText('Built vs mockup');
+          await expect(dialog.locator('.mo-title')).toHaveAttribute('aria-label', 'Built vs mockup · 3 screens');
           await expect(dialog.getByRole('button', { name: 'Comment on mockup' })).toHaveCSS('font-size', '14px');
           expect(await dialog.locator('.mockup-split-hint').evaluate(node => getComputedStyle(node, '::after').content)).toContain('Comments apply to Mockup');
         }
