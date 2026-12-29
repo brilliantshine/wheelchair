@@ -1,6 +1,6 @@
 ---
 slug: lint-and-size-limits
-status: implementing
+status: verifying
 created: 2026-12-28
 ---
 

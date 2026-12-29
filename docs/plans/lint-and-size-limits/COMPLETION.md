@@ -80,9 +80,14 @@ code checks: failed (ESLint)
 exit 1
 ```
 
+**Guide references.** A sub-lead script, separate from the worker's, compares every line number the
+guide cites in a changed file with the text of that line at the merge-base: `numbers in changed
+files 589 moved 442 to check 0`. It had found two references in `docs/guide/threads.md` the worker's
+script skipped; commit f22171b0c corrects them.
+
 **Test files.** `node --test test-support/test/code-size.test.js test-support/test/code-checks.test.js
 test-support/test/pick-tests.test.js test-support/test/full-run.test.js
-viewer/test/protocol-rules.test.js`: 199 pass, 0 fail (sub-lead, after T7).
+viewer/test/protocol-rules.test.js`: 199 pass, 0 fail (sub-lead, after T7, and again after T5).
 
 **C1** (scratch clone at 869dd77ba, the other suites stubbed, no espree, eslint or pyflakes): passed.
 
