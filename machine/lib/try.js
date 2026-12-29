@@ -19,7 +19,6 @@ function readProcStart(pid) {
 
 function wayPaths(stderr, code) {
   const lines = Buffer.isBuffer(stderr) ? stderr.toString() : String(stderr || '');
-  const errors = lines.split('\n').filter(line => /^error:/.test(line));
   const paths = [];
   const allLines = lines.split('\n');
   for (let i = 0; i < allLines.length; i++) {

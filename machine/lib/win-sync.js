@@ -320,7 +320,6 @@ async function reconcileAttempt(ctx, hooks, state) {
     }
   }
   if (!conflicts.length) resultWindows = resultTree;
-  const result = await commitTree(ctx, false, resultTree, base);
   const resultWin = await commitTree(ctx, false, resultWindows, base);
   const linuxApplyTree = await replaceEntries(ctx, resultTree, new Map(masked.map(file => [file, linuxSnapshot])));
   const windowsApplyTree = await replaceEntries(ctx, resultWindows, new Map(masked.map(file => [file, windowsSnapshot])));

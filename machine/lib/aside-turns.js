@@ -8,7 +8,6 @@ const connectors = require('../../connectors');
 const forProvider = provider => { const m = connectors.byProvider(provider); return m?.capabilities.aside ? connectors.machine(m.cli) : null; };
 const redact = (adapter, value) => adapter?.redact ? adapter.redact(value) : value;
 const root = require('../../connectors/common').root;
-const last = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const linuxProc = {
   start(pid) { try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2).split(' ')[19]; } catch { return null; } },

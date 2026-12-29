@@ -1,23 +1,20 @@
 # Map: full test runs
 
-Checked against: `5740e2dca` (origin/main)
-Files covered: `test-support/full-run.sh`, `test-support/browser-workers.js`, `test-support/node-concurrency.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/full-run.test.js`, `test-support/test/browser-workers.test.js`, `machine/test/run.sh`, `viewer/playwright.config.js`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `protocol/app/worker.md`, `AGENTS.md`, `CONTRIBUTING.md`.
+Checked against: `d579b577e77f2a6158473b2805a7238e35c794d6` (origin/main)
+Files covered: `test-support/full-run.sh`, `test-support/cached-run.js`, `test-support/test-cache.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `protocol/app/worker.md`, `protocol/app/verifier.md`, `protocol/app/repo-law.md`, `AGENTS.md`, `CONTRIBUTING.md`.
 
 ## Flow
 
-In full verification the verifiers go first. After they pass, the starter runs the full run on that commit unless it is covered (`protocol/app/sub-lead.md:333-335,353-366`; `protocol/app/lead.md:184-190`). Covered means it passed a full run, or it descends from such a commit and the picker selects nothing in between (`protocol/app/lead.md:204-207`). Verifiers run Spec commands and individually picked test files, and skip suites the picker selects whole (`protocol/app/verifier.md:49-60`). Workers never run the full run (`protocol/app/worker.md:51-53`).
+Workers run focused checks, not the full run (`protocol/app/worker.md:28-30,63-65`). Verifiers run the Spec and applicable focused checks (`protocol/app/verifier.md:65-79`). For full verification, each pushed commit needs a completed full run or eligible reuse with the required focused commands (`protocol/app/repo-law.md:110-174`).
 
 ```text
-commit -> verifier (Spec commands, picked test files)
-       -> pass -> covered? -- yes --> push
-                     | no
-                 full run -> lock -> browser + other suites -> summary.txt -> push
+commit -> focused checks -> full run or reuse query -> push coverage
+                             |
+                             -> browser + eight suites -> summary
 ```
 
-The runner refuses tracked changes before and after admission (`test-support/full-run.sh:26-29,87-90`). With `flock` it queues on a machine-wide lock and records holder PID and commit; without it, it runs unlocked (`test-support/full-run.sh:66-94`). Browser tests run beside the other eight suites, which run one after another, each under `supervised-run.js` (`test-support/full-run.sh:109,123,139-146`). `summary.txt` holds HEAD and each suite's exit and duration (`test-support/full-run.sh:159-163`). `TERM`/`HUP`/`INT` stop both process groups and write no summary (`test-support/full-run.sh:36-64`). Fixtures cover dirty trees, locking, signals and no-flock operation (`test-support/test/full-run.test.js:161-298`).
+The full runner refuses tracked dirty changes, optionally queues on flock, starts the browser in parallel and runs the other eight suites sequentially under the supervisor. It defaults to the cache, with WHEELCHAIR_NO_CACHE=1 selecting direct commands; it writes the tested commit and a result for each suite (`test-support/full-run.sh:26-29,68-94,106-141,169-195`). Cached-run has separate per-file execution and small-suite command/input handling (`test-support/cached-run.js:10-24,51-64,142-160`; `test-support/test-cache.js:24-35`).
 
-The picker diffs base and head (both sides of a rename), reads the map at head, selects tests by name, import and map, and fans out shared directories (`test-support/pick-tests.js:76-115`). Unmapped docs and Markdown skip the fallbacks, so they select nothing (`test-support/pick-tests.js:119-123`). Map entries still apply to them: `protocol/**` and several shared directories select every suite (`test-support/test-map.json:14-27,49-146`).
+The ordinary picker reads committed head files and its test map, matches names, imports and globs, then applies shared-file and fallback rules (`test-support/pick-tests.js:87-103,134-190`). The reuse query instead requires a descendant and only plain-mode prose paths; it applies only map entries marked reader, and returns no suites if ineligible (`test-support/pick-tests.js:41-53,104-133,191-198`). This differs from the old map's description of reuse as simply selecting nothing. Tests assert the exact suite count, selections and reuse results (`test-support/test/pick-tests.test.js:27-35,184-222,225-255`).
 
-Concurrency is bounded separately for browser and Node (`viewer/playwright.config.js:7-18`, `test-support/browser-workers.js:7-12`, `test-support/node-concurrency.js:5-8`, `machine/test/run.sh:13-27`). Chromium runs every spec, Firefox a subset (`viewer/playwright.config.js:16-18`).
-
-Not checked: every picker map entry, runtime performance, or unrelated role gates.
+Not checked: every map entry, cache fingerprint dependency, runtime performance, or unrelated role gates.

@@ -19,7 +19,7 @@ const supportFiles = [
   'machine-hooks-setup.sh',
   'machine-hooks-finalize.sh',
 ];
-const names = ['viewer-browser', 'viewer-node', 'machine', 'test-support', 'sensitivity', 'codex', 'install', 'sudo-helper', 'secret-helper'];
+const names = ['viewer-browser', 'viewer-node', 'machine', 'test-support', 'sensitivity', 'codex', 'install', 'sudo-helper', 'secret-helper', 'code-checks'];
 
 function loadOwnership(dir) {
   return require(path.join(dir, 'test-support/process-ownership.js'));
@@ -41,6 +41,8 @@ function fixture(t, failure = '') {
   const stub = `#!/bin/bash
 if [[ $1 == */node-concurrency.js || $1 == */supervised-run.js ]]; then exec "${process.execPath}" "$@"; fi
 case "$0 $*" in
+ *code-checks.js*) name=code-checks;;
+ *cached-run.js*) name=cached;;
  *npm*) name=viewer-browser;;
  *viewer/test*) name=viewer-node;;
  *test-support/test*) name=test-support;;
@@ -107,7 +109,7 @@ async function until(predicate, done, ms = 15000) {
   assert.ok(predicate(), 'event did not occur before deadline or process exit');
 }
 
-for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
+for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper', 'code-checks']) {
   test(`summary and exit: ${failure || 'success'}`, async t => {
     const f = fixture(t, failure);
     if (!failure) f.env.WHEELCHAIR_PROGRESS = '1';
@@ -115,8 +117,8 @@ for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
     const { done } = run(f);
     const result = await done;
     assert.equal(result.code, failure ? 1 : 0, result.output);
-    const progress = [...result.output.matchAll(/::wheelchair-progress::suites (\d+) 9/g)].map(m => Number(m[1]));
-    assert.deepEqual(progress, failure ? [] : [0,1,2,3,4,5,6,7,8,9]);
+    const progress = [...result.output.matchAll(/::wheelchair-progress::suites (\d+) 10/g)].map(m => Number(m[1]));
+    assert.deepEqual(progress, failure ? [] : [0,1,2,3,4,5,6,7,8,9,10]);
     assert.ok(!events(f).includes('fd9-open'), 'lock fd 9 must not leak into workloads');
     const lines = fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8').trim().split('\n');
     assert.match(lines.shift(), /^commit [0-9a-f]{40}$/);
@@ -441,4 +443,17 @@ exit 0
   assert.ok(!ownership.verifyIdentity(browserWatchdog), 'browser watchdog must be gone');
   assert.ok(!ownership.verifyIdentity(fixtureWatchdog), 'fixture watchdog must be gone');
   assert.ok(!ownership.verifyIdentity(fixturePayload), 'fixture payload must be gone');
+});
+
+
+test('code checks run directly in both cache modes', async t => {
+  for (const cached of [false, true]) {
+    const f = fixture(t);
+    if (cached) { fs.writeFileSync(path.join(f.dir, 'test-support/cached-run.js'), ''); spawnSync('git', ['add', '.'], { cwd: f.dir }); spawnSync('git', ['commit', '-qm', 'cache'], { cwd: f.dir }); }
+    else f.env.WHEELCHAIR_NO_CACHE = '1';
+    const result = await run(f).done;
+    assert.equal(result.code, 0, result.output);
+    assert.match(events(f), /^code-checks start .*\/node [^\n ]*\/test-support\/code-checks\.js$/m);
+    assert.match(fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8'), /^suite code-checks exit 0 seconds \d+$/m);
+  }
 });

@@ -24,8 +24,8 @@ The administrator installs system services from protected copies agents cannot e
 |---|---|---|
 | `protocol/` | [AGENTS.md](protocol/AGENTS.md) | stages, writing and diagram rules, templates |
 | `install/` | — | `bootstrap.sh` one-command dependency, clone, sign-in, and install bootstrapper; `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures; `test/bootstrap-test.sh` bootstrap fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
-| `test-support/` | — | `native-planning.js` supplies a scripted Codex planning process for machine and hub fixtures. `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `dep-tracer.js` / `v8-coverage.js` / `test-cache.js` / `cached-run.js` (file-level and V8 executed-code content-addressed test cache and fail-fast runner, also reusable in any repo via `--repo` + `wheelchair-tests.json`), `test-audit.js` (repo-agnostic test-suite audit scanner), `full-run.sh` (full run), `portable-suites.sh` (the portable suite list shared by Linux and Mac CI), `run-suite.sh` (runs one shell suite and fails it if it stops before its `RESULT` line), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
-| `.github/workflows/ci.yml` | — | CI: portable suites on Linux; Mac checks on Intel for every run and on Apple Silicon for main pushes and manual runs |
+| `test-support/` | — | `code-scope.js` defines checked code and tests; `code-size.js` and `code-checks.js` enforce size and lint rules; `size-approvals.json` and `lint-suppressions.json` record approvals and findings. `native-planning.js` supplies a scripted Codex planning process for machine and hub fixtures. `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `dep-tracer.js` / `v8-coverage.js` / `test-cache.js` / `cached-run.js` (file-level and V8 executed-code content-addressed test cache and fail-fast runner, also reusable in any repo via `--repo` + `wheelchair-tests.json`), `test-audit.js` (repo-agnostic test-suite audit scanner), `full-run.sh` (full run), `portable-suites.sh` (the portable suite list shared by Linux and Mac CI), `run-suite.sh` (runs one shell suite and fails it if it stops before its `RESULT` line), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
+| `.github/workflows/ci.yml` | — | CI: code checks and portable suites on Linux; Mac checks on Intel for every run and on Apple Silicon for main pushes and manual runs |
 | `connectors/` | [README.md](connectors/README.md) | per-tool connectors: manifests, machine and hub halves, registry |
 | `codex/` | [AGENTS.md](codex/AGENTS.md) | `preflight.sh` login check and model heads-up; `model.sh` GPT model pins; fixtures |
 | `docs/` | — | plans, maps, proposals and known issues; state, not rules or contracts; `docs/guide/`: user guide, what wheelchair can do and how to approach things |
@@ -38,6 +38,7 @@ The administrator installs system services from protected copies agents cannot e
 
 | File | Role |
 |---|---|
+| `eslint.config.js` | ESLint rules and known names |
 | `README.md` | workflow and usage for new readers |
 | `CONTRIBUTING.md` | conventions, sources of truth and validation |
 | `install.sh` | idempotent installer; updates harness and user services outside the tree |
@@ -53,6 +54,7 @@ The administrator installs system services from protected copies agents cannot e
 ## Verification
 
 ```bash
+node test-support/code-checks.js       # size and lint checks
 bash machine/sensitivity/test/run.sh  # the dial's block writer, exit-code gated
 bash codex/test/run.sh                # the GPT model pins and heads-up, exit-code gated
 bash install/test/run.sh              # presence-aware installer assertions, exit-code gated

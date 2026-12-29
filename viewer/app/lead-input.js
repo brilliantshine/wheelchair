@@ -6,8 +6,6 @@ const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { appError } = require('./state.js');
 const { currentLiveLead } = require('./lead-recipient.js');
-const settingsStore = require('./settings.js');
-const usage = require('./usage.js');
 
 const { stripStyleTrailer } = require('../../connectors/hub-common');
 

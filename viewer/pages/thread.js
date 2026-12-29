@@ -1286,10 +1286,6 @@
     const d = data.cards.find(isArtifact);
     return d ? d.plan : '';
   }
-  function planDir() {
-    const t = thread(); const s = slug();
-    return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
-  }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
   function isAgentCardQueueEntry(entry) {
     return entry.source === 'card' && pendingText(String(entry.text || '')).card;
@@ -2270,7 +2266,6 @@
   // Both the right column and the phone panel are filled by this one function.
   function fillFiles(into) {
     into.textContent = '';
-    const archived = thread().archived;
     const past = earlierRounds();
     const docs = data.documents || []; const pictures = pictureList(past.length ? thread().round?.n : undefined);
     const docRow = (f, roundSlug) => {
@@ -4546,7 +4541,6 @@
     return rows;
   }
   function chip(text, cls) { return el('span', 'mg-chip' + (cls ? ' ' + cls : ''), text); }
-  const groupSigOf = (ids) => JSON.stringify(ids.map((id) => memberOf(id) || id));
 
   // opts: occ, ids, kind, back (return fragment for full-size links), actions, head(selectedId) -> {eyebrow, title, chip},
   // rowChip(id) -> node|null, note(id) -> node|null. Returns {node, update(ids), selected()}.
@@ -7165,13 +7159,11 @@
   const chips = $('attachments');
   const attachmentError = $('attachment-error');
   const DRAFT_FILES_KEY = id ? 'wc-draft-files:thread:' + id : '';
-  let draftFilesLoaded = false;
   function saveDraftFiles() {
     if (!DRAFT_FILES_KEY) return;
     try { const saved = attachments.filter((a) => a.uploaded); if (saved.length) localStorage.setItem(DRAFT_FILES_KEY, JSON.stringify(saved)); else localStorage.removeItem(DRAFT_FILES_KEY); } catch (e) { /* this page only */ }
   }
   function loadDraftFiles() {
-    draftFilesLoaded = true;
     if (special(thread()) || thread().archived || !DRAFT_FILES_KEY) return;
     try {
       const saved = JSON.parse(localStorage.getItem(DRAFT_FILES_KEY) || '[]');

@@ -66,7 +66,7 @@ function apply(thread, caller, binding, action, token, response) {
       const work = (thread._report_lookup_work || []).find(item => equal(item.binding, binding));
       if (work && work.event_id !== response.event_id) fail();
       if (historical) {
-        const entry = workflow.selectVerifier(thread, session, thread.machine, { event_id: response.event_id, report_text: response.text });
+        workflow.selectVerifier(thread, session, thread.machine, { event_id: response.event_id, report_text: response.text });
         session.finished = true;
         session._finished_at = new Date().toISOString();
         delete session._working_after_finish;

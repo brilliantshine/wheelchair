@@ -11,7 +11,7 @@ Source: `viewer/pages/settings.js:3984`
 
 These settings apply to this browser only. **Spoken replies** turns reading aloud on or off (off by default). **Review before sending** keeps dictated words in the box for you to check (on by default); turn it off to send when you stop. **Push-to-talk shortcut** changes the computer shortcut. A shortcut must include **Ctrl**, **Alt** or **Meta** and one other key; combinations without one of those modifiers are refused. Choose the **Voice** and set **Speed** from 0.75× to 1.5×.
 
-Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:230-233`, `viewer/pages/voice.js:123-130`, `viewer/pages/settings.js:1071-1088`, `viewer/pages/settings.js:1093-1109`, `viewer/pages/settings.js:1117-1123`
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:226-229`, `viewer/pages/voice.js:119-126`, `viewer/pages/settings.js:1071-1088`, `viewer/pages/settings.js:1093-1109`, `viewer/pages/settings.js:1117-1123`
 
 ### How long does a Run a command card wait before expiring?
 
@@ -29,7 +29,7 @@ Source: `viewer/pages/projects.html:113`, `viewer/pages/projects.html:114`, `vie
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:364`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:360`
 
 ### Can I set model tiers and escalation?
 
@@ -47,7 +47,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider reserved for leads. The checkboxes choose which roles go elsewhere or wait when current capacity is below the margin and a refill is known. Once current capacity falls below **Warn me below (%)**, a forecast of capacity below the margin at refill can also hold those roles. Forecast warnings may appear earlier. **Save for leads** changes which provider is tried first for sessions without a provider preference.
 
-Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:143-145`, `viewer/app/usage.js:258-267`
+Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:139-141`, `viewer/app/usage.js:258-267`
 
 ### How often will agents draw diagrams?
 

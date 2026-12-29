@@ -266,22 +266,6 @@ function owningReceipt(session, excludeId = null) {
 // automated input even when a composer-like row is still visible.
 const OVERLAY_REASONS = new Set(['prompt_open', 'modal_obscured']);
 
-function draftDigest(text) {
-  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
-}
-
-// The visible draft is exactly the owned text, read straight from the adapter's
-// terminal observation. Used only when the observation carries no draft digest.
-function observedDraftIsExact(session, adapter, pane, text) {
-  const evidence = typeof adapter?.observeTerminalState === 'function'
-    ? adapter.observeTerminalState(session, pane)
-    : null;
-  return Boolean(evidence?.focus === 'composer'
-    && evidence.composer?.found && evidence.composer?.focused
-    && typeof evidence.composer.draft_text === 'string'
-    && evidence.composer.draft_text === text);
-}
-
 function readClientActivity(service, target) {
   const res = service.tmux?.(['display', '-p', '-t', target, ownPaste.CLIENT_ACTIVITY_FORMAT]);
   return res?.ok ? ownPaste.parseClientActivity(res.stdout) : null;

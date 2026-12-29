@@ -202,7 +202,6 @@
   // A titled card whose body lines are the given strings; returns its height.
   function card(c, draw, p, x, y, w, head, headColor, lines, bullet) {
     const inner = w - 24;
-    let yy = y + 12;
     const measure = (d) => {
       let q = y + 12;
       if (head !== undefined) q = block(c, d, head, x + 12, q, inner, 14, 700, headColor || p.ink);

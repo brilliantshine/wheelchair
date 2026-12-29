@@ -6,7 +6,6 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source_file="$root/protocol/sensitivity.md"
 start_marker='<!-- wheelchair:diagram-sensitivity start -->'
 end_marker='<!-- wheelchair:diagram-sensitivity end -->'
-level_pattern='^diagram-sensitivity: (ask|default|high)$'
 claude_home=${WHEELCHAIR_CLAUDE_HOME:-"$HOME/.claude"}
 codex_home=${WHEELCHAIR_CODEX_HOME:-"$HOME/.codex"}
 claude_target="$claude_home/CLAUDE.md"
@@ -31,7 +30,7 @@ usage_refusal() {
   exit 2
 }
 
-mode=write
+mode="write"
 requested=''
 case $# in
   0) ;;

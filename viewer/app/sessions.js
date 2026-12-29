@@ -9,8 +9,7 @@ const { DESIGNER_FEEDBACK_MARKER, currentLiveLead, resolveLeadRecipient } = requ
 const quiet = require('./quiet.js');
 const helperRecovery = require('./helper-recovery.js');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
-const { isDeepStrictEqual, promisify } = require('node:util');
+const { isDeepStrictEqual } = require('node:util');
 const { appError, refusal, isAgentRefusal } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
@@ -36,7 +35,6 @@ const agyPlacement = require('./agy-placement.js');
 const { PHYSICAL_PROVIDER, PHYSICAL_CLI, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
-const execFileAsync = promisify(execFile);
 const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
 // A start of a split-quota connector that names its pool. Only these may change an uncertain
 // dispatch, and only through retire-if-unadmitted; every other start is repeated exactly.
