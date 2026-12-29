@@ -84,7 +84,7 @@ All under `machine/lib/service/`. Line counts are from the prototype, imports in
 | `uploads.js` | 280 | Uploads and attachments: reserveUpload upload validateUploadSelection requireCompletedHandoff openStoredUpload resolveUploads handoffUploads uploadCaptureSources uploadCredentialPaths openCardSource openAttachmentSource authorizeSpecialAttachment readAttachment copyCardSource copyImage copyFile |
 | `succession.js` | 131 | Lead handover and closed input: archiveInputClosed assertSuccessionOpen assertSuccessionInput succession applySuccession |
 | `worktrees.js` | 353 | Checkouts and bases: checkoutKey refuseSharedWorktree projectLead createPlanningWorktree removePlanningCheckout sweepPlanningCheckouts createWorktree createMultiWorktree rollbackMulti baseProblem requireBase inRepoQueue startDefault checkoutDefault defaultBranch threadWorktree transferWorkerWorktree |
-| `tool-preparation.js` | 83 | Tool preparation and runs: waitForHarnessInstall getUnityPrep getUvxPrep toolPreparationCommand validProjectToolsState updateProjectTools abortToolRuns |
+| `tool-prep-runs.js` | 83 | Tool preparation and runs: waitForHarnessInstall getUnityPrep getUvxPrep toolPreparationCommand validProjectToolsState updateProjectTools abortToolRuns |
 | `comparison-launch.js` | 264 | Comparison and verifier launch checks: comparisonInput checkPlannedVerifier validateCaptureGrant comparisonPaneMatches hasManagedLaunch replacementWorker checkReplacementWorker confirmComparisonLaunch confirmNativeLaunch verifierLaunchIdentity verifierReplacement comparisonLaunchState comparisonReceipt recoveryLaunchReceipt recordRecoveryRefusal |
 | `start.js` | 445 | Admit, settle or cancel a start: start requireStoppedNativeLeads startNamed retireIfUnadmitted finishUnadmittedRetirement settleStart cancelPlanning |
 | `launch.js` | 271 | Build and run the launch: commandFor launchEnv manifestFor startIn prepareLaunch |
@@ -122,7 +122,7 @@ All under `machine/lib/service/`. Line counts are from the prototype, imports in
 | idleSince | `readiness.js` | hooks, submit, submit-records, tmux, message-start-records, verifier-stops, `lib/managed-turns.js:239-301`, `lib/lead-input.js:1240`, `lib/structured-turns.js:155` |
 | copyHashes | `transcripts.js` | readiness, stop |
 | successionAttempts | `succession.js` | startup |
-| config | `startup.js` | routes (agent transport), `listen` (bound port) |
+| config | `startup.js` | `routes-machine.js` (agent transport), `listen` in `machine/service.js` (bound port) |
 
 `sessions` has no single owner. Records are changed through local aliases in most files and in `lib/lead-input.js` and `lib/native/lead.js:612,645`. `state.js` owns its locks and saving, nothing more.
 
@@ -132,7 +132,7 @@ Each method file exports one class whose body is the moved methods at their orig
 
 - **Descriptors:** copied with `Reflect.ownKeys`, `getOwnPropertyDescriptor` and `defineProperty`, skipping `constructor`. Methods stay non-enumerable, writable and configurable, so instance stubs and `Object.create` keep working.
 - **Duplicates:** a name already on the prototype throws at load, naming file class and method.
-- **Refused at load:** accessors, non-function values and static members. On the class itself, the only allowed own keys are `length`, `name` and `prototype`, with `length` and `name` still holding a number and a string (a static method of that name makes them functions). The class today has none, and no `super`, private names, `new.target` or module-level `let` (parsed).
+- **Refused at load:** accessors, non-function values and static members. On the class itself, the only allowed own keys are `length`, `name` and `prototype`, with `length` and `name` still non-writable and non-enumerable (a static field or method of that name changes that). The class today has none, and no `super`, private names, `new.target` or module-level `let` (parsed).
 - **Not detectable at load:** `super`, instance fields, private names and static blocks in a method file. `compare.js` refuses all four from the parsed source. A comment in `install.js` forbids them, since they would bind to the wrong class.
 - **Strict mode:** class bodies are always strict; every file also starts with `'use strict'`.
 - Method files never import each other to call methods; they use `this`. The one exception is the `emitEvent` identity check (S6).
@@ -227,7 +227,7 @@ author moves those pieces by hand to the same files. The build never waits for #
 |---|---|---|---|
 | T1 | Split script and manifest; run it | `split.js`, `manifest.js`, `machine/service.js`, `machine/lib/service/**` | - |
 | T2 | Independent comparison script | `compare.js` | - (parallel with T1) |
-| T3 | Installer test, the one test import, test map | `machine/test/service-methods.test.js`, `app-verification-options.test.js`, `test-map.json` | T1 |
+| T3 | Installer test, the one test import, test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | T1 |
 | T4 | Guide remap, routers, comments | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | T1 |
 
 Only T1 touches `service.js`, so workers never conflict there. T2's author must not see `split.js`. T3 and T4 run in parallel.
@@ -238,7 +238,7 @@ Only T1 touches `service.js`, so workers never conflict there. T2's author must 
 |---|---|
 | S1, S3, S5, S6 | `compare.js` against the base passes with only the S6 differences; it fails for each of these made on purpose: one token changed; a newline put between `return` and its value; two routes swapped; one import changed; one method file left out of the install list; one export removed |
 | S1, S4 | `node test-support/code-checks.js --require-all` |
-| S2 | `node --test machine/test/service-methods.test.js`: descriptors, duplicate, accessor and static refusals, and `emitEvent` identity. New file because `service.test.js` is frozen at 4,106 lines |
+| S2 | `node --test machine/test/service-methods.test.js`: descriptors; refusal of duplicates, accessors, static methods and static fields, including ones called `length` and `name`; and `emitEvent` identity. New file because `service.test.js` is frozen at 4,106 lines |
 | S3 | `node --test machine/test/multi-repo-workspace.test.js machine/test/planning-sub-lead.test.js machine/test/board-relay.test.js machine/test/switch-http.test.js`; the first covers the planning Git gate (883-889) |
 | S5 | `node --test machine/test/harness-install.test.js machine/test/native-providers.test.js` (both start the entrypoint) |
 | S7 | `node --test viewer/test/app-verification-options.test.js test-support/test/pick-tests.test.js`; in `pick-tests.test.js`, a diff whose only changed path is `machine/lib/service/switch.js` selects the whole machine suite, `secret-helper`, `app-send-now.spec.js` and the 22 viewer Node tests |
@@ -308,9 +308,18 @@ things live now.
 
 ### Round 2 — 2026-12-28
 
-**Input:** the Spec at the commit that reserves this round. **State:** reserved.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `ecaf640c4`. **Outcome:** clean
 
 **Changed since Round 1:** S1 file names, labels and the Fields table; S2 refusals; S3 `handle` text and group 13; S6 items 6 and 7; S10 rows 1 and S7; S11 checks 1, 2, 4 and the closing note; D8-D10; C2 and C3.
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `tool-preparation.js` already exists in `machine/lib/` | upheld | S1: `tool-prep-runs.js` |
+| intent | minor | No task owns `pick-tests.test.js` | upheld | S9: T3 |
+| mechanics | minor | `tool-preparation.js` already exists in `machine/lib/` | upheld | S1, as above |
+| mechanics | minor | Static fields called `length` or `name` pass the load check | upheld | S2, S10 |
+| mechanics | minor | `config` row points to the wrong routes file | upheld | S1 table |
 
 ## Prior Work
 
