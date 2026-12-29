@@ -205,6 +205,7 @@ test('all three views keep their toolbar controls visible at each width', async 
           await dialog.locator('.mo-rail .mg-item').nth(1).click();
         }
         await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBe(width === 390 ? 390 : 1200);
+        await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
         await page.screenshot({ path: path.join(process.env.T8_SHOTS, `split-dark-${width}.png`) });
       }
     }
@@ -213,11 +214,13 @@ test('all three views keep their toolbar controls visible at each width', async 
     await page.setViewportSize({ width: 1440, height: 900 });
     await dialog.locator('.mo-rail .mg-item').last().click();
     await expect(dialog.getByText('Nothing built to compare yet.')).toBeVisible();
+    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
     await page.screenshot({ path: path.join(process.env.T8_SHOTS, 'split-nothing-built.png') });
     await setTheme(page, 'light');
     await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
     await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
     await expect(dialog.locator('.mockup-split img')).toBeVisible();
+    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
     await page.screenshot({ path: path.join(process.env.T8_SHOTS, 'split-light-1440.png') });
   }
 });
