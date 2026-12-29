@@ -132,10 +132,14 @@
         send: opts.send,
       });
       api = btn.spot;
-      mounted = { screen, viewport, api, btn, ghost, refreshMode() { refresh(); hint(); }, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
+      mounted = { screen, viewport, api, btn, ghost, refreshMode() {
+        refresh();
+        hint();
+      }, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
         unavailable = !!flag; veil.hidden = !unavailable; host.classList.toggle('mp-unavailable', unavailable);
         if (unavailable) api.cancelDrag();
-        refresh(); hint();
+        refresh();
+        hint();
       } };
       opts.spotHostEl.append(btn);
       ready = true;
@@ -150,16 +154,22 @@
       pending = { id: screen.id, sig: screen.sig };
       message('Loading mockup…');
       const response = await window.WCMockupHtml.load(screen);
-      if (destroyed || mine !== token) return;
+      if (destroyed || mine !== token) return; // A later screen or closed popup owns the canvas now.
       pending = null;
       if (response.state === 'gone' && opts.hasDraft && opts.hasDraft(screen)) {
+        // Keep the draft read-only on an empty frame for its original.
         build(screen, { ghost: true, routeGone: true });
         return;
       }
       if (response.state !== 'ok') {
         failure = { id: screen.id, sig: screen.sig };
         const retryable = response.state === 'failed';
-        message(retryable ? 'Mockup unavailable. Please try again.' : 'Mockup unavailable.', retryable ? () => { if (!destroyed && mine === token) { failure = null; load(screen, ++token); } } : null);
+        message(retryable ? 'Mockup unavailable. Please try again.' : 'Mockup unavailable.', retryable ? () => {
+          if (!destroyed && mine === token) {
+            failure = null;
+            load(screen, ++token);
+          }
+        } : null);
         return;
       }
       build(screen, { html: response.html });
@@ -180,11 +190,18 @@
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
-        if (state === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
+        if (state === 'gone' && !m.routeGone) {
+          m.routeGone = true;
+          m.setUnavailable(true);
+        }
         else if (state === 'ok' && m.routeGone) {
           m.routeGone = false;
           // A gone original is drawn again only from a confirmed success on the exact source, and never when the thread's own data says it is gone.
-          if (m.ghost && !m.dataGone) { token += 1; build(m.screen, { html }); return; }
+          if (m.ghost && !m.dataGone) {
+            token += 1;
+            build(m.screen, { html });
+            return;
+          }
           m.setUnavailable(m.dataGone);
         }
         schedule(m);
