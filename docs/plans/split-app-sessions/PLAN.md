@@ -1,6 +1,6 @@
 ---
 slug: split-app-sessions
-status: verifying
+status: done
 created: 2026-12-29
 ---
 
