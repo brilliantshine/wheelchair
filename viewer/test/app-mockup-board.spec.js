@@ -318,8 +318,67 @@ test.describe('All screens board', () => {
     const button = page.locator('.mockup-board-open').nth(1);
     const box = await button.boundingBox();
     await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down();
-    await page.mouse.move(box.x - 80, box.y + 20); await page.mouse.up();
+    await page.mouse.move(box.x - 80, box.y + 20);
+    await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.up();
     expect(await page.evaluate(() => window.opened)).toBeNull();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => window.opened)).toBe(cards[1].id);
+  });
+  test('eight mixed screens retain view, sizing and order across resize', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'eight-worktree');
+    const dir = path.join(worktree, 'docs/plans/eight/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'eight'; });
+    const sizes = [[1200, 680], [390, 844], [1200, 800], [390, 700], [900, 600], [390, 900], [1200, 720], [400, 800]];
+    const cards = [];
+    for (let i = 0; i < sizes.length; i++) {
+      await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'eight', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: sizes[i][0], height: sizes[i][1] }));
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards, sizes }) => {
+      const root = document.createElement('div'); root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card, i) => ({ id: card.id, name: `Screen ${i} with a very long descriptive label`, width: sizes[i][0], height: sizes[i][1], size: sizes[i].join(' × '), screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      window.changeCount = 0;
+      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: (id) => window.opened = id, onSelect: () => {}, onChange: () => window.changeCount++ });
+      window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+    }, { id: made.id, cards, sizes });
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    const control = page.locator('.mockup-board-open').first();
+    const height = await control.evaluate((node) => node.getBoundingClientRect().height);
+    const namesFit = () => page.locator('.mockup-board-label').evaluateAll((nodes) => nodes.every((node) => [...node.children].filter((child) => !child.hidden).every((child) => child.getBoundingClientRect().right <= node.getBoundingClientRect().right + 0.5)));
+    expect(await namesFit()).toBe(true);
+    if (process.env.BOARD_SHOTS) {
+      const theme = async (mode) => page.evaluate((value) => { const token = window.wcTheme.acquire(); window.wcTheme.preview(token, { mode: value, preset: 'default', accent: null, custom: [], revision: 999 }); }, mode);
+      await theme('dark'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-dark.png') });
+      await theme('light'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-light.png') });
+    }
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await expect(page.locator('[data-action=zoom-reset]').last()).toHaveText('400%');
+    await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
+    expect(await control.evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(height, 0);
+    expect(await namesFit()).toBe(true);
+    const transform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.setViewportSize({ width: 599, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
+    if (process.env.BOARD_SHOTS) await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-phone.png') });
+    await page.setViewportSize({ width: 600, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
+    await page.setViewportSize({ width: 700, height: 844 });
+    await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.width = '400px'; });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
+    await page.evaluate(() => window.board.destroy());
+    await expect(page.locator('.mockup-board')).toHaveCount(0);
   });
   test('limits downloads and drops a late answer for a withdrawn screen', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });

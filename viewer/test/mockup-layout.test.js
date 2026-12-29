@@ -50,7 +50,7 @@ test('phone centers uneven pictures and all layouts return finite values in orde
   const phone = run(screens, { phone: true, width: 390, height: 600 });
   const [first, second] = phone.items;
   assert.equal(first.picture.y + first.picture.height / 2, second.picture.y + second.picture.height / 2);
-  for (const options of [{ width: 0, height: 0 }, {}, { phone: true, width: 390 }]) {
+  for (const options of [{ width: 0, height: 0 }, {}, { phone: true, width: 390 }, { phone: true, width: 0, height: 0 }]) {
     const result = run(screens, options);
     assert.equal(result.items.length, screens.length);
     result.items.forEach((item, index) => {
