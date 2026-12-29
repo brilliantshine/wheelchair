@@ -52,6 +52,8 @@ test('safe links retain targets and block outside navigation', { tag: '@firefox'
   }
   expect(context.pages()).toHaveLength(pages);
   await expect(frame.locator('#outside')).toHaveAttribute('href', 'javascript:void 0');
+  await expect(frame.locator('#area')).toHaveAttribute('href', 'javascript:void 0');
+  await expect(frame.locator('#svg')).toHaveAttribute('xlink:href', 'javascript:void 0');
   await expect(frame.locator('#outside')).not.toHaveAttribute('target', /.+/);
 });
 
@@ -67,6 +69,10 @@ test('downloaded hostile HTML stays inert and preserves its doctype', { tag: '@f
   expect(await page.locator('body').getAttribute('data-script-ran')).toBeNull();
   expect(outside).toEqual([]);
   expect(await page.evaluate(() => window.WCMockupHtml.prepare('<p>no doctype</p>').startsWith('<!'))).toBe(false);
+  const links = await page.evaluate(() => window.WCMockupHtml.prepare('<A HREF=" #">x</A><a href="">y</a><a>z</a>'));
+  expect(links).toContain('href="about:srcdoc#"');
+  expect(links).toContain('href="javascript:void 0"');
+  expect(links).toContain('<a>z</a>');
 });
 
 test('load tracks confirmed gone by original and clears it on success', async ({ page }) => {
@@ -82,6 +88,7 @@ test('load tracks confirmed gone by original and clears it on success', async ({
   status = 0; expect((await load()).state).toBe('failed');
   status = 404; expect((await load()).state).toBe('gone');
   status = 503; expect((await load()).state).toBe('gone');
+  expect(await page.evaluate(() => window.WCMockupHtml.isGone({ draftKey: 'other', htmlHref: '/test-mockup-load' }))).toBe(false);
   status = 200; expect((await load()).state).toBe('ok');
   status = 410; expect((await load()).state).toBe('gone');
   await page.evaluate(() => window.WCMockupHtml.note({ draftKey: 'key', htmlHref: '/test-mockup-load' }, 'ok'));
