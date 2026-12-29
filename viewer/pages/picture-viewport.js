@@ -20,6 +20,7 @@
     // while focus is in the canvas or that element and never on the window), `wheelPan` (a plain wheel moves the view; ctrl or pinch zooms) and
     // `onRender`. The picture page passes none of them and keeps its window-wide keys and wheel zoom.
     const { toolbarEl, bodyEl, contentEl, width, height, getSpotActive, keyScope, wheelPan, popup, onRender, label } = opts;
+    const listeners = new AbortController();
     const isImage = contentEl.tagName === 'IMG';
     let scale = 1; let tx = 0; let ty = 0;
     let isFitted = true;
@@ -31,7 +32,7 @@
     const stage = el('div', 'picture-stage');
     stage.appendChild(contentEl); viewportEl.appendChild(stage);
 
-    const hintEl = el('span', 'picture-hint');
+    const hintEl = opts.hintEl || el('span', 'picture-hint');
     const group = el('div', 'picture-zoom-controls');
     group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Zoom controls');
     function control(action, text, label) {
@@ -51,7 +52,7 @@
     if (pageEl) pageEl.classList.add('has-viewport');
     bodyEl.classList.add('is-viewport');
     bodyEl.appendChild(viewportEl);
-    if (popup) viewportEl.appendChild(hintEl);
+    if (popup && !opts.hintEl) viewportEl.appendChild(hintEl);
     if (keyScope) {
       viewportEl.tabIndex = 0;
       viewportEl.setAttribute('role', 'group');
@@ -60,9 +61,10 @@
     }
 
     // ---- Transform math ----
-    const contentW = () => contentEl.offsetWidth || width || 0;
-    const contentH = () => contentEl.offsetHeight || height || 0;
+    const contentW = () => opts.contentSize ? opts.contentSize().width : contentEl.offsetWidth || width || 0;
+    const contentH = () => opts.contentSize ? opts.contentSize().height : contentEl.offsetHeight || height || 0;
     function fitScale() {
+      if (opts.fitScale) return opts.fitScale();
       const vpW = viewportEl.clientWidth; const vpH = viewportEl.clientHeight;
       const w = contentW(); const h = contentH();
       if (vpW <= 0 || vpH <= 0 || w <= 0 || h <= 0) return 1;
@@ -71,7 +73,10 @@
       const padX = popup && vpW > 600 ? Math.min(97, Math.round(vpW * 0.085)) : pad;
       return Math.min(1, Math.max(1, vpW - 2 * padX) / w, Math.max(1, vpH - 2 * pad) / h);
     }
-    const minScale = () => Math.min(0.1, fitScale());
+    const minScale = () => opts.minScale ? opts.minScale() : Math.min(0.1, fitScale());
+    const maxScale = () => opts.maxScale ? opts.maxScale() : MAX_SCALE;
+    const levelScale = () => opts.levelScale ? opts.levelScale() : 1;
+    const atFitScale = () => Math.abs(scale - fitScale()) < 0.005;
 
     function render() {
       stage.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
@@ -79,38 +84,50 @@
       viewportEl.dataset.zoom = scale.toFixed(4);
       viewportEl.dataset.tx = tx.toFixed(2);
       viewportEl.dataset.ty = ty.toFixed(2);
-      levelBtn.textContent = Math.round(scale * 100) + '%';
+      levelBtn.textContent = Math.round(scale * levelScale() * 100) + '%';
       outBtn.disabled = !ready || scale <= minScale() + 0.001;
-      inBtn.disabled = !ready || scale >= MAX_SCALE - 0.001;
+      inBtn.disabled = !ready || scale >= maxScale() - 0.001;
       levelBtn.disabled = fitBtn.disabled = !ready;
       if (actualBtn) {
         // The popup marks which of Fit and actual size the view is at.
         actualBtn.disabled = !ready;
-        const onFit = isFitted, onActual = Math.abs(scale - 1) < 0.005;
+        const onFit = isFitted, onActual = Math.abs(scale * levelScale() - 1) < 0.005;
         fitBtn.classList.toggle('on', onFit); fitBtn.setAttribute('aria-pressed', String(onFit));
         actualBtn.classList.toggle('on', onActual); actualBtn.setAttribute('aria-pressed', String(onActual));
       }
-      if (onRender) onRender({ scale, tx, ty });
+      if (onRender) onRender({ scale, tx, ty, isFitted });
     }
     function clampPan() {
       const w = contentW() * scale; const h = contentH() * scale;
+      if (opts.bounds === 'edges') {
+        tx = w <= viewportEl.clientWidth ? (viewportEl.clientWidth - w) / 2 : clamp(tx, viewportEl.clientWidth - w, 0);
+        ty = h <= viewportEl.clientHeight ? (viewportEl.clientHeight - h) / 2 : clamp(ty, viewportEl.clientHeight - h, 0);
+        return;
+      }
       const keepX = Math.min(48, w / 2); const keepY = Math.min(48, h / 2);
       tx = clamp(tx, keepX - w, viewportEl.clientWidth - keepX);
       ty = clamp(ty, keepY - h, viewportEl.clientHeight - keepY);
     }
     function centerAt(target) {
       if (!ready) return;
-      scale = clamp(target, minScale(), MAX_SCALE);
+      scale = clamp(target, minScale(), maxScale());
       tx = (viewportEl.clientWidth - contentW() * scale) / 2;
       ty = (viewportEl.clientHeight - contentH() * scale) / 2;
       render();
     }
-    function fit() { isFitted = true; centerAt(fitScale()); }
+    function fit() {
+      if (!ready) return;
+      isFitted = true;
+      if (!opts.fitPosition) { centerAt(fitScale()); return; }
+      scale = clamp(fitScale(), minScale(), maxScale());
+      ({ tx, ty } = opts.fitPosition());
+      clampPan(); render();
+    }
     function showAt(target) { isFitted = false; centerAt(target); }
     // Zoom keeping the content under the viewport-inner point (px, py) where it is.
     function zoomAt(px, py, factor) {
       if (!ready) return;
-      const next = clamp(scale * factor, minScale(), MAX_SCALE);
+      const next = clamp(scale * factor, minScale(), maxScale());
       tx = px - (px - tx) * (next / scale);
       ty = py - (py - ty) * (next / scale);
       scale = next; isFitted = false;
@@ -124,27 +141,27 @@
     }
 
     // ---- Toolbar ----
-    const defaultHint = () => isCoarse() ? 'Drag to pan · pinch to zoom' : wheelPan ? 'Scroll or drag to move · pinch to zoom' : 'Drag to pan · scroll to zoom';
+    const defaultHint = () => (typeof opts.hint === 'function' ? opts.hint() : opts.hint) ?? (isCoarse() ? 'Drag to pan · pinch to zoom' : wheelPan ? 'Scroll or drag to move · pinch to zoom' : 'Drag to pan · scroll to zoom');
     const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + (placed ? ' or drag to move the selection' : ' or drag to mark a spot or area');
     const setHint = (text) => { hintEl.textContent = text; };
     setHint(defaultHint());
-    outBtn.addEventListener('click', () => zoomCentre(1 / STEP));
-    inBtn.addEventListener('click', () => zoomCentre(STEP));
-    fitBtn.addEventListener('click', fit);
-    if (actualBtn) actualBtn.addEventListener('click', () => showAt(1));
+    outBtn.addEventListener('click', () => zoomCentre(1 / STEP), { signal: listeners.signal });
+    inBtn.addEventListener('click', () => zoomCentre(STEP), { signal: listeners.signal });
+    fitBtn.addEventListener('click', fit, { signal: listeners.signal });
+    if (actualBtn) actualBtn.addEventListener('click', () => showAt(1 / levelScale()), { signal: listeners.signal });
     function panBy(dx, dy) {
       if (!ready) return;
       tx += dx; ty += dy; isFitted = false;
       clampPan(); render();
     }
     levelBtn.addEventListener('click', () => {
-      if (Math.abs(scale - 1) > 0.01) showAt(1);
-      else if (fitScale() < 0.99) fit();
-      else { isFitted = true; centerAt(1); }
-    });
+      if (Math.abs(scale * levelScale() - 1) > 0.01) showAt(1 / levelScale());
+      else if (Math.abs(fitScale() * levelScale() - 1) > 0.01) fit();
+      else { isFitted = true; centerAt(1 / levelScale()); }
+    }, { signal: listeners.signal });
 
     // Native focus scrolling must never move an overflow:hidden canvas away from tx/ty.
-    viewportEl.addEventListener('scroll', () => { viewportEl.scrollTop = 0; viewportEl.scrollLeft = 0; });
+    viewportEl.addEventListener('scroll', () => { viewportEl.scrollTop = 0; viewportEl.scrollLeft = 0; }, { signal: listeners.signal });
 
     viewportEl.addEventListener('wheel', (ev) => {
       ev.preventDefault();
@@ -158,7 +175,8 @@
       const delta = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * viewportEl.clientHeight : ev.deltaY;
       const p = inner(ev.clientX, ev.clientY);
       zoomAt(p.x, p.y, clamp(Math.exp(-delta * (ev.ctrlKey ? 0.01 : 0.0025)), 0.5, 2));
-    }, { passive: false });
+    }, { passive: false, signal: listeners.signal });
+
 
     // ---- Drag and pinch ----
     const pointers = new Map();
@@ -201,7 +219,7 @@
         basePinch();
         pinchIds.forEach(capture);
       }
-    });
+    }, { signal: listeners.signal });
     viewportEl.addEventListener('pointermove', (ev) => {
       const p = pointers.get(ev.pointerId);
       if (!p) return;
@@ -213,7 +231,7 @@
         const now = pair();
         if (!now) return;
         if (ready && prevDist > 0 && now.dist > 0) {
-          const next = clamp(scale * (now.dist / prevDist), minScale(), MAX_SCALE);
+          const next = clamp(scale * (now.dist / prevDist), minScale(), maxScale());
           tx = prevMid.x - (prevMid.x - tx) * (next / scale) + (now.mid.x - prevMid.x);
           ty = prevMid.y - (prevMid.y - ty) * (next / scale) + (now.mid.y - prevMid.y);
           scale = next; isFitted = false;
@@ -235,26 +253,33 @@
       p.x = ev.clientX; p.y = ev.clientY;
       isFitted = false;
       clampPan(); render();
-    });
+    }, { signal: listeners.signal });
     const preventMiddle = (ev) => { if (ev.button === 1) ev.preventDefault(); };
     viewportEl.addEventListener('mousedown', preventMiddle);
     viewportEl.addEventListener('auxclick', preventMiddle);
-    const onPointerEnd = (ev) => endPointer(ev.pointerId);
+    const onPointerEnd = (ev) => {
+      const p = pointers.get(ev.pointerId);
+      if (ev.type === 'pointerup' && p && dragMoved && !pinching && opts.onDragEnd) {
+        opts.onDragEnd({ dx: ev.clientX - p.startX, dy: ev.clientY - p.startY, tx, ty, scale, isFitted, atFitScale: atFitScale(), pointerType: ev.pointerType });
+      }
+      endPointer(ev.pointerId);
+    };
     window.addEventListener('pointerup', onPointerEnd);
     window.addEventListener('pointercancel', onPointerEnd);
 
     viewportEl.addEventListener('dblclick', (ev) => {
       if (getSpotActive && getSpotActive()) return;
+      if (opts.doubleClick === 'fit') { fit(); return; }
       const f = fitScale();
       if (Math.abs(scale - f) < 0.02) {
         const p = inner(ev.clientX, ev.clientY);
-        zoomAt(p.x, p.y, Math.min(MAX_SCALE, Math.max(1, f * 2)) / scale);
+        zoomAt(p.x, p.y, Math.min(maxScale(), Math.max(1 / levelScale(), f * 2)) / scale);
       } else fit();
-    });
+    }, { signal: listeners.signal });
 
     const keys = {
       '+': () => zoomCentre(STEP), '=': () => zoomCentre(STEP), '-': () => zoomCentre(1 / STEP), '_': () => zoomCentre(1 / STEP),
-      '0': fit, '1': () => showAt(1),
+      '0': fit, '1': () => showAt(1 / levelScale()),
     };
     const ARROWS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     // Space held while placing turns a drag into a pan. On a button (the placement controls beside the canvas) a plain Space keeps its own job:
@@ -297,11 +322,12 @@
 
     // ---- Opening and resizing ----
     const observer = new ResizeObserver(() => {
+      if (opts.onResize) opts.onResize();
       const vpW = viewportEl.clientWidth; const vpH = viewportEl.clientHeight;
       const dw = vpW - prevW; const dh = vpH - prevH;
       prevW = vpW; prevH = vpH;
       if (!ready) return;
-      if (isFitted) { centerAt(fitScale()); return; }
+      if (isFitted) { fit(); return; }
       tx += dw / 2; ty += dh / 2;
       clampPan(); render();
     });
@@ -316,7 +342,7 @@
       fit();
     }
     render();
-    if (isImage && !(contentEl.complete && contentEl.naturalWidth > 0)) contentEl.addEventListener('load', open, { once: true });
+    if (isImage && !(contentEl.complete && contentEl.naturalWidth > 0)) contentEl.addEventListener('load', open, { once: true, signal: listeners.signal });
     else open();
     observer.observe(viewportEl);
 
@@ -327,8 +353,17 @@
       spotHint,
       canStartSpot: () => pointers.size === 0 && !pinching && !spaceHeld,
       consumeSuppressedClick() { const was = suppressNextClick; suppressNextClick = false; return was; },
-      getState: () => ({ scale, tx, ty, fitScale: fitScale(), isFitted }),
+      getState: () => ({ scale, tx, ty, fitScale: fitScale(), isFitted, atFitScale: atFitScale() }),
+      fit,
+      setView(view, { fitted = false } = {}) {
+        scale = clamp(view.scale, minScale(), maxScale());
+        tx = view.tx; ty = view.ty; isFitted = fitted;
+        prevW = viewportEl.clientWidth; prevH = viewportEl.clientHeight;
+        clampPan(); render();
+      },
+      refresh() { if (isFitted) fit(); else { clampPan(); render(); } },
       destroy() {
+        listeners.abort();
         observer.disconnect();
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
@@ -345,5 +380,5 @@
     };
   }
 
-  window.WCPictureViewport = { attach };
+  window.WCPictureViewport = { attach, MAX_SCALE };
 })();

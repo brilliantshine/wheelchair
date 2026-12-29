@@ -100,6 +100,26 @@
     if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(frame);
     return frame;
   }
+  // Card previews are pictures; the frame is not a Tab stop because the existing link is the keyboard entry point.
+  function preview(frame, link) {
+    const iframe = frame.querySelector('iframe');
+    iframe.tabIndex = -1;
+    iframe.style.pointerEvents = 'none';
+    if (!link) return;
+    const cover = el('a', 'mockup-preview-link');
+    cover.tabIndex = -1;
+    cover.setAttribute('aria-hidden', 'true');
+    cover.style.cssText = 'position:absolute;inset:0;cursor:pointer';
+    const sync = () => { cover.href = link.href; };
+    sync();
+    cover.addEventListener('pointerdown', sync);
+    cover.addEventListener('click', (event) => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const forwarded = new MouseEvent('click', { bubbles: true, cancelable: true });
+      if (!link.dispatchEvent(forwarded)) event.preventDefault();
+    });
+    frame.appendChild(cover);
+  }
   // ---- Comment on a spot (mockups only) ----
   // The text a spot comment is sent as. `plan` and `artifact` (or legacy `graph`) name the mockup's file, which carries its version.
   function spotText(spec, selection, comment) {
@@ -114,7 +134,7 @@
     let d = drafts.get(opts.key);
     if (d && d.cancelDrag) d.cancelDrag();
     let drag = null;
-    const btn = el('button', 'btn small spot-btn', 'Comment on a spot'); btn.type = 'button';
+    const btn = el('button', 'btn small spot-btn', opts.label || 'Comment on a spot'); btn.type = 'button';
     btn.style.visibility = opts.canSend() ? '' : 'hidden';
     const layer = el('div', 'spot-layer'); layer.hidden = true; if (opts.inset) layer.classList.add('inset');
     const pin = el('div', 'spot-pin'); pin.hidden = true;
@@ -134,13 +154,13 @@
     const center = opts.popup ? el('button', 'btn small spot-center', 'Place pin at center') : null; if (center) center.type = 'button';
     const err = el('span', 'spot-error'); err.setAttribute('role', 'alert');
     // The shared composer keeps Send then Cancel; the popup's reads Move pin, Cancel, Send comment (Place pin at center first while unplaced).
-    row.append(...(opts.popup ? [center, movePin, cancel, send, err] : [send, cancel, err]).filter(Boolean)); panel.append(...[heading, hint, text, row].filter(Boolean)); after.after(panel);
+    row.append(...(opts.popup ? [center, movePin, cancel, send, err] : [send, cancel, err]).filter(Boolean)); panel.append(...[heading, hint, text, row].filter(Boolean)); if (opts.panelHost) opts.panelHost.append(panel); else after.after(panel);
     let told = 'false,false';
     function paint() {
       const on = !!(d && d.active); const placed = on && d.selection !== null;
       layer.hidden = !on; panel.hidden = !on;
       if (opts.toggleCancel) {
-        btn.textContent = on ? 'Cancel spot comment' : 'Comment on a spot';
+        btn.textContent = on ? 'Cancel spot comment' : (opts.label || 'Comment on a spot');
         btn.classList.toggle('active', on); btn.disabled = !!(on && d.pending);
       }
       const state = on + ',' + placed;
@@ -272,5 +292,64 @@
     const response = await fetch(url, { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } });
     return { status: response.status, ok: response.ok, html: response.ok ? await response.text() : '' };
   }
-  window.WCDiagram = { comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, spot, drawForm, formInto, draw };
+  function legacyPreview(spec, host, ctx, url, href, open, makeSpot, setAvailable) {
+    const frame = mockup(spec, host, ctx, '');
+    const link = el('a', 'btn small', 'Open full size');
+    link.href = href;
+    link.addEventListener('click', (event) => open(event, link, false));
+    const previewLink = el('a');
+    previewLink.href = href;
+    previewLink.addEventListener('click', (event) => open(event, previewLink, true));
+    preview(frame, previewLink);
+    const row = el('div', 'mockup-links');
+    row.append(link, makeSpot(frame));
+    host.appendChild(row);
+    loadPreview(url, frame, row, setAvailable);
+  }
+  // Keep the preview and its composer mounted while the download is retried.
+  function loadPreview(url, frame, controls, setAvailable) {
+    const iframe = frame.querySelector('iframe');
+    const cover = frame.querySelector('.mockup-preview-link');
+    const message = el('div', 'mockup-load-error');
+    const retry = el('button', 'btn small', 'Retry');
+    retry.type = 'button';
+    message.append(el('p'), retry);
+    frame.appendChild(message);
+    function showFailure(missing) {
+      setAvailable(false);
+      iframe.hidden = true;
+      cover.hidden = true;
+      if (missing) cover.remove();
+      controls.hidden = missing;
+      message.hidden = false;
+      message.firstChild.textContent = missing ? 'Mockup not found' : 'Mockup unavailable.';
+      retry.hidden = missing;
+      retry.disabled = false;
+      if (retryWasFocused && !missing && focusUnmoved()) retry.focus({ preventScroll: true });
+      retryWasFocused = false;
+    }
+    function loaded(response) {
+      if (!frame.isConnected) return;
+      if (!response.ok) { showFailure(response.status === 404); return; }
+      iframe.srcdoc = response.html;
+      iframe.hidden = false;
+      cover.hidden = false;
+      controls.hidden = false;
+      message.hidden = true;
+      setAvailable(true);
+      if (retryWasFocused && focusUnmoved()) controls.querySelector('a').focus({ preventScroll: true });
+      retryWasFocused = false;
+    }
+    let retryWasFocused = false;
+    const focusUnmoved = () => document.activeElement === document.body || document.activeElement === retry;
+    function load() {
+      retryWasFocused = document.activeElement === retry;
+      retry.disabled = true;
+      comparisonHtml(url).then(loaded, () => { if (frame.isConnected) showFailure(false); });
+    }
+    message.hidden = true;
+    retry.addEventListener('click', load);
+    load();
+  }
+  window.WCDiagram = { legacyPreview, comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, preview, spot, drawForm, formInto, draw };
 })();

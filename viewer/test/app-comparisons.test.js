@@ -368,3 +368,100 @@ test('legacy exact paths and bare html bind their specified file without retarge
   assert.equal(old.availability, 'unavailable');
   await assert.rejects(media.prepare(f.hub, f.thread, { artifact: '../private.html', ...dimensions }), isStatus(422));
 });
+
+const galleryBuilt = require('../app/gallery-built');
+const comparisonRows = require('../app/chat-comparisons').rows;
+
+function matchingFixture() {
+  const member = { id: 'member', kind: 'artifact', format: 'mockup', plan: 'plan', artifact: 'screen', at };
+  const other = { ...image, id: 'other', file: 'other.png' };
+  const first = group({ member: 'member', availability: 'available' });
+  first.entries[0].built.width = 800;
+  first.entries[0].built.height = 600;
+  const second = structuredClone(first);
+  second.id = 'newer';
+  second.entries[0].id = 'new-entry';
+  second.entries[0].built.card = 'other';
+  return { thread: { cards: [member, image, other], comparison_groups: [first, second] }, first, second, member, other };
+}
+
+function matches(thread, options = {}) {
+  return galleryBuilt(comparisonRows(thread), require('../app/gallery').view(thread), options);
+}
+
+test('gallery built matches exact members and aliases, with time, sequence and order precedence', () => {
+  const f = matchingFixture();
+  f.thread.comparison_groups = [f.first];
+  assert.deepEqual(matches(f.thread).member, { group: 'group', entry: 'entry', card: require('../app/chat-comparisons').publicCard(image), width: 800, height: 600 });
+  const alias = { ...f.member, id: 'alias' };
+  f.thread.cards.push(alias);
+  f.thread.gallery = { versions: [{ id: 'v', label: 'Agreed mockups', members: ['member'] }] };
+  f.first.entries[0].mockup.member = 'alias';
+  assert.equal(matches(f.thread).member.group, 'group');
+  f.thread.comparison_groups.push(f.second);
+  f.second.shared_at = '2026-01-02T00:00:00Z';
+  assert.equal(matches(f.thread).member.group, 'newer');
+  f.second.shared_at = at;
+  f.first.seq = 2;
+  assert.equal(matches(f.thread).member.group, 'group');
+  f.second.seq = 2;
+  f.second.order = 3;
+  assert.equal(matches(f.thread).member.group, 'newer');
+});
+
+test('gallery built skips unavailable, retracted and unkept pictures before choosing', () => {
+  const f = matchingFixture();
+  f.second.shared_at = '2026-01-02T00:00:00Z';
+  f.second.entries[0].built.availability = 'unavailable';
+  assert.equal(matches(f.thread).member.group, 'group');
+  f.second.entries[0].built.availability = 'available';
+  f.other.retracted_at = at;
+  assert.equal(matches(f.thread).member.group, 'group');
+  delete f.other.retracted_at;
+  f.second.retracted_at = at;
+  assert.equal(matches(f.thread).member.group, 'group');
+  delete f.second.retracted_at;
+  assert.equal(matches(f.thread, { archived: true, keptFiles: [file] }).member.group, 'group');
+  assert.equal(matches(f.thread, { archived: true, keptFiles: [] }), null);
+  f.member.retracted_at = at;
+  assert.equal(matches(f.thread), null);
+});
+
+test('gallery built chooses the first entry in a row and never matches by title or file', () => {
+  const f = matchingFixture();
+  f.thread.comparison_groups = [f.first];
+  f.first.entries.push({ ...structuredClone(f.first.entries[0]), id: 'second', built: { card: 'other', availability: 'available' } });
+  assert.equal(matches(f.thread).member.entry, 'entry');
+  for (const entry of f.first.entries) entry.mockup = { file, availability: 'available' };
+  f.member.title = image.title;
+  assert.equal(matches(f.thread), null);
+});
+
+test('chat returns off-page gallery built matches and changes compact revision for a new match', async () => {
+  const ctx = await setup();
+  try {
+    const made = await createThread(ctx);
+    const json = path.join(ctx.state, 'threads', `${made.id}.json`);
+    const stored = JSON.parse(await fs.readFile(json, 'utf8'));
+    const f = matchingFixture();
+    Object.assign(stored, { cards: [...f.thread.cards, ...Array.from({ length: 100 }, (_, i) => ({ id: `later-${i}`, kind: 'image', file: `later-${i}.png`, at: '2026-02-01T00:00:00Z' }))], comparison_groups: [f.first] });
+    await fs.writeFile(json, JSON.stringify(stored));
+    const read = async query => {
+      const url = `${ctx.server.url}/api/threads/${made.id}/chat?token=${ctx.server.token}${query}`;
+      const response = await fetch(url);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const full = await read('');
+    const compact = await read('&compact=1');
+    assert.equal(full.gallery_built.member.entry, 'entry');
+    assert.deepEqual(compact.gallery_built, full.gallery_built);
+    assert.equal(compact.page.rows.some(row => row.kind === 'comparison'), false);
+    f.second.shared_at = '2026-03-01T00:00:00Z';
+    stored.comparison_groups.push(f.second);
+    await fs.writeFile(json, JSON.stringify(stored));
+    const changed = await read('&compact=1');
+    assert.equal(changed.gallery_built.member.entry, 'new-entry');
+    assert.notEqual(changed.page.revision, compact.page.revision);
+  } finally { await close(ctx); }
+});
