@@ -453,3 +453,80 @@ module.exports = {
     ]
   }
 };
+Object.defineProperty(module.exports, 'steps', { value: [
+  {
+    "name": "openEvent",
+    "file": "event-intake.js",
+    "anchor": "const thread = loadedThread || await hub.thread(payload.thread_id);"
+  },
+  {
+    "name": "checkLaunch",
+    "file": "event-intake.js",
+    "anchor": "const target = session(thread, payload.session);"
+  },
+  {
+    "name": "routeSideEvents",
+    "file": "event-intake.js",
+    "anchor": "if (require('./archive-confirmed.js').closed(thread)) {"
+  },
+  {
+    "name": "classifyTurn",
+    "file": "event-intake.js",
+    "anchor": "const deliveryTargets = new Set();"
+  },
+  {
+    "name": "matchTurn",
+    "file": "event-intake.js",
+    "anchor": "if (type === 'ready' && !target.switching && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation < target.pane_generation) return { ok: true };"
+  },
+  {
+    "name": "recordReadings",
+    "file": "event-limits.js",
+    "anchor": "let reportWork;"
+  },
+  {
+    "name": "attributeLimit",
+    "file": "event-limits.js",
+    "anchor": "let limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;"
+  },
+  {
+    "name": "applyLimit",
+    "file": "event-limits.js",
+    "anchor": "let resumeExpiredLimit = false;"
+  },
+  {
+    "name": "applyFailure",
+    "file": "event-turns.js",
+    "anchor": "if (type === 'turn-failed') {"
+  },
+  {
+    "name": "applyReady",
+    "file": "event-turns.js",
+    "anchor": "if (type === 'switch-failed') {"
+  },
+  {
+    "name": "applyTurnEnd",
+    "file": "event-turns.js",
+    "anchor": "if (turnEnded) {"
+  },
+  {
+    "name": "applyPrompt",
+    "file": "event-finish.js",
+    "anchor": "if (type === 'compact-ended') {"
+  },
+  {
+    "name": "settleTurnEnd",
+    "file": "event-finish.js",
+    "anchor": "const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));"
+  },
+  {
+    "name": "finishTurn",
+    "file": "event-finish.js",
+    "anchor": "let compact = false;"
+  },
+  {
+    "name": "saveAndDeliver",
+    "file": "event-finish.js",
+    "anchor": "await hub.save(thread);"
+  }
+] });

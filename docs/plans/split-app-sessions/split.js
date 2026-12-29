@@ -43,7 +43,35 @@ function slice(node) {
 }
 const outputNode = tree.body.find(n => n.type === 'ExpressionStatement' && n.expression.type === 'AssignmentExpression' && source.slice(n.range[0], n.range[1]).startsWith('module.exports'));
 const exported = outputNode.expression.right.properties.map(p => p.key.name);
-const bodies = new Map(Object.keys(manifest).map(file => [file, rewrite(items.filter(item => owners.get(item.names[0]) === file).map(item => slice(item.node)).join(''))]));
+const eventNode = items.find(item => item.names.includes('event')).node;
+const statements = eventNode.body.body;
+const indexes = manifest.steps.map(step => statements.findIndex(node => source.slice(node.range[0], node.range[1]).startsWith(step.anchor)));
+for (let i = 0; i < indexes.length; i++) if (indexes[i] < 0 || (i && indexes[i] <= indexes[i - 1])) throw Error(`Missing or out-of-order anchor: ${manifest.steps[i].anchor}`);
+const manager = scope.analyze(tree, { ecmaVersion: 2022 });
+const eventScope = manager.acquire(eventNode);
+const variables = eventScope.variables.filter(variable => variable.name !== 'arguments');
+const refs = manager.scopes.flatMap(s => s.references).filter(ref => variables.includes(ref.resolved));
+const ranges = indexes.map((index, i) => [statements[index].range[0], i + 1 < indexes.length ? statements[indexes[i + 1]].range[0] : eventNode.body.range[1] - 1]);
+const stepInfo = ranges.map(([start, end], i) => {
+  const inside = refs.filter(ref => ref.identifier.range[0] >= start && ref.identifier.range[0] < end);
+  const external = variables.filter(v => inside.some(ref => ref.resolved === v) && !v.defs.some(def => def.name.range[0] >= start && def.name.range[0] < end));
+  const assigned = external.filter(v => inside.some(ref => ref.resolved === v && ref.isWrite()));
+  const readonly = external.filter(v => !assigned.includes(v));
+  const written = variables.filter(v => (v.defs.some(def => def.name.range[0] >= start && def.name.range[0] < end) || inside.some(ref => ref.resolved === v && ref.isWrite())) && refs.some(ref => ref.resolved === v && ref.isRead() && ref.identifier.range[0] >= end));
+  const previousEnd = i ? statements[indexes[i] - 1].range[1] : eventNode.body.range[0] + 1;
+  const lastEnd = statements[(indexes[i + 1] ?? statements.length) - 1].range[1];
+  const body = source.slice(previousEnd, lastEnd);
+  const names = list => list.map(v => v.name).join(', ');
+  const text = `\nasync function ${manifest.steps[i].name}(ctx) {\n${readonly.length ? `  const { ${names(readonly)} } = ctx;\n` : ''}${assigned.length ? `  let { ${names(assigned)} } = ctx;\n` : ''}${body}\n${i === indexes.length - 1 ? '' : `${written.length ? `  Object.assign(ctx, { ${names(written)} });\n` : ''}  return CONTINUE;\n`}}\n`;
+  return { text, reads: external.map(v => v.name), writes: written.map(v => v.name) };
+});
+const params = eventScope.variables.filter(v => v.defs.some(def => def.type === 'Parameter')).map(v => v.name);
+const signature = source.slice(eventNode.range[0], eventNode.body.range[0]);
+const eventText = `\nconst STEPS = [${manifest.steps.map(step => step.name).join(', ')}];\n${signature}{\n  const ctx = { ${params.join(', ')} };\n  for (const step of STEPS) {\n    const result = await step(ctx);\n    if (result !== CONTINUE) return result;\n  }\n}`;
+for (const step of manifest.steps) owners.set(step.name, step.file);
+owners.set('CONTINUE', 'event-continue.js');
+const bodies = new Map(Object.keys(manifest).map(file => [file, rewrite(items.filter(item => owners.get(item.names[0]) === file && item.node !== eventNode).map(item => slice(item.node)).join('') + (file === 'event.js' ? eventText : '') + (file === 'event-continue.js' ? "\nconst CONTINUE = Symbol('continue');" : '') + stepInfo.filter((_, i) => manifest.steps[i].file === file).map(item => item.text).join(''))]));
+
 const imports = new Map();
 const needed = new Map(Object.keys(manifest).map(file => [file, new Set()]));
 for (const name of exported) needed.get(owners.get(name)).add(name);
@@ -78,7 +106,7 @@ function cyclic(start, current = start, seen = new Set()) {
 }
 for (const [file, body] of bodies) {
   const names = [...needed.get(file)];
-  const constExport = names.some(name => items.find(item => item.names.includes(name)).node.type !== 'FunctionDeclaration');
+  const constExport = names.some(name => name === 'CONTINUE' || (items.find(item => item.names.includes(name))?.node.type ?? 'FunctionDeclaration') !== 'FunctionDeclaration');
   if (constExport && cyclic(file)) throw Error(`Const-exporting file in loop: ${file}: ${names.join(', ')}`);
   const line = `module.exports = { ${names.join(', ')} };`;
   const content = `'use strict';\n// ${manifest[file].job}\n${constExport ? '' : `${line}\n`}${importLines(imports.get(file))}\n${body}\n${constExport ? `${line}\n` : ''}`;

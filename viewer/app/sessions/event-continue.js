@@ -1,5 +1,6 @@
 'use strict';
 // The signal to go on to the next step
-module.exports = {  };
 
 
+const CONTINUE = Symbol('continue');
+module.exports = { CONTINUE };
