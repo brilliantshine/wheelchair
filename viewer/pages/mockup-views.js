@@ -115,7 +115,9 @@
     if (!o.stage || !o.stage.isConnected) return;
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
+    const boardFocused = o.board && o.stage.contains(document.activeElement);
     o.views.setOffered(choices);
+    if (boardFocused && o.views.view() !== 'all') o.views.modes.querySelector('button')?.focus();
     if (o.openingView) {
       const initial = o.openingView;
       o.openingView = null;
@@ -148,7 +150,7 @@
       o.boardKey = boardKey;
       o.board = window.WCMockupBoard.create({
         host: o.stage, zoomEl: o.zoomEl,
-        onSelect: (id) => o.group.pick(id, { announce: true }),
+        onSelect: (id) => o.group.pick(id, { announce: true, fromBoard: true }),
         onOpen: (id) => {
           o.group.pick(id, { announce: true });
           o.views.setView('one');
@@ -167,9 +169,6 @@
     });
     o.boardScreens = screens;
     o.board.update({ screens, selected: o.state.member });
-  }
-  function keepsSelected(o, id, drafts) {
-    return drafts.has(id) || o.viewer?.mounts(id) || o.views.view() === 'all';
   }
   function destroy(o) {
     o.viewer?.destroy();
@@ -264,5 +263,5 @@
         }),
     };
   }
-  window.WCMockupViews = { showSelected, showView, keepsSelected, destroy, reveal, paintHeading, downloadPng, paintFilesView, create };
+  window.WCMockupViews = { showSelected, showView, destroy, reveal, paintHeading, downloadPng, paintFilesView, create };
 })();

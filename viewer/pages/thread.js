@@ -4676,7 +4676,7 @@
       const item = list.querySelector('.mg-item[data-member="' + CSS.escape(id) + '"]');
       if (how.focus && item) item.focus({ preventScroll: true });
       scrollToItem(item);
-      if (opts.onPick) opts.onPick(id);
+      if (opts.onPick) opts.onPick(id, how);
     }
     paintList(); paintSelection(false);
     queueMicrotask(() => scrollToItem(list.querySelector('.mg-item[aria-current="true"]')));
@@ -4954,7 +4954,7 @@
     if (reply.caption) box.append(el('p', 'mg-caption', reply.caption));
     const ids = reply.members || [];
     const openVersion = (label) => {
-      const b = button(label, 'btn small mg-open-version', () => openMockups({ version: reply.version_id, member: ids[0], openingView: 'all', opener: b, row: key }));
+      const b = button(label, 'btn small mg-open-version', () => openMockups({ version: reply.version_id, openingView: 'all', opener: b, row: key }));
       return b;
     };
     if (!ids.length) {
@@ -5120,9 +5120,9 @@
     if (!fixed && !g) return;
     const pick = () => fixed ? { version: null, member: (member && fixed.ids.includes(member) ? member : opts.member && fixed.ids.includes(opts.member) ? opts.member : fixed.ids[0]) || null } : overlayDefault({ ...opts, version, member });
     if (overlay) {
-      overlay.fixed = fixed; overlay.state = pick(); overlay.known = null;
+      overlay.fixed = fixed; overlay.state = pick(); overlay.known = null; overlay.openingView = opts.openingView || (member || opts.card ? 'one' : 'all');
       if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
-      updateOverlay(); return;
+      updateOverlay(); window.WCMockupViews.reveal(overlay, overlay.state.member); return;
     }
     // A phone's aside covers the page; on a wide screen it stays mounted, inert, behind the popup. The phone Files sheet is hidden
     // while the popup is open and comes back when it closes.
@@ -5181,7 +5181,7 @@
     const zoomEl = el('div', 'mo-zoom'); zoomEl.hidden = true;
     const spotHostEl = el('div', 'mo-spot-host');
     const views = window.WCMockupViews.create(() => overlay?.viewer?.setMode(), () => updateOverlay());
-    tool.append(prevBtn, nameEl, nextBtn, pickerBtn, el('span', 'mo-grow'), infoEl, views.views, zoomEl, views.modes, spotHostEl);
+    tool.append(prevBtn, nameEl, nextBtn, pickerBtn, views.views, el('span', 'mo-grow'), infoEl, zoomEl, views.modes, spotHostEl);
     const body = el('div', 'mo-body');
     // The way back is said to assistive technology with the dialog, and not as a paragraph among the screens.
     const hint = el('p', 'mo-hint'); hint.id = 'mo-hint';
@@ -5297,7 +5297,7 @@
     else { o.title.removeAttribute('title'); o.title.removeAttribute('aria-label'); }
     window.WCMockupViews.paintHeading(o, ids.length, vid && vid !== 'earlier' ? versionAt(vid) + 1 : null);
     const many = ids.length > 1;
-    o.prevBtn.hidden = o.nextBtn.hidden = o.pickerBtn.hidden = !many;
+    o.pickerBtn.hidden = !many;
     o.prevBtn.disabled = i <= 0; o.nextBtn.disabled = i >= ids.length - 1;
     o.dialog.classList.toggle('single', !many);
     if (!many) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); }
@@ -5327,7 +5327,7 @@
       // The original the reader has selected and is working on (drawn, or holding an unsent draft) stays in its place when a poll drops it from
       // its set (a retracted original of "Earlier mockups"): it stands as unavailable, and its neighbor is never selected for it.
       const sel = o.state.member;
-      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && window.WCMockupViews.keepsSelected(o, sel, draftScreens)) {
+      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel)) {
         const at = o.keptSet.ids.indexOf(sel);
         const live = o.known.ids.filter((x) => x !== sel);
         live.splice(Math.min(at, live.length), 0, sel);
@@ -5366,11 +5366,11 @@
     if (!o.group) {
       o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids, label: o.fixed ? (o.fixed.eyebrow || 'Mockup') : 'Current mockups',
         head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id),
-        onPick: (id) => {
+        onPick: (id, how) => {
           o.state.member = id;
           if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
           updateOverlay();
-          window.WCMockupViews.reveal(o, id);
+          if (!how.fromBoard) window.WCMockupViews.reveal(o, id);
         },
         mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; } });
       o.body.replaceChildren(o.group.node);
