@@ -305,10 +305,10 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
-| T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
-| T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
+| T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-9 | S10 rows S8 module test, S8 picker | in_progress |
+| T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-10 | S10 row S8 router and guide | in_progress |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
-| T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard | - | all S7 breakages caught on the merged split | pending |
+| T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | in_progress |
 
 ## Log
 
