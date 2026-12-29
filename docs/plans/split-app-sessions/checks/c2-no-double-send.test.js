@@ -12,7 +12,9 @@ test('restart reconciles an accepted send whose answer was held', async t => {
   const ctx = await setup({ env: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } });
   let heldResponse;
   let restarting = false;
+  let receiptLookups = 0;
   const proxy = http.createServer((req, res) => {
+    if (restarting && req.method === 'GET' && req.url.includes('/lead-input/') && req.url.includes('/receipts/')) receiptLookups++;
     const upstream = http.request({ hostname: '127.0.0.1', port: ctx.machine.port, path: req.url, method: req.method, headers: req.headers }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
@@ -50,13 +52,17 @@ test('restart reconciles an accepted send whose answer was held', async t => {
   await waitForHubEffect(() => heldResponse && input.receipts.size === 1, 'accepted first send with held answer');
   assert.deepEqual(fake.submits, ['original', 'first']);
   const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${created.id}.json`), 'utf8'));
-  assert.ok(saved.sessions.find(item => item.name === lead.name).queue[0]._lead_input);
+  const reserved = saved.sessions.find(item => item.name === lead.name).queue[0];
+  assert.ok(reserved._lead_input);
+  assert.ok(reserved.submit_id);
   await ctx.server.stop();
   restarting = true;
   ctx.server = await reopen();
+  assert.equal((await api(ctx, `/threads/${created.id}/chat`)).status, 200);
   await waitForHubEffect(async () => {
-    const data = await api(ctx, `/threads/${created.id}/chat`);
-    return data.body.thread.sent?.some(item => item.text === 'first');
+    const data = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${created.id}.json`), 'utf8'));
+    return receiptLookups > 0 && data.sent?.some(item => item.submit_id === reserved.submit_id)
+      && !data.sessions.find(item => item.name === lead.name).queue.some(item => item.text === 'first');
   }, 'first receipt reconciliation');
   assert.deepEqual(fake.submits, ['original', 'first']);
   const turn = input.status.turn_id;
