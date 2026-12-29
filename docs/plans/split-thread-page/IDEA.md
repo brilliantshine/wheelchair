@@ -1,6 +1,6 @@
 ---
 slug: split-thread-page
-status: draft
+status: confirmed
 mode: two-part
 created: 2026-12-29
 ---
@@ -13,7 +13,7 @@ The script behind every thread page is one file of about 7,700 lines, written as
 
 ## Why — the problem
 
-About 90 changing values are shared across the whole file, so a change to one part of the page can quietly break another. The file is slow for agents to read, and two threads that touch the page easily collide in it.
+More than 130 changing values are shared across the whole file, so a change to one part of the page can quietly break another. The file is slow for agents to read, and two threads that touch the page easily collide in it.
 
 ## What good looks like
 
