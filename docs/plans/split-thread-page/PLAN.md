@@ -1,6 +1,6 @@
 ---
 slug: split-thread-page
-status: planning
+status: ready-for-review
 created: 2026-12-29
 ---
 
@@ -10,26 +10,11 @@ created: 2026-12-29
 
 ## Open Questions
 
-### Q1: How do the new files share values and call each other?
-- **Context:** 136 values can change, 89 values have writers in more than one line-range group, and every group calls every other. All 617 names live in one function today.
-- **Options:** (a) native browser modules, where a file imports names from their owner and only the owner can assign them; (b) plain scripts sharing one page object; (c) plain scripts with callbacks passed in.
-- **Recommendation:** (a). Being tested by a trial split.
-
-### Q2: Which file owns each value, and what are the files?
-- **Context:** the map's groups are line ranges, not features. Grouping by feature should remove most writes from outside the owner.
-- **Recommendation:** feature files under `viewer/pages/thread/`, from the trial.
-
-### Q3: Does opening a thread stay as fast with more files to fetch?
-- **Context:** scripts are served uncached (`no-store`) over HTTP/1.1, so each extra file is another request on a phone.
-- **Recommendation:** ask the browser to fetch all files up front and measure against today.
+None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| W1 | Older browsers may ignore the up-front fetch hint | Whether files would then load one after another, and on which iPhones | no | |
-| W2 | `app-packages.spec.js:58` counts fetches by the script's file name | Update it to accept the new folder | no | |
-| W3 | Unmapped new frontend files make the test picker run both whole viewer suites | Picker entry for the new folder | no | |
+Empty. W1 (older browsers), W2 (package-fetch test) and W3 (test picker) are settled in S1 and S8.
 
 ## Decision Log
 
@@ -39,25 +24,220 @@ created: 2026-12-29
 | D2 | The idea is confirmed: the page stays the same; unrelated bugs are reported, not fixed here | Collin's choice | user |
 | D3 | Start from main with "Mockups side by side" merged | Collin said it merged and asked to pull it in; PR 454, `5083936be` | user |
 | D4 | No "recorded size limits" to update | The check compares with main; there is no list. Correction from the package lead | adopted |
+| D5 | The new files are native browser modules; only a value's owner can assign it (Q1) | Alternatives: one shared page object, where nearly every shared read and write changes, a misspelling is silently empty and ownership is only a convention; or passing values and callbacks in, which needs wrappers everywhere because every group calls every other. Modules change 46 writes and let lint and the browser catch mistakes. Trade-off: one large import loop stays. Changing this reopens the files, setters, start order and proof | defaulted |
+| D6 | 30 feature files plus the entry file, all under 500 lines (Q2) | Slightly over the first guess of 20-28. Merging more mixes features or passes 500 lines, and the load cost is small | defaulted |
+| D7 | Accept about 32 ms more on a simulated phone connection (1426 to 1458 ms) and 15-20 ms on desktop (Q3) | Too small to notice; listing every file in the page is the fastest of the three ways measured. Collin is told at approval | defaulted |
+| D8 | `renderCard` becomes a picker plus one function per card kind; `renderHead` (202 lines) and `drawPrivateSecret` (135) stay whole | Cutting those two further is cleanup, not needed for any file size | defaulted |
+| D9 | One pull request, made by a repeatable script and checked by a separately written comparison | Worked for the two earlier splits; several pull requests would each conflict in the same file | defaulted |
+| D10 | A message when part of the page fails to download is saved for later | The page already goes blank if its script fails today; a new message would be a visible change | defaulted |
+| D11 | MAP.md's Not checked items (indirect calls, values passed under another name, re-entry through helpers) are not relied on | Function bodies and call order stay identical, so those effects stay identical. The one order change, setting first values before any effect, was checked by the lead: each is a constant, a lookup of an element fixed in `thread.html`, or a storage read that nothing has written yet | defaulted |
 
 ## Spec
 
-Not written yet.
+Base: `5083936be`. Bare line numbers are `viewer/pages/thread.js` at that commit. A throwaway trial of this exact layout passed the size and lint checks and the whole browser suite (2,709 passed, 0 failed, 49 skipped as before). The trial is gone; its script must be written again.
+
+### S1. How the files work together (Q1)
+
+`viewer/pages/thread.js` stays as a short entry file. It imports the 30 files in `viewer/pages/thread/` and makes the start calls in S4. Files are native browser modules: a file imports a name from the file that owns it and always sees the current value; only the owner can assign it.
+
+- `thread.html`: the old tag becomes `<script type="module" src="/wheelchair/assets/pages/thread.js"></script>` in the same place, followed by one module tag for each of the 30 files, before `aside.js`. The extra tags only make the browser fetch the files together; `thread.js` runs first and loads them all.
+- Module scripts and `defer` scripts run in one shared order, so `thread.js` still runs after `branch-picker.js` and before `aside.js`.
+- `eslint.config.js`, directly after the `viewer/pages/**` entry: `{ files: ['viewer/pages/thread.js', 'viewer/pages/thread/**'], languageOptions: { sourceType: 'module' } }`. This must land with the split: a write to an imported name can be swallowed by an existing `try/catch`, and lint is what catches it.
+- `window.WCChatFocus` and `window.wcThreadSchedules` stay as they are. No other new globals.
+- No server, security-policy or caching change.
+- **Limit:** 28 of the 30 files are in one import loop. The files become findable and own their values; they do not become independent.
+
+### S2. Files, their jobs and every name (Q2)
+
+All in `viewer/pages/thread/`, `.js` left out, with the trial's line count. All must stay under 500 lines.
+
+- page 83 (ids, elements, requests, small builders; imports nothing): tools PROVIDER_LABEL splitProviders API id T $ errorEl headEl deadEl pinnedEl delegationBarEl filesEl filesPanel chatEl queuedNote msgEl sendBtn filesSheet filesClose asidePanel composerEl shellEl wideScreen el button SVG icon ICON prose base safeUrl post put cap sentence things
+- thread-data 81 (what the loaded thread says): data sigs sync thread special isMulti projectName planRoot titleOf isArtifact slug leads isAgentCardQueueEntry waitingEntries frozen liveLead heldQueueOpen leadReachable canSendNow cantSendWhy activeTurn leadWorking leadSession live sinceImport agentName followUpdateOf
+- chat-view 261 (which part of the chat is loaded): compactView compactLatest compactBehind viewEpoch navigationToken olderRequest timelineVersion olderError sourceNotices sourceNoticeRevealed sourceNoticeLimit sourceNoticeRevision sourceNoticeNext sourceNoticeRequest sourceNoticeVersion olderButton cutoffOf projectedNotices comparisonOf comparisonCard compactData withArchiveFloor pageView joinLatest updateOlderButton compactPage installView supersedeView loadOlder refreshInterval noticeOpening resetCompactNotices syncCompactNotices
+- navigation 230 (search, jumping to an entry): searchPanel searchOpen searchInput searchStatus searchResults searchGeneration searchAction searchSnapshot invalidateSearch searchMessage searchTools searchJumps searchForeground closeSearch openSearch runSearch openSearchHit chatTarget localMockupTarget selectInGroup focusChatTarget initialHash followChatHash
+- layout 283 (scroll place, sticky heights, jump buttons, side columns): nearBottom chatPlace restorePlace showError syncStickyHeights noticeViewportTop markVisibleNotices decisionId decisionJump latestJump isOpenDecision decisionInChat cardInView syncJump clearEdgeReveal cachedThread isPersonalAssistant listCollapsed applyListCollapsed applySideCollapsed colSideEl
+- composer 338 (message box, files, sending): DRAFT_KEY PAUSED_DRAFT_KEY readDraft writeDraft mergeScrubbedDraft readPausedDraft writePausedDraft sizeMsg uploading guardApi hasCredential stripCredentials makeDraftWarn plUploadingId plFailedIds attachments fileInput chips attachmentError DRAFT_FILES_KEY saveDraftFiles loadDraftFiles renderAttachments addFiles enterSends syncComposerControls
+- drafts 453 (paused and shared drafts): composerBoxEl composerWarnEl composerPaused pausedSafeDraft pausedLiveDraft persistPausedState syncComposerGuard draftReady plStore plUnsub plSnap plBaseText plInitPromise plFlushPromise plFlushNeeded plSignalPromise plSignalNeeded plReconcilePromise plReconcileNeeded composerConflictEl newEntryId applyPlSnapshot closePlDraft flushPlDraft onPlSignal acknowledgePlTakeBack reconcilePlPending initLegacyDraft initDraftForThread
+- messages 304 (pending, send now, take back): pending startError takingBack restoredTakeBacks pendingRecoveries sendingNow sendAsUser humanMatchesText findWaitingIndex pendingText matchedLegacyRows reconcilePending humanCount sendNow showTakeBackNote removePending restoreTakenBack takeBack
+- waiting-bubbles 230: buildPendingEntries archivedQueueEntries refreshPendingBubbles splitAttached attachedRow syncQueuedNote deliveryRetrying resumingChat queuedNoteSig retryDelivery resumeChat renderDeliveryNote
+- head-menu 172 (menu, Stop, verification, group): groupSaving groupSeq groupError verifySaving verifySeq verifyError menuOpen stoppingTurn stopError headDirty pointerDownInHead pressedMenuAction verifyRefocus stopTurn LEVELS verificationControl setVerification setGroup focusHead groupFocused setMenuOpen flushHead holdingMenuAction pointerReleased closeMenuSoon menuDot headControl menuToggle updateMenuIndicator
+- head 293 (header, handoff card): TRY_MULTI EXPORT_MULTI handoffState handoffKey renderHead download handoffAction renderHandoff headSignature
+- archive 168: archiveAsk exportAsk ARCHIVE_REQUEST_KEY readArchiveRequest archiveRequest archiveSending archiveEpoch archiveFocusHead mergedArchiveAsk ARCHIVE_TITLES archiveReasons archiveStatusNode archiveBusy saveArchiveRequest newConfirmationId archiveWarnings archiveWarningsNode archiveRefused archiveReceipt ARCHIVE_NOTE redrawArchive doArchive sendArchive acceptArchive reconcileArchiveRequest moveMergedConfirmToHeader
+- follows 293 (followed threads, schedules, delegation bar): follows followsLoaded followsLoading followsError followsOpen followsLoadedThread followListSig followStopping followsSeq followWrap followBtn followList scheduleWrap schedules loadFollows closeFollows captureFollowFocus restoreFollowFocus stopFollowDelegation renderFollowControls delegationEpoch delegationStopping delegationStopError stopDelegationFromBanner renderDelegationBar
+- files 438 (Files panel, file links, Your copy): copyEl copy plural canFinish copyLines copyNeedsYou copyShown mountCopy renderCopy drawCopy copyTake copyButton copyErrorText copyLoad copyFresh copySchedule copyWrite filesToggle imageHref pictureHref asideTitle pictureList slugQuery docHref docDownload REMOVED humanSize sentList sentName sentUrl sentImageLink SAFE_STORED storedNames archiveFileState sentAvailable previewAvailable AVAILABLE_NOTE sentPreview earlierRounds filesCount fillFiles renderFiles sheetFocusKey keepSheetFocus behindSheet setPanel trapTab
+- stub 279 (saved idea and failed start forms): stubEl baseEl stubEditing stubSaving stubEditError stubEditGen stubBase stubDraft stubConflict stubRecovery stubFields baseCard baseRetrying baseRetryError prLink machineOf baseMembers branchFields dropFields buildBaseCard renderBaseProblem retryBase canEditStub stubDirty stubField renderStubEditor renderStub openStub
+- lead-status 231 (lead waiting or gone, helper strip): waitEl renderDead clock waitingLine accountNames loadAccountNames renderWait leadStep workingLabel helpersEl helpersToggle helpersSummary helpersList HELPERS_KEY helpers helpersSig helpersFetching helpersSeq helpersOpen LAUNCH_STEP ACCOUNT_STEP helperElapsed helperSummary helperHref helpersEligible dropHelpers renderHelpers syncHelpers pollHelpers
+- chat 418 (drawing chat rows): seenCutoffKey seenCutoff fallbackTimeline fallbackGallery pinnedIds placeIds CARD_KINDS cardHasTerminal cardSig reconcile humanDetails itemSigs humanParts itemSig chatRenderSeq renderChat selectingInChat
+- voice-replies 93: voiceDrawnKeys voiceHighWater processVoiceEntries timelineEntryTimes newestEntryTime timeForEntry speakVoiceCandidate voiceAnchor submitVoiceMessage threadPageOpen
+- private-entry 370: privateSecretSending privateSecretCopied privateSecretForms dismissedExposedWarnings privateEntryStorageRev privateEntryExpiryTick privateEntryExpiryTimer privateSecretPress copyPrivateSecretCode formatPrivateExpiry privateSecretData currentPrivateSecretCard isEligiblePrivateRequest readPrivateEntry privateEntryCardSig prunePrivateSecretForms syncDeferredPrivateSecretCards schedulePrivateEntryExpiry openPrivateSecretForm closePrivateSecretForm savePrivateSecretForm removePrivateSecretForm openPrivateEntry buildPrivateEntryPanel
+- card-actions 275 (pressing and answering cards): cardErrors pressing copied declining commandAsk commandSending commandRefreshSeq commandRefreshTokens clearCoveredCommandRefreshes refreshCommandCards answerFocus answerDrafts answerCaret sudoPress commandPress askToRun press dismissCard pickedLabel answeredTag ownWords head seal
+- cards 207 (picks the drawing function; pictures, files, small cards): LESSON_ROLE_PLURAL formCache spotButton groupNames groupNamesRead keyName renderCard
+- cards-plan 263: OFFER_CHOICES choices ideaOpen deferredOpen followUpOpen scopeKey usableFollowUpScope REUSE_NOTE followUpConsequence followUpReuseNote followUpDisclosure approvalAnswers deferredLabel savedLists savedListTitle savedListWords choosable savedListActions pinnedCard
+- cards-progress 156: roundFolds progressOpen chatProgressOpen gapProgressOpen chatGapProgressOpen pinnedGapDetails chatGapDetails progressWords roundName nextRoundWords
+- cards-finish 288: nextAsk threadLinkRow prNumber prLabel mergedRepos prRows
+- cards-requests 311: only the functions in section 5
+- pins 147 (pinned strip, package data): PINNED_KINDS packageSummaries packageSummariesLoaded packageSummariesLoading packageStages PINS_KEY pinsFolded openMerged pinLabel renderPinned relatedPackageIds pickRelatedStages refreshPackageInfo
+- gallery 388 (gallery row, comparison groups): gallerySelection galleryDefault gallerySet galleryMember gallerySignature galleryShortcut selectGallery renderGallery historyDate updateGalleryHistorySummary populateGallery updateGallery comparisonFile comparisonStatus renderComparison
+- mockups 330 (versions, groups, replies, approvals): groupPicks LABELLED_SETS setLabel changedOf memberOf versionAt versionName sourceVersion screenRows screenLabels chip buildGroup replyEyebrow replyScope replyByline renderMockupReply approvalLabel approvalStatus approvalClosed renderApprovalGroup
+- mockup-overlay 422 (Mockups popup): overlay overlayVersions overlaySet overlayVersion overlayDefault draftScreens heldCard popupGone popupResolve popupClick popupOpenerKey filesEntry openMockups stepScreen closeMockups popupDeps paintTool updateOverlay
+- refresh 368 (fetching and drawing the page): POLL_MS render refreshLocalDisplays rememberSeen chatEtags pollInFlight poll fetchChat reviewing deciding reviewKey reviewHelper reviewingLead clearReview refreshReview tick
+
+**Owners:** each file above owns the values listed for it. Callers import them. No other new rule or saved state.
+
+### S3. Values changed from outside their owner
+
+89 falls to **22 values, 46 writes**. A setter is `export function setX(value) { return x = value; }`; `x++` becomes `setX(x + 1)`.
+
+| Setter (owner) | Callers |
+|---|---|
+| setData (thread-data) | installView, acceptArchive, fetchChat |
+| setCompactView, setCompactBehind (chat-view) | fetchChat |
+| setCompactLatest (chat-view) | acceptArchive, fetchChat x2 |
+| setNavigationToken (chat-view) | focusChatTarget, startChatFocus, fetchChat x2, startJumps |
+| setNoticeOpening (chat-view) | render, fetchChat |
+| setInitialHash (navigation) | fetchChat |
+| setGallerySelection (gallery) | focusChatTarget x4 |
+| setPending (messages) | renderChat, fetchChat |
+| setStartError (messages) | renderDead |
+| setIsPersonalAssistant, setDecisionId (layout) | render |
+| setArchiveAsk (archive) | setMenuOpen, renderHead x2 |
+| setExportAsk (archive) | setMenuOpen, renderHead x3 |
+| setArchiveFocusHead (archive), setFollowsLoadedThread (follows) | renderHead |
+| writeMenuOpen (head-menu); `setMenuOpen` already exists | acceptArchive |
+| setHeadDirty (head-menu) | renderHead x2, render |
+| setHandoffState, setHandoffKey (head) | fetchChat x3 each |
+| setAttachments (composer) | applyPlSnapshot |
+| setAnswerFocus (card-actions) | drawMerged |
+
+Six more disappeared by moving one whole statement of `render` (6819-6823) into `stub.js` as `endStaleStubEdit(t)`. Objects, maps and page elements are still changed in place by other files (`sigs`, `cardErrors`, `pressing`, `copy`). Modules do not prevent that; the router should say so.
+
+### S4. Load rules and start order
+
+1. A file's top level only declares functions and initialises values.
+2. While loading, a file may read another file's value or call its function only if that file is `page.js`, which imports nothing. It is therefore always ready first, whatever the loop order. The script must refuse anything else.
+3. Everything with an effect is in an exported start function, called once from `thread.js`.
+
+**Every load-time read across files (all to `page`):** `id` for DRAFT_KEY, PAUSED_DRAFT_KEY, DRAFT_FILES_KEY, ARCHIVE_REQUEST_KEY, HELPERS_KEY; `$` for stubEl, baseEl, waitEl, olderButton, the five search elements, fileInput, chips, attachmentError, decisionJump, latestJump, the four helper elements; `shellEl` for colSideEl; `el` for followWrap, followBtn, followList, scheduleWrap, copyEl; `button` for filesToggle.
+
+**Two values assigned in a start function**
+- `WCSchedules.create` (1521) adds document and window listeners (`project-schedule.js:490-509`), so it cannot run at load. `schedules` becomes `let`, assigned in `startFollows`.
+- `isPersonalAssistant` (966) depends on the storage read at 962; assigned in `startColumns`.
+
+All initialisers now run before all effects. By reading, none depends on an earlier effect: they look up fixed page elements, `searchTools` was already read before its element moves, and `archiveRequest` reads a key nothing has written yet.
+
+**Calls, in order (old lines):** startDelegationBar layout 28-32; startSearch navigation 108-116; startOlderButton chat-view 304; startChatFocus navigation 419-443; startDrafts drafts 907-937; startPins pins 956; startColumns layout 962-1003; startFilesToggle files 1135-1137; startHeadMenu head-menu 1433-1448; startFollows follows 1515-1722; startCopy files 1983-2187; startFilesPanel files 2370-2373; startOverlayKeys mockup-overlay 2384-2400; startFilesKeys files 2401-2407; startTakeBackNote messages 3649; startPrivateEntry private-entry 4113-4120; startStickyHeights layout 6527-6531; startSelection chat 6654; startNoticeMarks layout 6739-6741; startReview refresh 7009-7018; startComposer composer 7238-7371; startVoice voice-replies 7373-7379; startJumps layout 7417-7527; startHelpers lead-status 7536-7628; startPolling refresh 7658-7660.
+
+### S5. `renderCard`
+
+It keeps its opening lines, `switch`, `default: return null` and common tail; 48 own lines. Each case calls one function, then `break`. Functions take `(card, box, ...)` plus only what they read, and return nothing. A `break` that left the switch becomes `return`. No case writes a shared local, so nothing is passed back.
+
+| Function | Old lines | Extra inputs | Own lines |
+|---|---|---|---|
+| **cards-progress:** drawRound | 5475-5498 | | 23 |
+| drawNextRound | 5499-5516 | off, inPinned | 17 |
+| drawProgress | 5704-5785 | inPinned | 68 |
+| **cards-plan:** drawOffer | 5517-5531 | off | 14 |
+| drawPoints (idea, deferred) | 5532-5567 | inPinned | 29 |
+| drawQuestion | 5568-5612 | off, inPinned | 44 |
+| drawApproval | 5651-5703 | off | 43 |
+| **cards-requests:** drawReach, drawPermit | 5613-5631, 5632-5650 | off | 18, 18 |
+| drawSudo, drawCommand | 6100-6151, 6152-6216 | | 51, 64 |
+| drawPrivateSecret | 6217-6363 | | 135 (warning) |
+| **cards-finish:** drawNeeds | 5786-5832 | | 46 |
+| drawMerged, drawCheck | 5833-5898, 5966-6009 | off | 54, 15 |
+| drawPackageDone, drawDone, drawPostVerify | 5899-5904, 5905-5948, 5949-5965 | | 5, 43, 16 |
+| **cards:** drawArtifact (artifact, diagram) | 6010-6038 | owner, popupFor | 27 |
+| drawImage, drawFile, drawStub, drawLesson | 6039-6079, 6080-6088, 6089-6099, 6364-6380 | | 22, 8, 10, 16 |
+
+Early exits: one each in next_round, question, progress, image; three in private_secret. The tail (answered tag, error text, command error placement, frozen disabling) stays in `renderCard`. `renderHead` moves whole at 202 own lines; the size check accepts it as moved.
+
+### S6. Complete list of intended differences
+
+1. The wrapper function and `'use strict'` go (modules are strict); indentation drops two spaces.
+2. `import`/`export` lines and a one-line job comment per file.
+3. 22 setters; 46 writes use them.
+4. 25 start functions; all initialisers run before the first.
+5. `schedules` and `isPersonalAssistant` are declared empty and assigned at their old place.
+6. `renderCard` becomes a dispatcher plus 23 functions; leaving `break`s become `return`.
+7. `endStaleStubEdit(t)` holds one statement of `render`.
+8. Declarations sharing a statement are separated if their files differ.
+9. `thread.html` tags; script addresses in error stacks.
+
+Bugs noticed while moving code go in this plan's Log and are reported; they are not fixed.
+
+### S7. Delivery and proof
+
+One pull request. Two scripts in `docs/plans/split-thread-page/`, marked as used once: `split.js` with `manifest.js`, and `compare.js`, whose author must not see `split.js`, `manifest.js` or their output's construction. The split is generated; generated files are never edited by hand. If main changes `thread.js`, take main's version whole, rerun `split.js` (it stops on an unassigned name or a moved anchor), then rerun everything in S10.
+
+`split.js` refuses: an unassigned or doubly assigned name, a load-time read of any file but `page`, an effect at a file's top level, a local name that hides an imported name or setter, and a write to a name owned elsewhere that has no setter.
+
+`compare.js --base <commit>` checks:
+
+1. Every old name exists once, with the same syntax tree after undoing setters.
+2. Start bodies, joined in the real call order of `thread.js`, equal the old effect statements.
+3. Every import resolves to a real export of the owner; no renames; no old name used without an import; no local hides an imported name or setter.
+4. Each setter assigns only its own value, in its owner.
+5. `renderCard` joined back equals the old one, including argument order.
+6. Load rules 1-2.
+7. `thread.html` lists every file in the folder exactly once, after `thread.js`.
+8. Anything not in section 6 fails, including comments.
+
+It must fail for each of these made on purpose: two start calls swapped; a start call dropped; an import dropped; an import from the wrong file; a constant or first value changed; a wrong value passed to a setter; a setter assigning another value; a card kind calling another kind's function; a dropped card argument; a lost early return; a second copy of a value; an effect at a file's top level; a missing HTML tag; a changed comment; a local hiding an imported name.
+
+### S8. What else changes
+
+- `viewer/test/app-packages.spec.js:58`: also match `/pages/thread/`. It expects zero matches, so left alone it would pass without checking anything. Prove it by making the page request package summaries on purpose: the test must fail.
+- `test-support/test-map.json:27` and the entry with `viewer/pages/{thread.js,thread.css,picture.js}` near `:147`: also match `viewer/pages/thread/**`. Keep both additive. Add no narrow non-additive entry: it would stop the picker from running both whole viewer suites for these files, which it does for `thread.js` today.
+- New `viewer/test/thread-modules.test.js` (Node, reads source only): every file in the folder has exactly one tag in `thread.html`, after `thread.js` and before `aside.js`; every import names a real export; load rule 2 of S4 holds. These are the mistakes lint cannot see.
+- `viewer/AGENTS.md:191,206,208`: one row per file with its job; the setter table; the load rules; how to add a file (tag, router row); and that shared objects (`sigs`, `cardErrors`, `pressing`, `copy`) can still be changed in place by any file.
+- Comments naming moved code: `viewer/app/peers.js:37`, `viewer/pages/mockup-popup.js:4`, `viewer/pages/thread.css:33,80`, `viewer/pages/aside.js:128`, `viewer/pages/settings.js:892`.
+- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that matches trimmed text and refuses ambiguous matches; then each is opened.
+- No change to `code-checks.js`, `cached-run.js`, `dep-tracer.js`, `server.js`, or the sample paths in `voice.test.js`, `report-filter.test.js`, `test-cache.test.js` and `app-thread-helpers.spec.js`.
+
+### S9. Tasks
+
+| # | Objective | Owns | After |
+|---|---|---|---|
+| T1 | Split script and manifest; run it; page tags and lint line | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`, `eslint.config.js` | - |
+| T2 | Independent comparison | `docs/plans/split-thread-page/compare.js` | -, parallel with T1 |
+| T3 | Module test, picker entries, package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | T1 |
+| T4 | Guide remap, router, comments | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | T1, parallel with T3 |
+
+### S10. Validation
+
+| Item | Check |
+|---|---|
+| S1-S7 | `node docs/plans/split-thread-page/compare.js --base 5083936be` passes, and fails for every breakage in S7. `split.js` rerun changes nothing |
+| S1, S2 | `node test-support/code-checks.js --require-all`. No new file is over 500 lines; the only functions over 200 own lines are ones moved whole. In a scratch copy, a misspelled name, an unused import and a write to an imported name each fail lint |
+| S8 module test | `npm --prefix viewer test -- test/thread-modules.test.js`; it fails for a missing tag, a wrong import name and a load-time read of another file |
+| S8 picker | `node --test test-support/test/pick-tests.test.js`, with a new case: a change only to `viewer/pages/thread/cards.js` picks everything a change only to `viewer/pages/thread.js` picks |
+| Chat updates, scrolling | Browser specs `app-chat-stability`, `app-thread-search`, `app-threads` |
+| Drafts, sending | `app-drafts`, `app-message-start`, `app-send-now`, `app-take-back`, `app-project-lead` |
+| Cards | `app-ui`, `app-merged`, `app-command-card`, `app-sudo`, `app-needs`, `app-permit`, `app-reach`, `app-check-card`, `app-post-verify`, `app-private-secret-card`, `app-packages` |
+| Popups | `app-mockups`, `app-mockup-views`, `app-mockup-split`, `app-mockup-board`, `app-mockup-opening`, `app-picture-zoom`, `app-asides`, `app-spot-comment` |
+| Phone and desktop | The specs above already cover both widths where behaviour differs; run them in every browser the suite assigns them |
+| Whole change | `node test-support/pick-tests.js --base <comparison commit>` on the committed split, then every command it prints |
+| S8 router and guide | Every file has one router row and every router path exists; `remap-guide.js` rerun changes nothing; each guide reference opens on the code it describes |
 
 ## Deferred
 
 | # | Item | Why it can wait | Source | Notes for the follow-up |
 |---|------|-----------------|--------|-------------------------|
+| 1 | Show a message with a reload button when part of a thread page fails to download | The page already goes blank today if its script fails; a reload fixes it | planning | 31 files instead of 1 make it slightly likelier. The shell stays empty with the message box disabled. `viewer/pages/browser-errors.js` loads first and could own it |
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| An app update that lands while a thread page is loading can mix old and new files; a reload fixes it | Rare path: needs an update inside a sub-second window. The page's other 30 or so scripts already have this risk | planning |
 
 ## Check Once Built
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Repeat the load timing: 30-card thread, 390x844, Chromium throttled to 60 ms and 10 Mbit/s, new context per load, base and split interleaved, 15 loads each after one warm-up. The split's median time to the first chat row is within 100 ms of the base. If not, tell the lead before finishing | planning |
+| C2 | Safari's engine: install Playwright's WebKit into a temp folder (`PLAYWRIGHT_BROWSERS_PATH`), open a thread at phone size on an isolated server, and see chat, a card, the draft surviving a reload and the Mockups popup, with no page error. If WebKit cannot be installed or started here, say so; it then becomes a step for Collin on an iPhone | planning |
+| C3 | An isolated server at the base commit with a thread page open; the checkout moves to the split and the server restarts. The open page keeps updating, and a reload loads the split with no page error | planning |
 
 ## Review Rounds
 
@@ -68,4 +248,5 @@ Not written yet.
 
 ## Log
 
+- 2026-12-29: design trial adopted from the planning assignment (result f85bff5e). Its suggested layout, setters, start order and measurements are in the Spec; the Safari check and the download-failure item were added by the lead.
 - 2026-12-29: checked other threads after creating this plan. "Mockups side by side" is done and merged; no other live thread changes the thread page. PR 437 is the only open pull request; the package's earlier plans record that Collin will not merge it.
