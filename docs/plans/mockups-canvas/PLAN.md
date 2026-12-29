@@ -252,7 +252,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
 | T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | done |
-| T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort high (same files as T8 and T13) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-16 | split and popup specs; check row 4 | in_progress |
+| T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard, effort xhigh (raised once: first try left gaps on the older image card) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-17 | split and popup specs; check row 4 | in_progress |
 
 ## Log
 
@@ -322,3 +322,4 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T13, mockup-views.css: the note beside Mockup is hidden on phones, where the hint says it.
 - 2026-12-29 Choice: T13, not listed by the worker: focus kept inside the split always goes to the Built half, and the popup refreshes its hint on every movement.
 - 2026-12-29 Choice: T13, app-mockup-split.spec.js: a virtual clock drives page updates and rechecks.
+- 2026-12-29 T12 first attempt (worker-16, 4113f428) passed my rerun (533 passed, 3 skipped) but was sent back: the older image card opened the side by side view with no mockup, checked the network on every press, and one freshness rule was written twice. It also sent two results, which cannot be merged. The second attempt restores its files and fixes the list.
