@@ -396,3 +396,5 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29 — Choice: T5, C3: starts a reviewer through the real session route, and reads the saved file at the moment each message is sent.
 - 2026-12-29 — Choice: T5, C5: runs the hub in the test process with the real routes, and holds the thread lock during the normal poll so that the retry route is what records readiness. It waits out the real 20-second startup grace.
 - 2026-12-29 — T5 accepted (band: scout; the scripts sit under `docs/plans/`, which the size count leaves out, so the sub-lead read them whole).
+- 2026-12-29: C1, C2, C3 and C5 pass on the merged split at f4dd2312a. C4 passed at c3b2a8f64 and is run again before verification.
+- 2026-12-29: the T2 worker was sent the lead's answer about shadowed imports, and told that the Antigravity names arrive as `const { antigravitySelection: { ... } } = require(...)`, because the name guard requires it. It has still not seen `split.js` or `manifest.js`.
