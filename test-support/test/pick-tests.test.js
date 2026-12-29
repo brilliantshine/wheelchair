@@ -164,6 +164,40 @@ function realTree() {
   sharedRealTree = { dir, git, tested, run, reuse, normal, edit, reset };
   return sharedRealTree;
 }
+test('split service changes select the full machine suite and its external readers', () => {
+  const t = realTree();
+  t.edit('machine/lib/service/switch.js');
+  const result = t.normal();
+  assert.deepEqual(result.changed, ['machine/lib/service/switch.js']);
+  const suite = name => result.suites.find(s => s.suite === name);
+  assert.deepEqual(suite('machine').files, []);
+  assert.deepEqual(suite('secret-helper').files, []);
+  assert.deepEqual(suite('viewer-browser').files, ['viewer/test/app-send-now.spec.js']);
+  assert.deepEqual(suite('viewer-node').files.slice().sort(), [
+    'viewer/test/app-aside-retirement-integration.test.js',
+    'viewer/test/app-codex-missed-turn-end.test.js',
+    'viewer/test/app-comparison-fallback.test.js',
+    'viewer/test/app-comparison-launch.test.js',
+    'viewer/test/app-comparison-verifier-delivery.test.js',
+    'viewer/test/app-durable-lead-delivery.test.js',
+    'viewer/test/app-harnesses.test.js',
+    'viewer/test/app-idle-backstop.test.js',
+    'viewer/test/app-lead-succession-init.test.js',
+    'viewer/test/app-lessons.test.js',
+    'viewer/test/app-live-restart.test.js',
+    'viewer/test/app-message-start.test.js',
+    'viewer/test/app-native-history.test.js',
+    'viewer/test/app-native-pilot.test.js',
+    'viewer/test/app-native-special.test.js',
+    'viewer/test/app-planning-remote-multi.test.js',
+    'viewer/test/app-planning-remote-single.test.js',
+    'viewer/test/app-planning-split.test.js',
+    'viewer/test/app-quiet.test.js',
+    'viewer/test/app-terminal-typing-integration.test.js',
+    'viewer/test/multi-repo-projects.test.js',
+    'viewer/test/start-problems.test.js',
+  ].sort());
+});
 test('both schedule modules select the schedule node tests and browser spec', () => {
   const t = realTree();
   const expected = ['viewer/test/app-project-schedule.test.js', 'viewer/test/app-project-schedule-delivery.test.js', 'viewer/test/app-project-schedule-routes.test.js', 'viewer/test/app-project-schedule-e2e.test.js'];
