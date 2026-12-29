@@ -349,7 +349,7 @@ things live now.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | done |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-7 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-7 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | done |
 | T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-5 | S10 rows S2, S7 | done |
 | T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-6 | remap script check; field grep; code-checks | in_progress |
 
@@ -373,3 +373,7 @@ things live now.
 - 2026-12-28 — Choice: T3, `pick-tests.test.js`: reuses the `realTree` fixture and asserts exact file lists, with an empty list meaning the whole suite. Marking the map entry additive does not fail it, because the entry names the whole machine suite itself.
 - 2026-12-28 — Choice: T3, `test-map.json`: the new entry comes first in the file; order has no effect.
 - 2026-12-28 — T3 accepted (band: scout): the scout found no missing piece or shortcut. The sub-lead reran the 46 tests in the three files (all passed) and code-checks (passed, pyflakes skipped).
+- 2026-12-28 — Choice: T2, `compare.js`: resolves names with `eslint-scope`, and has a test-only `--test-base-source` option for the small stand-in.
+- 2026-12-28 — Choice: T2, `compare.js`: the `__dirname` to `ROOT` change is excused only inside the two listed expressions, and `ROOT` must still resolve to `constants.js`.
+- 2026-12-28 — Choice: T2, validation: each deliberate failure ran on its own copy of the real tree, with extra cases for the `ROOT` import, a quote change on an allowed path and the shorthand context.
+- 2026-12-28 — T2 accepted (band: self): `compare.js` passes on the merged branch against 6f25a0575 with only the S6 differences. The sub-lead read the four corrections and made its own breakages on copies of the real tree: a changed token, a newline after `return`, swapped routes, the agent gate moved late, a changed import, a file left out of the install list and a removed export. Each failed for the right reason, and an untouched copy passed.
