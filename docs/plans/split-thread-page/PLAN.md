@@ -241,6 +241,17 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 ## Review Rounds
 
+### Round 1 — 2026-12-29
+
+**Lanes:** pending; pending.
+
+**Input:** `e0280258e`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
@@ -250,3 +261,4 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 - 2026-12-29: design trial adopted from the planning assignment (result f85bff5e). Its suggested layout, setters, start order and measurements are in the Spec; the Safari check and the download-failure item were added by the lead.
 - 2026-12-29: checked other threads after creating this plan. "Mockups side by side" is done and merged; no other live thread changes the thread page. PR 437 is the only open pull request; the package's earlier plans record that Collin will not merge it.
+- 2026-12-29: second look at other threads before review: no other live thread changes the thread page.
