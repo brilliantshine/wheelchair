@@ -194,6 +194,17 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 
 ## Review Rounds
 
+### Round 1 — 2026-12-29
+
+**Lanes:** intent; mechanics; cross-family: pending.
+
+**Input:** `5ee4de4a9b4466545122c6ede3dda5085c90a7c2`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
