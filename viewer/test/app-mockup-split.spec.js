@@ -244,6 +244,7 @@ test('all three views keep their toolbar controls visible at each width', async 
 
 test('missing built side keeps the mockup and drafts move in both directions', async ({ page }) => {
   const { made } = await setupSplit(page);
+  ctx.enrollForSendNow(ctx.lead(made.id));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
   const dialog = page.locator('.mo-dialog');
@@ -252,11 +253,15 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
   await dialog.getByRole('button', { name: 'Place pin at center' }).click();
   await dialog.locator('.spot-text').fill('First draft');
+  const pin = dialog.locator('.spot-pin');
+  const point = await pin.evaluate(node => ({ left: node.style.left, top: node.style.top }));
+  const x = Math.round(parseFloat(point.left) * 1200 / 100), y = Math.round(parseFloat(point.top) * 680 / 100);
   await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
   await expect(dialog.locator('.spot-text')).toHaveValue('First draft');
   await expect(dialog.locator('.mg-stage > .spot-box')).toBeVisible();
   await expect(dialog.locator('.spot-text')).toBeInViewport({ ratio: 1 });
   await expect(dialog.locator('.mockup-split .spot-pin')).toBeVisible();
+  expect(await pin.evaluate(node => ({ left: node.style.left, top: node.style.top }))).toEqual(point);
   await dialog.locator('.spot-text').fill('Edited in split');
   await dialog.getByRole('button', { name: 'One screen' }).click();
   await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
@@ -267,7 +272,10 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
   await dialog.locator('.mo-rail .mg-item').first().click();
   await expect(dialog.locator('.spot-text')).toHaveValue('Edited in split');
-  await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
+  expect(await pin.evaluate(node => ({ left: node.style.left, top: node.style.top }))).toEqual(point);
+  const sent = page.waitForRequest(request => request.url().endsWith('/messages') && request.method() === 'POST');
+  await dialog.getByRole('button', { name: 'Send comment' }).click();
+  expect((await sent).postDataJSON()).toEqual({ text: `Comment on mockup "Route overview" (docs/plans/dark/artifacts/route.html, 1200x680) at x=${x}, y=${y}: Edited in split` });
   await dialog.locator('.mockup-split .picture-viewport').first().focus();
   await page.evaluate(() => { location.hash = 'mockups'; });
   await expect(dialog.getByRole('button', { name: 'All screens' })).toBeFocused();
