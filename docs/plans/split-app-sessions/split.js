@@ -2,7 +2,7 @@
 'use strict';
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const espree = require(path.join(process.env.WHEELCHAIR_LINT_MODULES || '/tmp/wc-3eabe44fed12/lint/node_modules', 'espree'));
+const espree = require(path.join(process.env.WHEELCHAIR_LINT_MODULES || path.resolve(__dirname, '../../../viewer/node_modules'), 'espree'));
 const manifest = require('./manifest');
 const repo = path.resolve(__dirname, '../../..');
 const args = process.argv.slice(2);
@@ -10,13 +10,13 @@ const base = args[args.indexOf('--base') + 1];
 if (!args.includes('--base') || !base) throw Error('Pass --base <commit>');
 const source = execFileSync('git', ['show', `${base}:viewer/app/sessions.js`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
 const tree = espree.parse(source, { ecmaVersion: 'latest', range: true, loc: true, comment: true });
-const items = tree.body.filter(node => node.type === 'FunctionDeclaration' || (node.type === 'VariableDeclaration' && !node.declarations.some(d => d.init?.type === 'CallExpression' && d.init.callee.name === 'require') && !node.declarations.some(d => d.init?.type === 'Identifier' || d.init?.type === 'MemberExpression'))).map(node => ({ node, names: node.type === 'FunctionDeclaration' ? [node.id.name] : node.declarations.map(d => d.id.name) }));
+const items = tree.body.filter(node => node.type === 'FunctionDeclaration' || (node.type === 'VariableDeclaration' && !node.declarations.every(d => (d.init?.type === 'CallExpression' && d.init.callee.name === 'require') || (d.id.type === 'ObjectPattern' && (source.slice(d.init.range[0], d.init.range[1]) === 'balancer' || source.slice(d.init.range[0], d.init.range[1]) === 'connectors.antigravitySelection'))))).map(node => ({ node, names: node.type === 'FunctionDeclaration' ? [node.id.name] : node.declarations.map(d => d.id.name) }));
 const expected = Object.entries(manifest).flatMap(([file, item]) => item.names.map(name => ({ file, name })));
 for (const { names } of items) for (const name of names) if (expected.filter(item => item.name === name).length !== 1) throw Error(`Unassigned or duplicated item: ${name}`);
 for (const { name } of expected) if (items.filter(item => item.names.includes(name)).length !== 1) throw Error(`Unknown item: ${name}`);
 console.log(`Manifest covers ${items.length} declarations across ${Object.keys(manifest).length} files`);
 const fs = require('node:fs');
-const scope = require(path.join(process.env.WHEELCHAIR_LINT_MODULES || '/tmp/wc-3eabe44fed12/lint/node_modules', 'eslint-scope'));
+const scope = require(path.join(process.env.WHEELCHAIR_LINT_MODULES || path.resolve(__dirname, '../../../viewer/node_modules'), 'eslint-scope'));
 const out = args.includes('--out') ? path.resolve(args[args.indexOf('--out') + 1]) : repo;
 const owners = new Map(expected.map(({ name, file }) => [name, file]));
 const deps = new Map();
@@ -42,12 +42,28 @@ function slice(node) {
   return prefix + source.slice(node.range[0], node.range[1]);
 }
 const outputNode = tree.body.find(n => n.type === 'ExpressionStatement' && n.expression.type === 'AssignmentExpression' && source.slice(n.range[0], n.range[1]).startsWith('module.exports'));
+function inspect(node) {
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'ThisExpression') throw Error(`Unsupported this at ${node.loc.start.line}`);
+  if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require'
+    && (node.arguments.length !== 1 || node.arguments[0].type !== 'Literal' || typeof node.arguments[0].value !== 'string')) throw Error(`Nonliteral require at ${node.loc.start.line}`);
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) value.forEach(inspect);
+    else if (value && typeof value === 'object') inspect(value);
+  }
+}
+inspect(tree);
+const sourceScope = scope.analyze(tree, { ecmaVersion: 2022 });
+for (const ref of sourceScope.globalScope.through) {
+  const name = ref.identifier.name;
+  if (['__dirname', '__filename', 'exports'].includes(name) || (name === 'module' && (ref.identifier.range[0] < outputNode.range[0] || ref.identifier.range[0] >= outputNode.range[1]))) throw Error(`Unsupported ${name} at ${ref.identifier.loc.start.line}`);
+}
 const exported = outputNode.expression.right.properties.map(p => p.key.name);
 const eventNode = items.find(item => item.names.includes('event')).node;
 const statements = eventNode.body.body;
 const indexes = manifest.steps.map(step => statements.findIndex(node => source.slice(node.range[0], node.range[1]).startsWith(step.anchor)));
 for (let i = 0; i < indexes.length; i++) if (indexes[i] < 0 || (i && indexes[i] <= indexes[i - 1])) throw Error(`Missing or out-of-order anchor: ${manifest.steps[i].anchor}`);
-const manager = scope.analyze(tree, { ecmaVersion: 2022 });
+const manager = sourceScope;
 const eventScope = manager.acquire(eventNode);
 const variables = eventScope.variables.filter(variable => variable.name !== 'arguments');
 const refs = manager.scopes.flatMap(s => s.references).filter(ref => variables.includes(ref.resolved));
@@ -65,6 +81,7 @@ const stepInfo = ranges.map(([start, end], i) => {
   const text = `\nasync function ${manifest.steps[i].name}(ctx) {\n${readonly.length ? `  const { ${names(readonly)} } = ctx;\n` : ''}${assigned.length ? `  let { ${names(assigned)} } = ctx;\n` : ''}${body}\n${i === indexes.length - 1 ? '' : `${written.length ? `  Object.assign(ctx, { ${names(written)} });\n` : ''}  return CONTINUE;\n`}}\n`;
   return { text, reads: external.map(v => v.name), writes: written.map(v => v.name) };
 });
+for (let i = 0; i < stepInfo.length; i++) console.log(`${manifest.steps[i].name}: reads ${stepInfo[i].reads.join(', ')}; writes ${stepInfo[i].writes.join(', ')}`);
 const params = eventScope.variables.filter(v => v.defs.some(def => def.type === 'Parameter')).map(v => v.name);
 const signature = source.slice(eventNode.range[0], eventNode.body.range[0]);
 const eventText = `\nconst STEPS = [${manifest.steps.map(step => step.name).join(', ')}];\n${signature}{\n  const ctx = { ${params.join(', ')} };\n  for (const step of STEPS) {\n    const result = await step(ctx);\n    if (result !== CONTINUE) return result;\n  }\n}`;
