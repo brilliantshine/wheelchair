@@ -666,6 +666,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   const groupedCardIds = comparisons.groupedIds(thread);
   const privateResultIds = new Set((thread._comparison_results || []).map(result => result.id));
   const comparisonRows = comparisons.rows(thread, cards);
+  const galleryBuilt = require('./gallery-built.js')(comparisonRows, galleryView, { archived: thread.archived, keptFiles: thread.kept_files });
   const keptInChat = chatCardSelector(cards, thread);
   const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
     // Files groups pictures by round, and its page may not hold the round's divider.
@@ -756,6 +757,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     ...(earlierRounds !== null ? { earlier_rounds: earlierRounds } : {}),
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
     ...(galleryView ? { gallery: galleryView } : {}),
+    ...(galleryBuilt ? { gallery_built: galleryBuilt } : {}),
     items: shown,
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
