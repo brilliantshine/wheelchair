@@ -382,3 +382,4 @@ things live now.
 - 2026-12-28 — Choice: T4, `machine/AGENTS.md`: the wording of each file's row, and a separate note that the constructor creates the initial state.
 - 2026-12-28 — T4 accepted (band: scout): the scout found two router rows that said something untrue (`succession.js`, `adapters.js`) and a dropped word in a third. The sub-lead corrected four rows after the merge. The remap was rerun with no change. The worker's one failing test was the one T3 fixes; it passes on the merged branch.
 - 2026-12-28: All tasks merged. C1, C2 and C3 pass on the integrated build. Verification attempt 1 starts.
+- 2026-12-28: Verification attempt 1 passed with no gaps, and the full run on 6c31ea693 passed.

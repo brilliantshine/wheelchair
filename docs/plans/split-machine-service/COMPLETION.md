@@ -2,7 +2,10 @@
 slug: split-machine-service
 date: 2026-12-28
 implemented-by: standard (gpt-6.1-terra; effort high for T1 and T2, tier default for T3 and T4), sub-lead (claude) for four router rows
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier (claude)
+    checks: standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Split up the program that runs agents on each machine
@@ -110,7 +113,44 @@ C3 PASS
 
 ### Full run and later checks
 
-Pending: it runs after the verifier passes.
+Verification attempt 1 passed on `6c31ea693` with no gaps, including C1 to C3 and the deliberate breakages.
+
+Full run, `bash test-support/full-run.sh`, unedited `summary.txt`:
+
+```text
+commit 6c31ea6937958837b431828665ccbe4919bb2aca
+suite viewer-browser exit 0 seconds 92
+suite viewer-node exit 0 seconds 14
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 58
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 28
+```
+
+No failures. The runner uses its file-level cache by default: a test file whose inputs are unchanged since
+it last passed is counted from the cache, which is why the times are short. Its own counts:
+
+```text
+[cache] codex: cached pass (17.4s saved)
+[cache] install: cached pass (39.2s saved)
+[cache] machine: 141/143 cached (1 via executed-code match) (~1363.8s CPU saved), 2 to run
+[cache] machine: 2 passed, 0 failed, 141 cached
+[cache] secret-helper: cached pass (10.5s saved)
+[cache] sensitivity: cached pass (3.0s saved)
+[cache] sudo-helper: cached pass (2.1s saved)
+[cache] test-support: 10/12 cached (~66.1s CPU saved), 2 to run
+[cache] test-support: 2 passed, 0 failed, 10 cached
+[cache] viewer-browser: 82/83 cached (~3245.8s CPU saved), 1 to run
+[cache] viewer-browser: 1 passed, 0 failed, 82 cached
+[cache] viewer-node: 213/215 cached (~1582.3s CPU saved), 2 to run
+[cache] viewer-node: 2 passed, 0 failed, 213 cached
+```
+
+Focused checks on later commits: None. Only plan files change after `6c31ea693`.
 
 ## Known gaps / residual risks
 
