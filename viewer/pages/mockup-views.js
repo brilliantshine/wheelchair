@@ -137,7 +137,8 @@
     const fixed = o.screens.get(o.state.member);
     if (!fixed?.popup) return deps.built?.[o.state.member] || null;
     const built = fixed.built, image = built?.card;
-    if (!image || built.availability !== 'available' || !deps.sentAvailable(image) || deps.fixedGone(fixed, 'built')) return null;
+    if (!image) return built || {};
+    if (built.availability !== 'available' || !deps.sentAvailable(image) || deps.fixedGone(fixed, 'built')) return null;
     return built;
   }
   function clearSplit(o) {
@@ -151,7 +152,7 @@
     if (!o.stage || !o.stage.isConnected) return;
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
-    if (builtFor(o, deps) || o.views.view() === 'split') choices.push({ id: 'split', label: 'Built vs mockup' });
+    if (builtFor(o, deps)?.card || o.views.view() === 'split') choices.push({ id: 'split', label: 'Built vs mockup' });
     const focusedCanvas = document.activeElement;
     const canvasFocused = o.stage.contains(focusedCanvas);
     const switchFocused = o.views.views.contains(document.activeElement);
@@ -189,7 +190,7 @@
         o.splitMember = o.state.member;
         o.splitZoom = document.createElement('div');
         o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
-          built: builtFor(o, deps), screen: card && !card.missing ? popupScreen(card, deps.context, deps.base) : null, fileUrl: deps.sentUrl });
+          built: builtFor(o, deps), fixed: !!o.fixed?.screens, screen: card && !card.missing ? popupScreen(card, deps.context, deps.base) : null, fileUrl: deps.sentUrl });
         if (canvasFocused) { o.split.focus(); o.focusCanvas = null; }
       }
       if (split) o.split.updateBuilt(builtFor(o, deps), { invalidate: !!o.fixed?.screens });

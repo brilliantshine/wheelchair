@@ -880,3 +880,41 @@ test('an archived legacy card does not offer an image that was not kept', async 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.mockup-split')).toHaveCount(0);
 });
+
+test('a comparison entry without a picture keeps its published reason', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await publishComparison(made, cards[0].id, image, 'missing-built', undefined, [
+    { id: 'missing-built', screen: 'Missing built', screenshot: { unavailable: 'Screenshot unavailable' }, mockup: { member_id: cards[2].id } },
+  ]);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'Missing built' });
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  const built = dialog.locator('.mockup-split-half').first();
+  await expect(built).toContainText('Screenshot unavailable');
+  await expect(built.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await publishComparison(made, cards[2].id, image, 'later-built');
+  await page.clock.runFor(5000);
+  await expect(page.locator('.comparison-reply')).toHaveCount(4);
+  await expect(built).toContainText('Screenshot unavailable');
+  await expect(built.locator('img')).toBeHidden();
+});
+
+test('an open gallery screen receives its first published picture', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  const built = dialog.locator('.mockup-split-half').first();
+  await expect(built).toContainText('Nothing built to compare yet.');
+  const filename = await publishComparison(made, cards[2].id, image, 'first-built');
+  await page.clock.runFor(5000);
+  await expect(built.locator('img')).toHaveAttribute('src', new RegExp(filename));
+  await expect.poll(() => built.locator('img').evaluate(node => node.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
+});

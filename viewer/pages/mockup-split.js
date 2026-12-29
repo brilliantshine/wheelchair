@@ -1,7 +1,7 @@
 // The paired view shares one transform while each picture keeps its own loading state.
 (function () {
   'use strict';
-  function create({ host, zoomEl, built: initialBuilt, screen, fileUrl }) {
+  function create({ host, zoomEl, built: initialBuilt, fixed, screen, fileUrl }) {
     let built = initialBuilt, latestBuilt = initialBuilt, checking = false, checkedAt = 0, timer = null;
     const root = document.createElement('div');
     root.className = 'mockup-split';
@@ -58,7 +58,7 @@
     function failed() {
       if (dead || !built?.card?.file) return;
       img.hidden = true;
-      status.replaceChildren(document.createTextNode('Built image unavailable. '));
+      status.replaceChildren(document.createTextNode((built.reason || 'Built image unavailable.') + ' '));
       const retry = document.createElement('button');
       retry.type = 'button'; retry.className = 'btn small'; retry.textContent = 'Retry';
       retry.addEventListener('click', () => load(true));
@@ -83,7 +83,7 @@
     if (built?.card?.file) load();
     else {
       img.hidden = true;
-      status.textContent = 'Nothing built to compare yet.';
+      status.textContent = fixed ? (built?.reason || 'Built image unavailable.') : 'Nothing built to compare yet.';
     }
     function schedule() {
       clearTimeout(timer); timer = null;
@@ -116,8 +116,9 @@
       schedule();
     }
     function updateBuilt(next, { invalidate = false } = {}) {
-      latestBuilt = next;
       if (dead) return;
+      if (fixed && built && !built.card?.file) return;
+      latestBuilt = next;
       if (invalidate && !next && built) {
         built = null;
         clearTimeout(timer); timer = null;
