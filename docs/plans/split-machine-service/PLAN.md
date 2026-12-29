@@ -347,8 +347,8 @@ things live now.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra) | wc-af428753ee88-worker | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | in_progress |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-2 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
+| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-4 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
 | T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard | | S10 rows S2, S7 | pending |
 | T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard | | remap script check; field grep; code-checks | pending |
 
@@ -356,3 +356,4 @@ things live now.
 
 - 2026-12-28: Ready check passed. App and machine service answer, claude and codex are installed, Codex sign-in is fresh. Installed clone is at 6f25a0575.
 - 2026-12-28: Build started. T1 and T2 go first. C1, C2 and C3 are checked by the sub-lead on the integrated build.
+- 2026-12-28: T1 and T2 first attempts sent back no files, each saying the work was too large for one session. Both briefs were rewritten as committed steps and restarted fresh with effort raised one level, medium to high.
