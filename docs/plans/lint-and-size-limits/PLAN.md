@@ -425,3 +425,4 @@ None.
 - 2026-12-28: T5 accepted (band: scout): the sub-lead's own comparison of every cited line with its base text found two references in `docs/guide/threads.md` the worker's script had skipped; the sub-lead corrected both numbers after the merge.
 - 2026-12-28: Choice: T5, docs/guide: two ranges in `viewer/pages/thread.js` stay broad after an unused line inside them was removed.
 - 2026-12-28: C1 and C2 pass on the integrated build, and a misspelled name in a Node file and in a page script is reported with file and line (COMPLETION.md).
+- 2026-12-28: Verification attempt 1 passed at 47fda9897 with no gaps; the full run on that commit passed all ten suites.

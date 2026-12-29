@@ -2,7 +2,10 @@
 slug: lint-and-size-limits
 date: 2026-12-28
 implemented-by: standard (gpt-6.1-terra) for T1 to T4, T6 and T7; light (gpt-6-luna) for T5; sub-lead claude
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier (claude)
+    checks: standard and light workers (gpt)
 ---
 
 # Completion Report — Linting and file size limits
@@ -121,14 +124,34 @@ Full run in the same clone: exit 1, and `summary.txt` has `suite code-checks exi
 
 **Picker's commands for the branch.** The branch touches every area, so the picker prints all ten
 suites. On T3's code the worker ran nine of them and three browser specs, all passing
-(`reports/T3.md`, Validation). The whole browser suite passed on T3's first attempt only; on the
-final code it is left to the full run.
+(`reports/T3.md`, Validation). The whole browser suite then passed on the
+final code in the full run below.
 
 ### Full run and later checks
 
-- Full run: not run yet. It runs on the verified commit after the verifier passes.
+- Full run on the verified commit, no failures (unchanged test files come from the runner's cache,
+  its default):
 
-Focused checks on later commits: None.
+```
+commit 47fda9897a52dee487dfec6fd91f37484253203a
+suite viewer-browser exit 0 seconds 639
+suite viewer-node exit 0 seconds 21
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 67
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 35
+```
+
+Focused checks on later commits: None. Later commits change only this plan's own files.
+
+### Verification
+
+Attempt 1 at 47fda9897: PASS, no gaps, no rare paths. C1 and C2 were repeated by the verifier and
+pass. It read every app-code removal against the comparison commit d579b577e.
 
 ## Known gaps / residual risks
 
