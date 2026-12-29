@@ -24,7 +24,7 @@
       return body;
     };
     const left = pane('Built');
-    const right = pane('Mockup', 'Comments apply here');
+    const right = pane('Mockup', screen ? 'Comments apply here' : null);
     const hint = document.createElement('span');
     hint.className = 'picture-hint mp-hint';
     hint.setAttribute('aria-hidden', 'true');
@@ -48,7 +48,7 @@
       try { to.setView(state, { fitted: state.isFitted }); } finally { syncing = false; }
     }
     const options = { contentSize: size, popup: true, keyScope: true, wheelPan: true, hintEl: hint,
-      hint: () => window.innerWidth <= 599 ? 'Comments apply to Mockup' : undefined };
+      hint: () => screen && window.innerWidth <= 599 ? 'Comments apply to Mockup' : undefined };
     a = window.WCPictureViewport.attach({ ...options, toolbarEl: zoomEl, bodyEl: left, contentEl: content,
       label: 'Built preview', onRender: (state) => sync(a, b, state) });
     function setViewport(viewport) {
@@ -71,7 +71,7 @@
       img.src = fileUrl(built.card) + (retry ? '?retry=' + Date.now() : '');
     }
     img.addEventListener('load', () => {
-      if (dead) return;
+      if (dead || !built?.card?.file || img.hidden) return;
       if (!screen) width = img.naturalWidth;
       builtHeight = img.naturalHeight * width / img.naturalWidth;
       img.style.width = width + 'px';

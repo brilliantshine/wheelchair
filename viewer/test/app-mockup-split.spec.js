@@ -718,7 +718,7 @@ test('archive removal disables the comparison built picture and clears it from a
   await group.locator('.comparison-open').click();
   const dialog = page.locator('.mo-dialog');
   await expect(dialog.locator('.mockup-split img')).toBeVisible();
-  await ctx.patch(made.id, thread => { thread.archived = true; thread.kept_files = []; });
+  await ctx.patch(made.id, thread => { thread.archived = true; thread.branch = 'HEAD'; thread.kept_files = []; });
   await page.clock.runFor(5000);
   await expect(dialog.locator('.mockup-split-half').first()).toContainText('Built image unavailable.');
   await page.keyboard.press('Escape');
@@ -927,7 +927,7 @@ test('an archived legacy card does not offer an image that was not kept', async 
   await pair.locator('.card-image').click();
   const dialog = page.locator('.mo-dialog');
   await expect(dialog.locator('.mockup-split img')).toBeVisible();
-  await ctx.patch(made.id, thread => { thread.archived = true; thread.kept_files = []; });
+  await ctx.patch(made.id, thread => { thread.archived = true; thread.branch = 'HEAD'; thread.kept_files = []; });
   await page.clock.runFor(5000);
   await expect(dialog.locator('.mockup-split-half').first()).toContainText('Built image unavailable.');
   await page.keyboard.press('Escape');

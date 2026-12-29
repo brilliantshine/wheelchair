@@ -136,18 +136,8 @@
   function builtFor(o, deps) {
     const fixed = o.screens.get(o.state.member);
     if (!fixed?.popup) return deps.built?.[o.state.member] || null;
-    const built = fixed.built, image = built?.card, x = fixed.popup;
-    if (!image || built.availability !== 'available' || !deps.sentAvailable(image)) return null;
-    if (x.kind === 'comparison') {
-      const group = deps.comparisonGroup(x.group);
-      if (group) {
-        const live = group.comparison.entries.find((entry) => entry.id === x.entry)?.built;
-        if (live?.availability !== 'available' || live.card?.id !== image.id || live.card?.file !== image.file) return null;
-      }
-    } else if (x.kind === 'image') {
-      const live = deps.imageCard(x.card);
-      if (live && (live.retracted_at || live.replaced || live.file !== image.file)) return null;
-    }
+    const built = fixed.built, image = built?.card;
+    if (!image || built.availability !== 'available' || !deps.sentAvailable(image) || deps.fixedGone(fixed, 'built')) return null;
     return built;
   }
   function clearSplit(o) {
@@ -183,7 +173,7 @@
     o.renderedView = o.views.view();
     o.dialog.classList.toggle('mo-all', all);
     o.dialog.classList.toggle('mo-split', split);
-    o.views.modes.hidden = all || split;
+    o.views.modes.hidden = all || split || !!deps.resolve(o, o.state.member).missing;
     o.spotHostEl.hidden = all;
     o.prevBtn.hidden = o.nextBtn.hidden = all || o.ids.length < 2;
     o.nameEl.hidden = all;
@@ -209,6 +199,7 @@
     if (o.viewer) {
       o.viewer.destroy();
       o.viewer = null;
+      o.focusCanvas = null;
     }
     const boardKey = o.fixed ? JSON.stringify(o.fixed.ids) : o.state.version;
     if (o.board && o.boardKey !== boardKey) {
@@ -241,6 +232,7 @@
   }
   function destroy(o) {
     o.viewer?.destroy();
+    o.focusCanvas = null;
     o.board?.destroy();
     o.split?.destroy();
   }
@@ -347,5 +339,6 @@
         }),
     };
   }
-  window.WCMockupViews = { openingView, showSelected, showView, destroy, reveal, picked, paintHeading, downloadPng, paintFilesView, create };
+  const pictureView = (built, mockup) => mockup ? (built ? 'split' : 'one') : null;
+  window.WCMockupViews = { pictureView, openingView, showSelected, showView, destroy, reveal, picked, paintHeading, downloadPng, paintFilesView, create };
 })();

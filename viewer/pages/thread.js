@@ -2259,7 +2259,6 @@
     return null;
   }
   const sentAvailable = (c) => Boolean(archiveFileState(c.file));
-  const previewAvailable = (img) => Boolean(img && (!img.complete || img.naturalWidth));
   const AVAILABLE_NOTE = 'Available now; cleanup is still checking it';
   const sentPreview = (c) => c.kind === 'file' && window.WCFilePreview && window.WCFilePreview.previewable(c.name || c.file, c.size);
   const earlierRounds = () => data.earlier_rounds || [];
@@ -4831,15 +4830,16 @@
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
           const open = el('a', 'comparison-open');
-          open.addEventListener('click', (ev) => popupClick(ev, open, () => mounted.mockup?.available() ? target(entry, 'split') : null));
+          open.addEventListener('click', (ev) => popupClick(ev, open, () => { const view = window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()); return view && target(entry, view); }));
           window.WCImagePopup.attach(open, shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
           img.src = url; open.append(img); stage.append(open);
         } else {
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');
           frame.style.setProperty('--ar', String(width / height));
-          const previewLink = el('a'); previewLink.href = link.href;
-          previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(entry, previewAvailable(mounted.built?.node.querySelector('img')) ? 'split' : 'one')));
+          const previewLink = el('a');
+          previewLink.href = link.href;
+          previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(entry, window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()))));
           window.WCDiagram.preview(frame, previewLink);
           const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
           actions.append(spot);
@@ -5076,6 +5076,7 @@
     const set = overlaySet(version);
     return { version, member: want.member && set?.members.includes(want.member) ? want.member : set?.members[0] || null };
   }
+  // The popup keeps each mockup's descriptor to itself, separate from the live gallery.
   // The originals that have an unsent draft, kept (as the card they were drawn from) so the draft can still be shown if the original goes
   // away. An entry lives exactly as long as its draft and is only ever read to draw that draft; it never makes an original "available".
   const draftScreens = new Map();
@@ -5083,20 +5084,24 @@
   const heldCard = (cardId) => (data?.cards || []).find((c) => c.id === cardId && isArtifact(c) && c.format === 'mockup') || null;
   // Whether the exact original a descriptor names is gone from the thread's current data. A row or card that is merely off the loaded page
   // says nothing about its file, so only a loaded row that no longer names the same file, size or reachable media counts as gone.
-  function popupGone(d) {
+  function popupGone(d, side = 'mockup') {
     const x = d.popup;
+    const image = d.built?.card;
     if (x.kind === 'comparison') {
       const group = data && (data._timelineCards || fallbackTimeline(data)).find((c) => c.kind === 'comparison' && c.comparison?.id === x.group);
       if (!group) return false;
       const entry = group.comparison.entries.find((e) => e.id === x.entry);
+      if (side === 'built') return entry?.built?.availability !== 'available' || entry.built.card?.id !== image?.id || entry.built.card?.file !== image?.file;
+      if (d.missing) return !entry;
       const m = entry?.mockup;
-      if (d.missing) return !entry || !!m;
       return !m || m.file !== x.file || m.width !== d.width || m.height !== d.height || m.availability === 'unavailable';
     }
     if (x.kind === 'image') {
       const c = (data?.cards || []).find((k) => k.id === x.card);
       if (!c) return false;
-      return !!c.retracted_at || !!c.replaced || !c.mockup || c.mockup.artifact !== d.artifact || c.mockup.graph !== d.graph || c.mockup.width !== d.width || c.mockup.height !== d.height;
+      if (c.retracted_at || c.replaced) return true;
+      if (side === 'built') return c.file !== image?.file;
+      return !c.mockup || c.mockup.artifact !== d.artifact || c.mockup.graph !== d.graph || c.mockup.width !== d.width || c.mockup.height !== d.height;
     }
     return false;
   }
@@ -5129,7 +5134,7 @@
   function openMockups(opts = {}) {
     const g = data?.gallery;
     let fixed = opts.fixed || null;
-    const named = opts.member || (!opts.descriptor && opts.card);
+    const named = opts.member || opts.card;
     const member = named ? (g?.aliases?.[named] || named) : null;
     let version = opts.version;
     if (!fixed && member && !version && g) {
@@ -5143,7 +5148,6 @@
     if (overlay) {
       overlay.fixed = fixed; overlay.state = pick(); overlay.known = null; overlay.openingView = window.WCMockupViews.openingView(opts, member);
       if (fixed?.screens) for (const screen of fixed.screens) overlay.screens.set(screen.id, screen);
-      if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
       updateOverlay(); window.WCMockupViews.reveal(overlay, overlay.state.member); return;
     }
     // A phone's aside covers the page; on a wide screen it stays mounted, inert, behind the popup. The phone Files sheet is hidden
@@ -5242,7 +5246,6 @@
       place, opener, openerRow: opts.row || null, reopen: opts.reopen || null, files: opts.files ? { href: opts.files.key, sheet } : null, marked, inertBefore,
       markedKey: marked?.dataset.key || null, visual, fitVisual, phone, onPhone };
     if (fixed?.screens) for (const screen of fixed.screens) overlay.screens.set(screen.id, screen);
-    if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
     overlay.state = pick();
     updateOverlay();
     title.focus({ preventScroll: true });
@@ -5290,8 +5293,7 @@
   function popupDeps(o) {
     return {
       resolve: popupResolve, drafts: draftScreens, current: () => overlay, built: data?.gallery_built, sentUrl, sentAvailable,
-      comparisonGroup: (group) => (data?._timelineCards || fallbackTimeline(data)).find((c) => c.kind === 'comparison' && c.comparison?.id === group),
-      imageCard: (card) => (data?.cards || []).find((c) => c.id === card),
+      fixedGone: popupGone,
       context: { id, archived: thread().archived, worktree: planRoot(thread()) }, base: T,
       canSend: canSendNow,
       send: async (text) => {
@@ -6038,29 +6040,18 @@
           return { fixed: { ids: [x], screens: [screen], eyebrow: 'Mockup' }, member: x, openingView: view,
             reopen: () => chatEl.querySelector('[data-card="' + CSS.escape(card.id) + '"] .image-half:last-child a.btn') };
         };
+        let mockupAvailable = !!(card.mockup && thread().slug);
+        let builtImage = null;
+        const previewBuilt = () => !!(builtImage && (!builtImage.complete || builtImage.naturalWidth));
         const shot = () => {
           const part = el('div', 'image-part');
           if (!sentAvailable(card)) { part.appendChild(el('p', 'dim', 'Image removed when the thread was archived')); return part; }
           const a = el('a');
-          let passthrough = false;
-          if (card.mockup && thread().slug) a.addEventListener('click', async (ev) => {
-            if (passthrough || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-            ev.preventDefault(); ev.stopImmediatePropagation();
-            let available = false;
-            try {
-              const response = await fetch(box.querySelector('.mockup-frame').src, { cache: 'no-store' });
-              available = response.ok;
-              response.body?.cancel().catch(() => {});
-            } catch { /* The mockup is unavailable. */ }
-            if (!a.isConnected) return;
-            if (available) openMockups({ ...target('split'), opener: a });
-            else {
-              passthrough = true;
-              a.click();
-              passthrough = false;
-            }
-          });
-          sentImageLink(a, card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; a.appendChild(img); part.appendChild(a);
+          if (card.mockup && thread().slug) a.addEventListener('click', (ev) => popupClick(ev, a, () => {
+            const view = window.WCMockupViews.pictureView(previewBuilt(), mockupAvailable);
+            return view && target(view);
+          }));
+          sentImageLink(a, card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; builtImage = img; a.appendChild(img); part.appendChild(a);
           return part;
         };
         if (!card.mockup) { box.appendChild(shot().firstChild); break; }
@@ -6071,15 +6062,25 @@
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {
-          const m = window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: planRoot(thread()) });
-          const l = el('a', 'btn small', 'Open full size'); l.href = pictureHref(card);
-          l.addEventListener('click', (ev) => popupClick(ev, l, () => target('one')));
-          const previewLink = el('a'); previewLink.href = l.href;
-          previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(sentAvailable(card) && previewAvailable(bshot.querySelector('img')) ? 'split' : 'one')));
-          window.WCDiagram.preview(m, previewLink);
-          const row = el('div', 'mockup-links');
-          row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title));
-          mock.appendChild(row);
+          const spec = { plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title };
+          const context = { id, archived: thread().archived, worktree: planRoot(thread()) };
+          const url = window.WCDiagram.source({ ...spec, format: 'mockup' }, context) + '&download=1';
+          window.WCDiagram.comparisonHtml(url).then((response) => {
+            if (!mock.isConnected) return;
+            mockupAvailable = response.ok;
+            if (!response.ok) { mock.appendChild(el('p', 'dim', 'Mockup not found')); return; }
+            const m = window.WCDiagram.mockup(spec, mock, context, response.html);
+            const l = el('a', 'btn small', 'Open full size');
+            l.href = pictureHref(card);
+            l.addEventListener('click', (ev) => popupClick(ev, l, () => target('one')));
+            const previewLink = el('a');
+            previewLink.href = l.href;
+            previewLink.addEventListener('click', (ev) => popupClick(ev, previewLink, () => target(window.WCMockupViews.pictureView(previewBuilt(), mockupAvailable))));
+            window.WCDiagram.preview(m, previewLink);
+            const row = el('div', 'mockup-links');
+            row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title));
+            mock.appendChild(row);
+          }).catch(() => { mockupAvailable = false; if (mock.isConnected) mock.appendChild(el('p', 'dim', 'Mockup not found')); });
         }
         const halves = el('div', 'image-halves'); halves.append(built, mock); pair.appendChild(halves); box.appendChild(pair);
         break;

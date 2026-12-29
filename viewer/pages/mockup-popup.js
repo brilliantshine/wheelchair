@@ -233,6 +233,7 @@
         m.setUnavailable(gone || m.routeGone); recheck(m); if (!timer && !m.checking) schedule(m); opts.onChange(); return;
       }
       if (!mounted && !gone && (same(pending) || same(failure))) return;
+      if (pending) opts.onLoadSettled?.();
       pending = null; failure = null;
       const mine = ++token;
       if (gone) { build(screen, { ghost: true }); return; }
@@ -246,12 +247,14 @@
       markUnavailable(id, text) {
         if (mounted && mounted.screen.id === id) { mounted.setUnavailable(true); opts.onChange(); return; }
         const existing = !mounted && host.querySelector('.mp-message[data-id="' + CSS.escape(id) + '"]');
-        if (existing && existing.textContent === (text || 'This screen is no longer available. It may have been retracted or removed. The other screens still open.')) return;
+        const reason = text || 'This screen is no longer available. It may have been retracted or removed. The other screens still open.';
+        if (existing && existing.textContent === reason) return;
+        if (pending) opts.onLoadSettled?.();
         token += 1; pending = null; failure = null;
-        const box = message(text || 'This screen is no longer available. It may have been retracted or removed. The other screens still open.');
+        const box = message(reason);
         box.dataset.id = id;
       },
-      empty(text) { token += 1; pending = null; failure = null; message(text); },
+      empty(text) { if (pending) opts.onLoadSettled?.(); token += 1; pending = null; failure = null; message(text); },
       // Whether the canvas is drawing (or holding the draft of) this original right now.
       mounts: (id) => !!(mounted && mounted.screen.id === id),
       // What the Files view can offer for the selected original; null when there is none to act on.
@@ -261,7 +264,7 @@
         const gone = host.classList.contains('mp-unavailable');
         return actionsFor(s, !gone);
       },
-      destroy() { destroyed = true; token += 1; unmount(); },
+      destroy() { if (pending) opts.onLoadSettled?.(); destroyed = true; token += 1; pending = null; unmount(); },
     };
   }
 
