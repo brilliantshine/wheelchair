@@ -7,7 +7,7 @@ verified-by: []
 
 # Completion Report — Split up the app file that starts agents and delivers their messages
 
-`viewer/app/sessions.js` went from 6,260 lines to a front door of about 110. Its functions are now in 40
+`viewer/app/sessions.js` went from 6,260 lines to a front door of 101. Its functions are now in 40
 files under `viewer/app/sessions/` (called `S/` below). Base for every comparison: `420b4c516`
 (full: `420b4c51699f62dc876ee6b658d4446a2c0179b9`). Built code checked at `e067e210c` unless a row says otherwise.
 
