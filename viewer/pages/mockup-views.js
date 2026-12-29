@@ -128,13 +128,22 @@
     o.prevBtn.hidden = o.nextBtn.hidden = all || o.ids.length < 2;
     o.nameEl.hidden = all;
     if (!all) {
-      if (o.board) { o.board.destroy(); o.board = null; }
+      if (o.board) {
+        o.board.destroy();
+        o.board = null;
+      }
       showSelected(o, o.state.member, deps);
       return;
     }
-    if (o.viewer) { o.viewer.destroy(); o.viewer = null; }
+    if (o.viewer) {
+      o.viewer.destroy();
+      o.viewer = null;
+    }
     const boardKey = o.fixed ? JSON.stringify(o.fixed.ids) : o.state.version;
-    if (o.board && o.boardKey !== boardKey) { o.board.destroy(); o.board = null; }
+    if (o.board && o.boardKey !== boardKey) {
+      o.board.destroy();
+      o.board = null;
+    }
     if (!o.board) {
       o.boardKey = boardKey;
       o.board = window.WCMockupBoard.create({
@@ -203,7 +212,7 @@
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
       if (keys)
         keys.textContent =
-          mode === 'use' ? 'Click outside the mockup first, then Esc closes.' : 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.';
+          view === 'all' || mode === 'move' ? 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.' : 'Click outside the mockup first, then Esc closes.';
     }
     function setOffered(list) {
       if (list.length === offered.length && list.every((item, i) => item.id === offered[i].id && item.label === offered[i].label)) return;
@@ -221,11 +230,11 @@
       const changed = !offered.some((item) => item.id === view);
       if (changed) view = offered[0]?.id;
       refresh();
+      if (changed) onView(view);
       if (focusedId) {
         const index = offered.findIndex((item) => item.id === focusedId);
         (views.hidden ? modes.querySelector('button') : views.children[index >= 0 ? index : 0])?.focus();
       }
-      if (changed) onView(view);
     }
     setOffered(initial);
     return {

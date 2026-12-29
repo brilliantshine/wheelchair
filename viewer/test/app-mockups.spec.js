@@ -203,7 +203,6 @@ async function setVersions(made, versions, current) {
     t.gallery = { versions: versions.map((members, i) => ({ id: `v${i + 1}`, label: null, origin: 'publication', result_id: `r${i + 1}`, created_at: new Date(Date.now() + i).toISOString(), members: members.map((c) => c.id) })), current: `v${current}`, publications: {}, recoveries: {}, warning: null };
   });
 }
-
 test('gallery appears by polling after the first mockup is posted', async ({ page }) => {
   const made = await seed();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -213,7 +212,6 @@ test('gallery appears by polling after the first mockup is posted', async ({ pag
   await expect(page.locator('.gallery')).toHaveCount(1, { timeout: 10000 });
   await expect(page.getByRole('button', { name: '▣ Mockups' })).toBeVisible();
 });
-
 test('gallery navigates one preview through three screens', async ({ page }) => {
   const made = await seed(); await galleryCards(made, 3);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1917,7 +1915,7 @@ async function popupWorld(page, { sizes = [['Route overview', 1600, 1000], ['Rou
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   if (open) {
     await page.getByRole('button', { name: '▣ Mockups' }).click();
-    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+    if (await page.locator('.mo-dialog .mo-views').isVisible()) await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     if (sizes[0][3]) await expect(page.frameLocator('.mo-dialog iframe').locator('body')).toBeVisible();
     else await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText(sizes[0][0]);
     await popupSettled(page);
@@ -2077,7 +2075,9 @@ test.describe('Mockups popup, desktop', () => {
     await page.keyboard.press('0'); await expect.poll(async () => (await popupState(page)).k).toBeCloseTo(fit, 3);
     // A second popup's shortcuts cannot reach the first one's listeners: they went with it.
     await page.keyboard.press('Escape'); await expect(page.locator('.mo-dialog')).toHaveCount(0);
-    await page.getByRole('button', { name: '▣ Mockups' }).click(); await popupSettled(page);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
+    await popupSettled(page);
     await page.locator('.mo-dialog .mo-files').focus(); await page.keyboard.press('+');
     near((await popupState(page)).k, fit, 0.0001);
   });

@@ -289,7 +289,11 @@ test.describe('All screens board', () => {
 
   test('poll preserves zoom and centre and reordering keeps focus', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 900 });
-    await boardFixture(page);
+    await boardFixture(page, 4);
+    await page.evaluate(() => {
+      window.extraScreen = window.boardScreens.pop();
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(3);
     for (let i = 0; i < 8; i++) await page.locator('[data-action=zoom-in]').last().click();
     const point = () => page.evaluate(() => {
@@ -317,6 +321,7 @@ test.describe('All screens board', () => {
     expect(unchanged).toEqual(focusedPoint);
     await page.evaluate(() => {
       window.boardScreens.reverse();
+      window.boardScreens.push(window.extraScreen);
       window.board.update({ screens: window.boardScreens, selected: window.boardScreens[2].id });
     });
     await expect(button).toBeFocused();
