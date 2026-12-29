@@ -134,7 +134,7 @@
       frame.tabIndex = -1;
       const status = el('div', 'mockup-board-status');
       const message = el('span', '', 'Loading…');
-      const retry = el('button', '', 'Retry');
+      const retry = el('button', 'mockup-board-retry', 'Retry');
       retry.type = 'button';
       status.append(message);
       picture.append(frame, status);

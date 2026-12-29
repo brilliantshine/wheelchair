@@ -505,7 +505,8 @@ test.describe('All screens board', () => {
     });
     await expect(page.getByText('This screen is no longer available', { exact: true })).toBeVisible();
     await expect(page.locator('.mockup-board-open')).toBeDisabled();
-    await expect(page.locator('.mockup-board-status')).toHaveCSS('cursor', 'pointer');
+    await expect(page.locator('.mockup-board-status')).toHaveCSS('cursor', 'default');
+    await expect(page.locator('.mockup-board-picture')).toHaveCSS('cursor', 'default');
   });
 
   test('loads real gallery downloads, settles and keeps them across selection', { tag: '@firefox' }, async ({ page }) => {
@@ -916,7 +917,11 @@ test.describe('All screens board', () => {
     expect(pending.length).toBe(4);
     await pending[0].route.fulfill({ status: 503 }); pending[0].resolve();
     await expect.poll(() => pending.length).toBe(5);
-    await expect(page.getByText('Mockup unavailable', { exact: true })).toBeVisible();
+    const message = page.getByText('Mockup unavailable', { exact: true });
+    await expect(message).toBeVisible();
+    const messageBox = await message.boundingBox();
+    const retryBox = await page.getByRole('button', { name: 'Retry' }).boundingBox();
+    expect(retryBox.y).toBeGreaterThanOrEqual(messageBox.y + messageBox.height);
     const held = pending.find((item) => item.route.request().url().includes(cards[0].id));
     expect(held).toBeTruthy();
     const before = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);

@@ -5,7 +5,7 @@
 .mg-controls:has(.mg-actions:not([hidden])) .mg-opt.primary { margin-left: 0; }
 
 /* Popup toolbar and views */
-.mo-name { flex: 0 1 160px; }
+.mo-name { flex: 0 1 auto; max-width: 160px; }
 .mo-modes, .mo-views { display: flex; align-items: center; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
 .mo-modes button, .mo-views button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); padding: 0 12px; }
 .mo-modes button[aria-pressed="true"], .mo-views button[aria-pressed="true"] { background: var(--human); color: var(--accent-hi); }
@@ -34,7 +34,8 @@
 .mockup-board-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--ink-2); font-size: calc(14px * var(--board-inverse)); }
 .mockup-board-status[hidden] { display: none; }
 .mockup-board-control > button:not(.mockup-board-open) { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(var(--board-inverse)); }
-.mockup-board-tile.is-gone .mockup-board-status { cursor: pointer; }
+.mockup-board-control > button.mockup-board-retry { top: calc(50% + 36px * var(--board-inverse)); }
+.mockup-board-tile.is-gone .mockup-board-picture, .mockup-board-tile.is-gone .mockup-board-status { cursor: default; }
 .mockup-board-label { position: absolute; bottom: calc(100% + 8px * var(--board-inverse)); left: 0; display: block; transform: scale(var(--board-inverse)); transform-origin: left bottom; color: var(--ink); font-size: 13px; white-space: nowrap; }
 .mockup-board-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .mockup-board-subline { display: flex; align-items: center; gap: 6px; min-width: 0; }

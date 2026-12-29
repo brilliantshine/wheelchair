@@ -107,7 +107,8 @@
   function create(onMode, onView = () => {}) {
     let mode = 'use';
     let view = 'one';
-    let offered = [{ id: 'one', label: 'One screen' }];
+    let offered = [];
+    const initial = [{ id: 'one', label: 'One screen' }];
     let keys = null;
     const views = document.createElement('div');
     views.className = 'mo-views';
@@ -144,6 +145,9 @@
           mode === 'use' ? 'Click outside the mockup first, then Esc closes.' : 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.';
     }
     function setOffered(list) {
+      if (list.length === offered.length && list.every((item, i) => item.id === offered[i].id && item.label === offered[i].label)) return;
+      const focused = Array.from(views.children).indexOf(document.activeElement);
+      const focusedId = offered[focused]?.id;
       offered = list.slice();
       views.replaceChildren();
       for (const item of offered) {
@@ -156,9 +160,13 @@
       const changed = !offered.some((item) => item.id === view);
       if (changed) view = offered[0]?.id;
       refresh();
+      if (focusedId) {
+        const index = offered.findIndex((item) => item.id === focusedId);
+        (views.children[index >= 0 ? index : 0] || modes.querySelector('button'))?.focus();
+      }
       if (changed) onView(view);
     }
-    setOffered(offered);
+    setOffered(initial);
     return {
       views,
       modes,

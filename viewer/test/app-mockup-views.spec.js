@@ -616,6 +616,22 @@ test('offered views update the switch and keep the toolbar ordered at each width
   await expect(views.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
   await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'all');
+  await page.evaluate(() => window.testViews.setOffered([
+    { id: 'one', label: 'One screen' },
+    { id: 'all', label: 'All screens' },
+    { id: 'split', label: 'Built vs mockup' },
+  ]));
+  await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
+  await page.evaluate(() => window.testViews.setOffered([
+    { id: 'one', label: 'One screen' },
+    { id: 'all', label: 'All screens' },
+  ]));
+  await expect(views.getByRole('button', { name: 'All screens' })).toBeFocused();
+  await page.evaluate(() => window.testViews.setOffered([
+    { id: 'one', label: 'One screen' },
+    { id: 'all', label: 'All screens' },
+    { id: 'split', label: 'Built vs mockup' },
+  ]));
   await page.evaluate(() => window.testViews.setView('split'));
   await expect(views.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');
   for (const width of [1440, 1100, 600, 390]) {
