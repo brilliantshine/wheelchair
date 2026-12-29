@@ -56,31 +56,63 @@
     if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
   }
-  function create(onMode) {
+  function create(onMode, onView = () => {}) {
     let mode = 'use';
+    let view = 'one';
+    let offered = [{ id: 'one', label: 'One screen' }];
+    let keys = null;
     const views = document.createElement('div');
-    views.className = 'mo-views'; views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Mockup view');
-    const offered = [{ id: 'one', label: 'One screen' }];
-    let view = 'one'; let keys = null;
-    for (const item of offered) {
-      const button = document.createElement('button'); button.type = 'button'; button.textContent = item.label;
-      button.setAttribute('aria-pressed', String(item.id === view));
-      button.addEventListener('click', () => { view = item.id; }); views.append(button);
-    }
-    views.hidden = offered.length < 2;
+    views.className = 'mo-views';
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', 'Mockup view');
     const modes = document.createElement('div');
-    modes.className = 'mo-modes'; modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Mockup interaction');
+    modes.className = 'mo-modes';
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', 'Mockup interaction');
     const buttons = ['move', 'use'].map((value) => {
-      const button = document.createElement('button'); button.type = 'button'; button.textContent = value === 'move' ? 'Move' : 'Use it';
-      button.addEventListener('click', () => { mode = value; refresh(); onMode(mode); });
-      modes.append(button); return button;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = value === 'move' ? 'Move' : 'Use it';
+      button.addEventListener('click', () => {
+        mode = value;
+        refresh();
+        onMode(mode);
+      });
+      modes.append(button);
+      return button;
     });
+    function setView(id) {
+      if (!offered.some((item) => item.id === id) || id === view) return;
+      view = id;
+      refresh();
+      onView(view);
+    }
     function refresh() {
+      views.replaceChildren();
+      for (const item of offered) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = item.label;
+        button.setAttribute('aria-pressed', String(item.id === view));
+        button.addEventListener('click', () => setView(item.id));
+        views.append(button);
+      }
+      views.hidden = offered.length < 2;
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
       if (keys) keys.textContent = mode === 'use' ? 'Click outside the mockup first, then Esc closes.' : 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.';
     }
+    function setOffered(list) {
+      offered = list.slice();
+      if (!offered.some((item) => item.id === view)) {
+        view = offered[0]?.id;
+        refresh();
+        onView(view);
+      } else refresh();
+    }
     refresh();
-    return { views, modes, mode: () => mode, setKeys: (element) => { keys = element; refresh(); }, setDisabled: (disabled) => buttons.forEach((button) => { button.disabled = disabled; }) };
+    return { views, modes, mode: () => mode, view: () => view, setView, setOffered,
+      setKeys: (element) => { keys = element; refresh(); },
+      setDisabled: (disabled) => buttons.forEach((button) => { button.disabled = disabled; }) };
   }
   window.WCMockupViews = { showSelected, downloadPng, paintFilesView, create };
 })();

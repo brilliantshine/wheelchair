@@ -32,19 +32,25 @@
     const doctype = html.match(/^(?:\uFEFF|\s|<!--[\s\S]*?-->)*(<!doctype\b[^>]*>)/i);
     return (doc.doctype && doctype ? doctype[1] : '') + doc.documentElement.outerHTML;
   }
-  async function load(screen) {
-    let response; let html;
+  async function request(screen, body) {
+    let response;
+    let html;
     try {
       response = await fetch(screen.htmlHref, { cache: 'no-store', credentials: 'same-origin' });
-      if (response.ok) html = await response.text();
-    } catch (_) { return { state: isGone(screen) ? 'gone' : 'failed' }; }
+      if (body && response.ok) html = await response.text();
+      else if (response.body) response.body.cancel().catch(() => {});
+    } catch (_) {
+      return { state: isGone(screen) ? 'gone' : 'failed' };
+    }
     if (response.ok) {
-      const prepared = prepare(html);
+      const prepared = body ? prepare(html) : undefined;
       note(screen, 'ok');
       return { state: 'ok', html: prepared };
     }
     if (response.status === 404 || response.status === 410) note(screen, 'gone');
     return { state: isGone(screen) ? 'gone' : 'failed' };
   }
-  window.WCMockupHtml = { prepare, load, note, isGone };
+  function load(screen) { return request(screen, true); }
+  function check(screen) { return request(screen, false); }
+  window.WCMockupHtml = { prepare, load, check, note, isGone };
 })();

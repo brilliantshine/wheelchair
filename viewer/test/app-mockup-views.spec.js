@@ -44,8 +44,10 @@ test('a card preview opens its screen and Tab goes from Next to Open full size',
     const opened = page.context().waitForEvent('page');
     await preview.click(options);
     const picture = await opened;
-    await picture.waitForLoadState();
-    await expect(picture).toHaveURL(/\/app\/picture\?/, { timeout: 15000 });
+    await expect.poll(() => picture.evaluate(() => location.href).catch((error) => {
+      if (!error.message.includes('Execution context was destroyed')) throw error;
+      return '';
+    })).toMatch(/\/app\/picture\?/);
     await picture.close();
   }
   for (const modifier of ['shiftKey', 'metaKey']) {

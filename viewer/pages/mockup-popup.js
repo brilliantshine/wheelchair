@@ -13,18 +13,6 @@
   const isCoarse = () => window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600;
   // How long an exact source route's status is trusted while the popup stays on it; unchanged polls inside this window fetch nothing.
   const RECHECK_MS = 15000;
-  async function probe(screen, needHtml) {
-    if (needHtml) {
-      const result = await window.WCMockupHtml.load(screen);
-      return { res: result.state === 'failed' ? 'unknown' : result.state, html: result.html };
-    }
-    let response;
-    try { response = await fetch(screen.htmlHref, { cache: 'no-store', credentials: 'same-origin' }); }
-    catch { return { res: 'unknown' }; }
-    if (response.body) response.body.cancel().catch(() => {});
-    return { res: response.status === 404 || response.status === 410 ? 'gone' : response.ok ? 'ok' : 'unknown' };
-
-  }
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
   // opts: {canvasHost, zoomEl (the zoom controls go here), spotHostEl (where the Comment on a spot button goes), canSend() -> bool, send(text) -> Promise,
@@ -102,7 +90,7 @@
       }
       function hint() {
         const st = api && api.state();
-        if (!st || !st.active) viewport.setHint(opts.mode() === 'use' ? 'Use links and simple controls · scripts do not run' : hintDefault());
+        if (!st || !st.active) viewport.setHint(!ghost && !unavailable && opts.mode() === 'use' ? 'Use links and simple controls · scripts do not run' : hintDefault());
         else if (placing()) viewport.setHint((isCoarse() ? 'Tap' : 'Click') + ' or drag to mark a spot or area, or use Place pin at center');
         else viewport.setHint('Drag to pan · pinch to zoom');
       }
@@ -147,7 +135,7 @@
       mounted = { screen, viewport, api, btn, ghost, refreshMode() { refresh(); hint(); }, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
         unavailable = !!flag; veil.hidden = !unavailable; host.classList.toggle('mp-unavailable', unavailable);
         if (unavailable) api.cancelDrag();
-        refresh();
+        refresh(); hint();
       } };
       opts.spotHostEl.append(btn);
       ready = true;
@@ -188,13 +176,12 @@
       if (!m.screen.htmlHref || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
       m.checking = true;
       clearTimeout(timer); timer = null;
-      probe(m.screen, m.ghost).then(({ res, html }) => {
+      (m.ghost ? window.WCMockupHtml.load(m.screen) : window.WCMockupHtml.check(m.screen)).then(({ state, html }) => {
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
-        window.WCMockupHtml.note(m.screen, res);
-        if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
-        else if (res === 'ok' && m.routeGone) {
+        if (state === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
+        else if (state === 'ok' && m.routeGone) {
           m.routeGone = false;
           // A gone original is drawn again only from a confirmed success on the exact source, and never when the thread's own data says it is gone.
           if (m.ghost && !m.dataGone) { token += 1; build(m.screen, { html }); return; }
