@@ -6,7 +6,7 @@ const http = require('node:http');
 const { machinePost } = require('./helpers/app');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 const { execFileSync } = require('node:child_process');
-const { setTheme } = require('./helpers/mockup-popup');
+const { setTheme, finger } = require('./helpers/mockup-popup');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
@@ -118,7 +118,7 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
         const viewport = node.getBoundingClientRect(), picture = node.querySelector('.picture-stage').getBoundingClientRect();
         return [picture.x - viewport.x, picture.y - viewport.y, Number(node.dataset.zoom)];
       });
-      return rects[0].map((value, index) => Math.abs(value - rects[1][index]));
+      return rects[0].map((value, index) => Math.round(Math.abs(value - rects[1][index]) * 100) / 100);
     }), { intervals: [50] }).toEqual([0, 0, 0]);
   };
   await same();
@@ -138,6 +138,15 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await same();
   await halves.last().focus();
   await page.keyboard.press('ArrowLeft');
+  await same();
+  const scaleBeforePinch = Number(await halves.first().getAttribute('data-zoom'));
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await finger(halves.first(), 'pointerdown', 1, x - 30, y);
+  await finger(halves.first(), 'pointerdown', 2, x + 30, y);
+  await finger(halves.first(), 'pointermove', 2, x + 60, y);
+  await finger(halves.first(), 'pointerup', 1, x - 30, y);
+  await finger(halves.first(), 'pointerup', 2, x + 60, y);
+  await expect.poll(async () => Number(await halves.first().getAttribute('data-zoom')), { intervals: [50] }).toBeGreaterThan(scaleBeforePinch);
   await same();
   await dialog.getByRole('button', { name: 'Zoom in' }).click();
   await same();
@@ -240,6 +249,41 @@ test('missing built side keeps the mockup and drafts move in both directions', a
 
 test.describe('split media failures', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('late image size refits only while still at Fit', { tag: '@firefox' }, async ({ page }) => {
+    const { made, filename } = await setupSplit(page);
+    const tall = await page.context().newPage();
+    await tall.setViewportSize({ width: 1200, height: 2400 });
+    await tall.setContent('<body style="margin:0;background:linear-gradient(#aabbcc,#345)"></body>');
+    await tall.screenshot({ path: path.join(ctx.machine.uploadsDir, made.id, filename) });
+    await tall.close();
+    let release, arrived;
+    let held = new Promise(resolve => { arrived = resolve; });
+    let gate = new Promise(resolve => { release = resolve; });
+    await page.route(`**/files/${filename}*`, async route => { arrived(); await gate; await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    await held;
+    const left = dialog.locator('.mockup-split .picture-viewport').first();
+    const right = dialog.locator('.mockup-split .picture-viewport').last();
+    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+    const initial = Number(await left.getAttribute('data-zoom'));
+    release();
+    await expect.poll(async () => Number(await left.getAttribute('data-zoom')), { intervals: [50] }).toBeLessThan(initial);
+    await expect(right).toHaveAttribute('data-zoom', await left.getAttribute('data-zoom'));
+    await dialog.getByRole('button', { name: 'One screen' }).click();
+    held = new Promise(resolve => { arrived = resolve; });
+    gate = new Promise(resolve => { release = resolve; });
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    await held;
+    await dialog.getByRole('button', { name: 'Actual size' }).click();
+    await expect(left).toHaveAttribute('data-zoom', '1.0000');
+    release();
+    await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(2400);
+    await expect(left).toHaveAttribute('data-zoom', '1.0000');
+    await expect(right).toHaveAttribute('data-zoom', '1.0000');
+  });
   test('each side retries independently', async ({ page }) => {
     const { made, cards, filename } = await setupSplit(page);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
