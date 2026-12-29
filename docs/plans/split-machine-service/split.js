@@ -85,3 +85,38 @@ if (process.env.SPLIT_PLAIN_ONLY === '1') {
   fs.mkdirSync(directory, { recursive: true });
   for (const file of Object.keys(manifest.plain).filter(file => !['service.js', 'startup.js', 'transcripts.js'].includes(file))) fs.writeFileSync(path.join(directory, file), plainText(file));
 }
+function className(file) { return `${file.replace(/\.js$/, '').split('-').map(part => part[0].toUpperCase() + part.slice(1)).join('')}Methods`; }
+function methodText(file) {
+  const name = className(file);
+  const extra = assignedItems.filter(item => (manifest.plain[file] || []).includes(item.name)).map(item => item.slice).join('');
+  let body = `${extra}\nclass ${name} {${methods.filter(item => manifest.methods[file].includes(item.name)).map(item => item.slice).join('')}\n}\nmodule.exports = { ${name}${extra ? `, ${manifest.plain[file].join(', ')}` : ''} };\n`;
+  body = rewriteRequires(body).replaceAll("path.join(__dirname, 'lib',", "path.join(ROOT, 'machine', 'lib',");
+  body = body.replaceAll('MachineService.prototype.emitEvent', 'SpoolMethods.prototype.emitEvent');
+  let imports = importsFor(body, file);
+  if (body.includes('SpoolMethods.prototype.emitEvent')) imports += "\nconst { SpoolMethods } = require('./spool');";
+  return `'use strict';\n${imports}\n${body}`;
+}
+const installText = `'use strict';
+// Do not add super, instance fields, private names, or static blocks to method classes.
+// Replacing emitEvent on MachineService.prototype does not change the default identity check.
+function installMethods(target, classes) {
+  for (const source of classes) {
+    for (const key of Reflect.ownKeys(source)) {
+      const descriptor = Object.getOwnPropertyDescriptor(source, key);
+      if (!['length', 'name', 'prototype'].includes(key) || ((key === 'length' || key === 'name') && (descriptor.writable || descriptor.enumerable))) throw Error(\`Static member \${String(key)} on \${source.name}\`);
+    }
+    for (const key of Reflect.ownKeys(source.prototype)) {
+      if (key === 'constructor') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(source.prototype, key);
+      if (!Object.hasOwn(descriptor, 'value') || typeof descriptor.value !== 'function') throw Error(\`Non-method \${String(key)} on \${source.name}\`);
+      if (Object.hasOwn(target.prototype, key)) throw Error(\`Duplicate method \${String(key)} on \${source.name}\`);
+      Object.defineProperty(target.prototype, key, descriptor);
+    }
+  }
+}
+module.exports = { installMethods };
+`;
+if (process.env.SPLIT_METHODS_ONLY === '1') {
+  for (const file of Object.keys(manifest.methods).filter(file => file !== 'service.js')) fs.writeFileSync(path.join(directory, file), methodText(file));
+  fs.writeFileSync(path.join(directory, 'install.js'), installText);
+}
