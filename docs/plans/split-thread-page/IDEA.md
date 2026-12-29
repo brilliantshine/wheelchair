@@ -1,7 +1,7 @@
 ---
 slug: split-thread-page
 status: draft
-mode: thorough   # default until the open mode question is answered
+mode: two-part
 created: 2026-12-29
 ---
 
