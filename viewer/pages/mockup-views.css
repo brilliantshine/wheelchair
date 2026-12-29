@@ -51,3 +51,4 @@
 
 
 /* Built vs mockup */
+.mo-dialog.short .mo-tool { flex-wrap: nowrap; overflow-x: auto; }

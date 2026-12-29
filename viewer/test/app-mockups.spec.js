@@ -748,7 +748,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await o.getByRole('button', { name: 'Version history' }).click();
       await expect(o.locator('.mo-history-item')).toHaveCount(2);
       await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
-      await expect(o.locator('.mo-title')).toHaveText(label === 'phone' ? 'Today · phone · Version 1' : '2 screens · Version 1');
+      await expect(o.locator('.mo-title')).toHaveText(label === 'phone' ? '2 screens · V1' : '2 screens · Version 1');
       await page.mouse.move(100, 20); await page.mouse.wheel(0, 600); // over the dimmed page behind the dialog
       await page.waitForTimeout(150);
       expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore); // the background does not scroll while the overlay is open
