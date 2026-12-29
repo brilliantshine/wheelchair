@@ -50,6 +50,7 @@ async function main() {
     page.on('response', r => {
       responses.push({ url: r.url(), status: r.status() });
       if (['script', 'stylesheet'].includes(r.request().resourceType()) && r.status() !== 200) errors.push(`asset returned ${r.status()}: ${r.url()}`);
+      else if (r.status() >= 400 && !(r.status() === 404 && known404Paths.includes(new URL(r.url()).pathname))) errors.push(`resource returned ${r.status()}: ${r.url()}`);
     });
     page.on('console', m => { if (m.type() === 'error') consoleErrors.push({ text: m.text(), location: m.location().url }); });
     page.on('requestfailed', r => errors.push(`failed resource: ${r.url()}: ${r.failure()?.errorText}`));
