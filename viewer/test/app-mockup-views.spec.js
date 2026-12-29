@@ -711,3 +711,29 @@ test('rail and phone picker preserve the selected interaction mode', async ({ pa
   await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
   await expect(move).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('an unavailable original keeps its draft without an interactive hint', async ({ page }) => {
+  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  let gone = false;
+  await page.route(`**/mockups/${cards[0].id}/download`, (route) => (gone ? route.fulfill({ status: 404 }) : route.continue()));
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const dialog = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Comment on a spot' }).click();
+    await dialog.locator('.picture-viewport').click();
+    await dialog.locator('.spot-text').fill('Keep this draft');
+    await dialog.getByRole('button', { name: 'Next ›' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+    gone = true;
+    await dialog.getByRole('button', { name: '‹ Prev' }).click();
+    await expect(dialog.locator('.mp-ghost')).toBeVisible();
+    await expect(dialog.locator('.spot-text')).toHaveValue('Keep this draft');
+    await expect(dialog.locator('.spot-text')).toHaveAttribute('readonly', '');
+    await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog.locator('.picture-hint')).not.toContainText('Use links and simple controls');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
