@@ -121,7 +121,7 @@ test.describe('approval and themed stages', () => {
       await route.fulfill({ response, json });
     });
     await page.route('**/files/**', (route) => route.fulfill({ path: image, contentType: 'image/png' }));
-    await page.route('**/comparison/group/*/mockup', (route) => route.fulfill({ contentType: 'text/html', body: mockup }));
+    await page.route('**/comparison/group/*/mockup', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Comparison original</h1>' }));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const group = page.locator('#card-q-approve .mgroup-approval');
     const link = group.getByRole('link', { name: 'Open full size' });
@@ -171,7 +171,7 @@ test.describe('approval and themed stages', () => {
       await page.keyboard.press('Escape');
       await reply.locator('.mg-item').first().click();
       await comparison.locator('.mockup-preview-link').click();
-      await expect(page.frameLocator('.mo-dialog iframe').getByText('Your evening,')).toBeVisible();
+      await expect(page.frameLocator('.mo-dialog iframe').getByText('Comparison original')).toBeVisible();
       await page.keyboard.press('Escape');
       const comparisonColours = await comparison.locator('.comparison-half:last-child').evaluate((node) => {
         const stage = node.querySelector('.mg-stage'), frame = node.querySelector('.mockup-box');
