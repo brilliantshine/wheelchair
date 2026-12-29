@@ -19951,3 +19951,18 @@ Node.js v22.23.5
 ```
 
 The scratch output directory was empty after both refusal proofs.
+
+## CI-pinned lint follow-up
+
+Installed eslint 9.39.5, espree 10.4.0 and globals 17.15.1 outside the repository.
+
+```text
+WHEELCHAIR_LINT_MODULES=$TMPDIR/lint/node_modules node test-support/code-checks.js
+exit 0
+warning: 235 files exceed 500 lines
+warning: machine/lib/service/submit.js:1 file has 578 lines (new file; aim for 500)
+warning: 260 functions exceed 100 own lines
+warning: machine/lib/service/routes-agent.js:53 function routeAgentCards has 132 own lines (new function; aim for 100)
+warning: skipped pyflakes: pyflakes is not installed
+code checks: passed
+```
