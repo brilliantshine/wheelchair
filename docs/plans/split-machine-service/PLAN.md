@@ -350,7 +350,7 @@ things live now.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-7 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
-| T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-5 | S10 rows S2, S7 | in_progress |
+| T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-5 | S10 rows S2, S7 | done |
 | T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-af428753ee88-worker-6 | remap script check; field grep; code-checks | in_progress |
 
 ## Log
@@ -369,3 +369,7 @@ things live now.
 - 2026-12-28 — Choice: T1, refusal proofs: used altered scratch copies.
 - 2026-12-28 — T1 accepted (band: self): the sub-lead read `split.js`, `manifest.js`, `service.js`, `routes.js` and the head of eleven generated files, regenerated the split with no change, and ran code-checks and the whole machine suite (2,711 passed, 0 failed, 3 skipped). C1 and C2 also passed on it. `compare.js` still has to prove the moved bodies. The worker's one screen test failure did not repeat. Its full test log was removed from the branch.
 - 2026-12-28: T2 second attempt wrote a complete `compare.js` but stopped as blocked on the old lint folder. On the real split it reports 39 failures from four faults in the script, none of them a real difference on the sub-lead's reading. A fresh worker restores that work and fixes the four at the same effort.
+- 2026-12-28 — Choice: T3, `service-methods.test.js`: test 1 uses a real isolated service for the instance stub and a prototype-only object for inheritance, and checks the descriptor of `emitEvent` alone.
+- 2026-12-28 — Choice: T3, `pick-tests.test.js`: reuses the `realTree` fixture and asserts exact file lists, with an empty list meaning the whole suite. Marking the map entry additive does not fail it, because the entry names the whole machine suite itself.
+- 2026-12-28 — Choice: T3, `test-map.json`: the new entry comes first in the file; order has no effect.
+- 2026-12-28 — T3 accepted (band: scout): the scout found no missing piece or shortcut. The sub-lead reran the 46 tests in the three files (all passed) and code-checks (passed, pyflakes skipped).
