@@ -6,13 +6,7 @@ const path = require('node:path');
 const settings = require('../app/settings.js');
 const views = require('../app/views.js');
 const sessions = require('../app/sessions.js');
-const Module = require('node:module');
-const servicePath = require.resolve('../../machine/service.js');
-const serviceModule = new Module(servicePath, module);
-serviceModule.filename = servicePath;
-serviceModule.paths = Module._nodeModulePaths(path.dirname(servicePath));
-serviceModule._compile(require('node:fs').readFileSync(servicePath, 'utf8') + '\nmodule.exports.composeRolePrompt = composeRolePrompt;', servicePath);
-const { composeRolePrompt } = serviceModule.exports;
+const { composeRolePrompt } = require('../../machine/lib/service/start-options.js');
 const { api, setup, close, thread, machinePost } = require('./helpers/app.js');
 
 const put = (c, url, body) => api(c, url, { method: 'PUT', body });
