@@ -78,7 +78,7 @@
     const levelScale = () => opts.levelScale ? opts.levelScale() : 1;
     const atFitScale = () => Math.abs(scale - fitScale()) < 0.005;
 
-    function render(silent = false) {
+    function render() {
       stage.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
       stage.style.setProperty('--spot-inv-scale', String(1 / scale));
       viewportEl.dataset.zoom = scale.toFixed(4);
@@ -95,7 +95,7 @@
         fitBtn.classList.toggle('on', onFit); fitBtn.setAttribute('aria-pressed', String(onFit));
         actualBtn.classList.toggle('on', onActual); actualBtn.setAttribute('aria-pressed', String(onActual));
       }
-      if (onRender && !silent) onRender({ scale, tx, ty, isFitted });
+      if (onRender) onRender({ scale, tx, ty, isFitted });
     }
     function clampPan() {
       const w = contentW() * scale; const h = contentH() * scale;
@@ -355,11 +355,11 @@
       consumeSuppressedClick() { const was = suppressNextClick; suppressNextClick = false; return was; },
       getState: () => ({ scale, tx, ty, fitScale: fitScale(), isFitted, atFitScale: atFitScale() }),
       fit,
-      setView(view, { fitted = false, silent = false } = {}) {
+      setView(view, { fitted = false } = {}) {
         scale = clamp(view.scale, minScale(), maxScale());
         tx = view.tx; ty = view.ty; isFitted = fitted;
         prevW = viewportEl.clientWidth; prevH = viewportEl.clientHeight;
-        clampPan(); render(silent);
+        clampPan(); render();
       },
       refresh() { if (isFitted) fit(); else { clampPan(); render(); } },
       destroy() {

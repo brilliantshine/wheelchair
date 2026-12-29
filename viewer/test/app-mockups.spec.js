@@ -1756,11 +1756,11 @@ test.describe('comparison row fixture', () => {
     await expect(open).toHaveAttribute('href', /\/app\/picture\?.*comparison=group&entry=e0&view=mockup/); // the picture URL is still there
     await open.click();
     const o = page.locator('.mo-dialog');
-    await expect(o.locator('.mg-eyebrow').first()).toHaveText('Mockup'); await expect(o.locator('.mo-title')).toHaveText('Today');
+    await expect(o.locator('.mg-eyebrow').first()).toHaveText('Built vs mockup'); await expect(o.locator('.mo-title')).toHaveText('3 screens');
     await expect(o.locator('.mo-info')).toHaveText('390 × 844');
     await expect(page.frameLocator('.mo-dialog iframe').locator('#comparison-proof')).toBeVisible();
     await expect(o.locator('iframe')).toHaveAttribute('sandbox', '');
-    await expect(o.locator('.mg-item')).toHaveCount(1); await expect(o.locator('.mo-rail')).toBeHidden(); // one screen, no gallery stand-in
+    await expect(o.locator('.mg-item')).toHaveCount(3); await expect(o.locator('.mg-item[aria-current="true"]')).toContainText('Today');
     await o.locator('.mo-files').click();
     await expect(o.locator('.mo-dl-html')).toHaveAttribute('href', new RegExp(`/threads/${made.id}/comparison/group/e0/download$`));
     const png = page.waitForRequest((r) => r.url().endsWith('/comparison/group/e0/mockup') && r.method() === 'GET');
@@ -1811,7 +1811,7 @@ test.describe('comparison row fixture', () => {
     await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
     await group.getByRole('button', { name: /Thread/ }).click();
     await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
-    await expect(o.locator('.mo-title')).toHaveText('Thread');
+    await expect(o.locator('.mg-item[aria-current="true"]')).toContainText('Thread');
     await expect(page.frameLocator('.mo-dialog iframe').locator('#comparison-proof')).toBeVisible();
     await popupSettled(page);
     await o.getByRole('button', { name: 'Zoom in' }).click(); await o.getByRole('button', { name: 'Zoom in' }).click();
@@ -1824,7 +1824,7 @@ test.describe('comparison row fixture', () => {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     expect(await popupState(page)).toEqual(before.state);
     expect(await o.locator('iframe').getAttribute('srcdoc')).toBe(before.srcdoc);
-    await expect(o.locator('.mo-title')).toHaveText('Thread');
+    await expect(o.locator('.mg-item[aria-current="true"]')).toContainText('Thread');
     await expect(o.locator('.spot-text')).toHaveValue('Seeded on Thread'); expect(await o.locator('.spot-pin').boundingBox()).toEqual(before.pin);
     await expect(page.frameLocator('.mo-dialog iframe').locator('#late-proof')).toHaveCount(0);
     // Shortcuts act on the open viewer once, and only while focus is in it.

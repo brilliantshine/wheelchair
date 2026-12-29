@@ -25,12 +25,6 @@
     };
     const left = pane('Built');
     const right = pane('Mockup', 'Comments apply here');
-    if (!screen) {
-      const empty = document.createElement('div');
-      empty.className = 'mockup-split-status';
-      empty.textContent = 'No mockup for this screen.';
-      right.append(empty);
-    }
     const hint = document.createElement('span');
     hint.className = 'picture-hint mp-hint';
     hint.setAttribute('aria-hidden', 'true');
@@ -62,6 +56,8 @@
       if (b && a) sync(a, b, a.getState());
     }
     function failed() {
+      if (dead || !built?.card?.file) return;
+      img.hidden = true;
       status.replaceChildren(document.createTextNode('Built image unavailable. '));
       const retry = document.createElement('button');
       retry.type = 'button'; retry.className = 'btn small'; retry.textContent = 'Retry';
@@ -119,9 +115,19 @@
       }
       schedule();
     }
-    function updateBuilt(next) {
+    function updateBuilt(next, { invalidate = false } = {}) {
       latestBuilt = next;
       if (dead) return;
+      if (invalidate && !next && built) {
+        built = null;
+        clearTimeout(timer); timer = null;
+        img.hidden = true;
+        builtHeight = 0;
+        status.textContent = 'Built image unavailable.';
+        status.hidden = false;
+        a.refresh();
+        return;
+      }
       if (!built?.card?.file) {
         built = next;
         if (built?.card?.file) load();

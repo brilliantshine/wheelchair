@@ -95,8 +95,12 @@
         viewportOptions: o.split?.viewportOptions,
         onViewport: (viewport) => {
           o.split?.setViewport(viewport);
-          if (viewport && o.focusCanvas) { viewport.viewportEl.focus({ preventScroll: true }); o.focusCanvas = false; }
+          if (viewport && o.focusCanvas) {
+            if (document.activeElement === document.body || document.activeElement === o.focusCanvas) viewport.viewportEl.focus({ preventScroll: true });
+            o.focusCanvas = null;
+          }
         },
+        onLoadSettled: () => { o.focusCanvas = null; },
         panelHost: o.split ? o.stage : null,
         commentLabel: o.split ? 'Comment on mockup' : null,
         spotHostEl: o.spotHostEl,
@@ -112,18 +116,39 @@
         mode: () => o.split ? 'move' : o.views.mode(),
       });
     if (!cardId) {
+      o.focusCanvas = null;
       o.viewer.empty('There are no screens to show.');
       return;
     }
     // Resolve fresh on every call so a poll cannot change the identity being drawn.
     const result = deps.resolve(o, cardId);
     // Draw a gone original only when it is mounted or holds the reader’s draft.
-    if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
+    if (result.missing) {
+      o.focusCanvas = null;
+      o.viewer.markUnavailable(cardId, 'No mockup for this screen.');
+    } else if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) {
+      o.focusCanvas = null;
+      o.viewer.markUnavailable(cardId);
+    }
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
   }
   // Gallery pictures and future comparison-entry pictures are selected here.
   function builtFor(o, deps) {
-    return deps.built?.[o.state.member] || null;
+    const fixed = o.screens.get(o.state.member);
+    if (!fixed?.popup) return deps.built?.[o.state.member] || null;
+    const built = fixed.built, image = built?.card, x = fixed.popup;
+    if (!image || built.availability !== 'available' || !deps.sentAvailable(image)) return null;
+    if (x.kind === 'comparison') {
+      const group = deps.comparisonGroup(x.group);
+      if (group) {
+        const live = group.comparison.entries.find((entry) => entry.id === x.entry)?.built;
+        if (live?.availability !== 'available' || live.card?.id !== image.id || live.card?.file !== image.file) return null;
+      }
+    } else if (x.kind === 'image') {
+      const live = deps.imageCard(x.card);
+      if (live && (live.retracted_at || live.replaced || live.file !== image.file)) return null;
+    }
+    return built;
   }
   function clearSplit(o) {
     if (!o.split) return;
@@ -137,7 +162,8 @@
     const choices = [{ id: 'one', label: 'One screen' }];
     if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
     if (builtFor(o, deps) || o.views.view() === 'split') choices.push({ id: 'split', label: 'Built vs mockup' });
-    const canvasFocused = o.stage.contains(document.activeElement);
+    const focusedCanvas = document.activeElement;
+    const canvasFocused = o.stage.contains(focusedCanvas);
     const switchFocused = o.views.views.contains(document.activeElement);
     const previousView = o.renderedView;
     o.views.setOffered(choices);
@@ -149,7 +175,7 @@
     const all = o.views.view() === 'all';
     const split = o.views.view() === 'split';
     if (o.split && (!split || o.splitMember !== o.state.member)) clearSplit(o);
-    if (canvasFocused && previousView === 'split' && o.views.view() === 'one') o.focusCanvas = true;
+    if (canvasFocused && previousView === 'split' && o.views.view() === 'one') o.focusCanvas = focusedCanvas;
     if ((canvasFocused && previousView && (previousView !== 'split' || all) && previousView !== o.views.view()) || (switchFocused && o.views.views.hidden)) {
       const target = all || split ? o.views.views.querySelector('[aria-pressed="true"]') : o.views.modes.querySelector('button');
       target?.focus();
@@ -173,10 +199,10 @@
         o.splitMember = o.state.member;
         o.splitZoom = document.createElement('div');
         o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
-          built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, fileUrl: deps.sentUrl });
-        if (canvasFocused) { o.split.focus(); o.focusCanvas = false; }
+          built: builtFor(o, deps), screen: card && !card.missing ? popupScreen(card, deps.context, deps.base) : null, fileUrl: deps.sentUrl });
+        if (canvasFocused) { o.split.focus(); o.focusCanvas = null; }
       }
-      if (split) o.split.updateBuilt(builtFor(o, deps));
+      if (split) o.split.updateBuilt(builtFor(o, deps), { invalidate: !!o.fixed?.screens });
       showSelected(o, o.state.member, deps);
       return;
     }
@@ -208,11 +234,10 @@
       const card = result.card;
       return { id, name: card?.title || 'Unavailable screen', width: card?.width, height: card?.height,
         size: card?.width && card?.height ? card.width + ' × ' + card.height : '',
-        screen: card ? popupScreen(card, deps.context, deps.base) : null, gone: result.gone };
+        screen: card && !result.missing && !card.missing ? popupScreen(card, deps.context, deps.base) : null, missing: result.missing, gone: result.gone };
     });
     o.boardScreens = screens;
     o.board.update({ screens, selected: o.state.member });
-    if (o.focusCanvas) { o.views.views.querySelector('[aria-pressed="true"]')?.focus(); o.focusCanvas = false; }
   }
   function destroy(o) {
     o.viewer?.destroy();
@@ -289,7 +314,10 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = item.label;
-        button.addEventListener('click', () => setView(item.id));
+        button.addEventListener('click', () => {
+          button.focus({ preventScroll: true });
+          setView(item.id);
+        });
         views.append(button);
       }
       const changed = !offered.some((item) => item.id === view);

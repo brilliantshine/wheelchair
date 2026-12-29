@@ -12,7 +12,7 @@ test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 test.afterAll(async () => { await ctx?.close(); });
 
-async function publishComparison(made, member, image, suffix = 'one', size = { width: 1200, height: 680 }) {
+async function publishComparison(made, member, image, suffix = 'one', size = { width: 1200, height: 680 }, extras = []) {
   const stored = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8'));
   const run = stored.local_run_id;
   const build = { run_id: run, approval_id: 'approved', mode: 'comparison' };
@@ -25,9 +25,10 @@ async function publishComparison(made, member, image, suffix = 'one', size = { w
   expect(result.status).toBe(202);
   const filename = '0-wc-comparison-' + suffix + '.png';
   await fs.copyFile(image, path.join(ctx.machine.uploadsDir, made.id, filename));
+  for (const extra of extras) if (extra.screenshot.file) await fs.copyFile(image, path.join(ctx.machine.uploadsDir, made.id, extra.screenshot.file));
   const payload = { version: 1, thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint-' + suffix, result_id: 'result-' + suffix, sharing_session: sharer.name,
     shared_at: Date.now(), sequence: 1, order: 0,
-    entries: [{ id: 'entry', screen: 'First', screenshot: { file: filename, ...size }, mockup: { member_id: member } }] };
+    entries: [{ id: 'entry', screen: 'First', screenshot: { file: filename, ...size }, mockup: { member_id: member } }, ...extras] };
   const proof = { thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint-' + suffix, result_id: 'result-' + suffix, sharing_session: sharer.name,
     cohort_id: 'accepted-' + suffix, report_ids: ['result-' + suffix], scope: { thread_id: made.id, local_run_id: run, reporter: worker.name, attempt: 'attempt-' + suffix, started_by: sharer.name, build, revision, ...worker.comparison_report }, sealed: JSON.stringify(payload) };
   const proxy = http.createServer((req, res) => {
@@ -201,7 +202,16 @@ test('all three views keep their toolbar controls visible at each width', async 
       const views = await dialog.locator('.mo-views').boundingBox();
       const zoom = await dialog.locator('.mo-zoom').boundingBox();
       if (width === 1440 || (width >= 600 && view === 'All screens')) expect(Math.abs(views.y - zoom.y)).toBeLessThan(1);
-      if ((width === 1100 || width === 600) && view !== 'All screens') expect(views.y).toBeLessThan(zoom.y);
+      if ((width === 1100 || width === 600) && view !== 'All screens') {
+        const [prev, name, next, comment] = await Promise.all(['.mo-prev', '.mo-name', '.mo-next', '.mo-spot-host'].map(selector => dialog.locator(selector).boundingBox()));
+        expect(prev.x).toBeLessThan(name.x);
+        expect(name.x).toBeLessThan(next.x);
+        expect(next.x).toBeLessThan(views.x);
+        for (const box of [name, next, views]) expect(Math.abs((box.y + box.height / 2) - (prev.y + prev.height / 2))).toBeLessThan(2);
+        expect(zoom.y).toBeGreaterThan(prev.y + prev.height - 1);
+        expect(comment.x).toBeGreaterThan(zoom.x);
+        expect(Math.abs((comment.y + comment.height / 2) - (zoom.y + zoom.height / 2))).toBeLessThan(2);
+      }
       if (width === 390) {
         expect(views.y).toBeLessThan(zoom.y);
         if (view !== 'All screens') {
@@ -341,6 +351,8 @@ test.describe('split media failures', () => {
     await tall.setViewportSize({ width: 1200, height: 2400 });
     await tall.setContent('<body style="margin:0;background:linear-gradient(#aabbcc,#345)"></body>');
     await tall.screenshot({ path: path.join(ctx.machine.uploadsDir, made.id, filename) });
+    await tall.setViewportSize({ width: 390, height: 1688 });
+    await tall.screenshot({ path: path.join(ctx.machine.uploadsDir, made.id, '0-wc-comparison-phone.png') });
     await tall.close();
     let release, arrived;
     let held = new Promise(resolve => { arrived = resolve; });
@@ -369,7 +381,7 @@ test.describe('split media failures', () => {
     await dialog.getByRole('button', { name: 'Actual size' }).click();
     await expect(left).toHaveAttribute('data-zoom', '1.0000');
     release();
-    await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(844);
+    await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalHeight), { intervals: [50] }).toBe(1688);
     await expect(left).toHaveAttribute('data-zoom', '1.0000');
     await expect(right).toHaveAttribute('data-zoom', '1.0000');
     await assertLinked(dialog.locator('.mockup-split .picture-viewport'));
@@ -396,6 +408,7 @@ test.describe('split media failures', () => {
     await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
     const left = dialog.locator('.mockup-split-half').first(), right = dialog.locator('.mockup-split-half').last();
     await expect(left.getByText('Built image unavailable.')).toBeVisible();
+    await expect(left.locator('img')).toBeHidden();
     await expect(right.getByText('Loading mockup…')).toBeVisible();
     const loading = await right.locator('.mp-message').evaluate(node => { const a = node.getBoundingClientRect(), b = node.parentElement.getBoundingClientRect(); return [Math.abs(a.x + a.width / 2 - b.x - b.width / 2), Math.abs(a.y + a.height / 2 - b.y - b.height / 2)]; });
     expect(loading[0]).toBeLessThan(0.5);
@@ -420,6 +433,28 @@ test.describe('split media failures', () => {
 
 test.describe('built rechecks', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('closing the split cancels a recheck that is still due', async ({ page }) => {
+    const { made, cards, filename, image } = await setupSplit(page);
+    await page.clock.install();
+    let checks = 0;
+    await page.route(`**/files/${filename}*`, route => {
+      if (route.request().resourceType() === 'fetch') checks += 1;
+      return route.continue();
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    await expect(dialog.locator('.mockup-split img')).toBeVisible();
+    await publishComparison(made, cards[0].id, image, 'pending');
+    const first = page.waitForResponse(response => response.url().includes('/files/' + filename) && response.request().resourceType() === 'fetch');
+    await page.clock.runFor(5000);
+    await first;
+    await expect.poll(() => checks, { intervals: [50] }).toBe(1);
+    await dialog.getByRole('button', { name: 'One screen' }).click();
+    await page.clock.runFor(30000);
+    expect(checks).toBe(1);
+  });
   test('checks at most once per interval and catches a later withdrawal', async ({ page }) => {
     const { made, cards, filename, image } = await setupSplit(page);
     await page.clock.install();
@@ -475,27 +510,24 @@ test('the gallery opens the exact built picture after its comparison row leaves 
 });
 
 test('a built-only entry fits at its natural dimensions', async ({ page }) => {
-  const { made, cards } = await setupSplit(page);
+  const { made, cards, image: capture } = await setupSplit(page);
+  await publishComparison(made, cards[0].id, capture, 'natural', { width: 1200, height: 680 }, [
+    { id: 'natural', screen: 'Natural size', screenshot: { file: '0-wc-comparison-natural-extra.png' } },
+  ]);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
-  const built = (await response.json()).gallery_built[cards[0].id];
-  delete built.width; delete built.height;
-  await page.evaluate(({ built, id }) => {
-    const host = document.createElement('div');
-    host.style.cssText = 'position:fixed;inset:0;width:600px;height:400px;z-index:999;background:white';
-    const zoom = document.createElement('div');
-    document.body.append(host, zoom);
-    window.testSplit = window.WCMockupSplit.create({ host, zoomEl: zoom, built, screen: null, fileUrl: card => '/wheelchair/api/threads/' + id + '/files/' + encodeURIComponent(card.file) });
-  }, { built, id: made.id });
-  const image = page.locator('.mockup-split img');
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'Natural size' });
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  const image = dialog.locator('.mockup-split img');
   await expect.poll(() => image.evaluate(node => node.naturalWidth), { intervals: [50] }).toBe(1200);
   await expect(image).toHaveCSS('width', '1200px');
-  await expect(page.getByText('No mockup for this screen.')).toBeVisible();
-  await expect(page.locator('.mockup-split .picture-hint')).toHaveText('Scroll or drag to move · pinch to zoom');
-  const viewport = page.locator('.mockup-split .picture-viewport');
+  await expect(dialog.getByText('No mockup for this screen.')).toBeVisible();
+  await expect(dialog.locator('.mockup-split .picture-hint')).toHaveText('Scroll or drag to move · pinch to zoom');
+  const viewport = dialog.locator('.mockup-split .picture-viewport');
   const expected = await viewport.evaluate(node => { const img = node.querySelector('img'); return Math.min(1, (node.clientWidth - 16) / (img.naturalWidth + 2), (node.clientHeight - 16) / (img.naturalHeight + 2)); });
   await expect.poll(async () => Number(await viewport.getAttribute('data-zoom')), { intervals: [50] }).toBeCloseTo(expected, 3);
-  await page.evaluate(() => window.testSplit.destroy());
 });
 
 test('comparison built image has the themed preview edge', async ({ page }) => {
@@ -516,4 +548,393 @@ test('comparison built image has the themed preview edge', async ({ page }) => {
     expect(colours[0]).toBe(colours[1]);
     expect(colours[2]).toBe('1px');
   }
+});
+
+
+test('comparison picture opens its own built and mockup together', async ({ page }) => {
+  const { made, filename } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const comparison = page.locator('.mgroup-comparison').first();
+  await expect(comparison.locator('.mockup-preview-link')).toBeAttached();
+  await comparison.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(filename));
+  await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Version history' })).toBeHidden();
+});
+
+
+test('comparison set keeps an entry without a mockup in split and All screens', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  const file = '0-wc-comparison-unpaired-extra.png';
+  await publishComparison(made, cards[0].id, image, 'unpaired', { width: 1200, height: 680 }, [
+    { id: 'unpaired', screen: 'No design', screenshot: { file, width: 1200, height: 680 } },
+  ]);
+  const requests = [];
+  await page.clock.install();
+  page.on('request', request => { if (request.url().includes('/unpaired/download')) requests.push(request.url()); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const comparison = page.locator('.mgroup-comparison').filter({ hasText: 'No design' });
+  await expect(comparison.locator('.mockup-preview-link')).toBeAttached();
+  await comparison.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(file));
+  await expect(dialog.locator('.mockup-split-half').last()).toContainText('No mockup for this screen.');
+  await ctx.post(made.id, { kind: 'artifact', plan: 'dark', artifact: 'gear', title: 'Poll marker', format: 'mockup', width: 390, height: 844 });
+  await page.clock.runFor(5000);
+  await expect(page.locator('.gallery-history summary')).toContainText('2');
+  await expect(dialog.locator('.mockup-split-half').last()).toContainText('No mockup for this screen.');
+  await expect(dialog.locator('.mo-spot-host button')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Files', exact: true }).click();
+  await expect(dialog.getByText('Download HTML', { exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(dialog.getByRole('button', { name: 'Download PNG' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'All screens' }).click();
+  const tile = dialog.locator('.mockup-board-tile').filter({ hasText: 'No mockup for this screen.' });
+  await expect(tile).toBeVisible();
+  await expect(tile).toHaveClass(/is-missing/);
+  await expect(tile).not.toHaveClass(/is-gone/);
+  await expect(tile.locator('.mockup-board-picture')).toHaveCSS('cursor', 'default');
+  expect(await tile.locator('.mockup-board-picture').evaluate(node => getComputedStyle(node).backgroundColor)).toBe(await page.evaluate(() => {
+    const sample = document.createElement('div'); sample.style.background = 'var(--panel-3)'; document.body.append(sample);
+    const color = getComputedStyle(sample).backgroundColor; sample.remove(); return color;
+  }));
+  expect(requests).toEqual([]);
+  await expect(dialog.getByRole('button', { name: 'Open screen No design' })).toBeDisabled();
+  await expect(dialog.getByText('Download HTML', { exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(dialog.getByRole('button', { name: 'Download PNG' })).toBeDisabled();
+});
+
+test('comparison picture and action presses choose the available view', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await publishComparison(made, cards[0].id, image, 'presses', { width: 1200, height: 680 }, [
+    { id: 'no-built', screen: 'No built', screenshot: { unavailable: 'not captured' }, mockup: { member_id: cards[1].id } },
+    { id: 'no-mockup', screen: 'No mockup', screenshot: { file: '0-wc-comparison-presses-extra.png', width: 1200, height: 680 } },
+  ]);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'No built' });
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.mockup-preview-link').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await group.getByRole('link', { name: 'Open full size — Built' }).click();
+  await expect(page.locator('dialog.ip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.ip')).toHaveCount(0);
+  await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
+  await expect(dialog.locator('.mockup-split')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await group.getByRole('button', { name: /No built/ }).click();
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.mockup-preview-link').click();
+  await expect(dialog.locator('.mockup-split')).toHaveCount(0);
+  await expect(dialog.locator('iframe')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await group.getByRole('button', { name: /No mockup/ }).click();
+  await group.locator('.comparison-open').click();
+  await expect(page.locator('dialog.ip')).toBeVisible();
+});
+
+test('modified and middle comparison picture presses reach their picture pages', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').first();
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  for (const selector of ['.comparison-open', '.mockup-preview-link']) {
+    for (const options of [{ modifiers: ['Control'] }, { button: 'middle' }]) {
+      const [opened] = await Promise.all([page.context().waitForEvent('page'), group.locator(selector).click(options)]);
+      await opened.waitForURL('**/picture?**');
+      expect(new URL(opened.url()).searchParams.get('view')).toBe(selector === '.comparison-open' ? 'image' : 'mockup');
+      await opened.close();
+    }
+  }
+});
+
+test('legacy image card pictures open the pair and its actions stay separate', async ({ page }) => {
+  const { made, image } = await setupSplit(page);
+  const legacyImage = path.join(path.dirname(image), '1-legacy.png');
+  await fs.copyFile(image, legacyImage);
+  const card = await ctx.post(made.id, { kind: 'image', path: legacyImage, title: 'Legacy pair', mockup: { artifact: 'route', width: 1200, height: 680 } });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const pair = page.locator(`[data-card="${card.id}"]`);
+  const dialog = page.locator('.mo-dialog');
+  for (const selector of ['.card-image', '.mockup-preview-link']) {
+    await pair.locator(selector).click();
+    await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+    await expect(dialog.locator('.mockup-split img')).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await pair.locator('.image-half').first().getByRole('link', { name: 'Open full size' }).click();
+  await expect(page.locator('dialog.ip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.ip')).toHaveCount(0);
+  await pair.locator('.image-half').last().getByRole('link', { name: 'Open full size' }).click();
+  await expect(dialog.locator('.mockup-split')).toHaveCount(0);
+  await expect(dialog.locator('iframe')).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (const selector of ['.image-part a', '.mockup-preview-link']) {
+    for (const options of [{ modifiers: ['Control'] }, { button: 'middle' }]) {
+      const [opened] = await Promise.all([page.context().waitForEvent('page'), pair.locator(selector).click(options)]);
+      await opened.waitForURL('**/picture?**');
+      await opened.close();
+    }
+  }
+});
+
+test('a published comparison keeps its original through another delivery and marks a changed entry unavailable', async ({ page }) => {
+  const { made, cards, filename, image } = await setupSplit(page);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').first();
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split iframe')).toBeVisible();
+  const old = dialog.locator('.mockup-split img');
+  await expect(old).toHaveAttribute('src', new RegExp(filename));
+  await publishComparison(made, cards[0].id, image, 'later');
+  await page.clock.runFor(5000);
+  await expect(page.locator('.comparison-reply')).toHaveCount(3);
+  await expect(old).toHaveAttribute('src', new RegExp(filename));
+  await ctx.patch(made.id, thread => {
+    const group = thread.comparison_groups.find(item => item.entries.some(entry => entry.built?.card === thread.cards.find(card => card.file === filename)?.id));
+    group.entries[0].mockup.width += 1;
+    thread.cards.find(card => card.file === filename).retracted_at = new Date().toISOString();
+  });
+  await page.clock.runFor(5000);
+  await expect(dialog.locator('.mockup-split-half').first()).toContainText('Built image unavailable.');
+  await expect(dialog.locator('.mp-veil')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Comment on mockup' })).toBeDisabled();
+});
+
+test('archive removal disables the comparison built picture and clears it from an open split', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').first();
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split img')).toBeVisible();
+  await ctx.patch(made.id, thread => { thread.archived = true; thread.kept_files = []; });
+  await page.clock.runFor(5000);
+  await expect(dialog.locator('.mockup-split-half').first()).toContainText('Built image unavailable.');
+  await page.keyboard.press('Escape');
+  await expect(group.locator('.comparison-open')).toHaveCount(0);
+});
+
+test('a retracted unpaired entry becomes withdrawn without selecting its neighbor', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await publishComparison(made, cards[0].id, image, 'withdrawn', { width: 1200, height: 680 }, [
+    { id: 'withdrawn', screen: 'Withdrawn entry', screenshot: { file: '0-wc-comparison-withdrawn-extra.png', width: 1200, height: 680 } },
+  ]);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'Withdrawn entry' });
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  await expect(dialog.getByText('No mockup for this screen.')).toBeVisible();
+  await ctx.patch(made.id, thread => {
+    thread.comparison_groups.find(group => group.entries.some(entry => entry.id === 'withdrawn')).entries.find(entry => entry.id === 'withdrawn').retracted_at = new Date().toISOString();
+  });
+  await page.clock.runFor(5000);
+  await expect(dialog.getByText('This screen is no longer available.', { exact: false })).toBeVisible();
+  await expect(dialog.locator('.mo-name')).toHaveText('Withdrawn entry');
+  await dialog.getByRole('button', { name: 'All screens' }).click();
+  const tile = dialog.locator('.mockup-board-tile').filter({ hasText: 'This screen is no longer available' });
+  await expect(tile).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Open screen Withdrawn entry' })).toBeDisabled();
+});
+
+test.describe('split focus while a screen loads', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a failed address load does not make a later Retry take canvas focus', async ({ page }) => {
+    const { made, cards } = await setupSplit(page);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    await dialog.locator('.mockup-split .picture-viewport').first().focus();
+    await page.route(`**/mockups/${cards[2].id}/download`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.evaluate(id => { location.hash = 'mockups-' + id; }, cards[2].id);
+    const retry = dialog.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect(dialog.locator('iframe')).toBeVisible();
+    await expect(dialog.locator('.picture-viewport:focus')).toHaveCount(0);
+  });
+  test('moving focus during a held address load is respected when it finishes', async ({ page }) => {
+    const { made, cards } = await setupSplit(page);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+    const dialog = page.locator('.mo-dialog');
+    await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+    await dialog.locator('.mockup-split .picture-viewport').first().focus();
+    let release, arrive;
+    const held = new Promise(resolve => { arrive = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(`**/mockups/${cards[2].id}/download`, async route => { arrive(); await gate; await route.continue(); });
+    await page.evaluate(id => { location.hash = 'mockups-' + id; }, cards[2].id);
+    await held;
+    const files = dialog.getByRole('button', { name: 'Files', exact: true });
+    await files.focus();
+    release();
+    await expect(dialog.locator('iframe')).toBeVisible();
+    await expect(files).toBeFocused();
+  });
+});
+
+test('switching from either canvas to split retains the pressed button focus', { tag: '@firefox' }, async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  for (const view of ['All screens', 'One screen']) {
+    await dialog.getByRole('button', { name: view }).click();
+    await dialog.locator('.picture-viewport').first().focus();
+    const split = dialog.getByRole('button', { name: 'Built vs mockup' });
+    await split.dispatchEvent('click');
+    await expect(split).toBeFocused();
+  }
+});
+
+test('comparison navigation and downloads use the selected entry', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  const second = '0-wc-comparison-navigation-extra.png';
+  await publishComparison(made, cards[0].id, image, 'navigation', { width: 1200, height: 680 }, [
+    { id: 'second', screen: 'Evening', screenshot: { file: second, width: 390, height: 844 }, mockup: { member_id: cards[1].id } },
+  ]);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'Evening' });
+  await group.getByRole('button', { name: /Evening/ }).click();
+  await expect(group.locator('.mockup-preview-link')).toBeAttached();
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(second));
+  await expect(dialog.locator('.mo-rail .mg-item[aria-current="true"]')).toContainText('Evening');
+  await dialog.getByRole('button', { name: 'Prev', exact: false }).click();
+  await expect(dialog.locator('.mo-rail .mg-item[aria-current="true"]')).toContainText('First');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  await expect(dialog.locator('.mockup-split img')).toHaveAttribute('src', new RegExp(second));
+  await dialog.getByRole('button', { name: 'All screens' }).click();
+  await expect(dialog.locator('.mockup-board-tile')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Files', exact: true }).click();
+  const html = dialog.getByRole('link', { name: 'Download HTML' });
+  await expect(html).toHaveAttribute('href', /\/comparison\/[^/]+\/second\/download$/);
+  const downloaded = page.waitForEvent('download');
+  await html.click();
+  expect(await fs.readFile(await (await downloaded).path(), 'utf8')).toContain('Your evening');
+  const pngRequest = page.waitForRequest(request => /\/comparison\/[^/]+\/second\/mockup$/.test(new URL(request.url()).pathname));
+  const pngDownload = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download PNG' }).click();
+  await pngRequest;
+  expect((await pngDownload).suggestedFilename()).toBe('Evening.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByRole('button', { name: 'Choose a screen' }).click();
+  await dialog.locator('.mo-rail .mg-item').first().click();
+  await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'First');
+});
+
+test.describe('comparison pictures while loading', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a mockup preview still loading does not disable the split on the built picture', async ({ page }) => {
+    const { made } = await setupSplit(page);
+    let release, arrive;
+    const held = new Promise(resolve => { arrive = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/comparison/*/entry/mockup', async route => { arrive(); await gate; await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const group = page.locator('.mgroup-comparison').first();
+    await held;
+    await group.locator('.comparison-open').click();
+    await expect(page.locator('.mo-dialog .mockup-split')).toBeVisible();
+    release();
+    await expect(page.locator('.mo-dialog .mockup-split iframe')).toBeVisible();
+  });
+  test('an available built picture still loading does not disable the split', async ({ page }) => {
+    const { made, filename } = await setupSplit(page);
+    let release, arrive;
+    const held = new Promise(resolve => { arrive = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(`**/files/${filename}*`, async route => { arrive(); await gate; await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const group = page.locator('.mgroup-comparison').first();
+    await held;
+    await expect(group.locator('.mockup-preview-link')).toBeAttached();
+    await group.locator('.mockup-preview-link').click();
+    await expect(page.locator('.mo-dialog .mockup-split')).toBeVisible();
+    release();
+    await expect.poll(() => page.locator('.mo-dialog .mockup-split img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
+  });
+});
+
+test.describe('legacy card unavailable sides', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('an unavailable mockup leaves its built picture in the image popup', async ({ page }) => {
+    const { made, image } = await setupSplit(page);
+    const legacy = path.join(path.dirname(image), '1-missing-mockup.png');
+    await fs.copyFile(image, legacy);
+    const card = await ctx.post(made.id, { kind: 'image', path: legacy, title: 'Missing mockup', mockup: { artifact: 'route', width: 1200, height: 680 } });
+    await page.route('**/artifact-html?**', route => route.fulfill({ status: 404, body: 'Gone' }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const picture = page.locator(`[data-card="${card.id}"] .card-image`);
+    await expect(picture).toBeVisible();
+    await picture.click();
+    await expect(page.locator('dialog.ip')).toBeVisible();
+    await expect(page.locator('.mo-dialog')).toHaveCount(0);
+  });
+  test('an unavailable built picture leaves its mockup in One screen', async ({ page }) => {
+    const { made, image } = await setupSplit(page);
+    const legacy = path.join(path.dirname(image), '1-missing-built.png');
+    await fs.copyFile(image, legacy);
+    const card = await ctx.post(made.id, { kind: 'image', path: legacy, title: 'Missing built', mockup: { artifact: 'route', width: 1200, height: 680 } });
+    await page.route('**/files/1-missing-built.png', route => route.abort());
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const pair = page.locator(`[data-card="${card.id}"]`);
+    await expect.poll(() => pair.locator('.card-image').evaluate(img => img.complete && img.naturalWidth === 0), { intervals: [50] }).toBe(true);
+    await pair.locator('.mockup-preview-link').click();
+    await expect(page.locator('.mo-dialog iframe')).toBeVisible();
+    await expect(page.locator('.mo-dialog .mockup-split')).toHaveCount(0);
+  });
+});
+
+test('split labels align and the note uses the dim theme color', async ({ page }) => {
+  const { made } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  const labels = await dialog.locator('.mockup-split-label').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange(); range.selectNodeContents(node.firstChild);
+    return { top: range.getBoundingClientRect().top, color: getComputedStyle(node).color };
+  }));
+  expect(Math.abs(labels[0].top - labels[1].top)).toBeLessThan(1);
+  await expect(dialog.locator('.mockup-split-note')).toHaveCSS('color', labels[1].color);
+});
+
+test('an archived legacy card does not offer an image that was not kept', async ({ page }) => {
+  const { made, image } = await setupSplit(page);
+  const legacy = path.join(path.dirname(image), '1-archived.png');
+  await fs.copyFile(image, legacy);
+  const card = await ctx.post(made.id, { kind: 'image', path: legacy, title: 'Archived legacy', mockup: { artifact: 'route', width: 1200, height: 680 } });
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  let pair = page.locator(`[data-card="${card.id}"]`);
+  await pair.locator('.card-image').click();
+  const dialog = page.locator('.mo-dialog');
+  await expect(dialog.locator('.mockup-split img')).toBeVisible();
+  await ctx.patch(made.id, thread => { thread.archived = true; thread.kept_files = []; });
+  await page.clock.runFor(5000);
+  await expect(dialog.locator('.mockup-split-half').first()).toContainText('Built image unavailable.');
+  await page.keyboard.press('Escape');
+  pair = page.locator(`[data-card="${card.id}"]`);
+  await expect(pair.locator('.card-image')).toHaveCount(0);
+  await expect(pair).toContainText('Image removed when the thread was archived');
+  await pair.locator('.mockup-preview-link').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.mockup-split')).toHaveCount(0);
 });
