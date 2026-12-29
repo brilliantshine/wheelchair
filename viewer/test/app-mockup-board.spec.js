@@ -283,6 +283,15 @@ test.describe('All screens board', () => {
     const focused = await page.locator('.mockup-board-open').nth(1).boundingBox();
     expect(focused.x + focused.width).toBeLessThanOrEqual(390.5);
     await page.locator('[data-action=zoom-fit]').last().click();
+    const boardCanvas = page.locator('.picture-viewport').last();
+    await boardCanvas.dispatchEvent('pointerdown', { pointerId: 91, pointerType: 'touch', clientX: 100, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointerdown', { pointerId: 92, pointerType: 'touch', clientX: 200, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointermove', { pointerId: 92, pointerType: 'touch', clientX: 250, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointerup', { pointerId: 92, pointerType: 'touch', clientX: 250, clientY: 300 });
+    await boardCanvas.dispatchEvent('pointerup', { pointerId: 91, pointerType: 'touch', clientX: 100, clientY: 300 });
+    await page.locator('.mockup-board-picture').first().dispatchEvent('click', { detail: 1 });
+    expect(await page.evaluate(() => window.opened)).toBeUndefined();
+    await page.locator('[data-action=zoom-fit]').last().click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const picture = await page.locator('.mockup-board-picture').first().boundingBox();
     await page.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
@@ -290,6 +299,13 @@ test.describe('All screens board', () => {
     await expect.poll(() => page.evaluate(() => window.settled)).toBe(cards[1].id);
     await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const atEdge = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(atEdge.x + 30, atEdge.y + 30); await page.mouse.down();
+    await page.mouse.move(atEdge.x + 50, atEdge.y + 30); await page.mouse.up();
+    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
+    await boardCanvas.dispatchEvent('wheel', { deltaX: 50 });
+    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
     const beforeLevel = await page.locator('[data-action=zoom-reset]').last().textContent();
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
     await expect(page.locator('[data-action=zoom-reset]').last()).not.toHaveText(beforeLevel);
@@ -413,6 +429,45 @@ test.describe('All screens board', () => {
     await page.evaluate(() => window.board.destroy());
     expect(await page.evaluate(() => window.phoneListeners)).toBe(0);
     await expect(page.locator('.mockup-board')).toHaveCount(0);
+  });
+  test('only nearby screens load until the view moves', { tag: '@firefox' }, async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'lazy-worktree');
+    const dir = path.join(worktree, 'docs/plans/lazy/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'lazy'; });
+    const cards = [];
+    for (let i = 0; i < 8; i++) {
+      await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'lazy', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: 390, height: 800 }));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const requests = [];
+    page.on('request', (request) => { if (request.url().includes('/download')) requests.push(request.url()); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards }) => {
+      const root = document.createElement('div'); root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card) => ({ id: card.id, name: card.id, width: 390, height: 800, screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
+      window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+    }, { id: made.id, cards });
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
+    const viewport = page.locator('.picture-viewport').last();
+    const box = await viewport.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(1100, 0);
+    await expect.poll(() => requests.some((url) => url.includes(cards[4].id))).toBe(true);
+    expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
+    await page.evaluate(() => window.board.reveal(window.boardScreens[7].id));
+    await expect.poll(() => requests.some((url) => url.includes(cards[7].id))).toBe(true);
+    const before = await viewport.getAttribute('data-tx');
+    await page.evaluate(() => window.board.reveal(window.boardScreens[7].id));
+    expect(await viewport.getAttribute('data-tx')).toBe(before);
   });
   test('limits downloads and drops a late answer for a withdrawn screen', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
