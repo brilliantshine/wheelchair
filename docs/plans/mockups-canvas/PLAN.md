@@ -1,6 +1,6 @@
 ---
 slug: mockups-canvas
-status: ready-for-review
+status: approved
 created: 2026-12-28
 ---
 
@@ -42,12 +42,26 @@ None.
 | 13 | A gallery screen matches a built picture only by its exact card id; newest wins | Names and files can repeat across versions | defaulted |
 | 14 | Open this version on a reply opens All screens | It names a set, like the header button | defaulted |
 | 15 | The separate picture page keeps its behaviour | It is only reached in a new tab or by direct link | defaulted |
+| 16 | A single screen opened from Files, a mockup card or a link brings its whole gallery version along when one holds it | IDEA.md wants the set visible from the popup; found in review | review-round-1 |
 
 ## Spec
 
 ### 1. What changes
 
 The Mockups popup gains three views of its set, chosen with one switch: **One screen**, **All screens** and **Built vs mockup**. One screen gains a **Move / Use it** switch. Chat previews become plain pictures that open the popup. The area behind previews follows the theme. The approval card's buttons share one line. Current behaviour is in `MAP.md`; whatever this Spec does not mention stays as it is.
+
+In short: the header button opens every screen, a preview in the chat opens that one screen, and a built vs mockup picture opens the pair. From there the switch moves between the three.
+
+```mermaid
+flowchart TD
+  A[Mockups button at the top] --> B[All screens on a canvas]
+  C[Mockup preview in the chat] --> D[One screen, ready to use]
+  E[Built vs mockup picture in the chat] --> F[Built and mockup side by side]
+  B -- pick a screen --> D
+  D -- switch --> B
+  D -- switch, if something is built --> F
+  F -- switch --> D
+```
 
 ### 2. Mockups
 
@@ -78,9 +92,10 @@ At 1100px wide the One screen toolbar keeps Prev, name, Next and the view switch
 | Either picture in a built vs mockup card, when both sides are available | Built vs mockup, on that entry |
 | Open Mockup in that card, or the mockup picture when the built side is unavailable | One screen, on that entry |
 
+- When a Files entry, a mockup card or a link names one screen, the set is the current gallery version if it holds that screen, otherwise the newest version that does, with exactly that screen selected. Only a screen that no version holds opens as a set of its own.
 - A set with one screen always opens on One screen, except from a built vs mockup picture as above.
 - Changing version in Version history keeps the view when the new version offers it, and otherwise uses One screen. Picking a screen in the rail, the phone picker, or with Prev and Next keeps the view. Prev and Next are hidden in All screens.
-- A poll never changes the view, the selection, the zoom or a loaded picture. If the set shrinks to one screen while All screens is open, it becomes One screen.
+- A poll never changes the view, the selection, the zoom or a loaded picture. The one exception: if a poll leaves one screen in the set while All screens is open, it becomes One screen on that screen. A selected screen that a poll drops from the set keeps its place, marked unavailable, as today, in All screens too; it still counts as one of the set's screens.
 - The Files panel's downloads act on the selected screen in every view, and are disabled when it is unavailable.
 - Escape, Tab order, closing, returning to the chat position and focus return keep today's rules.
 
@@ -101,14 +116,14 @@ Every mockup drawn in the popup, in all three views, comes from its existing dow
 Preparation parses the HTML with `DOMParser`, without running it, and:
 
 - rewrites a link whose address starts with `#` to `about:srcdoc#…`, so jumps and `:target` panels work inside the mockup;
-- rewrites every other link address (`a`, `area` and SVG `a`, `href` and `xlink:href`) to `about:srcdoc#wc-no-target`, so it keeps its link look and hover but goes nowhere;
+- rewrites every other link address (`a`, `area` and SVG `a`, `href` and `xlink:href`) to `javascript:void 0`, which cannot run in the locked frame, so the link keeps its look, hover and keyboard focus, and clicking it changes nothing, including a panel already opened by a jump;
 - removes `target`, `ping` and `download` from links;
 - adds `html{touch-action:pan-x pan-y}`, so a pinch on the mockup does not zoom the whole page;
 - keeps the document's standards or quirks mode when writing it back out.
 
-Checked 2026-12-29 in Chromium and Firefox with an empty sandbox: an ordinary link replaces the frame's page, `#id` in a `srcdoc` frame goes to the parent page's address, and `about:srcdoc#id` jumps and matches `:target` correctly.
+Checked 2026-12-29 in Chromium and Firefox with an empty sandbox: an ordinary link replaces the frame's page, `#id` in a `srcdoc` frame goes to the parent page's address, `about:srcdoc#id` jumps and matches `:target` correctly, and `javascript:void 0` does nothing on a click, Ctrl click or middle click while an open `:target` panel stays open.
 
-Loading has one path for all originals. The first load answers: success draws it; 404 or 410 means gone; anything else shows "Mockup unavailable. Please try again." with Retry. This replaces the older rule that drew a frame from the address after an unclear first answer. The 15 second re-check of the mounted original, the unavailable state and keeping an unsent draft on a gone original stay as they are. Code that only served the address-drawn frame is removed.
+Loading has one path for all originals. The first load answers: success draws it; 404 or 410 means gone; anything else shows "Mockup unavailable. Please try again." with Retry, except that an original already confirmed gone in this page stays gone, with its draft shown read-only, until a load of that same original succeeds. This replaces the older rule that drew a frame from the address after an unclear first answer. The 15 second re-check of the mounted original, the unavailable state and keeping an unsent draft on a gone original stay as they are. Code that only served the address-drawn frame is removed.
 
 ### 6. All screens
 
@@ -123,9 +138,9 @@ Loading has one path for all originals. The first load answers: success draws it
 
 ### 7. Built vs mockup
 
-- **Which built picture:** a pure server function takes the public comparison rows and the gallery and returns, for each gallery screen, the newest entry whose built picture is available and whose `mockup.member` is that screen's card id, after the gallery's aliases. Newest is by the row's time, then its order. Title or file name alone never makes a match. The chat response carries it as a top-level `gallery_built` map, `{ <card id>: { group, entry, card, width?, height? } }`, in both the full and compact forms, so it does not depend on which chat page is loaded. It is not part of the gallery object, so it does not disturb compact paging. The field is absent when there are no matches.
+- **Which built picture:** a pure server function takes the public comparison rows and the gallery and returns, for each gallery screen, the newest entry whose built picture is available and whose `mockup.member` is that screen's card id, after the gallery's aliases. Newest is by the row's time, then its sequence and order; within one row the first listed entry wins. On an archived thread a built picture counts as available only if the thread's `kept_files` holds its file, the same rule the picture's address follows, and this is applied before choosing the newest. Title or file name alone never makes a match. The chat response carries it as a top-level `gallery_built` map, `{ <card id>: { group, entry, card, width?, height? } }`, in both the full and compact forms, so it does not depend on which chat page is loaded. It is not part of the gallery object, so it does not disturb compact paging. The field is absent when there are no matches.
 - For a popup opened from a comparison card, the built side is that entry's own picture, and the set is that card's entries in order. An older image card with a mockup uses its own picture. In every case a picture removed by archiving counts as not available.
-- **Layout:** Built left, Mockup right, equal halves at every width, each labelled. The built picture is drawn at the mockup's width, and both are aligned at the top.
+- **Layout:** Built left, Mockup right, equal halves at every width, each labelled. The built picture is drawn at the mockup's width, and both are aligned at the top. With no mockup, it is drawn at its own natural width and Fit fits it alone.
 - **Linked movement:** one set of zoom controls. Zooming, moving, Fit and 100% on either side apply to both at once.
 - The mockup side is not interactive here and Move / Use it is hidden. **Comment on mockup** places a comment on the mockup side only, with today's text, coordinates and draft.
 - If the screen picked while in this view has no built picture, the left half says "Nothing built to compare yet." and the right half still shows the mockup. An entry without a mockup says "No mockup for this screen." on the right. A failed picture shows its message and Retry in its own half.
@@ -134,7 +149,7 @@ Loading has one path for all originals. The first load answers: success draws it
 
 - Every mockup preview in a chat card is a picture: the mockup inside receives no pointer or keyboard input. Pressing it does what that card's Open full size link does, including opening the picture page on a modified or middle click. It is not an extra Tab stop; the link stays the keyboard's way in. Where there is no Open full size link, pressing does nothing. While a spot comment is open on the preview, presses go to the comment.
 - In a built vs mockup card, pressing either picture follows the table in section 3. When the entry has no available mockup, the built picture opens the image popup as today. Open Built still opens the image popup.
-- The area behind previews (`.mg-stage`, including comparison halves) uses `--panel-3`. The preview's edge uses `--line-2`, including in comparison cards, so dark and white mockups both keep a visible edge. Text there (`.mg-unavailable`) uses `--ink-2`. No fixed light colour remains in these rules. A mockup's own page keeps its white default.
+- The area behind previews (`.mg-stage`, including comparison halves) uses `--panel-3`. The preview's edge is `color-mix(in srgb, var(--dim) 60%, var(--panel-3))`, close to the agreed files in both themes, including in comparison cards, so dark and white mockups both keep a visible edge. Text there (`.mg-unavailable`) uses `--ink-2`. No fixed light colour remains in these rules. A mockup's own page keeps its white default.
 - In the Approve mockups card, Open full size sits at the left of the line that holds the approve and change buttons at the right. When they do not fit they wrap, Open full size first. When there is no Open full size the answers stay as today.
 
 ### 9. Owners
@@ -172,7 +187,7 @@ Extend existing files where they are not frozen. Test at the lightest layer that
 | Covers | Test | Command |
 |---|---|---|
 | 6 arrangement: order, largest scale, 12% floor, slot width, phone scales | `viewer/test/mockup-layout.test.js` (new, Node) | `npm --prefix viewer test -- test/mockup-layout.test.js` |
-| 7 matching: exact id, alias, newest, unavailable, retracted, no match; present in full and compact on an unloaded page | `viewer/test/app-comparisons.test.js` | `npm --prefix viewer test -- test/app-comparisons.test.js` |
+| 7 matching: exact id, alias, newest, unavailable, retracted, removed by archiving with an older one kept, two entries for one mockup, no match; present in full and compact on an unloaded page | `viewer/test/app-comparisons.test.js` | `npm --prefix viewer test -- test/app-comparisons.test.js` |
 | 3 opening views; 4 modes, comment while using, Tab; 5 links in both browsers; 6 opening, moving, load limit, retry; 7 linked movement, comment, missing sides; 8 previews, theme colours, approval line | `viewer/test/app-mockup-views.spec.js` (new; tag the link and gesture tests `@firefox`) | `npm --prefix viewer run test:browser -- app-mockup-views.spec.js` |
 | Unchanged popup, comments, zoom, downloads, chat | existing specs | `npm --prefix viewer run test:browser -- app-mockups.spec.js app-spot-comment.spec.js app-picture-zoom.spec.js app-mockup-png.spec.js app-chat-stability.spec.js app-screenshot-view.spec.js` |
 | Gallery, compact and handoff data | existing Node tests | `npm --prefix viewer test -- test/app-gallery.test.js test/app-chat.test.js test/app-mockup-access.test.js` |
@@ -191,19 +206,35 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Open a mockup whose HTML has a script, a refresh tag and an outside image, in Chromium and Firefox. Preparing and drawing it requests nothing from outside, runs no script, and the frame stays on the mockup | 1 |
+| 2 | Share a comparison that matches a gallery screen, load a chat page that no longer holds its row, and open Built vs mockup from the gallery. That exact built picture shows beside that screen | 1 |
+| 3 | In All screens, hold one screen's download, withdraw that screen while another is selected, then release the download. The withdrawn screen stays unavailable; the selection and zoom do not move | 1 |
+| 4 | In All screens, select another screen and download HTML and PNG: both are that screen. Select a comparison entry with no mockup: both are disabled | 1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-29
 
-**Lanes:** intent; mechanics; cross-family: pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `5ee4de4a9b4466545122c6ede3dda5085c90a7c2`. **State:** reserved.
+**Input:** `5ee4de4a9b4466545122c6ede3dda5085c90a7c2`. **Outcome:** clean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Files and mockup cards open a set of one, so All screens is missing | upheld | Section 3; decision 16 |
+| intent | minor | `--line-2` edge is fainter than the agreed files | upheld | Section 8 |
+| mechanics | blocking | A picture removed by archiving can hide an older one that still works | downgraded to minor | Only on an archived thread whose newest picture was not kept; worst case the split view is missing or says unavailable. Fixed in section 7 |
+| mechanics | major | First-load Retry rule against the known-gone rule | downgraded to minor | Section 5 already kept gone originals as they are and the existing test in section 12 checks it. Exception now written out |
+| mechanics | major | Shrinking to one screen against keeping the selection | downgraded to minor | The specific rule already read as the exception; nothing is lost. Both cases now written out in section 3 |
+| mechanics | minor | A blocked link clears an open panel | upheld | Section 5, tested in both browsers |
+| mechanics | minor | No reference width without a mockup | upheld | Section 7 |
+| mechanics | minor | No tie-break inside one row | upheld | Section 7 |
+| mechanics | minor | Safe loading of hostile HTML | check-once-built | Row 1 |
+| mechanics | minor | Off-page built picture, end to end | check-once-built | Row 2 |
+| mechanics | minor | Late download of a withdrawn screen | check-once-built | Row 3 |
+| mechanics | minor | Downloads follow the selection | check-once-built | Row 4 |
 
 ## Implementation Tasks
 
@@ -211,3 +242,5 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-29 Ready check: machine service and hub answer, Claude and GPT signed in, Codex preflight passed.
