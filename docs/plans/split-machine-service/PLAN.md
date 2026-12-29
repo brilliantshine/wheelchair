@@ -1,6 +1,6 @@
 ---
 slug: split-machine-service
-status: ready-for-review
+status: approved
 created: 2026-12-28
 ---
 
@@ -49,6 +49,23 @@ ordinary modules. State stays on the one service object.
 - Proof that code only moved: `docs/plans/split-machine-service/compare.js`; callers: workers and verifiers.
 
 **Non-goals.** No behaviour change or bug fix; no new state objects; no split of other large files or old tests; no change to `viewer/app/sessions.js` or pages; no test-picker logic change.
+
+The same thing as a picture: the service starts, puts the methods from the new files onto one object,
+and answers each request by trying the route groups in order.
+
+```mermaid
+flowchart TD
+  A[service.js starts] --> B[load every new file]
+  B --> C{same method name twice?}
+  C -- yes --> D[refuse to start and name it]
+  C -- no --> E[all methods sit on one service object]
+  E --> F[load saved agents and recover them]
+  F --> G[request arrives]
+  G --> H[try the route groups in the original order]
+  H -- one answers --> I[send its answer]
+  H -- none answers --> J[404 not found]
+  H -- one fails --> K[same error answer as today]
+```
 
 ### S1. Files
 
@@ -332,3 +349,5 @@ things live now.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-28: Ready check passed. App and machine service answer, claude and codex are installed, Codex sign-in is fresh. Installed clone is at 6f25a0575.
