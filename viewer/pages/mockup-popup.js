@@ -15,6 +15,14 @@
   const RECHECK_MS = 15000;
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
+  function actionsFor(s, available) {
+    return { id: s.id, htmlHref: s.htmlHref, name: s.fileName, available,
+      async png() {
+        const canvas = await window.WCPictureExport.mockupCanvas(s.pngSrc, s.spec.width, s.spec.height);
+        await window.WCPictureExport.save(canvas, window.WCPictureExport.fileName(s.spec.title, s.fileName));
+      } };
+  }
+
   // opts: {canvasHost, zoomEl (the zoom controls go here), spotHostEl (where the Comment on a spot button goes), canSend() -> bool, send(text) -> Promise,
   //        onDraft(screen, active) (a draft on that original starts or ends), onChange() (selection, availability or actions changed: repaint the Files view)}
   function create(opts) {
@@ -244,15 +252,11 @@
         if (!mounted) return null;
         const s = mounted.screen;
         const gone = host.classList.contains('mp-unavailable');
-        return { id: s.id, htmlHref: s.htmlHref, name: s.fileName, available: !gone,
-          async png() {
-            const canvas = await window.WCPictureExport.mockupCanvas(s.pngSrc, s.spec.width, s.spec.height);
-            await window.WCPictureExport.save(canvas, window.WCPictureExport.fileName(s.spec.title, s.fileName));
-          } };
+        return actionsFor(s, !gone);
       },
       destroy() { destroyed = true; token += 1; unmount(); },
     };
   }
 
-  window.WCMockupPopup = { create, PNG_FAILED };
+  window.WCMockupPopup = { create, actionsFor, PNG_FAILED };
 })();

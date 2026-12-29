@@ -5,14 +5,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
-
 const SHOTS = process.env.MOCKUP_SHOTS || '';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
 test.afterAll(async () => { await ctx?.close(); });
-
 async function seed() {
   const made = await ctx.make({ cli: 'claude' });
   const worktree = path.join(ctx.state, 'worktree');
@@ -30,7 +28,6 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
 // The two approved popup mockups each draw a sample screen inside their canvas. These are those screens, so captures show real content.
 const SAMPLE_DESKTOP = '<style>*{box-sizing:border-box}</style><body style="margin:0;font:14px/1.45 Inter,system-ui,sans-serif">' + "<div style=\"width:1200px;height:680px;background:#fbf4e8;color:#2b2118;font:15px/1.4 Georgia,serif;position:relative;overflow:hidden\">\n<div style=\"height:64px;background:#2f5d50;color:#fbf4e8;display:flex;align-items:center;padding:0 32px;gap:28px;font:600 16px system-ui\"><span style=\"font-size:20px\">▲ Trailhead</span><span>Routes</span><span style=\"opacity:.7\">Gear</span><span style=\"opacity:.7\">Journal</span><span style=\"margin-left:auto;background:#e9a23b;color:#2b2118;padding:8px 16px;border-radius:20px\">Plan a hike</span></div>\n<div style=\"display:grid;grid-template-columns:1.2fr 1fr;gap:32px;padding:36px 32px\"><div><div style=\"font:700 13px system-ui;color:#2f5d50;letter-spacing:.1em\">THIS WEEKEND</div><h1 style=\"font-size:46px;line-height:1.1;margin:10px 0 14px\">Cedar Ridge Loop</h1><p style=\"font-size:18px;max-width:520px\">Eight miles through old-growth cedar with a long, open ridge at the turnaround. Dry trail, light wind.</p><div style=\"display:flex;gap:12px;margin-top:22px;font:600 14px system-ui\"><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">8.2 mi</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">1,450 ft</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">4 h</span></div></div>\n<div style=\"height:260px;border-radius:16px;background:linear-gradient(160deg,#9cc5b3,#2f5d50);position:relative\"><svg viewBox=\"0 0 400 260\" width=\"100%\" height=\"100%\"><path d=\"M0 200 L90 110 L150 160 L240 60 L330 150 L400 100 V260 H0Z\" fill=\"#fbf4e8\" opacity=\".85\"/><path d=\"M30 230 C120 190 200 210 370 120\" stroke=\"#e9a23b\" stroke-width=\"5\" fill=\"none\" stroke-dasharray=\"2 9\" stroke-linecap=\"round\"/></svg></div></div>\n<div style=\"display:flex;gap:20px;padding:0 32px\"><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Trail conditions</b><div style=\"color:#6b5b47;margin-top:6px\">Dry · last report 2 h ago</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Parking</b><div style=\"color:#6b5b47;margin-top:6px\">Lot B open · 12 spots left</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Sunset</b><div style=\"color:#6b5b47;margin-top:6px\">5:42 pm · bring a headlamp</div></div></div></div>" + '</body>';
 const SAMPLE_PHONE = '<style>*{box-sizing:border-box}</style><body style="margin:0;font:14px/1.45 Inter,system-ui,sans-serif">' + "<div style=\"width:560px;height:900px;background:#1d1636;color:#f1ecff;font:15px/1.4 system-ui;position:relative;overflow:hidden;padding:28px\">\n<div style=\"display:flex;justify-content:space-between;font-weight:700;font-size:18px\"><span>◐ Lumen</span><span style=\"opacity:.7\">Menu</span></div>\n<div style=\"margin-top:40px;font-size:13px;letter-spacing:.1em;color:#b9a7ff;font-weight:700\">TONIGHT</div><h1 style=\"font-size:40px;line-height:1.1;margin:8px 0 12px\">Wind down in ten minutes</h1><p style=\"color:#cfc4f5;font-size:17px\">A short breathing session, then soft rain until you drift off.</p>\n<div style=\"margin-top:26px;background:#7c5cff;border-radius:16px;padding:20px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:18px\"><span>Start session</span><span style=\"background:#fff;color:#4b2fd1;padding:6px 14px;border-radius:20px;font-size:14px\">10 min</span></div>\n<div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Soft rain</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 45 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Body scan</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 12 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Night forest</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 60 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Slow breathing</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 8 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Sleep story</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Narrated · 30 min</div></div></div>" + '</body>';
-
 for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
   test.describe(label, () => {
     test.use({ viewport: { width, height: 900 } });
@@ -61,7 +58,6 @@ for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
     });
   });
 }
-
 test.describe('desktop mockup width', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test('a wide desktop mockup card still spans the available column width and scales down', { tag: '@firefox' }, async ({ page }) => {
@@ -81,7 +77,6 @@ test.describe('desktop mockup width', () => {
     expect(m.cw).toBeLessThan(1280);
   });
 });
-
 test.describe('desktop pages', () => {
   test.use({ viewport: { width: 1800, height: 700 } });
   test('a direct picture URL for a mockup still shows the iframe at 390x844 with no download', { tag: '@firefox' }, async ({ page }) => {
@@ -112,7 +107,6 @@ test.describe('desktop pages', () => {
     expect(downloads).toBe(0);
     await shot(page, 'picture-page');
   });
-
   test('an image card with a mockup shows Built and Mockup side by side and opens the mockup full size', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     const image = await seedImage(made);
@@ -139,7 +133,6 @@ test.describe('desktop pages', () => {
     await expect(page.frameLocator('#picture iframe').locator('#proof')).toBeVisible();
     expect(await page.locator('#picture iframe').evaluate((n) => [n.clientWidth, n.clientHeight])).toEqual([390, 844]);
   });
-
   test('without a plan the mockup half says so', async ({ page }) => {
     const made = await seed(); await seedImage(made);
     await ctx.patch(made.id, (t) => { delete t.slug; });
@@ -147,7 +140,6 @@ test.describe('desktop pages', () => {
     await expect(page.locator('.image-half').nth(1).getByText('Mockup not found')).toBeVisible();
     await expect(page.locator('.image-half iframe')).toHaveCount(0);
   });
-
   test('an image card without a mockup renders as before', async ({ page }) => {
     const made = await seed();
     const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
@@ -158,7 +150,6 @@ test.describe('desktop pages', () => {
     await expect(page.locator('.image-pair')).toHaveCount(0);
   });
 });
-
 test.describe('narrow', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test('the image card stacks Built above Mockup', { tag: '@firefox' }, async ({ page }) => {
@@ -171,7 +162,6 @@ test.describe('narrow', () => {
     await shot(page, 'image-pair-narrow');
   });
 });
-
 test.describe('stacking threshold', () => {
   // Resize until the image card is `target` px wide (it tracks the viewport), then report what is on screen.
   async function atCardWidth(page, target) {
@@ -199,7 +189,6 @@ test.describe('stacking threshold', () => {
     expect(narrow.sideBySide).toBe(false);
   });
 });
-
 async function galleryCards(made, count) {
   const dir = path.join(ctx.state, 'worktree/docs/plans/dark/graphs');
   const cards = [];
@@ -683,6 +672,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       const opener = page.getByRole('button', { name: '▣ Mockups' });
       await opener.click();
       const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await expect(o).toHaveAttribute('aria-modal', 'true');
       await expect(o.locator('.mg-eyebrow').first()).toHaveText('Current mockups');
       // The head names the set; on a phone it names the selected screen and its version, which stays readable on one line.
@@ -1073,6 +1063,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       // A draft in the overlay for the same card is not this one.
       await page.getByRole('button', { name: '▣ Mockups' }).evaluate((n) => n.click());
       const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await pickScreen(page, `.mg-item[data-member="${a2.id}"]`);
       await pickScreen(page, `.mg-item[data-member="${b2.id}"]`);
       await expect(o.locator('.spot-layer')).toBeHidden(); // no draft here yet
@@ -1125,6 +1116,7 @@ test.describe('unavailable screens and warnings', () => {
     await expect(g.getByRole('link', { name: 'Open full size' })).toBeVisible();
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await expect(o.locator('.mo-warning')).toHaveText('This set was recovered and may be incomplete.');
     await expect(o.locator('.mg-item').first()).toContainText('Unavailable screen');
     await expect(o.locator('.mp-message')).toContainText('no longer available'); // the popup opens on the first screen, which is gone
@@ -1440,6 +1432,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await shot(page, `fit-approval-${label}`);
       await page.getByRole('button', { name: '▣ Mockups' }).click();
       const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       await expect(page.frameLocator('.mo-dialog iframe').locator('#nav')).toBeVisible();
       // The popup opens fitted: the whole screen sits inside the canvas, centred, at or under its design size.
       const canvas = await boxOf(o.locator('.picture-viewport')), frame = await boxOf(o.locator('iframe'));
@@ -1464,6 +1457,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       await page.getByRole('button', { name: '▣ Mockups' }).click();
       const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
       // The head names the set; on a phone it names the selected screen and the version it first appeared in (as its V1 chip and info line do).
       await expect(o.locator('.mo-title')).toHaveText(label === 'phone' ? 'Today · phone · Version 1' : '2 screens · latest Version 2');
       await expect(o.locator('.mo-info')).toHaveText('Version 1 · 390 × 260'); // the screen first appeared in Version 1, like its V1 chip
@@ -1923,6 +1917,7 @@ async function popupWorld(page, { sizes = [['Route overview', 1600, 1000], ['Rou
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   if (open) {
     await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     if (sizes[0][3]) await expect(page.frameLocator('.mo-dialog iframe').locator('body')).toBeVisible();
     else await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText(sizes[0][0]);
     await popupSettled(page);
@@ -1954,6 +1949,7 @@ test.describe('Mockups popup, desktop', () => {
       design: (c) => ({ versions: [{ members: [c[2]] }, { members: c, changed: [c[0], c[1]] }], current: 2 }) });
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await pickScreen(page, '.mg-item >> nth=1');
     await expect(o.locator('.mo-name')).toHaveText('Route overview, wide');
     await expect(page.frameLocator('.mo-dialog iframe').locator('h1')).toHaveText('Cedar Ridge Loop'); await popupSettled(page);
@@ -2033,6 +2029,7 @@ test.describe('Mockups popup, desktop', () => {
     await popupWorld(page, { open: false });
     await setTheme(page, 'light');
     await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Route overview');
     const look = await page.evaluate(() => {
       const probe = document.createElement('div'); probe.style.background = 'var(--figure)'; document.body.append(probe);
@@ -2244,6 +2241,7 @@ test.describe('Mockups popup, phone', () => {
     await setTheme(page, 'light');
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await pickScreen(page, '.mg-item >> nth=1');
     await expect(page.frameLocator('.mo-dialog iframe').locator('h1')).toHaveText('Wind down in ten minutes'); await popupSettled(page);
     const dialog = await boxOf(o);
@@ -2647,6 +2645,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     // Close and reopen from the header: the first screen is the retracted one, and its draft is still there.
     await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
     await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await expect(o.locator('.mp-veil')).toBeVisible(); await expect(o.locator('.spot-text')).toHaveValue('Keep me'); await expect(o.locator('.spot-text')).toHaveAttribute('readonly', '');
     await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
     expect(fetched).toEqual([]);
@@ -2666,6 +2665,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     const o = page.locator('.mo-dialog');
+    await page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'One screen' }).click();
     await o.getByRole('button', { name: 'Version history' }).click();
     await o.locator('.mo-history-item[data-version="v1"]').click();
     await o.getByRole('button', { name: 'Hide history' }).click();

@@ -35,8 +35,15 @@
     );
     return { ...base, htmlHref: T + '/mockups/' + encodeURIComponent(card.id) + '/download', pngSrc: src };
   }
+  function selectedActions(o) {
+    if (!o) return null;
+    if (o.views.view() !== 'all') return o.viewer?.actions();
+    const selected = o.boardScreens?.find((screen) => screen.id === o.state.member);
+    if (!selected?.screen) return null;
+    return window.WCMockupPopup.actionsFor(selected.screen, !selected.gone && !window.WCMockupHtml.isGone(selected.screen));
+  }
   async function downloadPng(o, current) {
-    const a = o?.viewer?.actions();
+    const a = selectedActions(o);
     if (!o || !a || !a.available || a.id !== o.state.member) return;
     // PNG progress belongs to the original that started it, even if the selection changes.
     const mine = o.png.get(a.id) || { busy: false, failed: false };
@@ -58,7 +65,7 @@
     o.filesBtn.setAttribute('aria-expanded', String(o.filesOpen));
     o.filesView.hidden = !o.filesOpen;
     const sel = o.state?.member;
-    const a = o.viewer?.actions();
+    const a = selectedActions(o);
     const live = !!(a && a.id === sel && a.available);
     if (live) {
       o.htmlLink.href = a.htmlHref;
@@ -103,6 +110,60 @@
     // Draw a gone original only when it is mounted or holds the reader’s draft.
     if (!result.card || (result.gone && !deps.drafts.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
     else o.viewer.show(popupScreen(result.card, deps.context, deps.base), { gone: result.gone });
+  }
+  function showView(o, deps) {
+    if (!o.stage || !o.stage.isConnected) return;
+    const choices = [{ id: 'one', label: 'One screen' }];
+    if (o.ids.length > 1) choices.push({ id: 'all', label: 'All screens' });
+    o.views.setOffered(choices);
+    if (o.openingView) {
+      const initial = o.openingView;
+      o.openingView = null;
+      o.views.setView(initial);
+    }
+    const all = o.views.view() === 'all';
+    o.dialog.classList.toggle('mo-all', all);
+    o.views.modes.hidden = all;
+    o.spotHostEl.hidden = all;
+    o.prevBtn.hidden = o.nextBtn.hidden = all || o.ids.length < 2;
+    o.nameEl.hidden = all;
+    if (!all) {
+      if (o.board) { o.board.destroy(); o.board = null; }
+      showSelected(o, o.state.member, deps);
+      return;
+    }
+    if (o.viewer) { o.viewer.destroy(); o.viewer = null; }
+    const boardKey = o.fixed ? JSON.stringify(o.fixed.ids) : o.state.version;
+    if (o.board && o.boardKey !== boardKey) { o.board.destroy(); o.board = null; }
+    if (!o.board) {
+      o.boardKey = boardKey;
+      o.board = window.WCMockupBoard.create({
+        host: o.stage, zoomEl: o.zoomEl,
+        onSelect: (id) => o.group.pick(id, { announce: true }),
+        onOpen: (id) => {
+          o.group.pick(id, { announce: true });
+          o.views.setView('one');
+          o.views.views.querySelector('[aria-pressed="true"]')?.focus();
+        },
+        onChange: () => paintFilesView(deps.current()),
+      });
+      o.zoomEl.hidden = false;
+    }
+    const screens = o.ids.map((id) => {
+      const result = deps.resolve(o, id);
+      const card = result.card;
+      return { id, name: card?.title || 'Unavailable screen', width: card?.width, height: card?.height,
+        size: card?.width && card?.height ? card.width + ' × ' + card.height : '',
+        screen: card ? popupScreen(card, deps.context, deps.base) : null, gone: result.gone };
+    });
+    o.boardScreens = screens;
+    o.board.update({ screens, selected: o.state.member });
+  }
+  function paintHeading(o, count, version) {
+    if (!o.phone.matches || o.views.view() !== 'all') return;
+    o.title.textContent = count + (count === 1 ? ' screen' : ' screens') + (version ? ' · V' + version : '');
+    o.title.removeAttribute('title');
+    o.title.removeAttribute('aria-label');
   }
   function create(onMode, onView = () => {}) {
     let mode = 'use';
@@ -162,7 +223,7 @@
       refresh();
       if (focusedId) {
         const index = offered.findIndex((item) => item.id === focusedId);
-        (views.children[index >= 0 ? index : 0] || modes.querySelector('button'))?.focus();
+        (views.hidden ? modes.querySelector('button') : views.children[index >= 0 ? index : 0])?.focus();
       }
       if (changed) onView(view);
     }
@@ -184,5 +245,5 @@
         }),
     };
   }
-  window.WCMockupViews = { showSelected, downloadPng, paintFilesView, create };
+  window.WCMockupViews = { showSelected, showView, paintHeading, downloadPng, paintFilesView, create };
 })();

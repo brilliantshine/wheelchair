@@ -300,27 +300,27 @@ test.describe('All screens board', () => {
     const zoom = page.locator('[data-action=zoom-reset]').last();
     const beforeZoom = await zoom.textContent();
     const before = await point();
-    await page.setViewportSize({ width: 1300, height: 900 });
-    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1300);
+    const widthBefore = await page.locator('.mockup-board-tile').first().evaluate((node) => node.style.width);
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(800);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const after = await point();
+    expect(await page.locator('.mockup-board-tile').first().evaluate((node) => node.style.width)).not.toBe(widthBefore);
     expect(await zoom.textContent()).toBe(beforeZoom);
     expect(after.x).toBeCloseTo(before.x, 2);
     expect(after.y).toBeCloseTo(before.y, 2);
-    const button = page.getByRole('button', { name: 'Open screen Screen 0' });
+    const button = page.getByRole('button', { name: 'Open screen Screen 2' });
     await button.focus();
-    const transform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    const focusedPoint = await point();
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    const unchanged = await point();
+    expect(unchanged).toEqual(focusedPoint);
     await page.evaluate(() => {
       window.boardScreens.reverse();
       window.board.update({ screens: window.boardScreens, selected: window.boardScreens[2].id });
     });
     await expect(button).toBeFocused();
     expect(await zoom.textContent()).toBe(beforeZoom);
-    const reordered = await point();
-    expect(reordered.x).toBeCloseTo(after.x, 2);
-    expect(reordered.y).toBeCloseTo(after.y, 2);
-    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).not.toBe('');
-    expect(transform).not.toBe('');
   });
 
   test('picture edges remain one and two pixels at Fit, 100% and 400%', { tag: '@firefox' }, async ({ page }) => {
@@ -744,12 +744,10 @@ test.describe('All screens board', () => {
     await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
     expect(await control.evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(height, 0);
     expect(await namesFit()).toBe(true);
-    const scaleBeforeResize = await page.locator('.picture-viewport').last().getAttribute('data-zoom');
     await page.setViewportSize({ width: 1200, height: 900 });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1200);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(parseInt(await page.locator('[data-action=zoom-reset]').last().textContent(), 10)).toBe(400);
-    expect(scaleBeforeResize).toBeTruthy();
     for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);

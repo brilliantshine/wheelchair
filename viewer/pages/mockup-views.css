@@ -18,6 +18,9 @@
 
 
 
+.mo-all .mo-name, .mo-all .mo-prev, .mo-all .mo-next { display: none; }
+.mo-all .mo-modes[hidden], .mo-all .mo-spot-host[hidden] { display: none; }
+
 /* All screens board */
 .mockup-board { position: relative; }
 .picture-stage.mockup-board-settling { transition: transform 180ms ease-out; }
