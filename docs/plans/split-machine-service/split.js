@@ -120,3 +120,41 @@ if (process.env.SPLIT_METHODS_ONLY === '1') {
   for (const file of Object.keys(manifest.methods).filter(file => file !== 'service.js')) fs.writeFileSync(path.join(directory, file), methodText(file));
   fs.writeFileSync(path.join(directory, 'install.js'), installText);
 }
+const handle = methods.find(item => item.name === 'handle');
+const tryNode = handle.node.value.body.body.find(node => node.type === 'TryStatement');
+const statements = tryNode.block.body;
+const routeIndexes = manifest.routes.map(({ anchor }) => statements.findIndex(node => source.slice(node.range[0], node.range[1]).startsWith(anchor)));
+for (let i = 0; i < routeIndexes.length; i++) {
+  if (routeIndexes[i] < 0 || (i && routeIndexes[i] <= routeIndexes[i - 1])) throw Error(`Missing or out-of-order route anchor: ${manifest.routes[i].anchor}`);
+}
+if (routeIndexes[7] + 1 !== routeIndexes[8]) throw Error('Agent gate must contain exactly one statement');
+function routeBody(index) {
+  const first = statements[routeIndexes[index]];
+  const last = statements[(routeIndexes[index + 1] ?? statements.length - 1) - 1];
+  let result = source.slice(first.range[0], last.range[1]);
+  if (index === 7) result = result.replace('planningGitInput = await bodyOf(request)', 'context.planningGitInput = await bodyOf(request)').replace('planningGitInput?.operation', 'context.planningGitInput?.operation');
+  return rewriteRequires(result);
+}
+function routeClass(file) {
+  const name = className(file);
+  const pieces = manifest.routes.map((route, i) => ({ ...route, index: i })).filter(route => route.file === file).map(route => {
+    const body = routeBody(route.index);
+    const names = ['request', 'response', 'url', 'pathBits', 'planningGitInput'].filter(id => freeNames(`async function f() { ${body} }`).includes(id));
+    return `\n  async ${route.name}(context) {\n    const { ${names.join(', ')} } = context;\n      ${body}\n    return NOT_HANDLED;\n  }`;
+  }).join('');
+  let content = `\nclass ${name} {${file === 'routes.js' ? handleText() : ''}${pieces}\n}\nmodule.exports = { ${name} };\n`;
+  const routes = file === 'routes.js' ? `const ROUTES = ${JSON.stringify(manifest.routes.map(route => route.name))};\n` : '';
+  return `'use strict';\nconst { NOT_HANDLED } = require('./http');\n${importsFor(content, file)}\n${routes}${content}`;
+}
+function handleText() {
+  const start = statements[0].range[0], end = statements[statements.length - 2].range[1];
+  let text = source.slice(handle.node.range[0], handle.node.range[1]);
+  const offset = handle.node.range[0];
+  const loop = `for (const route of ROUTES) {\n        const result = await this[route](context);\n        if (result !== NOT_HANDLED) return result;\n      }`;
+  text = text.slice(0, start - offset) + loop + text.slice(end - offset);
+  text = text.replace('let planningGitInput;', 'const context = { request, response, url, pathBits, planningGitInput: undefined };');
+  return `\n  ${text}`;
+}
+if (process.env.SPLIT_ROUTES_ONLY === '1') {
+  for (const file of new Set(manifest.routes.map(route => route.file))) fs.writeFileSync(path.join(directory, file), routeClass(file));
+}

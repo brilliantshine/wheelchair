@@ -438,5 +438,99 @@ module.exports = {
     "service.js": [
       "parseArgs"
     ]
-  }
+  },
+  "routes": [
+    {
+      "name": "routeMachine",
+      "file": "routes-machine.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/report-logs') {"
+    },
+    {
+      "name": "routeProjectTools",
+      "file": "routes-machine.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {"
+    },
+    {
+      "name": "routeAccounts",
+      "file": "routes-machine.js",
+      "anchor": "if (request.method === 'POST' && ['/v1/projects/validate-multi', '/v1/projects/scan-folder', '/v1/threads/changed-repos'].includes(url.pathname)) {"
+    },
+    {
+      "name": "routeThreads",
+      "file": "routes-threads.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/project-lead/refresh') {"
+    },
+    {
+      "name": "routeSession",
+      "file": "routes-threads.js",
+      "anchor": "if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {"
+    },
+    {
+      "name": "routeLeadInput",
+      "file": "routes-threads.js",
+      "anchor": "if (pathBits[0] === 'v1' && pathBits[1] === 'managed-turns' && pathBits[2] && pathBits.length === 4 && request.method === 'POST') {"
+    },
+    {
+      "name": "routeHubServices",
+      "file": "routes-machine.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/commands/start') {"
+    },
+    {
+      "name": "admitAgentRequest",
+      "file": "routes.js",
+      "anchor": "if (url.pathname.startsWith('/v1/agent/')) {"
+    },
+    {
+      "name": "routeAgentFiles",
+      "file": "routes-agent.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {"
+    },
+    {
+      "name": "routeAgentCards",
+      "file": "routes-agent.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/agent/cards') {"
+    },
+    {
+      "name": "routeAgentTools",
+      "file": "routes-agent.js",
+      "anchor": "if (request.method === 'POST' && url.pathname === '/v1/agent/hooks') {"
+    },
+    {
+      "name": "routeAgentRelays",
+      "file": "routes-agent.js",
+      "anchor": "if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board'].includes(url.pathname)) {"
+    },
+    {
+      "name": "routeAgentSessions",
+      "file": "routes-agent.js",
+      "anchor": "if (request.method === 'POST' && ['/v1/agent/session', '/v1/agent/round'].includes(url.pathname)) {"
+    }
+  ],
+  "replacements": [
+    {
+      "from": "path.resolve(__dirname, '..')",
+      "to": "path.resolve(__dirname, '..', '..', '..')",
+      "count": 1
+    },
+    {
+      "from": "path.join(__dirname, 'lib',",
+      "to": "path.join(ROOT, 'machine', 'lib',",
+      "count": 2
+    },
+    {
+      "from": "MachineService.prototype.emitEvent",
+      "to": "SpoolMethods.prototype.emitEvent",
+      "count": 2
+    },
+    {
+      "from": "planningGitInput = await bodyOf(request)",
+      "to": "context.planningGitInput = await bodyOf(request)",
+      "count": 1
+    },
+    {
+      "from": "planningGitInput?.operation",
+      "to": "context.planningGitInput?.operation",
+      "count": 1
+    }
+  ]
 };
