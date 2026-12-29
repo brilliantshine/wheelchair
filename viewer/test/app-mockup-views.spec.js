@@ -393,6 +393,7 @@ test.describe('interactive popup', () => {
     const use = dialog.getByRole('button', { name: 'Use it' }),
       move = dialog.getByRole('button', { name: 'Move', exact: true });
     await expect(use).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.locator('.picture-hint')).toHaveText('Use links and simple controls · scripts do not run');
     await expect(dialog.locator('.mo-views')).toBeHidden();
     await frame.getByText('Jump').hover();
     await expect(frame.getByText('Jump')).toHaveCSS('color', 'rgb(1, 2, 3)');
@@ -407,10 +408,15 @@ test.describe('interactive popup', () => {
     expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
     await expect(use).toBeDisabled();
     await expect(move).toBeDisabled();
+    await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
+    const summaryBox = await frame.getByText('Details').boundingBox();
+    await page.mouse.click(summaryBox.x + summaryBox.width / 2, summaryBox.y + summaryBox.height / 2);
+    await expect(frame.getByText('Open content')).toBeVisible();
     await dialog.locator('.spot-box').getByRole('button', { name: 'Cancel' }).click();
     await expect(frame.getByText('Open content')).toBeVisible();
     await expect(use).toHaveAttribute('aria-pressed', 'true');
     await move.click();
+    await expect(dialog.locator('.picture-hint')).toHaveText('Scroll or drag to move · pinch to zoom');
     await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
     await expect(dialog.locator('.mo-keys')).toContainText('Arrow keys pan');
     expect(await frame.locator('#panel').evaluate((node) => node.matches(':target'))).toBe(true);
@@ -430,7 +436,7 @@ test.describe('interactive popup', () => {
 test.describe('popup modes and loading', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('mode follows selection and resets on reopening; Retry loads a failed first response', async ({ page }) => {
-    const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
+    const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1><details><summary>More</summary><p>First details</p></details>');
     let fail = true;
     await page.route(`**/mockups/${cards[0].id}/download`, (route) => (fail ? route.fulfill({ status: 503 }) : route.continue()));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -441,9 +447,17 @@ test.describe('popup modes and loading', () => {
     fail = false;
     await dialog.getByRole('button', { name: 'Retry' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+    await page.frameLocator('.mo-dialog iframe').getByText('More').click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('First details')).toBeVisible();
     await move.click();
     await dialog.getByRole('button', { name: 'Next ›' }).click();
     await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
+    await expect(move).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: '‹ Prev' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
+    await expect(page.frameLocator('.mo-dialog iframe').getByText('First details')).toBeHidden();
+    await dialog.getByRole('button', { name: 'All screens' }).click();
+    await dialog.getByRole('button', { name: 'One screen' }).click();
     await expect(move).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();

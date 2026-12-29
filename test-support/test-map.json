@@ -148,14 +148,17 @@
     "additive": true,
     "tests": ["viewer/test/app-chat-stability.spec.js", "viewer/test/app-mockups.spec.js", "viewer/test/app-screenshot-view.spec.js", "viewer/test/app-spot-comment.spec.js"]
   },
-  { "glob": "viewer/pages/mockup-html.js", "tests": ["viewer/test/app-mockup-html.spec.js", "viewer/test/app-mockup-views.spec.js"] },
+  { "glob": "viewer/pages/mockup-popup.js", "additive": true, "tests": ["viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockups.spec.js"] },
+  { "glob": "viewer/pages/diagram.js", "additive": true, "tests": ["viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockups.spec.js"] },
+  { "glob": "viewer/pages/picture-viewport.js", "additive": true, "tests": ["viewer/test/app-mockup-board.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js"] },
+  { "glob": "viewer/pages/mockup-html.js", "tests": ["viewer/test/app-mockup-html.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-board.spec.js"] },
   { "glob": "viewer/pages/mockup-layout.js", "tests": ["viewer/test/mockup-layout.test.js", "viewer/test/app-mockup-board.spec.js"] },
   { "glob": "viewer/pages/mockup-board.js", "tests": ["viewer/test/app-mockup-board.spec.js", "viewer/test/app-mockup-views.spec.js"] },
-  { "glob": "viewer/pages/mockup-views.js", "tests": ["viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js"] },
+  { "glob": "viewer/pages/mockup-views.js", "tests": ["viewer/test/app-mockups.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js"] },
   { "glob": "viewer/pages/mockup-views.css", "tests": ["viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-split.spec.js"] },
   { "glob": "viewer/pages/mockup-split.js", "tests": ["viewer/test/app-mockup-split.spec.js"] },
   { "glob": "viewer/app/gallery-built.js", "tests": ["viewer/test/app-comparisons.test.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockup-opening.spec.js"] },
-  { "glob": "viewer/test/helpers/mockup-popup.js", "tests": ["viewer/test/app-mockup-board.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockup-opening.spec.js"] },
+  { "glob": "viewer/test/helpers/mockup-popup.js", "tests": ["viewer/test/app-mockups.spec.js", "viewer/test/app-mockup-board.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockup-opening.spec.js"] },
   {
     "glob": "secret-helper/**",
     "tests": ["secret-helper", "viewer-browser", "machine", "viewer/test/app-private-secret-integration.test.js"]

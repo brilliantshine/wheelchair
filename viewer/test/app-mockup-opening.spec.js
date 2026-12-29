@@ -7,10 +7,15 @@ const path = require('node:path');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => { await ctx?.close(); });
 
 test('header opens the set and picture opens one screen', async ({ page }) => {
-  const { made } = await popupFixture(ctx, page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
+  let release, requests = 0;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/mockups/${cards[1].id}/download`, async (route) => { requests++; await gate; await route.continue(); });
+  await page.clock.install();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const opener = page.getByRole('button', { name: 'Mockups', exact: false }).first();
   await opener.click();
@@ -23,19 +28,28 @@ test('header opens the set and picture opens one screen', async ({ page }) => {
   await expect(opener).toBeFocused();
   await opener.click();
   await expect(dialog.locator('.mockup-board-tile')).toHaveCount(2);
+  await expect(dialog.locator('.mockup-board-tile').last()).toContainText('Loading…');
+  await expect.poll(() => requests, { intervals: [50] }).toBe(2);
+  release();
   await expect(dialog.locator('.mockup-board-frame:not([hidden])')).toHaveCount(2);
+  const loadedRequests = requests;
+  await page.clock.runFor(15000);
+  expect(requests).toBe(loadedRequests);
   await dialog.locator('.mo-rail .mg-item').last().click();
   await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'two');
   await dialog.locator('.mo-rail .mg-item').first().click();
+  const openButton = dialog.getByRole('button', { name: 'Open screen two' });
+  expect((await openButton.boundingBox()).height).toBe(44);
   await dialog.locator('.mockup-board-frame').first().evaluate((frame) => { frame.dataset.kept = 'yes'; });
   await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  expect((await openButton.boundingBox()).height).toBe(44);
   const transform = await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
   await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'one', title: 'Poll marker for the canvas', format: 'mockup', width: 390, height: 300 });
   await expect(page.locator('.gallery')).toContainText('Earlier mockups', { timeout: 20000 });
   await expect(dialog.locator('.mockup-board-frame').first()).toHaveAttribute('data-kept', 'yes');
   expect(await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
-  await dialog.getByRole('button', { name: 'Open screen two' }).click();
+  await dialog.locator('.mockup-board-tile').nth(1).locator('.mockup-board-picture').click();
   await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByRole('button', { name: 'One screen' })).toBeFocused();
   await expect(dialog.locator('.mockup-board')).toHaveCount(0);
@@ -109,6 +123,15 @@ test('returning to All screens fits and reveals the selected screen', async ({ p
   const dialog = page.locator('.mo-dialog');
   const canvas = dialog.locator('.picture-viewport');
   const fit = await canvas.getAttribute('data-zoom');
+  const nextPicture = dialog.locator('.mockup-board-tile').nth(1).locator('.mockup-board-picture');
+  const nextBox = await nextPicture.boundingBox(), canvasBox = await canvas.boundingBox();
+  expect(nextBox.x).toBeLessThan(canvasBox.x + canvasBox.width);
+  expect(nextBox.x + nextBox.width).toBeGreaterThan(canvasBox.x + canvasBox.width);
+  await expect(dialog.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await dialog.getByRole('button', { name: 'Zoom out' }).click();
+  await expect(canvas).toHaveAttribute('data-zoom', fit);
+  await expect(dialog.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Zoom in' }).click();
   await dialog.getByRole('button', { name: 'One screen' }).click();
   await dialog.getByRole('button', { name: 'Choose a screen' }).click();
@@ -345,10 +368,14 @@ test.describe('legacy preview loading', () => {
       let release, arrive, requests = 0;
       const held = new Promise(resolve => { arrive = resolve; });
       const gate = new Promise(resolve => { release = resolve; });
+      let releaseRetry, retryArrived;
+      const retryGate = new Promise(resolve => { releaseRetry = resolve; });
+      const retryHeld = new Promise(resolve => { retryArrived = resolve; });
       await page.route('**/artifact-html?**', async route => {
         requests += 1;
         if (requests === 1) { arrive(); await gate; await route.fulfill({ status, body: 'failure' }); }
         else if (requests === 2 && status === 500) await route.fulfill({ status, body: 'failure' });
+        else if (requests === 3 && status === 500) { retryArrived(); await retryGate; await route.continue(); }
         else await route.continue();
       });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -375,9 +402,14 @@ test.describe('legacy preview loading', () => {
         expect(await pair.evaluate(node => node.getBoundingClientRect().height)).toBe(cardHeight);
         const retry = pair.getByRole('button', { name: 'Retry' });
         await retry.click();
+        await expect(retry).toBeEnabled();
         await expect(retry).toBeFocused();
         await retry.click();
-        await expect(pair.getByRole('link', { name: 'Open full size' }).last()).toBeFocused();
+        await retryHeld;
+        await pair.locator('.spot-text').focus();
+        releaseRetry();
+        await expect(pair.locator('.mockup-preview-link')).toBeVisible();
+        await expect(pair.locator('.spot-text')).toBeFocused();
         await expect(pair.locator('.mockup-preview-link')).toBeVisible();
         await expect(pair.locator('.spot-text')).toHaveValue('Keep this draft');
         await pair.locator('.spot-text').fill('');

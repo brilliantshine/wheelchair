@@ -64,6 +64,7 @@ test('safe links retain targets and block outside navigation', { tag: '@firefox'
   );
   expect(await mount(page, href)).toBe('ok');
   const frame = page.frameLocator('#test-frame');
+  await expect(frame.locator('html')).toHaveCSS('touch-action', 'pan-x pan-y');
   await frame.locator('#jump').click();
   await expect(frame.locator('#panel')).toHaveCSS('color', 'rgb(1, 2, 3)');
   expect(await frame.locator('#panel').evaluate((el) => el.matches(':target'))).toBe(true);
