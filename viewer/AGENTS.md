@@ -267,7 +267,7 @@ A row covers a field and its nested values. Ownership documents meaning; it does
 | session `project_tools` | `start` | start-resume | live-restart, planning, project-follow-recovery |
 | `_helper_stop_pending` | `stop` | roster-poll | none found |
 | `quiet_check_at` | `viewer/app/quiet.js` | deliver-enrolled, deliver-legacy, event-limits, event-turns, switching | lead-recovery |
-| message `id`, `text`, `source`, `at`, `private` | `queue` | event-turns | planning, lead-input |
+| message `id`, `text`, `source`, `at`, `private` | `queue` | deliver-legacy, event-turns | planning, lead-input |
 | message `submit_id`, `_lead_input`, `_managed_retry` | `viewer/app/lead-input.js` | deliver, deliver-enrolled, deliver-legacy, send-now | message-start, project-follow-delivery |
 | session `delivery_error` | `viewer/app/lead-input.js` | deliver-enrolled, deliver-legacy | lead-input, project-follow-delivery |
 | session `style_version` | `start` | deliver-legacy | lead-input, lead-recovery, live-restart |
