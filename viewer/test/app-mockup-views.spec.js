@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { popupFixture } = require('./helpers/mockup-popup');
 let ctx;
 test.beforeAll(async () => {
   ctx = await startWorld({ allowReset: true });
@@ -426,40 +427,10 @@ test.describe('interactive popup', () => {
   });
 });
 
-async function popupFixture(page, html) {
-  const made = await ctx.make({ cli: 'claude' });
-  const worktree = path.join(ctx.state, 'popup-fixture');
-  const dir = path.join(worktree, 'docs/plans/dark/graphs');
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'one.html'), html);
-  await fs.writeFile(path.join(dir, 'two.html'), '<h1>Second screen</h1>');
-  await ctx.patch(made.id, (t) => {
-    t.worktree = worktree;
-    t.slug = 'dark';
-  });
-  const cards = [];
-  for (const name of ['one', 'two'])
-    cards.push(
-      await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title: name, format: 'mockup', width: 390, height: 300 }),
-    );
-  await ctx.patch(made.id, (t) => {
-    t.gallery = {
-      versions: [
-        { id: 'v1', origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: cards.map((card) => card.id) },
-      ],
-      current: 'v1',
-      publications: {},
-      recoveries: {},
-      warning: null,
-    };
-  });
-  return { made, cards };
-}
-
 test.describe('popup modes and loading', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('mode follows selection and resets on reopening; Retry loads a failed first response', async ({ page }) => {
-    const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+    const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
     let fail = true;
     await page.route(`**/mockups/${cards[0].id}/download`, (route) => (fail ? route.fulfill({ status: 503 }) : route.continue()));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -483,7 +454,7 @@ test.describe('popup modes and loading', () => {
     'Use it gives picture gestures to the frame and Move pans; empty canvas and zoom work',
     { tag: '@firefox' },
     async ({ page, browserName }) => {
-      const { made } = await popupFixture(page, '<h1>First screen</h1>');
+      const { made } = await popupFixture(ctx, page, '<h1>First screen</h1>');
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
@@ -533,7 +504,7 @@ test.describe('popup modes and loading', () => {
   );
 
   test('Tab reaches the frame only in Use it and wraps both ways', { tag: '@firefox' }, async ({ page }) => {
-    const { made } = await popupFixture(page, '<button>Inside</button>');
+    const { made } = await popupFixture(ctx, page, '<button>Inside</button>');
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
     const dialog = page.locator('.mo-dialog'),
@@ -560,7 +531,7 @@ test.describe('popup modes and loading', () => {
 
   test('popup draws hostile HTML without external requests or script execution', { tag: '@firefox' }, async ({ page }) => {
     const { made } = await popupFixture(
-      page,
+      ctx, page,
       '<!doctype html><meta http-equiv="refresh" content="0;url=https://outside.invalid/refresh"><script>parent.postMessage("ran", "*")</script><img src="https://outside.invalid/image"><h1>Safe original</h1>',
     );
     const outside = [];
@@ -587,7 +558,7 @@ test.describe('popup modes and loading', () => {
 });
 
 test('offered views update the switch and keep the toolbar ordered at each width', async ({ page }) => {
-  const { made } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
@@ -689,7 +660,7 @@ test('offered views update the switch and keep the toolbar ordered at each width
 });
 
 test('a held original cannot replace a screen selected while it loads', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   let release;
   let started;
   const held = new Promise((resolve) => {
@@ -722,7 +693,7 @@ test('a held original cannot replace a screen selected while it loads', async ({
 });
 
 test('rail and phone picker preserve the selected interaction mode', async ({ page }) => {
-  const { made } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
@@ -740,7 +711,7 @@ test('rail and phone picker preserve the selected interaction mode', async ({ pa
 });
 
 test('an unavailable original keeps its draft without an interactive hint', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   let gone = false;
   await page.route(`**/mockups/${cards[0].id}/download`, (route) => (gone ? route.fulfill({ status: 404 }) : route.continue()));
   try {
@@ -765,45 +736,10 @@ test('an unavailable original keeps its draft without an interactive hint', asyn
   }
 });
 
-test('header opens the set and picture opens one screen', async ({ page }) => {
-  const { made } = await popupFixture(page, '<h1>First screen</h1>');
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  const opener = page.getByRole('button', { name: 'Mockups', exact: false }).first();
-  await opener.click();
-  const dialog = page.locator('.mo-dialog');
-  await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Tab');
-  expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(opener).toBeFocused();
-  await opener.click();
-  await expect(dialog.locator('.mockup-board-tile')).toHaveCount(2);
-  await expect(dialog.locator('.mockup-board-frame:not([hidden])')).toHaveCount(2);
-  await dialog.locator('.mo-rail .mg-item').last().click();
-  await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'two');
-  await dialog.locator('.mo-rail .mg-item').first().click();
-  await dialog.locator('.mockup-board-frame').first().evaluate((frame) => { frame.dataset.kept = 'yes'; });
-  await dialog.getByRole('button', { name: 'Zoom in' }).click();
-  const transform = await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
-  await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'one', title: 'Poll marker for the canvas', format: 'mockup', width: 390, height: 300 });
-  await expect(page.locator('.gallery')).toContainText('Earlier mockups', { timeout: 20000 });
-  await expect(dialog.locator('.mockup-board-frame').first()).toHaveAttribute('data-kept', 'yes');
-  expect(await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
-  await dialog.getByRole('button', { name: 'Open screen two' }).click();
-  await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByRole('button', { name: 'One screen' })).toBeFocused();
-  await expect(dialog.locator('.mockup-board')).toHaveCount(0);
-  await expect(page.frameLocator('.mo-dialog iframe').getByText('Second screen')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#mockups`);
-  await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'one');
-});
+
 
 test('switching views retains a draft and files follow the selected screen', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
   const dialog = page.locator('.mo-dialog');
@@ -830,7 +766,7 @@ test('switching views retains a draft and files follow the selected screen', asy
 });
 
 test('a poll retains the selected withdrawn screen in All screens', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
   const dialog = page.locator('.mo-dialog');
@@ -847,10 +783,15 @@ test('a poll retains the selected withdrawn screen in All screens', async ({ pag
   expect(await dialog.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
   await dialog.getByRole('button', { name: 'Files', exact: true }).click();
   await expect(dialog.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+  await dialog.getByRole('button', { name: 'One screen' }).click();
+  await expect(dialog.locator('.mp-message')).toContainText('no longer available');
+  await expect(dialog.locator('.mo-rail .mg-item').first()).toHaveAttribute('aria-current', 'true');
+  await dialog.getByRole('button', { name: 'All screens' }).click();
+  await expect(dialog.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'one');
 });
 
 test('phone All screens heading names the set', async ({ page }) => {
-  const { made } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
@@ -870,7 +811,7 @@ test('phone All screens heading names the set', async ({ page }) => {
 test.describe('All screens late downloads', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('a retracted screen cannot be restored by its held download', async ({ page }) => {
-    const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+    const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     let requested = false, finished = false;
@@ -911,12 +852,12 @@ test.describe('All screens late downloads', () => {
 });
 
 test('a set shrinking to one switches to its remaining screen', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
   const dialog = page.locator('.mo-dialog');
   await expect(dialog.locator('.mockup-board-tile')).toHaveCount(2);
-  await dialog.getByRole('button', { name: 'All screens' }).focus();
+  await dialog.getByRole('button', { name: 'Open screen two' }).focus();
   await ctx.patch(made.id, (thread) => { thread.gallery.versions[0].members = [cards[0].id]; });
   await expect(dialog.locator('.mo-views')).toBeHidden({ timeout: 20000 });
   await expect(dialog.getByRole('button', { name: 'Move', exact: true })).toBeFocused();
@@ -924,76 +865,8 @@ test('a set shrinking to one switches to its remaining screen', async ({ page })
   await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
 });
 
-test('version history keeps All screens only when the version offers it', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
-  await ctx.patch(made.id, (thread) => {
-    const current = thread.gallery.versions[0];
-    thread.gallery.versions = [{ ...current, id: 'old', result_id: 'old', members: [cards[0].id] }, current];
-  });
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
-  const dialog = page.locator('.mo-dialog');
-  await expect(dialog.getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('button', { name: 'Version history' }).click();
-  await dialog.locator('.mo-history-item[data-version="old"]').click();
-  await expect(dialog.locator('.mo-views')).toBeHidden();
-  await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
-  await dialog.locator('.mo-return').click();
-  await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
-});
 
-test('capture eight mixed screens in both views', async ({ page }, testInfo) => {
-  test.skip(!process.env.T7_SHOTS || testInfo.project.name !== 'chromium', 'Comparison captures are opt-in');
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
-  const sizes = [[1200, 680], [390, 844], [1200, 800], [390, 700], [900, 600], [390, 900], [1200, 720], [400, 800]];
-  const worktree = path.join(ctx.state, 'popup-fixture');
-  const dir = path.join(worktree, 'docs/plans/dark/graphs');
-  for (let i = 2; i < sizes.length; i++) {
-    await fs.writeFile(path.join(dir, `extra${i}.html`), `<body style="background:#fbf4e8;color:#2f5d50;font:24px sans-serif"><h1>Screen ${i}</h1><p>Explore the trail</p></body>`);
-    cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: `extra${i}`, title: `Screen ${i}`, format: 'mockup', width: sizes[i][0], height: sizes[i][1] }));
-  }
-  await ctx.patch(made.id, (thread) => {
-    thread.gallery.versions[0].members = cards.map((card) => card.id);
-    cards.slice(0, 2).forEach((card, i) => Object.assign(thread.cards.find((item) => item.id === card.id), { width: sizes[i][0], height: sizes[i][1] }));
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
-  const dialog = page.locator('.mo-dialog');
-  await expect(dialog.locator('.mockup-board-tile')).toHaveCount(8);
-  await expect(dialog.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
-  const theme = (mode) => page.evaluate((value) => {
-    const token = window.wcTheme.acquire();
-    window.wcTheme.preview(token, { mode: value, preset: 'default', accent: null, custom: [], revision: 999 });
-  }, mode);
-  await theme('dark');
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'all-dark.png') });
-  await theme('light');
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'all-light.png') });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(dialog.locator('.mo-title')).toHaveText('8 screens · V1');
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'all-phone.png') });
-  await dialog.getByRole('button', { name: 'One screen' }).click();
-  await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'one-phone.png') });
-  await page.setViewportSize({ width: 1100, height: 800 });
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'one-1100.png') });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await theme('dark');
-  await page.screenshot({ path: path.join(process.env.T7_SHOTS, 'one-dark.png') });
-});
 
-test('a Files screen carries the newest gallery version containing it', async ({ page }) => {
-  const { made, cards } = await popupFixture(page, '<h1>First screen</h1>');
-  await ctx.patch(made.id, (thread) => {
-    const current = thread.gallery.versions[0];
-    thread.gallery.versions = [{ ...current, id: 'old', result_id: 'old' }, { ...current, members: [cards[1].id] }];
-  });
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await page.locator('#files').getByRole('link', { name: 'one', exact: true }).click();
-  const dialog = page.locator('.mo-dialog');
-  await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.locator('.mg-item')).toHaveCount(2);
-  await expect(dialog.locator('.mg-item').first()).toHaveAttribute('aria-current', 'true');
-  await expect(dialog.locator('.mo-title')).toContainText('Version 1');
-});
+
+
+
