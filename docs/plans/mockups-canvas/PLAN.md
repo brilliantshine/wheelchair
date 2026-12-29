@@ -245,7 +245,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-3 | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | done |
 | T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-6 | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | done |
 | T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard, effort high (raised once: first try came back unfinished with faults) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-7 | app-mockup-board spec; check row 3 (loading) | done |
-| T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard, effort high (raised once: first try stopped unfinished) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-10 | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | in_progress |
+| T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard, effort high (raised once: first try stopped unfinished) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-10 | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | done |
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
@@ -288,3 +288,8 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T10, mockup-board.js: when the screen at the centre goes away, the view centres on the selected one.
 - 2026-12-29 Choice: T10, mockup-board.js: a screen removed while loading frees its loading slot at once. This replaces the earlier note that it keeps the slot.
 - 2026-12-29 Choice: T10, picture-viewport.js: every listener now ends when a view is destroyed.
+- 2026-12-29 T6 accepted on its second attempt (band: self): 435 popup, comment, zoom, download and chat tests pass here. Check row 1 passes in the real popup. Two leftovers go to T7: the switch must keep focus across polls, and the gap after a short screen name.
+- 2026-12-29 Choice: T6, mockup-views.css: the version and size text is hidden between 600 and 1100px wide, and zoom and comment buttons are more compact up to 800px, so the agreed rows fit.
+- 2026-12-29 Choice: T6, mockup-views.css: a very short window (keyboard open) keeps the toolbar on fewer rows.
+- 2026-12-29 Choice: T6, mockup-views.js: when the current view stops being offered, the first offered view is chosen.
+- 2026-12-29 Choice: T6, app-mockup-views.spec.js: in Chromium a drag inside the locked frame is sent through the browser's own debugging input.
