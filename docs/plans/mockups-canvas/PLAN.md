@@ -244,11 +244,12 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T2 | Prepare safe usable mockup HTML and the arrangement maths; add the new files to the page | mockup-html.js, mockup-layout.js, skeletons, thread.html, their tests | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-2 | mockup-layout test, app-mockup-html spec; check row 1 | done |
 | T3 | New options for the shared zoom and pan view | picture-viewport.js, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-3 | app-mockup-board, app-picture-zoom, app-screenshot-view, app-spot-comment specs | done |
 | T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-6 | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | done |
-| T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard, effort high (raised once: first try came back unfinished with faults) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-7 | app-mockup-board spec; check row 3 (loading) | in_progress |
+| T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard, effort high (raised once: first try came back unfinished with faults) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-7 | app-mockup-board spec; check row 3 (loading) | done |
 | T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-8 | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | in_progress |
 | T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard | | same specs; check rows 3 and 4 | pending |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
+| T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | | app-mockup-board spec; check row 3 (loading) | pending |
 
 ## Log
 
@@ -275,3 +276,8 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T4, thread.js: drawing the approval answers moved into its own helper to stay inside the size limit.
 - 2026-12-29 Choice: T4, tests: Shift and Meta clicks are checked as left to the browser, since the test browser does not open tabs for them reliably.
 - 2026-12-29 Choice: T4 (not listed by the worker): the legacy image card no longer has a fallback for a missing frame, which cannot happen.
+- 2026-12-29 T5 accepted on its second attempt (band: bigger-scout): 24 board tests and 5 arrangement tests pass here, and the screens match the agreed files. The review found faults in zoomed resizing, mouse presses on half-visible screens, edge thickness and polls moving the view; T10 fixes them before T7 builds on the canvas.
+- 2026-12-29 Choice: T5, picture-viewport.js: staying at Fit on resize is opt-in, and the 400% limit is shared as one constant.
+- 2026-12-29 Choice: T5, mockup-board.js: names and buttons sit in their own ordered layer, so reordering does not reload pictures.
+- 2026-12-29 Choice: T5, mockup-board.js: the phone settle animation is 180ms, ends on any new input, and has a 220ms fallback.
+- 2026-12-29 Choice: T5, mockup-board.js: onChange fires once per screen whose drawn state changed, not once per update.
