@@ -2583,6 +2583,8 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
       const g = designGroup(page, key); await g.scrollIntoViewIfNeeded();
       const link = g.getByRole('link', { name: 'Open full size' }); await link.click();
       await expect(o.locator('.mg-item')).toHaveCount(1); await expect(o.locator('.mo-rail')).toBeHidden();
+      await expect(o.locator('.mg-eyebrow').first()).toHaveText('Mockup');
+      await expect(o.locator('.mo-title')).toHaveText('Today · phone');
       await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Today · phone');
       expect(downloads.some((url) => url.includes('/mockups/' + phone2.id + '/download'))).toBe(true);
       expect(downloads.some((url) => [phone1.id, desktop.id].some((id) => url.includes('/mockups/' + id + '/download')))).toBe(false);

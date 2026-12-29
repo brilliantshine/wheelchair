@@ -39,6 +39,10 @@ test('split shows the stored picture and linked original', { tag: '@firefox' }, 
   await expect(dialog.locator('.mockup-split img')).toBeVisible();
   await expect.poll(() => dialog.locator('.mockup-split img').evaluate(img => img.naturalWidth), { intervals: [50] }).toBe(1200);
   await expect(dialog.locator('iframe')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Move', exact: true })).toBeHidden();
+  await expect(dialog.getByRole('button', { name: 'Use it' })).toBeHidden();
+  await expect(dialog.locator('iframe')).toHaveAttribute('tabindex', '-1');
+  await expect(dialog.locator('iframe')).toHaveCSS('pointer-events', 'none');
   const halves = dialog.locator('.mockup-split .picture-viewport');
   await expect(halves).toHaveCount(2);
   const same = () => assertLinked(halves);
@@ -158,7 +162,11 @@ test('all three views keep their toolbar controls visible at each width', async 
 });
 
 test('missing built side keeps the mockup and drafts move in both directions', async ({ page }) => {
-  const { made } = await setupSplit(page);
+  const { made, cards } = await setupSplit(page);
+  await ctx.patch(made.id, (thread) => {
+    const current = thread.gallery.versions[0];
+    thread.gallery.versions.unshift({ ...current, id: 'old', result_id: 'old', members: [cards[2].id] });
+  });
   ctx.enrollForSendNow(ctx.lead(made.id));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
@@ -172,6 +180,11 @@ test('missing built side keeps the mockup and drafts move in both directions', a
   const point = await pin.evaluate(node => ({ left: node.style.left, top: node.style.top }));
   const x = Math.round(parseFloat(point.left) * 1200 / 100), y = Math.round(parseFloat(point.top) * 680 / 100);
   await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await dialog.getByRole('button', { name: 'Version history' }).click();
+  await dialog.locator('.mo-history-item[data-version="old"]').click();
+  await expect(dialog.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByText('Nothing built to compare yet.')).toBeVisible();
+  await dialog.locator('.mo-return').click();
   await expect(dialog.locator('.spot-text')).toHaveValue('First draft');
   await expect(dialog.locator('.mg-stage > .spot-box')).toBeVisible();
   await expect(dialog.locator('.spot-text')).toBeInViewport({ ratio: 1 });
@@ -866,4 +879,42 @@ test('an archived legacy card does not offer an image that was not kept', async 
   await pair.locator('.mockup-preview-link').click();
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.mockup-split')).toHaveCount(0);
+});
+
+test('a comparison entry without a picture keeps its published reason', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await publishComparison(made, cards[0].id, image, 'missing-built', undefined, [
+    { id: 'missing-built', screen: 'Missing built', screenshot: { unavailable: 'Screenshot unavailable' }, mockup: { member_id: cards[2].id } },
+  ]);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator('.mgroup-comparison').filter({ hasText: 'Missing built' });
+  await group.locator('.comparison-open').click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  const built = dialog.locator('.mockup-split-half').first();
+  await expect(built).toContainText('Screenshot unavailable');
+  await expect(built.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await publishComparison(made, cards[2].id, image, 'later-built');
+  await page.clock.runFor(5000);
+  await expect(page.locator('.comparison-reply')).toHaveCount(4);
+  await expect(built).toContainText('Screenshot unavailable');
+  await expect(built.locator('img')).toBeHidden();
+});
+
+test('an open gallery screen receives its first published picture', async ({ page }) => {
+  const { made, cards, image } = await setupSplit(page);
+  await page.clock.install();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: false }).click();
+  const built = dialog.locator('.mockup-split-half').first();
+  await expect(built).toContainText('Nothing built to compare yet.');
+  const filename = await publishComparison(made, cards[2].id, image, 'first-built');
+  await page.clock.runFor(5000);
+  await expect(built.locator('img')).toHaveAttribute('src', new RegExp(filename));
+  await expect.poll(() => built.locator('img').evaluate(node => node.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
 });

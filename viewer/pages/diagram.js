@@ -325,7 +325,7 @@
       message.firstChild.textContent = missing ? 'Mockup not found' : 'Mockup unavailable.';
       retry.hidden = missing;
       retry.disabled = false;
-      if (retryWasFocused && !missing) retry.focus();
+      if (retryWasFocused && !missing && focusUnmoved()) retry.focus({ preventScroll: true });
       retryWasFocused = false;
     }
     function loaded(response) {
@@ -337,10 +337,11 @@
       controls.hidden = false;
       message.hidden = true;
       setAvailable(true);
-      if (retryWasFocused) controls.querySelector('a').focus();
+      if (retryWasFocused && focusUnmoved()) controls.querySelector('a').focus({ preventScroll: true });
       retryWasFocused = false;
     }
     let retryWasFocused = false;
+    const focusUnmoved = () => document.activeElement === document.body || document.activeElement === retry;
     function load() {
       retryWasFocused = document.activeElement === retry;
       retry.disabled = true;
