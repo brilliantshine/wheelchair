@@ -5,17 +5,21 @@
 /* All screens board */
 .mockup-board { position: relative; }
 .picture-stage.mockup-board-settling { transition: transform 180ms ease-out; }
-.mockup-board-tile { position: absolute; }
-.mockup-board-picture { width: 100%; height: 100%; position: relative; overflow: hidden; background: var(--panel-3); border: 1px solid var(--line-2); cursor: pointer; }
+.mockup-board-tile, .mockup-board-control { position: absolute; }
+.mockup-board-controls { position: absolute; inset: 0; pointer-events: none; }
+.mockup-board-control > * { pointer-events: auto; }
+.mockup-board-picture { width: 100%; height: 100%; position: relative; overflow: hidden; background: var(--panel-3); border: calc(1px * var(--board-inverse)) solid var(--line-2); cursor: pointer; }
 .mockup-board-tile.is-selected .mockup-board-picture { outline: calc(2px * var(--board-inverse)) solid var(--accent-vis); }
 .mockup-board-frame { display: block; border: 0; transform-origin: 0 0; pointer-events: none; }
 .mockup-board-frame[hidden] { display: none; }
 .mockup-board-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--ink-2); font-size: calc(14px * var(--board-inverse)); }
 .mockup-board-status[hidden] { display: none; }
-.mockup-board-label { position: absolute; bottom: calc(100% + 8px * var(--board-inverse)); left: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; align-items: center; transform: scale(var(--board-inverse)); transform-origin: left bottom; color: var(--ink); font-size: 13px; white-space: nowrap; }
+.mockup-board-status button { transform: scale(var(--board-inverse)); }
+.mockup-board-label { position: absolute; bottom: calc(100% + 8px * var(--board-inverse)); left: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 0 6px; align-items: center; transform: scale(var(--board-inverse)); transform-origin: left bottom; color: var(--ink); font-size: 13px; white-space: nowrap; }
 .mockup-board-name { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.mockup-board-size { color: var(--ink-2); }
-.mockup-board-selected { color: var(--accent-vis); }
+.mockup-board-size { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mockup-board-selected { color: var(--accent-vis); overflow: hidden; text-overflow: ellipsis; }
+.mockup-board-selected::before { content: "● "; }
 .mockup-board-open { position: absolute; top: calc(100% + 8px * var(--board-inverse)); left: 0; height: 44px; transform: scale(var(--board-inverse)); transform-origin: top left; }
 
 

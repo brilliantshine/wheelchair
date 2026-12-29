@@ -326,7 +326,7 @@
       const dw = vpW - prevW; const dh = vpH - prevH;
       prevW = vpW; prevH = vpH;
       if (!ready) return;
-      if (isFitted) { fit(); return; }
+      if (isFitted || (opts.fitOnResize && atFitScale())) { fit(); return; }
       tx += dw / 2; ty += dh / 2;
       clampPan(); render();
     });
@@ -379,5 +379,5 @@
     };
   }
 
-  window.WCPictureViewport = { attach };
+  window.WCPictureViewport = { attach, MAX_SCALE };
 })();

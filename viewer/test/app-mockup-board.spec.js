@@ -251,6 +251,9 @@ test.describe('All screens board', () => {
     const buttonHeight = await page.locator('.mockup-board-open').first().evaluate((node) => node.getBoundingClientRect().height);
     await page.locator('[data-action=zoom-in]').last().click();
     expect(await page.locator('.mockup-board-open').first().evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(buttonHeight, 0);
+    const zoomedTransform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(zoomedTransform);
     await page.locator('[data-action=zoom-fit]').last().click();
     if (process.env.BOARD_SHOTS) {
       const theme = async (mode) => page.evaluate((value) => {
@@ -302,11 +305,14 @@ test.describe('All screens board', () => {
     await page.evaluate(() => window.board.update({ screens: [...window.boardScreens].reverse(), selected: window.boardScreens[1].id }));
     await expect.poll(() => page.locator('.mockup-board-tile').first().evaluate((node) => node.style.left)).not.toBe(oldLeft);
     await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
+    await expect(page.locator('.mockup-board-open').first()).toHaveAttribute('aria-label', 'Open screen Screen 1');
+    await expect(page.locator('.mockup-board-open').last()).toHaveAttribute('aria-label', 'Open screen Screen 0');
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
     await page.locator('.mockup-board-open').nth(1).click();
     expect(await page.evaluate(() => window.opened)).toBe(cards[1].id);
     await page.evaluate(() => { window.boardScreens[0] = { ...window.boardScreens[0], gone: true }; window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }); });
     await expect(page.locator('.mockup-board-status').first()).toContainText('This screen is no longer available');
+    await expect(page.locator('.mockup-board-open').first()).toBeDisabled();
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(1);
     await page.evaluate(() => { window.opened = null; });
     const button = page.locator('.mockup-board-open').nth(1);

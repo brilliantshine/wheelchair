@@ -1,7 +1,6 @@
 // Owns the All screens canvas, its tiles, loading limit and settling.
 (function () {
   'use strict';
-  const LABEL = 36, BUTTON = 56;
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
     node.className = cls;
@@ -10,10 +9,13 @@
   };
   function create({ host, zoomEl, onSelect, onOpen, onChange }) {
     const content = el('div', 'mockup-board');
+    const controls = el('div', 'mockup-board-controls');
+    content.append(controls);
     const tiles = new Map();
     let screens = [], selected = null, layout = { width: 0, height: 0, items: [] };
     let viewport, active = 0, destroyed = false;
-    const phone = () => host.clientWidth < 600;
+    const media = window.matchMedia('(max-width: 599px)');
+    const phone = () => media.matches;
     const chosen = () => Math.max(0, screens.findIndex((screen) => screen.id === selected));
     const size = (screen) => ({ width: screen.width > 0 ? screen.width : 1200, height: screen.height > 0 ? screen.height : 800 });
     const fitPosition = () => {
@@ -30,7 +32,10 @@
     };
     function arrange() {
       const canvas = viewport ? viewport.viewportEl : host;
-      layout = window.WCMockupLayout.arrange({ screens: screens.map(size), width: canvas.clientWidth, height: canvas.clientHeight, phone: phone(), labelHeight: LABEL, buttonHeight: BUTTON });
+      const sample = tiles.values().next().value;
+      const labelHeight = sample ? sample.label.offsetHeight + 8 : 0;
+      const buttonHeight = sample ? sample.open.offsetHeight + 8 : 0;
+      layout = window.WCMockupLayout.arrange({ screens: screens.map(size), width: canvas.clientWidth, height: canvas.clientHeight, phone: phone(), labelHeight, buttonHeight });
       content.style.width = layout.width + 'px';
       content.style.height = layout.height + 'px';
       screens.forEach((screen, index) => position(tiles.get(screen.id), layout.items[index]));
@@ -41,7 +46,9 @@
       if (!tile || !item) return;
       tile.item = item;
       const p = item.picture;
-      Object.assign(tile.root.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' });
+      const rect = { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' };
+      Object.assign(tile.root.style, rect);
+      Object.assign(tile.control.style, rect);
       Object.assign(tile.frame.style, { width: tile.dim.width + 'px', height: tile.dim.height + 'px', transform: 'scale(' + item.scale + ')' });
     }
     const isGone = (tile) => tile.data.gone || !tile.data.screen || tile.state === 'gone' || window.WCMockupHtml.isGone(tile.data.screen);
@@ -60,9 +67,12 @@
       tile.status.hidden = !gone && tile.state === 'ok';
       tile.message.textContent = gone ? 'This screen is no longer available' : tile.state === 'failed' ? 'Mockup unavailable' : 'Loading…';
       tile.retry.hidden = gone || tile.state !== 'failed';
+      const state = [tile.data.id === selected, gone, tile.state, tile.data.name, tile.data.size].join('\0');
+      if (tile.painted !== state) { tile.painted = state; if (onChange) onChange(); }
     }
     function makeTile(data) {
       const root = el('div', 'mockup-board-tile');
+      const control = el('div', 'mockup-board-control');
       const label = el('div', 'mockup-board-label');
       const name = el('span', 'mockup-board-name');
       const meta = el('span', 'mockup-board-size');
@@ -75,19 +85,20 @@
       const retry = el('button', '', 'Retry'); retry.type = 'button';
       status.append(message, retry); picture.append(frame, status);
       const open = el('button', 'mockup-board-open', 'Open screen'); open.type = 'button';
-      label.append(name, meta, mark); root.append(label, picture, open); content.append(root);
-      const tile = { root, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
+      label.append(name, meta, mark); root.append(picture); control.append(label, open); content.insertBefore(root, controls); controls.append(control);
+      const tile = { root, control, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
       const press = (event) => { if ((event.detail === 0 || !viewport.consumeSuppressedClick()) && !isGone(tile)) onOpen(tile.data.id); };
       root.addEventListener('dblclick', (event) => event.stopPropagation());
+      control.addEventListener('dblclick', (event) => event.stopPropagation());
       picture.addEventListener('click', press);
       open.addEventListener('click', press);
-      open.addEventListener('focus', () => revealButton(tile));
+      open.addEventListener('focus', () => reveal(tile.data.id));
       retry.addEventListener('click', (event) => { event.stopPropagation(); if (viewport.consumeSuppressedClick()) return; tile.state = 'idle'; paint(tile); pump(); });
       return tile;
     }
     function visible(tile, state) {
       const item = tile.item, p = item.picture, v = viewport.viewportEl, margin = 200;
-      return item.x * state.scale + state.tx < v.clientWidth + margin && (item.x + item.slotWidth) * state.scale + state.tx > -margin && p.y * state.scale + state.ty - LABEL < v.clientHeight + margin && (p.y + p.height) * state.scale + state.ty + BUTTON > -margin;
+      return item.x * state.scale + state.tx < v.clientWidth + margin && (item.x + item.slotWidth) * state.scale + state.tx > -margin && p.y * state.scale + state.ty - tile.label.offsetHeight - 8 < v.clientHeight + margin && (p.y + p.height) * state.scale + state.ty + tile.open.offsetHeight + 8 > -margin;
     }
     function pump() {
       if (!viewport || destroyed) return;
@@ -122,22 +133,29 @@
         tile.label.style.width = tile.item.slotWidth * state.scale + 'px';
         tile.open.style.left = offset + 'px';
       }
-      if (viewport) { pump(); if (onChange) onChange(); }
+      if (viewport) pump();
     }
     function reveal(id) {
       const tile = tiles.get(id);
       if (!tile || !tile.item || !viewport) return;
-      const p = tile.item.picture, state = viewport.getState(), canvas = viewport.viewportEl;
-      const left = p.x * state.scale + state.tx, right = (p.x + p.width) * state.scale + state.tx;
-      const top = p.y * state.scale + state.ty, bottom = (p.y + p.height) * state.scale + state.ty;
-      const dx = left < 0 ? -left : right > canvas.clientWidth ? canvas.clientWidth - right : 0;
-      const dy = top < 0 ? -top : bottom > canvas.clientHeight ? canvas.clientHeight - bottom : 0;
-      if (dx || dy) viewport.setView({ ...state, tx: state.tx + dx, ty: state.ty + dy });
-    }
-    function revealButton(tile) {
-      const canvas = viewport.viewportEl.getBoundingClientRect(), button = tile.open.getBoundingClientRect();
-      const dx = button.left < canvas.left ? canvas.left - button.left : button.right > canvas.right ? canvas.right - button.right : 0;
-      const dy = button.top < canvas.top ? canvas.top - button.top : button.bottom > canvas.bottom ? canvas.bottom - button.bottom : 0;
+      const canvas = viewport.viewportEl.getBoundingClientRect();
+      const picture = tile.picture.getBoundingClientRect();
+      const name = tile.label.getBoundingClientRect();
+      const button = tile.open.getBoundingClientRect();
+      function movement(start, end, picStart, picEnd, nameStart, nameEnd, limitStart, limitEnd) {
+        if (end - start <= limitEnd - limitStart) {
+          return start < limitStart ? limitStart - start : end > limitEnd ? limitEnd - end : 0;
+        }
+        if (picEnd <= limitStart) return limitStart - picEnd;
+        if (picStart >= limitEnd) return limitEnd - picStart;
+        if (nameEnd - nameStart <= limitEnd - limitStart) {
+          if (nameStart < limitStart) return limitStart - nameStart;
+          if (nameEnd > limitEnd) return limitEnd - nameEnd;
+        }
+        return 0;
+      }
+      const dx = movement(Math.min(picture.left, name.left, button.left), Math.max(picture.right, name.right, button.right), picture.left, picture.right, name.left, name.right, canvas.left, canvas.right);
+      const dy = movement(Math.min(picture.top, name.top, button.top), Math.max(picture.bottom, name.bottom, button.bottom), picture.top, picture.bottom, name.top, name.bottom, canvas.top, canvas.bottom);
       if (dx || dy) {
         const state = viewport.getState();
         viewport.setView({ ...state, tx: state.tx + dx, ty: state.ty + dy });
@@ -147,25 +165,43 @@
       if (!phone() || !event.atFitScale || !screens.length) return;
       const center = (viewport.viewportEl.clientWidth / 2 - event.tx) / event.scale;
       const ordered = layout.items.map((item, i) => ({ i, center: item.picture.x + item.picture.width / 2 }));
-      const direction = Math.sign(event.dx);
+      const direction = Math.abs(event.dx) > Math.abs(event.dy) ? Math.sign(event.dx) : 0;
       const candidates = ordered.filter((item) => direction < 0 ? item.center >= center : direction > 0 ? item.center <= center : true);
       const target = (candidates.length ? candidates : ordered).reduce((a, b) => Math.abs(a.center - center) < Math.abs(b.center - center) ? a : b);
       const stage = content.parentElement;
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) stage.classList.add('mockup-board-settling');
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        stage.classList.add('mockup-board-settling');
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(stopSettling, 220);
+      }
       viewport.setView({ scale: event.scale, tx: viewport.viewportEl.clientWidth / 2 - target.center * event.scale, ty: event.ty });
       if (screens[target.i].id !== selected) onSelect(screens[target.i].id);
     }
-    viewport = window.WCPictureViewport.attach({ toolbarEl: zoomEl, bodyEl: host, contentEl: content, popup: true, keyScope: true, wheelPan: true, bounds: 'edges', doubleClick: 'fit', label: 'All screens', contentSize: () => layout, fitScale: () => 1, minScale: () => 1, maxScale: () => 4 / (layout.items[chosen()]?.scale || 1), levelScale: () => layout.items[chosen()]?.scale || 1, fitPosition, onRender: render, onResize: () => { arrange(); viewport.setHint(viewport.defaultHint()); }, onDragEnd: settle, hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom' });
+    viewport = window.WCPictureViewport.attach({ toolbarEl: zoomEl, bodyEl: host, contentEl: content, popup: true, keyScope: true, wheelPan: true, bounds: 'edges', doubleClick: 'fit', label: 'All screens', contentSize: () => layout, fitScale: () => 1, minScale: () => 1, maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), levelScale: () => layout.items[chosen()]?.scale || 1, fitPosition, fitOnResize: true, onRender: render, onResize: () => { arrange(); viewport.setHint(viewport.defaultHint()); }, onDragEnd: settle, hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom' });
     const stage = content.parentElement;
-    const stopSettling = () => stage.classList.remove('mockup-board-settling');
+    let settleTimer;
+    const stopSettling = () => { clearTimeout(settleTimer); stage.classList.remove('mockup-board-settling'); };
+    const mediaChanged = () => {
+      const atFit = viewport.getState().atFitScale;
+      arrange();
+      viewport.setHint(viewport.defaultHint());
+      if (atFit) viewport.fit(); else viewport.refresh();
+    };
+    media.addEventListener('change', mediaChanged);
     stage.addEventListener('transitionend', stopSettling);
     viewport.viewportEl.addEventListener('pointerdown', stopSettling);
+    viewport.viewportEl.addEventListener('wheel', stopSettling, { capture: true });
+    viewport.viewportEl.addEventListener('keydown', stopSettling, { capture: true });
+    zoomEl.addEventListener('click', stopSettling, { capture: true });
     function update(next) {
       const ids = next.screens.map((screen) => screen.id).join('\0');
       const oldIds = screens.map((screen) => screen.id).join('\0');
-      const changed = ids !== oldIds;
+      const changed = ids !== oldIds || next.screens.some((screen, i) => {
+        const old = screens[i];
+        return !old || old.width !== screen.width || old.height !== screen.height || old.screen?.sig !== screen.screen?.sig;
+      });
       const keep = new Set(next.screens.map((screen) => screen.id));
-      for (const [id, tile] of tiles) if (!keep.has(id)) { tile.request = null; tile.root.remove(); tiles.delete(id); }
+      for (const [id, tile] of tiles) if (!keep.has(id)) { tile.request = null; tile.root.remove(); tile.control.remove(); tiles.delete(id); }
       screens = next.screens; selected = next.selected;
       for (const data of screens) {
         let tile = tiles.get(data.id);
@@ -177,11 +213,12 @@
         tile.data = data; tile.dim = size(data); paint(tile);
       }
       if (changed) {
+        for (const data of screens) controls.append(tiles.get(data.id).control);
         arrange(); viewport.refresh(); reveal(selected);
       } else viewport.refreshControls();
       pump();
     }
-    return { update, reveal, destroy() { destroyed = true; stage.removeEventListener('transitionend', stopSettling); viewport.viewportEl.removeEventListener('pointerdown', stopSettling); viewport.destroy(); viewport.viewportEl.remove(); zoomEl.textContent = ''; } };
+    return { update, reveal, destroy() { destroyed = true; stopSettling(); media.removeEventListener('change', mediaChanged); stage.removeEventListener('transitionend', stopSettling); viewport.viewportEl.removeEventListener('pointerdown', stopSettling); viewport.viewportEl.removeEventListener('wheel', stopSettling, true); viewport.viewportEl.removeEventListener('keydown', stopSettling, true); zoomEl.removeEventListener('click', stopSettling, true); viewport.destroy(); viewport.viewportEl.remove(); zoomEl.textContent = ''; } };
   }
   window.WCMockupBoard = { create };
 })();
