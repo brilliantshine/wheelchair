@@ -24,13 +24,7 @@
       return body;
     };
     const left = pane('Built');
-    const right = pane('Mockup', 'Comments apply here');
-    if (!screen) {
-      const empty = document.createElement('div');
-      empty.className = 'mockup-split-status';
-      empty.textContent = 'No mockup for this screen.';
-      right.append(empty);
-    }
+    const right = pane('Mockup', screen ? 'Comments apply here' : null);
     const hint = document.createElement('span');
     hint.className = 'picture-hint mp-hint';
     hint.setAttribute('aria-hidden', 'true');
@@ -54,7 +48,7 @@
       try { to.setView(state, { fitted: state.isFitted }); } finally { syncing = false; }
     }
     const options = { contentSize: size, popup: true, keyScope: true, wheelPan: true, hintEl: hint,
-      hint: () => window.innerWidth <= 599 ? 'Comments apply to Mockup' : undefined };
+      hint: () => screen && window.innerWidth <= 599 ? 'Comments apply to Mockup' : undefined };
     a = window.WCPictureViewport.attach({ ...options, toolbarEl: zoomEl, bodyEl: left, contentEl: content,
       label: 'Built preview', onRender: (state) => sync(a, b, state) });
     function setViewport(viewport) {
@@ -62,6 +56,8 @@
       if (b && a) sync(a, b, a.getState());
     }
     function failed() {
+      if (dead || !built?.card?.file) return;
+      img.hidden = true;
       status.replaceChildren(document.createTextNode('Built image unavailable. '));
       const retry = document.createElement('button');
       retry.type = 'button'; retry.className = 'btn small'; retry.textContent = 'Retry';
@@ -75,7 +71,7 @@
       img.src = fileUrl(built.card) + (retry ? '?retry=' + Date.now() : '');
     }
     img.addEventListener('load', () => {
-      if (dead) return;
+      if (dead || !built?.card?.file || img.hidden) return;
       if (!screen) width = img.naturalWidth;
       builtHeight = img.naturalHeight * width / img.naturalWidth;
       img.style.width = width + 'px';
@@ -119,9 +115,19 @@
       }
       schedule();
     }
-    function updateBuilt(next) {
+    function updateBuilt(next, { invalidate = false } = {}) {
       latestBuilt = next;
       if (dead) return;
+      if (invalidate && !next && built) {
+        built = null;
+        clearTimeout(timer); timer = null;
+        img.hidden = true;
+        builtHeight = 0;
+        status.textContent = 'Built image unavailable.';
+        status.hidden = false;
+        a.refresh();
+        return;
+      }
       if (!built?.card?.file) {
         built = next;
         if (built?.card?.file) load();

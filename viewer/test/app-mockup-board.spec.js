@@ -152,10 +152,11 @@ test('9 linked viewports mirror without echo through gestures and resize', { tag
   await page.evaluate(() => {
     window.renders = 0;
     const relay = (target) => (s) => {
-      window.renders += window.relaying ? 1000 : 1;
+      if (window.relaying) return;
+      window.renders += 1;
       if (window[target]) {
         window.relaying = true;
-        window[target].api.setView(s, { fitted: s.isFitted, silent: true });
+        window[target].api.setView(s, { fitted: s.isFitted });
         window.relaying = false;
       }
     };

@@ -103,7 +103,8 @@
       tile.open.disabled = gone;
       tile.root.classList.toggle('is-selected', tile.data.id === selected);
       tile.edge.classList.toggle('is-selected', tile.data.id === selected);
-      tile.root.classList.toggle('is-gone', gone);
+      tile.root.classList.toggle('is-gone', gone && !tile.data.missing);
+      tile.root.classList.toggle('is-missing', !!tile.data.missing);
       tile.mark.hidden = tile.data.id !== selected;
       tile.name.textContent = tile.data.name;
       tile.name.title = tile.data.name;
@@ -112,7 +113,7 @@
       tile.open.setAttribute('aria-label', 'Open screen ' + tile.data.name);
       tile.frame.hidden = gone || tile.state !== 'ok';
       tile.status.hidden = !gone && tile.state === 'ok';
-      tile.message.textContent = gone ? 'This screen is no longer available' : tile.state === 'failed' ? 'Mockup unavailable' : 'Loading…';
+      tile.message.textContent = tile.data.missing ? 'No mockup for this screen.' : gone ? 'This screen is no longer available' : tile.state === 'failed' ? 'Mockup unavailable' : 'Loading…';
       tile.retry.hidden = gone || tile.state !== 'failed';
       const state = [tile.data.id === selected, gone, tile.state, tile.data.name, tile.data.size].join('\0');
       if (tile.painted !== state) {
@@ -334,7 +335,7 @@
           tile = makeTile(data);
           tiles.set(data.id, tile);
         }
-        else if (tile.data.screen?.sig !== data.screen?.sig || tile.data.gone !== data.gone) {
+        else if (tile.data.screen?.sig !== data.screen?.sig || tile.data.gone !== data.gone || tile.data.missing !== data.missing) {
           if (tile.request) tile.request.invalid = true;
           else tile.state = 'idle';
         }
