@@ -136,3 +136,26 @@ test('11 resize callback runs before fitting', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.resized)).toBe(true);
   await expect.poll(async () => (await state(page)).fitScale).toBeLessThan(0.3);
 });
+
+test('edge bounds hold during a real pinch without reporting a drag', { tag: '@firefox' }, async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP');
+  await make(page, "({ bounds: 'edges', onDragEnd: () => { window.dragCount = (window.dragCount || 0) + 1; } })");
+  const box = await canvas(page).boundingBox();
+  const x = box.x + 150; const y = box.y + 100;
+  const cdp = await context.newCDPSession(page);
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const left = (d) => ({ id: 1, x: x - d, y });
+  const right = (d) => ({ id: 2, x: x + d, y });
+  const before = await state(page);
+  await send('touchStart', [left(30)]);
+  await send('touchStart', [left(30), right(30)]);
+  await send('touchMove', [left(60), right(60)]);
+  await expect.poll(async () => (await state(page)).scale).toBeGreaterThan(before.scale);
+  await send('touchEnd', [right(60)]);
+  await send('touchEnd', []);
+  const after = await state(page);
+  expect(after.tx).toBeLessThanOrEqual(0);
+  expect(after.tx).toBeGreaterThanOrEqual(300 - 600 * after.scale);
+  expect(await page.evaluate(() => window.dragCount || 0)).toBe(0);
+  await cdp.detach();
+});
