@@ -1,6 +1,6 @@
 ---
 slug: mockups-canvas
-status: approved
+status: implementing
 created: 2026-12-28
 ---
 
