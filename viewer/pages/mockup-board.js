@@ -144,6 +144,7 @@
       const tile = { root, control, edge, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
       const press = (action) => (event) => {
         event.stopPropagation();
+        if (destroyed) return;
         if ((event.detail === 0 || !viewport.consumeSuppressedClick()) && !isGone(tile)) action();
       };
       const openScreen = press(() => onOpen(tile.data.id));
@@ -151,8 +152,8 @@
       control.addEventListener('dblclick', (event) => event.stopPropagation());
       picture.addEventListener('click', openScreen);
       open.addEventListener('click', openScreen);
-      open.addEventListener('focus', () => { if (!restoringFocus && open.matches(':focus-visible')) reveal(tile.data.id); });
-      retry.addEventListener('focus', () => { if (!restoringFocus && retry.matches(':focus-visible')) reveal(tile.data.id); });
+      open.addEventListener('focus', () => { if (!destroyed && !restoringFocus && open.matches(':focus-visible')) reveal(tile.data.id); });
+      retry.addEventListener('focus', () => { if (!destroyed && !restoringFocus && retry.matches(':focus-visible')) reveal(tile.data.id); });
       retry.addEventListener('click', press(() => { tile.state = 'idle'; paint(tile); pump(); }));
       return tile;
     }

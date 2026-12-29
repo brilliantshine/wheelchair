@@ -241,10 +241,26 @@ async function boardFixture(page, count = 3) {
     root.append(zoom, host);
     document.body.append(root);
     window.boardScreens = cards.map((card, i) => ({ id: card.id, name: `Screen ${i}`, size: '390 × 844', width: 390, height: 844, screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
-    window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: (value) => { window.opened = value; }, onSelect: () => {}, onChange: () => {} });
+    window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: (value) => { window.opened = value; }, onSelect: (value) => { window.settled = value; }, onChange: () => {} });
     window.board.update({ screens: window.boardScreens, selected: cards[0].id });
   }, { id: made.id, cards });
   return cards;
+}
+
+async function expectBoardSpacing(page) {
+  const overlap = await page.locator('.mockup-board-controls').evaluate((layer) => {
+    const controls = [...layer.children];
+    const intersects = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const bounds = controls.map((control) => [...control.querySelectorAll('.mockup-board-label, .mockup-board-open')].map((node) => node.getBoundingClientRect()));
+    for (let i = 0; i < bounds.length; i++) {
+      for (let j = i + 1; j < bounds.length; j++) {
+        if (bounds[i].some((a) => bounds[j].some((b) => intersects(a, b)))) return true;
+      }
+    }
+    const hint = document.querySelector('.picture-hint.mp-hint').getBoundingClientRect();
+    return controls.some((control) => intersects(control.querySelector('.mockup-board-open').getBoundingClientRect(), hint));
+  });
+  expect(overlap).toBe(false);
 }
 
 test.describe('All screens board', () => {
@@ -260,7 +276,9 @@ test.describe('All screens board', () => {
     expect(box.x).toBeLessThan(0);
     expect(box.x + box.width).toBeGreaterThan(0);
     await page.mouse.move((box.x + box.width) / 2, box.y + box.height / 2);
+    const beforePress = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
     await page.mouse.down();
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(beforePress);
     await page.mouse.up();
     expect(await page.evaluate(() => window.opened)).toBe(cards[0].id);
     await canvas.focus();
@@ -358,7 +376,8 @@ test.describe('All screens board', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + 100, box.y + 250, { steps: 5 });
     await page.mouse.up();
-    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
+    expect(await page.evaluate(() => window.settled)).toBeTruthy();
+    expect(await page.locator('.picture-stage.mockup-board-settling').count()).toBe(0);
     expect(await page.locator('.mockup-board').evaluate((node) => getComputedStyle(node.parentElement).transitionDuration)).toBe('0s');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.locator('[data-action=zoom-fit]').last().click();
@@ -366,12 +385,116 @@ test.describe('All screens board', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + 100, box.y + 250, { steps: 5 });
     await page.mouse.up();
+    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(1);
     await page.evaluate(() => window.board.reveal(window.boardScreens[2].id));
-    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
+    expect(await page.locator('.picture-stage.mockup-board-settling').count()).toBe(0);
     const button = page.getByRole('button', { name: 'Open screen Screen 2' });
     const rect = await button.boundingBox();
     expect(rect.x).toBeGreaterThanOrEqual(-0.5);
     expect(rect.x + rect.width).toBeLessThanOrEqual(390.5);
+  });
+
+  test('switching layouts keeps true zoom and selecting a larger phone scale clamps it', { tag: '@firefox' }, async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await boardFixture(page, 2);
+    await page.evaluate(() => {
+      window.boardScreens[1] = { ...window.boardScreens[1], width: 1200, height: 600 };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id });
+      window.board.reveal(window.boardScreens[1].id);
+    });
+    const zoom = page.locator('[data-action=zoom-reset]').last();
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await expect(zoom).toHaveText('400%');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
+    await expect(zoom).toHaveText('400%');
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    expect(parseInt(await zoom.textContent(), 10)).toBeLessThanOrEqual(400);
+    await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
+  });
+
+  test('a screen 150 pixels away loads while one 250 pixels away waits', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const requests = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/mockups/') && request.url().endsWith('/download')) requests.push(request.url());
+    });
+    const cards = await boardFixture(page);
+    const canvas = page.locator('.picture-viewport').last();
+    const third = page.locator('.mockup-board-picture').nth(2);
+    const box = await third.boundingBox();
+    await canvas.dispatchEvent('wheel', { deltaX: box.x - 640 });
+    expect((await third.boundingBox()).x).toBeCloseTo(640, 0);
+    expect(requests.some((url) => url.includes(cards[2].id))).toBe(false);
+    await canvas.dispatchEvent('wheel', { deltaX: 100 });
+    expect((await third.boundingBox()).x).toBeCloseTo(540, 0);
+    await expect.poll(() => requests.some((url) => url.includes(cards[2].id))).toBe(true);
+  });
+
+  test('removing a held download frees its slot and discards its answer', async ({ page }) => {
+    const pending = [];
+    await page.route('**/mockups/*/download', async (route) => {
+      await new Promise((resolve) => pending.push({ route, resolve }));
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cards = await boardFixture(page, 5);
+    await expect.poll(() => pending.length).toBe(4);
+    const held = pending.find((item) => item.route.request().url().includes(cards[0].id));
+    expect(held).toBeTruthy();
+    await page.evaluate(() => {
+      window.removedFrame = document.querySelector('.mockup-board-frame');
+      window.boardScreens.shift();
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
+    await expect.poll(() => pending.length).toBe(5);
+    await held.route.continue();
+    held.resolve();
+    for (const item of pending) {
+      if (item === held) continue;
+      await item.route.continue();
+      item.resolve();
+    }
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(4);
+    expect(await page.evaluate(() => window.removedFrame.hasAttribute('srcdoc'))).toBe(false);
+  });
+
+  test('selected mark follows the size and the size clips first', async ({ page }) => {
+    await boardFixture(page, 1);
+    const label = page.locator('.mockup-board-label');
+    const mark = label.locator('.mockup-board-selected');
+    const size = label.locator('.mockup-board-size');
+    let gap = (await mark.boundingBox()).x - ((await size.boundingBox()).x + (await size.boundingBox()).width);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(7);
+    await page.evaluate(() => {
+      window.boardScreens[0] = { ...window.boardScreens[0], size: 'A very long size '.repeat(50) };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
+    expect(await size.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    expect(await mark.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    gap = (await mark.boundingBox()).x - ((await size.boundingBox()).x + (await size.boundingBox()).width);
+    expect(gap).toBeLessThanOrEqual(7);
+  });
+
+  test('destroy removes the host and all board reactions', async ({ page }) => {
+    await boardFixture(page, 1);
+    const result = await page.evaluate(() => {
+      const board = document.querySelector('.mockup-board');
+      const host = board.closest('.is-viewport');
+      const viewport = board.closest('.picture-viewport');
+      const transform = board.parentElement.style.transform;
+      const button = board.querySelector('.mockup-board-open');
+      window.opened = null;
+      window.board.destroy();
+      button.click();
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+      window.dispatchEvent(new Event('resize'));
+      return { empty: host.children.length === 0, transform, after: board.parentElement.style.transform, opened: window.opened };
+    });
+    expect(result.empty).toBe(true);
+    expect(result.after).toBe(result.transform);
+    expect(result.opened).toBeNull();
   });
 
   test('missing screen is unavailable and its controls are disabled', async ({ page }) => {
@@ -562,6 +685,14 @@ test.describe('All screens board', () => {
       window.board.update({ screens: window.boardScreens, selected: cards[0].id });
     }, { id: made.id, cards, sizes });
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    await expectBoardSpacing(page);
+    await page.setViewportSize({ width: 600, height: 800 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(600);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expectBoardSpacing(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.frameLocator('.mockup-board-frame').first().locator('body').evaluate((body) => { body.dataset.kept = 'yes'; });
     const secondTile = page.locator('.mockup-board-tile').nth(1);
     const oldWidth = await secondTile.evaluate((node) => node.style.width);
@@ -596,7 +727,8 @@ test.describe('All screens board', () => {
     for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
     await expect(page.locator('[data-action=zoom-reset]').last()).toHaveText('400%');
     if (process.env.BOARD_SHOTS) {
-      await page.locator('.picture-viewport').last().dispatchEvent('wheel', { deltaX: -10000 });
+      await page.evaluate(() => window.board.reveal(window.boardScreens[0].id));
+      await page.locator('.picture-viewport').last().dispatchEvent('wheel', { deltaX: -10000, deltaY: -450 });
       await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-400.png') });
     }
     await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
@@ -799,7 +931,15 @@ test.describe('All screens board', () => {
     for (const item of pending.slice(1, 5)) if (item !== held) { await item.route.continue(); item.resolve(); }
     await pending[5].route.fulfill({ status: 404 }); pending[5].resolve();
     await expect(page.locator('.mockup-board-tile').nth(5)).toContainText('This screen is no longer available');
-    await page.getByRole('button', { name: 'Retry' }).click();
+    const retry = page.getByRole('button', { name: 'Retry' });
+    expect(await retry.evaluate((node) => node.previousElementSibling.className)).toBe('mockup-board-open');
+    const stage = await page.locator('.picture-viewport').last().boundingBox();
+    await page.mouse.move(stage.x + 80, stage.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + 120, stage.y + 80, { steps: 4 });
+    await page.mouse.up();
+    await retry.focus();
+    await page.keyboard.press('Enter');
     await expect.poll(() => pending.length).toBe(7);
     await pending[6].route.continue(); pending[6].resolve();
     await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(4);
