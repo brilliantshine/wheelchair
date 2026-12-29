@@ -618,7 +618,7 @@ test('offered views update the switch and keep the toolbar ordered at each width
   await page.evaluate(() => window.testViews.setView('split'));
   await expect(views.getByRole('button', { name: 'Built vs mockup' })).toHaveAttribute('aria-pressed', 'true');
   for (const width of [1440, 1100, 600, 390]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1100 ? 800 : 900 });
     const boxes = await dialog.locator('.mo-tool').evaluate((tool) => {
       const rect = (selector) => {
         const r = (selector === '.mo-tool' ? tool : tool.querySelector(selector)).getBoundingClientRect();
@@ -645,7 +645,15 @@ test('offered views update the switch and keep the toolbar ordered at each width
       expect(boxes.name.y).toBeGreaterThanOrEqual(boxes.views.y);
       expect(boxes.name.bottom).toBeLessThanOrEqual(boxes.views.bottom);
     }
-    if (width > 599) expect(boxes.zoom.right).toBeLessThanOrEqual(boxes.modes.x);
+    if (width === 1440) {
+      expect(boxes.views.right).toBeLessThanOrEqual(boxes.zoom.x);
+      expect(boxes.views.y).toBe(boxes.zoom.y);
+    }
+    if (width > 599) {
+      expect(boxes.name.right).toBeLessThanOrEqual(boxes.views.x);
+      expect(boxes.name.bottom).toBeLessThanOrEqual(boxes.views.bottom);
+      expect(boxes.zoom.right).toBeLessThanOrEqual(boxes.modes.x);
+    }
     expect(boxes.modes.right).toBeLessThanOrEqual(boxes.spot.x);
   }
   await page.evaluate(() => window.testViews.setOffered([{ id: 'one', label: 'One screen' }]));

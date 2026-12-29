@@ -5,6 +5,7 @@
 .mg-controls:has(.mg-actions:not([hidden])) .mg-opt.primary { margin-left: 0; }
 
 /* Popup toolbar and views */
+.mo-name { flex: 0 1 160px; }
 .mo-modes, .mo-views { display: flex; align-items: center; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
 .mo-modes button, .mo-views button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); padding: 0 12px; }
 .mo-modes button[aria-pressed="true"], .mo-views button[aria-pressed="true"] { background: var(--human); color: var(--accent-hi); }
