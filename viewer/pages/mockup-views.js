@@ -268,7 +268,7 @@
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0 ? 'move' : 'use') === mode)));
       if (keys)
         keys.textContent =
-          view === 'all' || mode === 'move' ? 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.' : 'Click outside the mockup first, then Esc closes.';
+          view !== 'one' || mode === 'move' ? 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.' : 'Click outside the mockup first, then Esc closes.';
     }
     function setOffered(list) {
       if (list.length === offered.length && list.every((item, i) => item.id === offered[i].id && item.label === offered[i].label)) return;

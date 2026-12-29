@@ -25,6 +25,10 @@
     };
     const left = pane('Built');
     const right = pane('Mockup', 'Comments apply here');
+    const hint = document.createElement('span');
+    hint.className = 'mockup-split-hint';
+    hint.textContent = 'Scroll or drag to move · pinch to zoom';
+    root.append(hint);
     host.replaceChildren(root);
     const content = document.createElement('div');
     const img = document.createElement('img');
