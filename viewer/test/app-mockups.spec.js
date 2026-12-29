@@ -254,7 +254,6 @@ test('gallery controls row holds navigation then the screen\'s actions', async (
   await expect(link).toHaveAttribute('href', new RegExp(cards[1].id));
   await expect(link).toBeFocused();
 });
-
 test('history rows show dates, tags and return to latest', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(0, 1), cards.slice(1)], 2);
@@ -1027,6 +1026,7 @@ test.describe('keyboard', () => {
     const open = designGroup(page, 'r3').getByRole('button', { name: 'Open this version' });
     await open.focus(); await page.keyboard.press('Enter');
     await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(3);
+    await expect(page.locator('.mo-dialog .mo-views').getByRole('button', { name: 'All screens' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.mo-title')).toHaveText('3 screens · latest Version 2');
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
