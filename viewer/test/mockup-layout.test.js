@@ -53,6 +53,7 @@ test('phone centers uneven pictures and all layouts return finite values in orde
   for (const options of [{ width: 0, height: 0 }, {}, { phone: true, width: 390 }, { phone: true, width: 0, height: 0 }]) {
     const result = run(screens, options);
     assert.equal(result.items.length, screens.length);
+    for (const value of [result.scale, result.width, result.height]) assert.ok(Number.isFinite(value));
     result.items.forEach((item, index) => {
       assert.ok(Math.abs(item.picture.width - screens[index].width * item.scale) < 1e-8);
       for (const value of [item.x, item.y, item.slotWidth, item.slotHeight, item.scale, ...Object.values(item.picture)]) assert.ok(Number.isFinite(value));

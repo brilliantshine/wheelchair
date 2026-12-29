@@ -293,6 +293,11 @@ test.describe('All screens board', () => {
     expect(await page.evaluate(() => window.opened)).toBeUndefined();
     await page.locator('[data-action=zoom-fit]').last().click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    const vertical = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(vertical.x + 50, vertical.y + 50); await page.mouse.down();
+    await page.mouse.move(vertical.x + 30, vertical.y + 150); await page.mouse.up();
+    expect(await page.evaluate(() => window.settled)).toBeUndefined();
+    await page.locator('[data-action=zoom-fit]').last().click();
     const picture = await page.locator('.mockup-board-picture').first().boundingBox();
     await page.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
     await page.mouse.down(); await page.mouse.move(picture.x + picture.width / 2 - 120, picture.y + picture.height / 2); await page.mouse.up();
@@ -303,8 +308,12 @@ test.describe('All screens board', () => {
     const atEdge = await page.locator('.mockup-board-picture').first().boundingBox();
     await page.mouse.move(atEdge.x + 30, atEdge.y + 30); await page.mouse.down();
     await page.mouse.move(atEdge.x + 50, atEdge.y + 30); await page.mouse.up();
-    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
     await boardCanvas.dispatchEvent('wheel', { deltaX: 50 });
+    expect(await page.locator('.picture-stage.mockup-board-settling').count()).toBe(0);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const stationary = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(stationary.x + 30, stationary.y + 30); await page.mouse.down();
+    await page.mouse.move(stationary.x + 50, stationary.y + 30); await page.mouse.up();
     await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
     const beforeLevel = await page.locator('[data-action=zoom-reset]').last().textContent();
     await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
@@ -475,6 +484,9 @@ test.describe('All screens board', () => {
     await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'width:0;height:0;flex:none'; });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(0);
     expect(await page.locator('.mockup-board').evaluate((node) => !node.style.cssText.includes('NaN'))).toBe(true);
+    await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'display:flex;flex:1;min-height:0'; });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(700);
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
     await page.evaluate(() => window.board.destroy());
     expect(await page.evaluate(() => window.phoneListeners)).toBe(0);
     await expect(page.locator('.mockup-board')).toHaveCount(0);
