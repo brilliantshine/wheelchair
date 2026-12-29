@@ -1,6 +1,6 @@
 ---
 slug: split-app-sessions
-status: implementing
+status: verifying
 created: 2026-12-29
 ---
 
@@ -353,7 +353,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Split the session file into focused files with a repeatable script | `docs/plans/split-app-sessions/split.js`, `manifest.js`; `viewer/app/sessions.js`; `viewer/app/sessions/**` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker | split rerun, load check, code-checks, S9 behaviour rows | done |
-| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-app-sessions/compare.js` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-9 | S9 row 1 breakages on its own real-size sample; on the real split by the sub-lead | in_progress |
+| T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-app-sessions/compare.js` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-9 | S9 row 1 breakages on its own real-size sample; on the real split by the sub-lead | done |
 | T3 | Load test, picker entry and name-guard path | `viewer/test/sessions-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/test/name-guard.test.js` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-7 | S9 rows S2-S4 and S7 picker | done |
 | T4 | Point the guide, routers and comments at the new files; repeat the field scan | `docs/guide/`, `viewer/AGENTS.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-8 | S9 row S3, S7; code-checks | done |
 | T5 | Write scripts for Check Once Built rows C1, C2, C3 and C5 | `docs/plans/split-app-sessions/checks/c1-*`, `c2-*`, `c3-*`, `c5-*` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-5 | each passes on the old code and fails when broken; the sub-lead runs them on the split | done |
@@ -399,3 +399,11 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29: C1, C2, C3 and C5 pass on the merged split at f4dd2312a. C4 passed at c3b2a8f64 and is run again before verification.
 - 2026-12-29: the T2 worker was sent the lead's answer about shadowed imports, and told that the Antigravity names arrive as `const { antigravitySelection: { ... } } = require(...)`, because the name guard requires it. It has still not seen `split.js` or `manifest.js`.
 - 2026-12-29: the second T2 worker finished `compare.js`. On the real split it fails for one reason only: it does not follow the nested `antigravitySelection` import, whose form it was told late. Its unused-import check also never fires. A fresh worker restores the file and fixes both at the same effort. The sub-lead does not edit it, having read `split.js`.
+- 2026-12-29 — Choice: T2, `compare.js`: uses `viewer/node_modules` unless `WHEELCHAIR_LINT_MODULES` names the pinned lint packages.
+- 2026-12-29 — Choice: T2, `compare.js`: ties each comment to its position among the tokens of its declaration or step.
+- 2026-12-29 — Choice: T2, `compare.js`: identifies an accepted shadow by declaration, name and position in the base, and prints it in the passing line.
+- 2026-12-29 — Choice: T2, `compare.js`: treats callbacks of ordinary array methods as run at once, and checks every other callback for values changed later.
+- 2026-12-29 — Choice: T2, `compare.js`: loads each front door in its own process and compares the exported functions' text.
+- 2026-12-29 — Choice: T2, `compare.js`: follows nested import patterns by one general rule for the base and the split.
+- 2026-12-29 — T2 accepted (band: self): `compare.js` passes on the real split against 420b4c516. The sub-lead read it whole, then made 14 breakages on clones of the real tree; each failed for the right reason and an untouched clone passed. No T2 worker saw `split.js` or `manifest.js`.
+- 2026-12-29: All tasks merged. The S9 checks and C1 to C5 pass on the integrated build at e067e210c. Verification attempt 1 starts.
