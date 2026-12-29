@@ -2259,6 +2259,7 @@
     return null;
   }
   const sentAvailable = (c) => Boolean(archiveFileState(c.file));
+  const previewAvailable = (img) => Boolean(img && (!img.complete || img.naturalWidth));
   const AVAILABLE_NOTE = 'Available now; cleanup is still checking it';
   const sentPreview = (c) => c.kind === 'file' && window.WCFilePreview && window.WCFilePreview.previewable(c.name || c.file, c.size);
   const earlierRounds = () => data.earlier_rounds || [];
@@ -4830,7 +4831,7 @@
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
           const open = el('a', 'comparison-open');
-          open.addEventListener('click', (ev) => popupClick(ev, open, () => { const view = window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()); return view && target(entry, view); }));
+          open.addEventListener('click', (ev) => popupClick(ev, open, () => mounted.mockup?.available() && target(entry, window.WCMockupViews.pictureView(mounted.built?.available(), mounted.mockup?.available()))));
           window.WCImagePopup.attach(open, shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
           img.src = url; open.append(img); stage.append(open);
         } else {
@@ -6041,8 +6042,7 @@
             reopen: () => chatEl.querySelector('[data-card="' + CSS.escape(card.id) + '"] .image-half:last-child a.btn') };
         };
         let mockupAvailable = !!(card.mockup && thread().slug);
-        let builtImage = null;
-        const previewBuilt = () => !!(builtImage && (!builtImage.complete || builtImage.naturalWidth));
+        const previewBuilt = () => previewAvailable(bshot.querySelector('img'));
         const shot = () => {
           const part = el('div', 'image-part');
           if (!sentAvailable(card)) { part.appendChild(el('p', 'dim', 'Image removed when the thread was archived')); return part; }
@@ -6051,7 +6051,7 @@
             const view = window.WCMockupViews.pictureView(previewBuilt(), mockupAvailable);
             return view && target(view);
           }));
-          sentImageLink(a, card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; builtImage = img; a.appendChild(img); part.appendChild(a);
+          sentImageLink(a, card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; a.appendChild(img); part.appendChild(a);
           return part;
         };
         if (!card.mockup) { box.appendChild(shot().firstChild); break; }
@@ -6068,7 +6068,7 @@
           window.WCDiagram.comparisonHtml(url).then((response) => {
             if (!mock.isConnected) return;
             mockupAvailable = response.ok;
-            if (!response.ok) { mock.appendChild(el('p', 'dim', 'Mockup not found')); return; }
+            if (!response.ok) return mock.appendChild(el('p', 'dim', 'Mockup not found'));
             const m = window.WCDiagram.mockup(spec, mock, context, response.html);
             const l = el('a', 'btn small', 'Open full size');
             l.href = pictureHref(card);
@@ -6080,7 +6080,10 @@
             const row = el('div', 'mockup-links');
             row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title));
             mock.appendChild(row);
-          }).catch(() => { mockupAvailable = false; if (mock.isConnected) mock.appendChild(el('p', 'dim', 'Mockup not found')); });
+          }).catch(() => {
+            mockupAvailable = false;
+            if (mock.isConnected) mock.appendChild(el('p', 'dim', 'Mockup not found'));
+          });
         }
         const halves = el('div', 'image-halves'); halves.append(built, mock); pair.appendChild(halves); box.appendChild(pair);
         break;
