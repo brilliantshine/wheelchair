@@ -210,3 +210,29 @@ test('a shrinking set returns canvas focus to the dialog', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Move', exact: true })).toBeFocused({ timeout: 20000 });
   await expect(page.frameLocator('.mo-dialog iframe').getByText('First screen')).toBeVisible();
 });
+
+test('an address-named screen is revealed on a tall set when returning to All screens', async ({ page }) => {
+  const { made, cards } = await popupFixture(ctx, page, '<h1>First screen</h1>');
+  for (let i = 0; i < 20; i += 1) {
+    cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'two', title: `Tall set ${i}`, format: 'mockup', width: 390, height: 1800 }));
+  }
+  await ctx.patch(made.id, (thread) => { thread.gallery.versions[0].members = cards.map((card) => card.id); });
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  const board = dialog.locator('.picture-viewport');
+  const last = dialog.locator('.mockup-board-tile').last();
+  await expect(last).toHaveCount(1);
+  const visible = () => last.evaluate((tile) => {
+    const a = tile.getBoundingClientRect(), b = tile.closest('.picture-viewport').getBoundingClientRect();
+    return a.top < b.bottom && a.bottom > b.top;
+  });
+  expect(await visible()).toBe(false);
+  await page.evaluate((id) => { location.hash = `mockups-${id}`; }, cards.at(-1).id);
+  await expect(dialog.getByRole('button', { name: 'One screen' })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'All screens' }).click();
+  await expect(board).toBeVisible();
+  await expect(last).toHaveClass(/is-selected/);
+  await expect.poll(visible, { intervals: [50] }).toBe(true);
+});
