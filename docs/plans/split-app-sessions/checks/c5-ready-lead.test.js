@@ -44,6 +44,9 @@ test('retry readiness accepts only the original launch and sends the waiting mes
   const made = await thread(ctx, { cli: 'claude' });
   const lead = made.sessions[0];
   assert.equal(lead.status, 'starting');
+  const launch = JSON.parse(await fsp.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8')).sessions[0];
+  assert.equal(launch.first_message, false);
+  assert.equal(launch.turn_ended, undefined);
   const fake = ctx.machine.sessions.get(lead.name);
   assert.equal((await api(ctx, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'waiting message' } })).status, 202);
   assert.equal(fake.submits, undefined);
