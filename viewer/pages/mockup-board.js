@@ -13,7 +13,8 @@
     content.append(controls);
     const tiles = new Map();
     let screens = [], selected = null, layout = { width: 0, height: 0, items: [] };
-    let viewport, active = 0, destroyed = false;
+    let viewport, active = 0, destroyed = false, restoringFocus = false;
+    let layoutWidth = 0, layoutHeight = 0;
     const media = window.matchMedia('(max-width: 599px)');
     const phone = () => media.matches;
     const chosen = () => Math.max(0, screens.findIndex((screen) => screen.id === selected));
@@ -35,12 +36,51 @@
       const sample = tiles.values().next().value;
       const labelHeight = sample ? sample.label.offsetHeight + 8 : 0;
       const buttonHeight = sample ? sample.open.offsetHeight + 8 : 0;
-      layout = window.WCMockupLayout.arrange({ screens: screens.map(size), width: canvas.clientWidth, height: canvas.clientHeight, phone: phone(), labelHeight, buttonHeight });
+      layoutWidth = canvas.clientWidth;
+      layoutHeight = canvas.clientHeight;
+      layout = window.WCMockupLayout.arrange({ screens: screens.map(size), width: layoutWidth, height: Math.max(0, layoutHeight - 40), phone: phone(), labelHeight, buttonHeight });
       content.style.width = layout.width + 'px';
       content.style.height = layout.height + 'px';
       screens.forEach((screen, index) => position(tiles.get(screen.id), layout.items[index]));
       const actual = zoomEl.querySelector('[data-action=zoom-actual]');
       if (actual) actual.hidden = phone();
+    }
+    function captureView() {
+      if (!viewport || !layout.items.length) return null;
+      const state = viewport.getState();
+      if (state.isFitted) return { fitted: true };
+      const x = (layoutWidth / 2 - state.tx) / state.scale;
+      const y = (layoutHeight / 2 - state.ty) / state.scale;
+      const nearest = layout.items.map((item, index) => {
+        const p = item.picture;
+        const dx = Math.max(p.x - x, 0, x - p.x - p.width);
+        const dy = Math.max(p.y - y, 0, y - p.y - p.height);
+        return { item, index, distance: dx * dx + dy * dy };
+      }).reduce((a, b) => a.distance <= b.distance ? a : b);
+      const p = nearest.item.picture;
+      return {
+        id: screens[nearest.index].id,
+        x: p.width ? (x - p.x) / p.width : 0,
+        y: p.height ? (y - p.y) / p.height : 0,
+        zoom: state.scale * (layout.items[chosen()]?.scale || 1),
+      };
+    }
+    function restoreView(saved) {
+      if (!saved || saved.fitted) {
+        viewport.fit();
+        return;
+      }
+      const index = screens.findIndex((screen) => screen.id === saved.id);
+      const item = layout.items[index < 0 ? chosen() : index];
+      if (!item) return viewport.fit();
+      const scale = Math.max(1, Math.min(window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), saved.zoom / (layout.items[chosen()]?.scale || 1)));
+      const p = item.picture;
+      viewport.setView({ scale, tx: layoutWidth / 2 - (p.x + saved.x * p.width) * scale, ty: layoutHeight / 2 - (p.y + saved.y * p.height) * scale });
+    }
+    function rearrange() {
+      const saved = viewport.getState().atFitScale ? { fitted: true } : captureView();
+      arrange();
+      restoreView(saved);
     }
     function position(tile, item) {
       if (!tile || !item) return;
@@ -83,17 +123,27 @@
       const status = el('div', 'mockup-board-status');
       const message = el('span', '', 'Loading…');
       const retry = el('button', '', 'Retry'); retry.type = 'button';
-      status.append(message, retry); picture.append(frame, status);
+      status.append(message);
+      picture.append(frame, status);
       const open = el('button', 'mockup-board-open', 'Open screen'); open.type = 'button';
-      label.append(name, meta, mark); root.append(picture); control.append(label, open); content.insertBefore(root, controls); controls.append(control);
+      label.append(name, meta, mark);
+      root.append(picture);
+      control.append(label, open, retry);
+      content.insertBefore(root, controls);
+      controls.append(control);
       const tile = { root, control, label, name, meta, mark, picture, frame, status, message, retry, open, data, dim: size(data), state: 'idle', request: null };
-      const press = (event) => { if ((event.detail === 0 || !viewport.consumeSuppressedClick()) && !isGone(tile)) onOpen(tile.data.id); };
+      const press = (action) => (event) => {
+        event.stopPropagation();
+        if ((event.detail === 0 || !viewport.consumeSuppressedClick()) && !isGone(tile)) action();
+      };
+      const openScreen = press(() => onOpen(tile.data.id));
       root.addEventListener('dblclick', (event) => event.stopPropagation());
       control.addEventListener('dblclick', (event) => event.stopPropagation());
-      picture.addEventListener('click', press);
-      open.addEventListener('click', press);
-      open.addEventListener('focus', () => reveal(tile.data.id));
-      retry.addEventListener('click', (event) => { event.stopPropagation(); if (viewport.consumeSuppressedClick()) return; tile.state = 'idle'; paint(tile); pump(); });
+      picture.addEventListener('click', openScreen);
+      open.addEventListener('click', openScreen);
+      open.addEventListener('focus', () => { if (!restoringFocus && open.matches(':focus-visible')) reveal(tile.data.id); });
+      retry.addEventListener('focus', () => { if (!restoringFocus && retry.matches(':focus-visible')) reveal(tile.data.id); });
+      retry.addEventListener('click', press(() => { tile.state = 'idle'; paint(tile); pump(); }));
       return tile;
     }
     function visible(tile, state) {
@@ -113,7 +163,7 @@
       tile.request = request;
       tile.state = 'loading'; active++; paint(tile);
       const answer = await window.WCMockupHtml.load(tile.data.screen);
-      active--;
+      if (!request.released) active--;
       if (!destroyed && tile.request === request) {
         tile.request = null;
         if (request.invalid || isGone(tile)) tile.state = 'idle';
@@ -138,6 +188,7 @@
     function reveal(id) {
       const tile = tiles.get(id);
       if (!tile || !tile.item || !viewport) return;
+      stopSettling();
       const canvas = viewport.viewportEl.getBoundingClientRect();
       const picture = tile.picture.getBoundingClientRect();
       const name = tile.label.getBoundingClientRect();
@@ -177,15 +228,13 @@
       viewport.setView({ scale: event.scale, tx: viewport.viewportEl.clientWidth / 2 - target.center * event.scale, ty: event.ty });
       if (screens[target.i].id !== selected) onSelect(screens[target.i].id);
     }
-    viewport = window.WCPictureViewport.attach({ toolbarEl: zoomEl, bodyEl: host, contentEl: content, popup: true, keyScope: true, wheelPan: true, bounds: 'edges', doubleClick: 'fit', label: 'All screens', contentSize: () => layout, fitScale: () => 1, minScale: () => 1, maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), levelScale: () => layout.items[chosen()]?.scale || 1, fitPosition, fitOnResize: true, onRender: render, onResize: () => { arrange(); viewport.setHint(viewport.defaultHint()); }, onDragEnd: settle, hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom' });
+    viewport = window.WCPictureViewport.attach({ toolbarEl: zoomEl, bodyEl: host, contentEl: content, popup: true, keyScope: true, wheelPan: true, bounds: 'edges', doubleClick: 'fit', label: 'All screens', contentSize: () => layout, fitScale: () => 1, minScale: () => 1, maxScale: () => window.WCPictureViewport.MAX_SCALE / (layout.items[chosen()]?.scale || 1), levelScale: () => layout.items[chosen()]?.scale || 1, fitPosition, onRender: render, onResize: () => { rearrange(); viewport.setHint(viewport.defaultHint()); }, onDragEnd: settle, hint: () => phone() ? 'Swipe sideways to see all screens' : 'Drag to move · pinch or use zoom controls to zoom' });
     const stage = content.parentElement;
     let settleTimer;
     const stopSettling = () => { clearTimeout(settleTimer); stage.classList.remove('mockup-board-settling'); };
     const mediaChanged = () => {
-      const atFit = viewport.getState().atFitScale;
-      arrange();
+      rearrange();
       viewport.setHint(viewport.defaultHint());
-      if (atFit) viewport.fit(); else viewport.refresh();
     };
     media.addEventListener('change', mediaChanged);
     stage.addEventListener('transitionend', stopSettling);
@@ -194,6 +243,7 @@
     viewport.viewportEl.addEventListener('keydown', stopSettling, { capture: true });
     zoomEl.addEventListener('click', stopSettling, { capture: true });
     function update(next) {
+      const saved = captureView();
       const ids = next.screens.map((screen) => screen.id).join('\0');
       const oldIds = screens.map((screen) => screen.id).join('\0');
       const changed = ids !== oldIds || next.screens.some((screen, i) => {
@@ -201,7 +251,17 @@
         return !old || old.width !== screen.width || old.height !== screen.height || old.screen?.sig !== screen.screen?.sig;
       });
       const keep = new Set(next.screens.map((screen) => screen.id));
-      for (const [id, tile] of tiles) if (!keep.has(id)) { tile.request = null; tile.root.remove(); tile.control.remove(); tiles.delete(id); }
+      for (const [id, tile] of tiles) {
+        if (keep.has(id)) continue;
+        if (tile.request) {
+          tile.request.released = true;
+          active--;
+          tile.request = null;
+        }
+        tile.root.remove();
+        tile.control.remove();
+        tiles.delete(id);
+      }
       screens = next.screens.map((screen) => ({ ...screen, screen: screen.screen ? { ...screen.screen } : screen.screen }));
       selected = next.selected;
       for (const data of screens) {
@@ -214,9 +274,22 @@
         tile.data = data; tile.dim = size(data); paint(tile);
       }
       if (changed) {
-        for (const data of screens) controls.append(tiles.get(data.id).control);
-        arrange(); viewport.refresh(); reveal(selected);
-      } else viewport.refreshControls();
+        const focused = document.activeElement;
+        screens.forEach((data, index) => {
+          const control = tiles.get(data.id).control;
+          if (controls.children[index] !== control) controls.insertBefore(control, controls.children[index] || null);
+        });
+        if (focused && controls.contains(focused) && document.activeElement !== focused) {
+          restoringFocus = true;
+          focused.focus({ preventScroll: true });
+          restoringFocus = false;
+        }
+        arrange();
+        restoreView(saved);
+      } else {
+        const state = viewport.getState();
+        viewport.setView(state, { fitted: state.isFitted });
+      }
       pump();
     }
     return { update, reveal, destroy() { destroyed = true; stopSettling(); media.removeEventListener('change', mediaChanged); stage.removeEventListener('transitionend', stopSettling); viewport.viewportEl.removeEventListener('pointerdown', stopSettling); viewport.viewportEl.removeEventListener('wheel', stopSettling, true); viewport.viewportEl.removeEventListener('keydown', stopSettling, true); zoomEl.removeEventListener('click', stopSettling, true); viewport.destroy(); viewport.viewportEl.remove(); zoomEl.textContent = ''; } };

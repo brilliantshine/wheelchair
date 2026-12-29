@@ -279,7 +279,8 @@ test.describe('All screens board', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
     await page.locator('[data-action=zoom-fit]').last().click();
-    await page.locator('.mockup-board-open').nth(1).focus();
+    await page.locator('.mockup-board-open').first().focus();
+    await page.keyboard.press('Tab');
     const focused = await page.locator('.mockup-board-open').nth(1).boundingBox();
     expect(focused.x + focused.width).toBeLessThanOrEqual(390.5);
     await page.locator('[data-action=zoom-fit]').last().click();
@@ -435,7 +436,8 @@ test.describe('All screens board', () => {
     await page.setViewportSize({ width: 1200, height: 900 });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1200);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(await page.locator('.picture-viewport').last().getAttribute('data-zoom')).toBe(scaleBeforeResize);
+    expect(parseInt(await page.locator('[data-action=zoom-reset]').last().textContent(), 10)).toBe(400);
+    expect(scaleBeforeResize).toBeTruthy();
     for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);
