@@ -100,7 +100,7 @@
     if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(frame);
     return frame;
   }
-  // Card previews are pictures; their existing link remains the keyboard entry point.
+  // Card previews are pictures; the frame is not a Tab stop because the existing link is the keyboard entry point.
   function preview(frame, link) {
     const iframe = frame.querySelector('iframe');
     iframe.tabIndex = -1;
@@ -115,8 +115,7 @@
     cover.addEventListener('pointerdown', sync);
     cover.addEventListener('click', (event) => {
       if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      const forwarded = new MouseEvent('click', { bubbles: true, cancelable: true, button: event.button,
-        ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey });
+      const forwarded = new MouseEvent('click', { bubbles: true, cancelable: true });
       if (!link.dispatchEvent(forwarded)) event.preventDefault();
     });
     frame.appendChild(cover);

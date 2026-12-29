@@ -4564,7 +4564,6 @@
     const spotHost = el('div', 'mg-spot');
     const live = el('div', 'mg-live'); live.setAttribute('aria-live', 'polite');
     main.append(stage, listHead, list, listHint, noteEl, actions, spotHost);
-    if (opts.actions === false) actions.hidden = true;
     node.append(top, main, live);
     let mountedSig = null, rows = [], fullBase = '';
     const selected = () => {
@@ -4632,6 +4631,8 @@
       const n = opts.note && id ? opts.note(id) : null;
       noteEl.replaceChildren(...[n].filter(Boolean)); noteEl.hidden = !n;
       const sig = id && JSON.stringify([id, card]);
+      const target = opts.popupFor && id ? () => opts.popupFor(id) : null;
+      actions.hidden = !id || !card || (opts.actions === false && !(target && target()));
       if (sig !== mountedSig && opts.mountStage) {
         mountedSig = sig;
         opts.mountStage(id, id ? card : null, stage);
@@ -4652,10 +4653,8 @@
           const mb = rendered.querySelector('.mockup-box');
           if (mb && card.width > 0 && card.height > 0) { mb.style.setProperty('--mw', card.width + 'px'); mb.style.setProperty('--ar', String(card.width / card.height)); }
           actions.replaceChildren(...[link, spot].filter(Boolean));
-          // Open full size opens the popup on this screen; a modified click or a new tab still reaches the picture page.
-          const target = opts.popupFor ? () => opts.popupFor(id) : null;
+          // Open full size opens the popup on this screen; modified clicks still reach the picture page.
           if (link && target) link.addEventListener('click', (ev) => popupClick(ev, link, target));
-          actions.hidden = opts.actions === false && !(link && target && target());
           if (opts.actions === false && spot) spot.hidden = true;
           if (mb) window.WCDiagram.preview(mb, actions.hidden ? null : link);
           // The comment box opens under the actions, not inside the light preview stage.
@@ -4665,7 +4664,6 @@
         }
       }
       // The return fragment names the version being viewed now, so it is rebuilt even when the same card (and iframe) stays mounted.
-      if (!id || !card) actions.hidden = true;
       const fullLink = actions.querySelector('a.btn');
       if (fullLink && opts.back) fullLink.href = fullBase + '&back=' + encodeURIComponent(opts.back) + (opts.backVersion ? '&version=' + encodeURIComponent(opts.backVersion()) : '');
       if (opts.onFullSize) opts.onFullSize(fullLink);
@@ -5059,28 +5057,6 @@
     const set = overlaySet(version);
     return { version, member: want.member && set?.members.includes(want.member) ? want.member : set?.members[0] || null };
   }
-  // The screen the popup's viewer draws for one mockup card: where its original comes from and how it is exported.
-  // A comparison's Mockup half and an image card's embedded mockup are not cards of the gallery; the popup holds their descriptor
-  // (`popup`) for as long as it is open, and the routes follow it.
-  function popupScreen(card) {
-    const ctx = { id, archived: thread().archived, worktree: planRoot(thread()) };
-    const file = window.WCDiagram.artifactName(card);
-    const spec = { plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title || file };
-    const base = { id: card.id, card, spec, fileName: file, draftKey: 'popup|' + card.id + '|' + file, sig: JSON.stringify([card.id, card.plan, file, card.width, card.height, card.title]) };
-    const x = card.popup;
-    if (x && x.kind === 'comparison') {
-      const url = T + '/comparison/' + encodeURIComponent(x.group) + '/' + encodeURIComponent(x.entry);
-      return { ...base, draftKey: 'popup|' + card.id + '|' + x.file, load: () => window.WCDiagram.comparisonHtml(url + '/mockup'),
-        // The same authorized route and headers as `load`, for re-checking a frame already drawn: the caller drops the body.
-        check: () => fetch(url + '/mockup', { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } }), htmlHref: url + '/download', pngSrc: url + '/mockup' };
-    }
-    if (x && x.kind === 'image') {
-      const src = window.WCDiagram.source({ format: 'mockup', id: null, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
-      return { ...base, src, htmlHref: src + '&download=1', pngSrc: src };
-    }
-    const src = window.WCDiagram.source({ format: 'mockup', id: card.id, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
-    return { ...base, src, htmlHref: T + '/mockups/' + encodeURIComponent(card.id) + '/download', pngSrc: src };
-  }
   // The originals that have an unsent draft, kept (as the card they were drawn from) so the draft can still be shown if the original goes
   // away. An entry lives exactly as long as its draft and is only ever read to draw that draft; it never makes an original "available".
   const draftScreens = new Map();
@@ -5180,7 +5156,7 @@
     // The Files view: this original's downloads, and the way on to the thread's own files.
     const filesView = el('div', 'mo-files-view'); filesView.hidden = true;
     const htmlLink = el('a', 'btn small mo-dl-html', 'Download HTML');
-    const pngBtn = button('Download PNG', 'btn small mo-dl-png', () => downloadPng());
+    const pngBtn = button('Download PNG', 'btn small mo-dl-png', () => window.WCMockupViews.downloadPng(overlay, () => overlay));
     const threadFiles = button('Open thread files', 'btn small mo-thread-files', () => {
       closeMockups({ focus: false });
       if (!wideScreen.matches) { setPanel(true); return; }
@@ -5203,7 +5179,8 @@
     const infoEl = el('span', 'mo-info dim');
     const zoomEl = el('div', 'mo-zoom'); zoomEl.hidden = true;
     const spotHostEl = el('div', 'mo-spot-host');
-    tool.append(prevBtn, nameEl, nextBtn, pickerBtn, el('span', 'mo-grow'), infoEl, zoomEl, spotHostEl);
+    const views = window.WCMockupViews.create(() => overlay?.viewer?.setMode());
+    tool.append(prevBtn, nameEl, nextBtn, pickerBtn, el('span', 'mo-grow'), infoEl, views.views, zoomEl, views.modes, spotHostEl);
     const body = el('div', 'mo-body');
     // The way back is said to assistive technology with the dialog, and not as a paragraph among the screens.
     const hint = el('p', 'mo-hint'); hint.id = 'mo-hint';
@@ -5238,7 +5215,7 @@
     const onPhone = () => { if (overlay && overlay.dialog === dialog) updateOverlay(); };
     phone.addEventListener('change', onPhone);
     overlay = { wrap, dialog, title, eyebrow, historyBtn, filesBtn, historyPanel, filesView, htmlLink, pngBtn, filesNote, tool, prevBtn, nextBtn, nameEl, pickerBtn, infoEl, zoomEl, spotHostEl,
-      warning, body, hint, state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
+      warning, body, hint, views, state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
       place, opener, openerRow: opts.row || null, reopen: opts.reopen || null, files: opts.files ? { href: opts.files.key, sheet } : null, marked, inertBefore,
       markedKey: marked?.dataset.key || null, visual, fitVisual, phone, onPhone };
     if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
@@ -5250,34 +5227,6 @@
     const o = overlay; if (!o || !o.group) return;
     const at = o.ids.indexOf(o.group.selected()), next = o.ids[at + delta];
     if (next) o.group.pick(next, { announce: true });
-  }
-  // A PNG's progress and failure belong to the original it was asked for, so another screen never shows or inherits them.
-  async function downloadPng() {
-    const o = overlay; const a = o?.viewer?.actions();
-    if (!o || !a || !a.available || a.id !== o.state.member) return;
-    const mine = o.png.get(a.id) || { busy: false, failed: false };
-    if (mine.busy) return;
-    o.png.set(a.id, mine);
-    mine.busy = true; mine.failed = false; paintFilesView();
-    try { await a.png(); } catch { mine.failed = true; }
-    mine.busy = false;
-    if (overlay === o) paintFilesView();
-  }
-  function paintFilesView() {
-    const o = overlay; if (!o) return;
-    o.filesBtn.setAttribute('aria-expanded', String(o.filesOpen));
-    o.filesView.hidden = !o.filesOpen;
-    const sel = o.state?.member;
-    const a = o.viewer?.actions();
-    const live = !!(a && a.id === sel && a.available);
-    if (live) { o.htmlLink.href = a.htmlHref; o.htmlLink.setAttribute('download', (a.name || 'mockup') + '.html'); o.htmlLink.removeAttribute('aria-disabled'); }
-    else { o.htmlLink.removeAttribute('href'); o.htmlLink.removeAttribute('download'); o.htmlLink.setAttribute('aria-disabled', 'true'); }
-    o.htmlLink.classList.toggle('disabled', !live);
-    const mine = (sel && o.png.get(sel)) || { busy: false, failed: false };
-    o.pngBtn.disabled = !live || mine.busy;
-    o.pngBtn.setAttribute('aria-busy', String(mine.busy));
-    o.filesNote.textContent = window.WCMockupPopup.PNG_FAILED;
-    o.filesNote.hidden = !(o.filesOpen && mine.failed);
   }
   function closeMockups(how = {}) {
     if (!overlay) return;
@@ -5314,25 +5263,20 @@
     if (opener && opener.getClientRects().length) opener.focus({ preventScroll: true });
     else if (!focusHead('gallery')) headEl.focus({ preventScroll: true });
   }
-  // The viewer for the selected screen: resolved fresh on every call, so a poll can only change availability, never the identity.
-  function showSelected(o, cardId) {
-    if (overlay !== o || !o.stage) return;
-    if (!o.viewer) o.viewer = window.WCMockupPopup.create({ canvasHost: o.stage, zoomEl: o.zoomEl, spotHostEl: o.spotHostEl, canSend: canSendNow, hasDraft: (screen) => draftScreens.has(screen.id),
+  function popupDeps(o) {
+    return {
+      resolve: popupResolve, drafts: draftScreens, current: () => overlay,
+      context: { id, archived: thread().archived, worktree: planRoot(thread()) }, base: T,
+      canSend: canSendNow,
       send: async (text) => {
         const why = cantSendWhy();
         if (why) throw new Error(why);
         await sendAsUser(text);
-        sigs.chat = null; render();
+        sigs.chat = null;
+        render();
         poll();
       },
-      onDraft: (screen, active) => { if (active) draftScreens.set(screen.id, screen.card); else draftScreens.delete(screen.id); },
-      onChange: () => paintFilesView() });
-    if (!cardId) { o.viewer.empty('There are no screens to show.'); return; }
-    const r = popupResolve(o, cardId);
-    // An original that is gone is drawn only to keep what the reader was doing: a viewer already on it, or an unsent draft of it.
-    // Otherwise there is nothing to draw, and the popup says so while keeping the screen identified.
-    if (!r.card || (r.gone && !draftScreens.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
-    else o.viewer.show(popupScreen(r.card), { gone: r.gone });
+    };
   }
   function paintTool(o, ids, sel, i, set, vid) {
     const r = sel ? popupResolve(o, sel) : { card: null };
@@ -5425,11 +5369,11 @@
           if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
           updateOverlay();
         },
-        mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; showSelected(o, sel); } });
+        mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; window.WCMockupViews.showSelected(o, sel, popupDeps(o)); } });
       o.body.replaceChildren(o.group.node);
       // The list and the keys sit in the rail beside the canvas.
       const main = o.group.node.querySelector('.mg-main');
-      const keys = el('p', 'mo-keys dim', 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.');
+      const keys = el('p', 'mo-keys dim'); o.views.setKeys(keys);
       const rail = el('aside', 'mo-rail'); rail.setAttribute('aria-label', 'Screens panel');
       rail.append(main.querySelector('.mg-list-head'), main.querySelector('.mg-list'), keys);
       main.append(rail);
@@ -5437,9 +5381,9 @@
     else o.group.update(ids);
     o.sig = sig;
     o.state.member = o.group.selected();
-    showSelected(o, o.state.member);
+    window.WCMockupViews.showSelected(o, o.state.member, popupDeps(o));
     paintTool(o, ids, o.state.member, Math.max(0, ids.indexOf(o.state.member)), set, vid);
-    paintFilesView();
+    window.WCMockupViews.paintFilesView(o);
     // History: every saved version, "Earlier mockups" and the way back to the latest.
     o.historyPanel.hidden = !o.history || !!o.fixed || !g;
     if (o.history && !o.fixed && g) {
