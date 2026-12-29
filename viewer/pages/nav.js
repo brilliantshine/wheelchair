@@ -342,6 +342,12 @@
   // thread's page or when a project is selected on Projects, that project's lead; never the
   // conversation whose own page this is.
   let popupLoading = false, popupDirty = false, popupCss = false, popupSeq = 0;
+  // The page's own deferred and module scripts define what loadPopup looks for, and DOMContentLoaded
+  // follows the last of them. `load` covers this file being added after that event.
+  const pageScripts = document.readyState === 'complete' ? Promise.resolve() : new Promise((resolve) => {
+    document.addEventListener('DOMContentLoaded', resolve, { once: true });
+    window.addEventListener('load', resolve, { once: true });
+  });
   async function loadPopup() {
     const seq = ++popupSeq;
     if (popupLoading) { popupDirty = true; return; }
@@ -378,6 +384,7 @@
         popupCss = true;
       }
       const load = (src) => new Promise((resolve) => { const s = el('script'); s.src = src; s.onload = resolve; s.onerror = resolve; document.head.appendChild(s); });
+      await pageScripts;
       if (!window.WCMarkdown) await load('/wheelchair/assets/pages/md.js');
       if (!window.WCVoice) await load('/wheelchair/assets/pages/voice.js');
       if (!window.wcCredentialGuard) await load('/wheelchair/assets/pages/credential-guard.js');
