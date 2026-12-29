@@ -164,6 +164,35 @@ function realTree() {
   sharedRealTree = { dir, git, tested, run, reuse, normal, edit, reset };
   return sharedRealTree;
 }
+test('split session files select the live front-door tests and direct readers', () => {
+  const t = realTree();
+  t.edit('viewer/app/sessions.js');
+  const expected = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
+  const node = expected.find(suite => suite.suite === 'viewer-node');
+  node.files = [...new Set([...node.files, 'viewer/test/sessions-modules.test.js'])].sort();
+  for (const file of ['viewer/app/sessions/start.js', 'viewer/app/sessions/event.js']) {
+    t.reset(); t.edit(file);
+    const actual = t.normal().suites.map(suite => ({ suite: suite.suite, files: [...suite.files].sort() }));
+    assert.deepEqual(actual, expected, file);
+  }
+  const map = JSON.parse(fs.readFileSync(path.join(t.dir, 'test-support/test-map.json'), 'utf8'));
+  const entry = map.find(item => item.glob === 'viewer/app/sessions/**');
+  assert.ok(entry && !entry.additive);
+  for (const dir of ['viewer/test', 'machine/test']) {
+    for (const name of fs.readdirSync(path.join(t.dir, dir))) {
+      if (!/\.(?:test|spec)\.js$/.test(name)) continue;
+      const file = `${dir}/${name}`;
+      const source = fs.readFileSync(path.join(t.dir, file), 'utf8');
+      for (const match of source.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+        if (!match[1].startsWith('.')) continue;
+        const target = path.resolve(t.dir, dir, match[1]);
+        if (target.startsWith(path.join(t.dir, 'viewer/app/sessions') + path.sep)) {
+          assert.ok(entry.tests.includes(file), `${file} requires ${match[1]} but is missing from the entry`);
+        }
+      }
+    }
+  }
+});
 test('split service changes select the full machine suite and its external readers', () => {
   const t = realTree();
   t.edit('machine/lib/service/switch.js');
