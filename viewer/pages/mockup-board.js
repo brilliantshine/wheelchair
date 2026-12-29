@@ -92,7 +92,10 @@
       Object.assign(tile.control.style, rect);
       Object.assign(tile.frame.style, { width: tile.dim.width + 'px', height: tile.dim.height + 'px', transform: 'scale(' + item.scale + ')' });
     }
-    const isGone = (tile) => tile.data.gone || !tile.data.screen || tile.state === 'gone' || window.WCMockupHtml.isGone(tile.data.screen);
+    const isGone = (tile) => (
+      tile.data.gone || !tile.data.screen || tile.state === 'gone' ||
+      window.WCMockupHtml.isGone(tile.data.screen)
+    );
     function paint(tile) {
       const gone = isGone(tile);
       tile.open.disabled = gone;
@@ -110,7 +113,10 @@
       tile.message.textContent = gone ? 'This screen is no longer available' : tile.state === 'failed' ? 'Mockup unavailable' : 'Loading…';
       tile.retry.hidden = gone || tile.state !== 'failed';
       const state = [tile.data.id === selected, gone, tile.state, tile.data.name, tile.data.size].join('\0');
-      if (tile.painted !== state) { tile.painted = state; if (onChange) onChange(); }
+      if (tile.painted !== state) {
+        tile.painted = state;
+        if (onChange) onChange();
+      }
     }
     function makeTile(data) {
       const root = el('div', 'mockup-board-tile');
@@ -154,12 +160,21 @@
       open.addEventListener('click', openScreen);
       open.addEventListener('focus', () => { if (!destroyed && !restoringFocus && open.matches(':focus-visible')) reveal(tile.data.id); });
       retry.addEventListener('focus', () => { if (!destroyed && !restoringFocus && retry.matches(':focus-visible')) reveal(tile.data.id); });
-      retry.addEventListener('click', press(() => { tile.state = 'idle'; paint(tile); pump(); }));
+      retry.addEventListener('click', press(() => {
+        tile.state = 'idle';
+        paint(tile);
+        pump();
+      }));
       return tile;
     }
     function visible(tile, state) {
       const item = tile.item, p = item.picture, v = viewport.viewportEl, margin = 200;
-      return item.x * state.scale + state.tx < v.clientWidth + margin && (item.x + item.slotWidth) * state.scale + state.tx > -margin && p.y * state.scale + state.ty - tile.label.offsetHeight - 8 < v.clientHeight + margin && (p.y + p.height) * state.scale + state.ty + tile.open.offsetHeight + 8 > -margin;
+      return (
+        item.x * state.scale + state.tx < v.clientWidth + margin &&
+        (item.x + item.slotWidth) * state.scale + state.tx > -margin &&
+        p.y * state.scale + state.ty - tile.label.offsetHeight - 8 < v.clientHeight + margin &&
+        (p.y + p.height) * state.scale + state.ty + tile.open.offsetHeight + 8 > -margin
+      );
     }
     function pump() {
       if (!viewport || destroyed) return;
@@ -172,7 +187,9 @@
     async function load(tile) {
       const request = {};
       tile.request = request;
-      tile.state = 'loading'; active++; paint(tile);
+      tile.state = 'loading';
+      active++;
+      paint(tile);
       const answer = await window.WCMockupHtml.load(tile.data.screen);
       if (!request.released) active--;
       if (!destroyed && tile.request === request) {
@@ -311,12 +328,17 @@
       selected = next.selected;
       for (const data of screens) {
         let tile = tiles.get(data.id);
-        if (!tile) { tile = makeTile(data); tiles.set(data.id, tile); }
+        if (!tile) {
+          tile = makeTile(data);
+          tiles.set(data.id, tile);
+        }
         else if (tile.data.screen?.sig !== data.screen?.sig || tile.data.gone !== data.gone) {
           if (tile.request) tile.request.invalid = true;
           else tile.state = 'idle';
         }
-        tile.data = data; tile.dim = size(data); paint(tile);
+        tile.data = data;
+        tile.dim = size(data);
+        paint(tile);
       }
       if (changed) {
         const focused = document.activeElement;
