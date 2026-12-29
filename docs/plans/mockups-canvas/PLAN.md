@@ -251,7 +251,7 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
 | T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-12 | popup specs; check row 3 | done |
-| T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard | | split, popup and comment specs | pending |
+| T13 | Corrections to Built vs mockup (runs after T8) | mockup-split.js, mockup-views.js, mockup-popup.js, mockup-views.css, spot() in diagram.js, split spec | standard, effort high (corrects T8, which needed that rung) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-15 | split, popup and comment specs | in_progress |
 | T12 | Opening Built vs mockup from the chat's comparison cards (runs after T13) | renderComparison and legacy image card in thread.js, mockup-views.js, mockup-board.js, split spec | standard | | split and popup specs; check row 4 | pending |
 
 ## Log
