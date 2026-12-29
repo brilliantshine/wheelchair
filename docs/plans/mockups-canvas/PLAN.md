@@ -246,10 +246,11 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 | T4 | Chat previews open the popup, theme background, approval buttons on one line | thread.js card drawing, thread.css card rules, diagram.js, app-mockup-views.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-6 | app-mockup-views, app-mockups, app-spot-comment, app-chat-stability, app-screenshot-view specs | done |
 | T5 | The All screens canvas | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard, effort high (raised once: first try came back unfinished with faults) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-7 | app-mockup-board spec; check row 3 (loading) | done |
 | T6 | One screen: Move and Use it, safe loading, and the view switch | mockup-popup.js, mockup-views.js, popup code in thread.js, popup specs | standard, effort high (raised once: first try stopped unfinished) / gpt-6.1-terra | wc-b18d90c3cfa7-worker-10 | app-mockup-views, app-mockups, app-spot-comment, app-picture-zoom, app-mockup-png specs; check row 1 (popup) | done |
-| T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-11 | same specs; check rows 3 and 4 | in_progress |
+| T7 | All screens in the popup, and what opens where | mockup-views.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-11 | same specs; check rows 3 and 4 | done |
 | T8 | Built vs mockup side by side | mockup-views.js, mockup-popup.js, comparison card in thread.js, popup specs | standard | | same specs; check rows 2 and 4 | pending |
 | T9 | Guide, routers and test map | docs/guide, viewer/AGENTS.md, test-support/test-map.json | standard | | code checks, test-support tests, Source line check | pending |
 | T10 | All screens canvas: corrections to zoomed resizing, pressing, edges and polls (runs before T7) | mockup-board.js, board section of mockup-views.css, app-mockup-board.spec.js | standard / gpt-6.1-terra | wc-b18d90c3cfa7-worker-9 | app-mockup-board spec; check row 3 (loading) | done |
+| T11 | Corrections to the combined popup: keeping a withdrawn screen, links while open, toolbar order, phone glide, test room (runs before T8) | mockup-views.js, mockup-popup.js, mockup-board.js, popup code in thread.js, popup specs | standard / gpt-6.1-terra | | popup specs; check row 3 | pending |
 
 ## Log
 
@@ -293,3 +294,9 @@ Existing assertions change only where this Spec changes the behaviour: the heade
 - 2026-12-29 Choice: T6, mockup-views.css: a very short window (keyboard open) keeps the toolbar on fewer rows.
 - 2026-12-29 Choice: T6, mockup-views.js: when the current view stops being offered, the first offered view is chosen.
 - 2026-12-29 Choice: T6, app-mockup-views.spec.js: in Chromium a drag inside the locked frame is sent through the browser's own debugging input.
+- 2026-12-29 T7 accepted (band: bigger-scout): 492 popup, canvas, comment, zoom, chat and download tests pass here. Check rows 3 and 4 (selected screen's downloads) pass in the real popup. T11 fixes what the review found in the combined popup before T8 builds on it.
+- 2026-12-29 The lead confirmed (question f7c2fcd2): a Files entry shows its containing version's heading and set, with that screen open in One screen.
+- 2026-12-29 Choice: T7, mockup-views.css: a long screen name is cut so three view buttons fit on the first row, and a very short window puts the toolbar on one row that scrolls sideways.
+- 2026-12-29 Choice: T7, mockup-views.js: when the switch disappears while it has keyboard focus, focus goes to Move.
+- 2026-12-29 Choice: T7, mockup-board.js: Retry sits just below its message.
+- 2026-12-29 Choice: T7, mockup-popup.js: All screens and One screen build downloads with the same function.
