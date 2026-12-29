@@ -48,13 +48,13 @@ Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:
 
 **In a running thread.** It keeps its checkout and work. The lead asks whether to create the branch again or move the thread to another one.
 
-Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1526-1540`, `viewer/app/threads.js:184-192`, `viewer/app/threads.js:207-234`, `viewer/pages/branch-picker.js:315-335`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
+Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions/start.js:382-396`, `viewer/app/threads.js:184-192`, `viewer/app/threads.js:207-234`, `viewer/pages/branch-picker.js:315-335`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
 
 ### How do I see which branch a thread is on?
 
 The thread header shows **on <branch>** when the thread's branch is not the repository's own default. A thread on the default shows nothing extra. You can also ask the lead.
 
-Source: `viewer/pages/thread.js:1768-1770`, `viewer/app/sessions.js:527-528`, `viewer/app/sessions.js:540-541`, `protocol/app/lead.md:12`
+Source: `viewer/pages/thread.js:1768-1770`, `viewer/app/sessions/start-checks.js:25-26`, `viewer/app/sessions/start-checks.js:38-39`, `protocol/app/lead.md:12`
 
 ### Which branch do saved ideas and follow-ups use?
 
@@ -143,7 +143,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.js:7557-7579`, `viewer/pages/thread.js:7580-7584`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:121-156`, `viewer/app/sessions.js:4390-4394`, `viewer/app/sessions.js:4439-4478`
+Source: `viewer/pages/thread.js:7557-7579`, `viewer/pages/thread.js:7580-7584`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:121-156`, `viewer/app/sessions/event-turns.js:149-153`, `viewer/app/sessions/event-turns.js:205-244`
 
 ## How do I try a thread in my own copy?
 
@@ -173,13 +173,13 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread.js:1311-1317`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:3670-3688`, `viewer/app/sessions.js:3708-3723`, `viewer/app/sessions.js:2147-2159`, `viewer/app/sessions.js:3618-3621`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3438-3451`, `machine/lib/lead-input.js:388-400`
+Source: `viewer/pages/thread.js:1311-1317`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:65-77`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3438-3451`, `machine/lib/lead-input.js:388-400`
 
 ### What does the queue delivery status mean?
 
 The queue note shows **N queued**. When **Retry delivery** is available, select it to ask Wheelchair to recheck the current delivery. Eligible queued messages can also be taken back; a message whose delivery is uncertain stays marked **may already be sent** until it is settled.
 
-Source: `viewer/pages/thread.js:7673-7678`, `viewer/pages/thread.js:3462-3464`, `viewer/app/sessions.js:3552-3563`
+Source: `viewer/pages/thread.js:7673-7678`, `viewer/pages/thread.js:3462-3464`, `viewer/app/sessions/queue.js:186-197`
 
 ### Can I take back a queued message?
 
@@ -189,7 +189,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3438-3451`, `viewer/app/sessions.js:3577-3602`, `viewer/app/sessions.js:3612-3616`, `viewer/pages/thread.js:3635`, `viewer/pages/thread.js:3638-3640`, `viewer/pages/thread.js:3645`, `viewer/pages/thread.js:3647`, `viewer/pages/thread.js:7022-7034`, `viewer/pages/thread.js:7219-7233`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread.js:3718`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread.js:3442`, `viewer/pages/assistant-popup.js:944`
+Source: `viewer/pages/thread.js:3438-3451`, `viewer/app/sessions/queue.js:211-236`, `viewer/app/sessions/queue.js:246-250`, `viewer/pages/thread.js:3635`, `viewer/pages/thread.js:3638-3640`, `viewer/pages/thread.js:3645`, `viewer/pages/thread.js:3647`, `viewer/pages/thread.js:7022-7034`, `viewer/pages/thread.js:7219-7233`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread.js:3718`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread.js:3442`, `viewer/pages/assistant-popup.js:944`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -203,7 +203,7 @@ Without a terminal, a busy agent can get a helper's report during its current tu
 
 A Wheelchair command wait can return early while the command keeps running. The wait ends within about a second after Wheelchair sends or announces the report. Other Wheelchair tools can take up to 95 seconds. The agent's current step and commands run through its own tools can add time.
 
-Source: `machine/lib/service/turn-activity.js:143-148`, `viewer/app/quiet.js:76-87`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:472-488`, `viewer/app/quiet.js:554-582`, `viewer/app/turn-input.js:16-24`, `viewer/app/turn-input.js:32-62`, `machine/lib/native/reply-due.js:5`, `viewer/app/sessions.js:1936-1940`, `machine/API.md:527`
+Source: `machine/lib/service/turn-activity.js:143-148`, `viewer/app/quiet.js:76-87`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:472-488`, `viewer/app/quiet.js:554-582`, `viewer/app/turn-input.js:16-24`, `viewer/app/turn-input.js:32-62`, `machine/lib/native/reply-due.js:5`, `viewer/app/sessions/delivery-gates.js:72-76`, `machine/API.md:527`
 
 ### What happens to messages when a helper stops?
 
@@ -384,7 +384,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:607`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1920-1942`, `viewer/app/sessions.js:2057-2087`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2770`
+Source: `connectors/codex/machine.js:607`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions/delivery-gates.js:56-78`, `viewer/app/sessions/queue-retries.js:41-71`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2770`
 
 ### What if the new lead cannot finish starting?
 
