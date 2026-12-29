@@ -128,6 +128,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
 | `app/agreed-mockups.js` | Parses explicitly agreed legacy mockup sets from plan Markdown. |
 | `app/gallery.js` | Mockup gallery versions, publication (including designer replies with caption, notes and reply target), recovery, agreement acceptance, and the public projection of replies, approvals and per-screen source versions. |
+| `app/gallery-built.js` | Finds each gallery screen’s newest paired built picture for chat and compact projections. |
 | `app/gallery-approval.js` | Exact mockup approval: admits a question carrying a frozen ordered set, and the `agree` and `restore-agreed` transitions that make an approved set current. |
 | `app/mockup-files.js` | Authenticated mockup member resolution from stored cards and thread checkout metadata. |
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
@@ -179,8 +180,19 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/ready.js` | The Ready check before Start building: each machine reachable, on the hub's commit, and its CLIs logged in. |
 | `index.html` | The graph page, at `/wheelchair/?path=<graph>`; `/wheelchair/` with no path redirects to the app's Threads page. Holds the second copy of the box and group size constants the server's layout reserves room for |
 | `doc.html`, `doc.js` | The plan document page, read from a plan's `docs/plans/<slug>/`; its Markdown renderer is the shared `pages/markdown.js` |
-| `pages/picture-viewport.js` | The zoom, pan and center controller for mockups and screenshots (`window.WCPictureViewport.attach`), used by the picture page and the Mockups popup: toolbar (popup adds Fit and 100%), wheel, drag, pinch and keyboard input (popup: scoped to the focused canvas), and the click suppression spot comments check |
-| `pages/mockup-popup.js` | The Mockups popup's canvas (`window.WCMockupPopup.create`): one sandboxed original at a time with its viewport, stale-load guard, unavailable state and the HTML and PNG actions; `thread.js` owns the dialog around it |
+| `pages/picture-viewport.js` | Shared zoom, pan, bounds and external view state for picture pages, image popups and mockup views. |
+| `pages/diagram.js` | Inline artifact and mockup previews, legacy preview loading and spot comments. |
+| `pages/mockup-html.js` | Prepares sandboxed mockup HTML, loads originals and tracks confirmed missing files. |
+| `pages/mockup-layout.js` | Pure arrangement of screens on the All screens canvas. |
+| `pages/mockup-board.js` | All screens canvas tiles, loading limit, selection and settling. |
+| `pages/mockup-views.js` | Popup view and interaction choices, built picture selection and split lifecycle. |
+| `pages/mockup-views.css` | Styles for popup views, controls and comparisons. |
+| `pages/mockup-split.js` | Linked Built vs mockup viewports and built picture loading. |
+| `pages/mockup-popup.js` | One original, its comment, re-check, unavailable state and download actions; the views owner mounts it. |
+| `test/app-mockup-html.spec.js`, `test/mockup-layout.test.js` | Mockup HTML preparation and pure canvas layout tests. |
+| `test/app-mockup-board.spec.js`, `test/app-mockup-views.spec.js` | Canvas and popup view behavior tests. |
+| `test/app-mockup-split.spec.js`, `test/app-mockup-opening.spec.js` | Linked comparison and popup opening tests. |
+| `test/helpers/mockup-popup.js` | Shared mockup popup browser fixture. |
 | `pages/image-popup.js`, `pages/image-popup.css` | The image popup (`window.WCImagePopup.attach`): attached and sent images in threads, Files, comparisons and the conversation pop-up open over the page in the shared viewport; Back closes it. `thread.html` loads it; `nav.js` loads it with the conversation pop-up elsewhere |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
