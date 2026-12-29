@@ -1,6 +1,6 @@
 ---
 slug: split-app-sessions
-status: planning
+status: ready-for-review
 created: 2026-12-29
 ---
 
@@ -10,25 +10,11 @@ created: 2026-12-29
 
 ## Open Questions
 
-### Q1: How do the new files call each other and share state?
-- **Context:** `sessions.js` is plain functions that call each other in loops (`deliver` → `event` → `deliver`). About 30 app files require it, some take exports at load time, and tests replace exports on the module object. Six hub-keyed WeakMaps and one logger live at module level.
-- **Options:** direct requires between files with a front door; one-way layers with callbacks handed in; one shared object holding the functions.
-- **Recommendation:** pending the planning assignment.
-
-### Q2: How is `event` broken into named steps?
-- **Context:** 893 own lines with early returns, awaits, saves and about ten locals shared between phases. The size rule would let it move whole; `IDEA.md` promises named steps.
-- **Recommendation:** pending the planning assignment.
-
-### Q3: One pull request or several, and how is it proven unchanged?
-- **Context:** the machine service split used one pull request, a repeatable split script and a separately written comparison.
-- **Recommendation:** pending the planning assignment.
+None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| W1 | Open PR #437, by another contributor, changes about 100 lines of `sessions.js`, plus `succession.js`, `lead-input.js` and `threads.js` | Which functions it touches, and the steps to take it in if it merges first or second | no | |
-| W2 | `MAP.md` is partial | Trace each Not checked item the design relies on, or remove the dependency | no | |
+Empty. W1 is settled in D7, W2 in D8.
 
 ## Decision Log
 
@@ -37,10 +23,227 @@ created: 2026-12-29
 | D1 | Plan mode is thorough | Collin's choice | user |
 | D2 | Bugs found while moving code are noted, not fixed here | Confirmed with IDEA.md | user |
 | D3 | No "recorded size limits" to update | The check compares with main; there is no list. Correction from the package lead | adopted |
+| D4 | The new files require each other directly, set their exports before their requires, and `sessions.js` stays as a front door (Q1) | Alternatives: one-way layers with backward calls passed in, which changes signatures around both loops and is harder to prove; one shared object holding the functions, which rewrites nearly every internal call and would let replaced functions reach internal calls, a behaviour change. Trade-off: files become smaller and findable, not independent, and the delivery files still call each other in loops. Collin is told this at approval. One-way layers stay possible later; choosing them now reopens S1, S4 and the proof | defaulted |
+| D5 | `event` becomes 15 ordered steps sharing one `ctx`; every other long function moves whole (Q2) | `IDEA.md` promises named steps for `event` only. The others force no file over 500 lines, and leaving them whole keeps the proof simple. `startSessionAttempt`, `deliver`, `deliverEnrolled` and `applyLegacyResult` stay over 200 own lines, so changes there can still collide; Collin is told this at approval | defaulted |
+| D6 | One pull request, made by a repeatable split script and checked by a separately written comparison (Q3) | Several would each conflict in the same file and leave main half split. Same method as the machine service split | defaulted |
+| D7 | PR #437 is ignored (W1) | Collin will not merge it, recorded in the machine split's log on 2026-12-28 | defaulted |
+| D8 | MAP.md's Not checked items: declaration ownership, calls and loops, and `event`'s phases were traced while drafting. Shared-field writers come from a scan and T4 confirms them; they affect only the documented owner table. Ordered walks of the other long functions and the older maps are not relied on, since those functions move whole and are compared. Export objects passed around are covered by the front door being one unchanged object | The lead checked `hub.thread` reading from disk, the lock around `hub.event`, `event`'s closures and the module-level values against source | defaulted |
 
 ## Spec
 
-Not written yet.
+Bare line numbers are `viewer/app/sessions.js` at 420b4c516. "Trial" means a throwaway split made while planning, in which every file loaded first in its own process, size and lint checks passed, and the 87 viewer Node files the picker selects for `sessions.js` passed (2,699 tests).
+
+**Design.** The functions move, unchanged, into plain files under `viewer/app/sessions/` that require each other. `viewer/app/sessions.js` stays as a front door with the same 75 exports. `event` becomes a loop over 15 named steps that hold its original statements in order.
+
+**Owners**
+- Public entrance and export list: `viewer/app/sessions.js`. Callers: everything outside the folder.
+- Order of event steps: `STEPS` in `sessions/event.js`.
+- Where a function lives: S1, then `viewer/AGENTS.md`.
+- Proof that code only moved: `docs/plans/split-app-sessions/compare.js`.
+
+**Non-goals.** No behaviour change or bug fix; no new state objects; no split of other large files or old tests; no machine service or page change; no picker logic change; no consumer moved off `sessions.js`.
+
+### S1. Files
+
+Trial line counts, imports included. Comments travel with the item below them.
+
+| File | Lines | Holds |
+|---|---:|---|
+| `turns.js` | 117 | KINDS counts running trimSteps thinkingSince countThinking beginTurn closeSteps closePrivateSpan noteVisibility privateStep endTurn activityEvent |
+| `applied-trace.js` | 36 | UUID_RE defaultTraceLogger traceLoggerFor isConsistentTiming emitAppliedTrace |
+| `quota-pools.js` | 13 | validPool splitStart splitProvider |
+| `follow-up-prompts.js` | 61 | REFUSAL_RECOVERY_SOURCE EMPTY_TURN_RECOVERY_SOURCE REFUSAL_CONTEXT_TOOLS emptyTurnFollowUpText refusalFollowUpText isRealQueuedInput isPinnedQueueEntry dropUnpinnedRefusalFollowUps isUnresolvedPinnedEntry |
+| `public-view.js` | 87 | isPublicEntry refusedBeforeTypingWrite publicQueueEntry publicQueues publicSession |
+| `tool-status.js` | 73 | PROJECT_TOOLS_TITLE projectToolProblems applyProjectTools refreshProjectTools |
+| `placement.js` | 236 | SESSION_ROLES resolveModel resolveScout checkEffort helperEligible HELPER_PROVIDER_ERROR checkWorkerTier choosePlacement replacementPlacement preparePlacement |
+| `start-request.js` | 157 | newSessionName START_TIMEOUT_MS assertLaunchQuota recordStartFailure invalidateNativeProgram startOnMachine UNANSWERED baseField sessionProject buildStartBody checkedBuildStart provisionBuild |
+| `start-checks.js` | 144 | ALLOWED_START adoptLeadReceipt hasChosenBase hasUnansweredBuild isBuildChild assertBuildStarter standaloneBuild WAIT_FIELDS setWaitDetail clearWait projectLeadStart pendingNativeRole applyProjectLeadCapabilities comparisonPlan assertWorkerTask bindComparisonChild restoreLeadSelection |
+| `start-split.js` | 91 | Split-quota starts: SPLIT_TUPLE dispatchAttempt frozenTuple splitPlacement retireSplitStart splitTargetGate admittedSplitReceipt holdSplitStart heldSplitStart |
+| `start-resume.js` | 223 | Unanswered starts: resumeSplitStart resumeUnanswered adoptUnanswered |
+| `start.js` | 466 | startSession startSessionAttempt finishStart |
+| `readiness.js` | 65 | markIdleIfFresh recoverRosterReady hasUntrackedStartupTurn matchesStartupCompletion |
+| `queue.js` | 290 | session restoreUnresolvedEntriesToOriginals refreshRestartContextEntry enqueue isTakeBackableUserEntry takeBack migrateSettledEndedLeadQueues |
+| `reports.js` | 124 | deliverReport settleMatchedReport |
+| `delivery-gates.js` | 144 | COMPACT_HOLD_TIMEOUT_MS isCodexSession isManagedTurnEligibleSession needsRestartEndEvidence isCompacting held isLegacyAmbiguousHead deliveryBlockReason canDeliver isValidGeneration filterDeliveryHead hasSuccessionWork |
+| `usage-holds.js` | 101 | hasNativeUsageHold restoreNativeUsageDeadline LIMIT_ROOM_MS limitRoomAsked limitRoomDue checkNativeUsageHold settleExpiredLimit releaseLimits |
+| `deliver.js` | 312 | deliver |
+| `deliver-legacy.js` | 334 | Sends without a saved receipt: isDefiniteLegacyPreEffectError performLegacySubmit applyLegacyResult applyFirstDeliveryEffects recordDelivery |
+| `deliver-enrolled.js` | 455 | Sends with one: publishSubmission enrolledAccountLimit deliverEnrolled applyEnrolledResult deliverInitialization |
+| `delivery-wakes.js` | 333 | Sends outside the thread lock, manual retry, Send now: splitStates MAX_ORDINARY_WAKES splitState splitFence runSplitJob selectTurnInput collectTurnInput wakeOrdinary isFollowUpdateDispatching releaseTransferred retryHeadIdentity retryOrdinaryHead retryRosterReadiness requestSendNow sendNow prioritize |
+| `message-watch.js` | 148 | activeWatchCalls watchedRoute messageStartCapability watchPolicy releaseWatchBusy tickMessageStart startWatchedDelivery |
+| `switching.js` | 80 | CARRY_ON restoreSwitchLimit rollbackOrdinarySwitch requestSwitch tryDeferredAutoSwitch |
+| `verifier-recovery.js` | 405 | verificationOpen applyOmissionReceipt confirmSlot2Stopped deliverComparisonOmission verificationOmit recoveryForStart prepareRecovery exactRecoveryReceipt dispatchRecovery applyStagedRecovery settleRecovery replayRecoveryStarts verificationSettle comparisonAttemptsToClose closeComparisonAttempts retryVerifierRegistrations retryComparisonOmissions |
+| `agent-requests.js` | 242 | sessionRequest replacedWorker stopSession |
+| `stop.js` | 175 | legacyStopNeedsProof exactStopped confirmOriginalStopped stopManagedSession stopHelperWithRoster finishManagedStop notifyEnded cancelPostVerifySessions needsPostVerifyCancel |
+| `work-reads.js` | 45 | readThreadForWork readSnapshotForWork retirementFenced |
+| `roster-poll.js` | 192 | liveNames rosterWork MAX_ROSTER_SLOTS pollDead |
+| `waiting-starts.js` | 95 | awaitingWaitingReceipt retryWaiting |
+| `reconcile.js` | 149 | reconcileLeadThread reconcileStartup |
+| `queue-retries.js` | 210 | canRecover recoverManagedTurn needsQueueRetry queueRetrySlots MAX_QUEUE_RETRY_SLOTS retryQueues |
+| `event.js` | 40 | event; new `STEPS` |
+| `event-continue.js` | 6 | new `CONTINUE` symbol |
+| `event-intake.js` | 348 | steps 1-5 |
+| `event-limits.js` | 214 | steps 6-8 |
+| `event-turns.js` | 307 | steps 9-11; launchDiffers |
+| `event-finish.js` | 301 | steps 12-15; requestCompact |
+
+The folder avoids name clashes in `viewer/app/` and gives the picker one pattern. `require('./sessions')` still finds the file before the folder.
+
+### S2. Calls and load order (Q1)
+
+| Design | Callers and tests | Moved code edited | Cost |
+|---|---|---|---|
+| **(a) Files require each other, front door** | Nothing changes, including load-time destructuring and replaced exports | Relative `require` paths only | Any file can still call any other |
+| (b) One-way layers, backward calls passed in | Nothing changes outside | Signatures and calls around two loops | Harder to prove and follow |
+| (c) One shared object | Replaced functions could now reach internal calls: a behaviour change | Nearly every internal call | Imports stop showing who uses what |
+
+(a) is the simplest that holds. Moving to (b) later stays possible; choosing it now reopens S1, S4 and the proof.
+
+**Rules**
+1. A file exporting only functions sets `module.exports` on its first code line, before any require. Function declarations are hoisted, so a half-loaded file already exposes them all.
+2. A file exporting a constant exports at the bottom and must not be in a loop. The split script refuses otherwise.
+3. No file in the folder requires `../sessions.js`.
+4. Imports between the new files are all at the top, so a running app never picks one up from a newer checkout. Existing lazy requires stay lazy.
+
+**Loops.** The old file has two: 13 functions around `deliver`/`event`, and 4 around `startSession`. As files, 15 are in loops. The calls that close them:
+- `start-resume` ↔ `start`: resumeSplitStart calls startSession; startSessionAttempt calls resumeUnanswered.
+- `queue` ↔ `deliver`: enqueue calls deliver; deliver calls refreshRestartContextEntry.
+- `usage-holds` ↔ `deliver`: settleExpiredLimit and releaseLimits call deliver and enqueue; deliver calls settleExpiredLimit.
+- `deliver` ↔ `deliver-legacy`, `delivery-wakes`, `message-watch`: applyLegacyResult, wakeOrdinary, retryOrdinaryHead, requestSendNow, sendNow and startWatchedDelivery call deliver.
+- `deliver-enrolled` ↔ `delivery-wakes`: applyEnrolledResult calls wakeOrdinary, deliverEnrolled calls splitState; runSplitJob calls applyEnrolledResult, collectTurnInput calls deliverEnrolled.
+- `deliver-enrolled` → `event`: applyEnrolledResult. Back: event steps call deliver, enqueue, wakeOrdinary, watchPolicy and deliverReport; step 3 also calls event.
+
+All happen inside functions, never while loading.
+
+**Consumers.** All keep requiring `sessions.js`. Tests that replace its properties work as now, because the old file never called through its own exports.
+
+### S3. State
+
+Each module-level value exists once, unexported, in the file that uses it: `defaultTraceLogger`, `limitRoomAsked`, `splitStates`, `activeWatchCalls`, `rosterWork`, `queueRetrySlots` (files in S1). That is five WeakMaps and one logger.
+
+Shared fields. Writers come from a scan by property name, so T4 confirms each by reading. Owner means where the rule is documented; nothing enforces it. `*` means every file with that prefix.
+
+| Fields | Owner | Other writers in the split | Main writers outside |
+|---|---|---|---|
+| `queue`, `thread.queues` | `queue` | deliver*, delivery-wakes, event-turns, follow-up-prompts, message-watch, roster-poll, start | lead-input, lead-recovery, succession, threads, live-restart, quiet, planning, follow-through, helper-recovery, project-follow-delivery, archive-confirmed |
+| in-flight sends | `delivery-wakes` | deliver, deliver-enrolled | none |
+| `live`, `status`, `ended_at` | `stop` | start*, roster-poll, readiness, event-turns, verifier-recovery | live-restart, planning, succession, threads, project-lead |
+| `pending_start`, `unanswered_start`, `start_failure` | `start` | start-resume, start-request, stop, verifier-recovery | live-restart, planning, threads, succession |
+| `turn_started_at`, `turn_ended`, `turn_ended_at` | `turns` | deliver-*, event-*, message-watch, readiness, reports, roster-poll, start* | lead-input, lead-recovery, project-follow-delivery, succession |
+| `min_turn_end_seq`, `managed_turn_*` | `event-finish` | deliver*, event-limits, event-turns, roster-poll, stop, switching | lead-recovery, live-restart |
+| `limited_until`, `native_limit`, `limit_resume` | `usage-holds` | event-limits, event-turns, switching, deliver-enrolled | lead-recovery, routes, succession |
+| `compacting`, `compacting_since` | `delivery-gates` | deliver-*, event-finish, stop | live-restart, planning, project-follow-delivery |
+| `switching` | `switching` | event-limits, event-turns | lead-recovery |
+| `ready`, `launch_confirmed`, `roster_*` | `readiness` | event-*, roster-poll, start, verifier-recovery | live-restart, succession, threads |
+| `submit_id`, `_lead_input` | `viewer/app/lead-input.js` | deliver* | message-start, project-follow-* |
+
+### S4. `event()` in 15 steps (Q2)
+
+`event` keeps its exact signature and defaults, then:
+
+```js
+const ctx = { hub, payload, receivedAt, /* every other parameter */ };
+for (const step of STEPS) {
+  const result = await step(ctx);
+  if (result !== CONTINUE) return result;
+}
+```
+
+A step takes what it needs from `ctx`, holds its original statements unchanged, writes back what later steps need, and ends with `return CONTINUE`. Original `return` statements stay as written and end the event.
+
+| # | Step | Base lines | Main values passed on |
+|---:|---|---|---|
+| 1 | openEvent: load, authority, duplicates | 3821-3851 | thread, requiresRecoveryAuthority |
+| 2 | checkLaunch: stale launch, staged recovery | 3852-3901 | target |
+| 3 | routeSideEvents: archived, idle, succession, activity | 3902-3956 | shouldDeliver*, endedRestartIdentity |
+| 4 | classifyTurn: kind of end, deferred completion | 3957-4034 | recovered*, deliveryTargets, type, structured, turnEnded, lateIdleEnd, 7 more |
+| 5 | matchTurn: generation, stale or older turn | 4035-4111 | payload*, pendingSwitch, effectiveStaleTurnEnd, legacyCompletion, loadReadings, 5 more |
+| 6 | recordReadings: report lookup, usage, model evidence | 4112-4167 | reportWork, downgradeHandled, staleOrMismatchedLimit, 5 more |
+| 7 | attributeLimit | 4168-4204 | limit, limitEnded |
+| 8 | applyLimit: hold, choose switch, resume | 4205-4273 | pendingSwitch*, resumeExpiredLimit |
+| 9 | applyFailure | 4274-4330 | - |
+| 10 | applyReady: failed switch, ready | 4331-4395 | recoverableRefusal |
+| 11 | applyTurnEnd: report, refused or empty turn | 4396-4529 | - |
+| 12 | applyPrompt: compaction end, prompts, delivery id | 4530-4571 | promptResult |
+| 13 | settleTurnEnd: sequence numbers, holds, follow-through | 4572-4637 | appliedTurnEnd, eventSubmitId, followEndReason |
+| 14 | finishTurn: compact decision, guards | 4638-4693 | compact |
+| 15 | saveAndDeliver: save, then schedule and deliver | 4694-4749 | always the final answer |
+
+`*` marks an existing value the step changes. Sets and records are shared by reference, as before.
+
+- **Closures.** `payload` is reassigned at 4044. Every earlier closure that reads it runs at once, or belongs to the idle branch that returns (3918).
+- **Added waits.** The loop adds a few microtask turns per event and no I/O. Harmless because:
+  - `hub.thread` reads a fresh copy from disk (`state.js:510`), so each event works on its own record;
+  - every traced production caller holds the thread lock: `hub.js:414`, `retry-delivery.js:56` and `:86`, `retryQueues`, startup replay, `launch-admission.js:119`;
+  - no check on shared memory (`hub.closed`, the frozen-handoff check) is separated from its action by a step boundary;
+  - `setImmediate` work still runs after them.
+- **`applyTurnEnd`** is one `if (turnEnded)` block. Splitting it means repeating the condition and carrying an inner value, so it stays whole.
+
+**Other long functions move whole:** startSessionAttempt, deliver, deliverEnrolled, applyEnrolledResult, applyLegacyResult, sessionRequest, pollDead, finishStart. None pushes a file past 500 lines, and the moved-function rule allows those over 200.
+
+### S5. Complete list of intended differences
+
+1. Relative `require` paths, for the new folder.
+2. Imports repeated per file; `chooseSwitch` and the Antigravity names required directly instead of through a local.
+3. Exports per file; `sessions.js` becomes the front door.
+4. `event`'s body becomes `ctx` and the loop. New: `STEPS`, `CONTINUE`, 15 step functions with their `ctx` lines.
+5. The microtask turns in S4.
+6. A one-line job comment per file. The old header comment (line 4) stays in `sessions.js`.
+7. Other `viewer/app` files first load in a different order.
+
+### S6. Delivery and proof (Q3)
+
+**One pull request.** Several would each conflict in the same file and leave main half split. Reviewers read S5 and rely on the comparison. If it cannot pass with only the S5 differences, the lead tells the package lead before going on.
+
+Two scripts in `docs/plans/split-app-sessions/`, marked as used once: `split.js` with `manifest.js`, and `compare.js`, written without sight of `split.js`. `compare.js` checks:
+1. every declaration exists once, with the same syntax tree and comments;
+2. the steps' statements, joined in the order of the real `STEPS`, equal the old `event` body, with the same parameters and defaults;
+3. **values passed between steps**, worked out separately from the old function: everything a step reads was set earlier, and every change read later is written back. A function made in one step and used in another must not read a value that is reassigned after it was made;
+4. **imports:** every outside name resolves to the same module and export as before;
+5. rules 1-3 of S2, and one copy of each S3 value;
+6. the front door has the same 75 names, in order and of the same kinds;
+7. any difference not in S5 fails.
+
+Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ctx` value and a wrong import made on purpose. It did catch swapped steps and a changed constant.
+
+**Taking in main.** Generated files are never edited by hand. When main changes `sessions.js`: take main's version whole, run `split.js` (it stops on an unassigned name or a missing or out-of-order step anchor), update the manifest, run `compare.js` against the new base, then redo the guide remap and picker commands.
+
+**PR #437** (open, conflicts with main) changes some of these functions. Collin will not merge it (`docs/plans/split-machine-service/PLAN.md:362`), so the build ignores it.
+
+### S7. Compatibility
+
+- **Test picker.** Without an entry, a change to `start.js` loses 88 of today's 91 picks, because its name matches `start-problems.test.js`; five other files tried fell back to both whole viewer suites. Add one **non-additive** entry, `viewer/app/sessions/**`, listing the 90 test files picked for `sessions.js` today. With it, all 37 files select exactly today's set. Keep the existing entries. Future tests of this code are added by hand.
+- **Guide:** 29 references in five pages. None spans two new files. Remap by script, then open each.
+- **Routers and comments:** `viewer/AGENTS.md:28` and `:49`, rows for the new files, the S3 table; `connectors/contract.js:22` (`checkEffort` is now in `placement.js`); the `sessions.js` path in `machine/test/name-guard.test.js:28` becomes `placement.js` (that test passes either way).
+- **Lint suppressions:** none for `sessions.js`. No test was found that reads its text or line numbers.
+- **Install and update:** No list of app files by name was found. The updater moves the whole checkout and the installer restarts the viewer (`install.sh:483`).
+
+**Edge cases.** An event that stops early runs no later step, and a step that throws reaches the caller with nothing further saved, both as now. No saved field or format changes, so old and new code read the same files.
+
+### S8. Tasks
+
+| # | Objective | Owns | After |
+|---|---|---|---|
+| T1 | Split script and manifest; run it | `split.js`, `manifest.js`, `viewer/app/sessions.js`, `viewer/app/sessions/**` | - |
+| T2 | Independent comparison | `compare.js` | -, parallel with T1 |
+| T3 | Load test, picker entry, name-guard path | `viewer/test/sessions-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/test/name-guard.test.js` | T1 |
+| T4 | Guide remap, routers, comment, field check | `docs/guide/`, `viewer/AGENTS.md`, `connectors/contract.js` | T1, parallel with T3 |
+
+### S9. Validation
+
+| Item | Check |
+|---|---|
+| S1-S6 | `compare.js --base <commit>` passes, and fails for each of these made on purpose: a changed token; a newline after `return`; two steps swapped; a dropped `ctx` value; a changed import; a removed export; a second WeakMap |
+| S1 | `node test-support/code-checks.js --require-all`; if a checker is missing, run without the flag and say so |
+| S2-S4 | New `viewer/test/sessions-modules.test.js`: each file loads first in its own process with no undefined import; every `ctx` name a step reads is a parameter or written by an earlier step |
+| Message order | `app-message-start-recovery.test.js:268`, `app-lead-messages.test.js:231`, `app-durable-delivery-admission.test.js:634` (saved before delivery) |
+| Retries | `app-message-start-recovery`, `app-report-retry`, `app-queue-watchdog`, `app-durable-lead-delivery` |
+| Restart recovery | `app-restart-queue`, `app-restart-routing`, `app-live-restart`, `app-message-start-recovery.test.js:436` |
+| Switching, limits, compaction | `app-switch`, `app-lead-receipt-limits`, `app-codex-stop`, `app-compaction` |
+| Starts, stops | `start-problems`, `app-ended`, `app-planning-split`, `app-kimi-hub` |
+| S7 | `node --test test-support/test/pick-tests.test.js machine/test/name-guard.test.js`, with a new case: a change only to `sessions/start.js` picks the 90 files |
+
+**No direct test today:** load order from any entry and values passed between steps (the new file covers both); the full order of `event`'s phases (`compare.js` covers it once; no permanent test is added).
 
 ## Accepted Risks
 
@@ -51,6 +254,10 @@ Not written yet.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Isolated hub with a fake machine: three messages queued for a busy agent. Stop the hub, start it on the same state, send the turn end. All three arrive once, in order | planning |
+| C2 | The hub stops after a send is saved but before its answer arrives, then restarts. The receipt is reconciled and the message is not sent twice | planning |
+| C3 | A turn end posted to the real hub route, with a report and a queued message. The event is saved, the starter gets one report, then the next message goes out | planning |
+| C4 | In a disposable clone, the real updater moves from the old commit to the split commit. The viewer restarts and serves threads from the new files | planning |
 
 ## Review Rounds
 
@@ -62,3 +269,4 @@ Not written yet.
 ## Log
 
 - 2026-12-29: checked other threads. No thread with a live lead changes message delivery; "Mockups side by side" is gallery work. PR #437 is the only open pull request that does (W1).
+- 2026-12-29: second look at other threads before review: no thread with a live lead changes message delivery.
