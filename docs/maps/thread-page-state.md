@@ -1,7 +1,7 @@
 # Thread page state and split inventory
 
 Checked against: `5083936befc89a19a4137e219c7745f2e13da4cb` (origin/main)
-Files covered: `viewer/pages/thread.js`
+Files covered: `viewer/pages/thread.js`; targeted alias and poller checks in `viewer/pages/diagram.js` and `viewer/pages/nav.js`
 
 The script initializes page state and handlers, then starts polling (viewer/pages/thread.js:1-33, 7658-7660). The groups below are **suggestions**, defined by source ranges, not existing files. Line counts include whitespace; a group can be divided further only after extracting the long function within it.
 
