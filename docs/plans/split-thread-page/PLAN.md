@@ -304,7 +304,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
-| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-3 | each passes on the old code; the sub-lead runs them on the split | in_progress |
+| T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | in_progress |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard | - | all S7 breakages caught on the merged split | pending |
 
 ## Log
@@ -332,3 +332,6 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T2, `compare.js`: no comment may sit between `export` and its declaration; indentation inside a block comment is ignored.
 - 2026-12-29 — Choice: T2, `compare.js`: in a statement that already differs, a new hiding local is found by counting locals of that name.
 - 2026-12-29 — T2 accepted (band: self): the sub-lead read `compare.js` whole and ran it on the unsplit tree, where it fails clearly. The worker's run passes on its own full-size sample and catches 21 breakages; the sample was not committed, so the sub-lead did not rerun those. The proof that counts, on the real split, follows T1, and T6 repeats the breakages there. No T2 author saw `split.js` or `manifest.js`.
+- 2026-12-29: The first T5 worker finished C1 and C3 and reported C2 blocked: the brief asked for no console errors, but the unchanged page already gets a 404 from `/project-lead-schedules` and `/try` in this setup, and the browser prints each one. Decided: C2 allows only the browser's own message for those two routes, and everything else still fails. A fresh worker makes that change from the finished files at the same effort, because the fault was in the brief.
+- 2026-12-29: C2: Playwright's WebKit downloads into a temp folder but does not start on this machine; 21 system libraries are missing. The Chromium run proves the script, and the lead turns the Safari check into a step for Collin.
+- 2026-12-29: The T1 worker committed the generated split (50323054c) and is validating it.
