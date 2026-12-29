@@ -303,7 +303,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | in_progress |
+| T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard | - | S10 rows S8 module test, S8 picker | pending |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard | - | S10 row S8 router and guide | pending |
@@ -347,3 +347,15 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: `compare.js` run early on the T1 worker's commit 50323054c passes with no difference.
 - 2026-12-29: The T1 worker found that the split widens a race in `nav.js` (D12). The lead added `nav.js` and one browser spec to T1; the sub-lead confirmed it to the worker.
 - 2026-12-29: The new test for D12 goes in its own file, `viewer/test/app-popup-loader.spec.js`, because `app-voice.spec.js` is over the size limit and may not grow.
+- 2026-12-29 — Choice: T1, `manifest.js`: marks `draftScreens` as changing, because `mockup-views.js` fills it.
+- 2026-12-29 — Choice: T1, `manifest.js`: names are space-separated strings; job comments are capitalised.
+- 2026-12-29 — Choice: T1, `thread.js`: its job comment is "Thread page: loads every feature file, then starts the features in order".
+- 2026-12-29 — Choice: T1, `split.js`: finds each start function by the text of its first effect and its number of effects, not by old line numbers.
+- 2026-12-29 — Choice: T1, `split.js`: in each file, start functions follow the declarations, then card functions, then `endStaleStubEdit`; each setter follows the statement that declares its value.
+- 2026-12-29 — Choice: T1, `split.js`: `const token = ++navigationToken` becomes `setNavigationToken(navigationToken + 1)`; `x++` is accepted only where its value is unused.
+- 2026-12-29 — Choice: T1, `split.js`: imports follow S2 file order, and names in one import follow the old declaration order.
+- 2026-12-29 — Choice: T1, `split.js`, line map: a `case` line and the two late values have two entries; the moved `render` statement maps only to `stub.js`.
+- 2026-12-29 — Choice: T1, `split.js`: also refuses when the folder holds a file the manifest does not list.
+- 2026-12-29 — Choice: T1, `nav.js`: the wait is one shared promise made when the file loads; `load` covers the file being added after `DOMContentLoaded`.
+- 2026-12-29 — Choice: T1, `app-popup-loader.spec.js`: holds back `voice.js` itself, because holding a thread module does not reliably show the double load; it counts script elements.
+- 2026-12-29 — T1 accepted (band: self): the sub-lead read `split.js`, the entry file, `cards.js`, the page tags, the lint line and the `nav.js` fix. The rerun changes nothing, and `compare.js` passes on the merged branch, which proves the moved bodies the sub-lead did not read line by line. Code checks pass with `--require-all`, with pyflakes from a temp folder because this machine lacks it. The popup loader test passes 10 of 10 and the voice shortcut test 60 of 60. No bugs were noticed in the moved code.
