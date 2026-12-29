@@ -106,7 +106,8 @@ function walk(node, visit) {
 }
 
 // ---- the old file ----
-const ast = parse(source, 'script');
+let ast;
+try { ast = parse(source, 'script'); } catch (error) { refuse(`the old thread.js does not parse at line ${error.lineNumber}: ${error.message}`); }
 const wrapper = ast.body.length === 1 && ast.body[0].expression?.callee;
 if (!wrapper || wrapper.type !== 'FunctionExpression' || wrapper.params.length || ast.body[0].expression.arguments.length) refuse('thread.js is no longer one (function () { ... })() wrapper');
 const body = wrapper.body.body;
@@ -283,7 +284,7 @@ let next = 0;
 for (const [fn, file, anchor, count] of STARTS) {
   const run = effects.slice(next, next + count);
   const code = (e) => source.slice(e.node.range[0], e.node.range[1]);
-  if (run.length !== count || !code(run[0]).startsWith(anchor)) refuse(`effect at a file's top level: ${fn} expects "${anchor}", found line ${run[0]?.node.loc.start.line}: ${run[0] && code(run[0]).split('\n')[0]}`);
+  if (run.length !== count || !code(run[0]).startsWith(anchor)) refuse(`effect at a file's top level: no start function takes line ${run[0]?.node.loc.start.line} (${run[0] && code(run[0]).split('\n')[0]}); ${fn} expects ${count} effects from "${anchor}"`);
   for (const e of run) pieces.push({ file, kind: 'start', fn, i: e.i, start: e.start, end: e.end, blank: e.blank, caller: fn });
   next += count;
 }
@@ -452,7 +453,7 @@ function check() {
   for (const [file, { tree }] of files) {
     const entry = file === 'viewer/pages/thread.js';
     const scopes = analyze(tree, 'module');
-    const moduleScope = scopes.acquire(tree, true).childScopes.find((s) => s.type === 'module') ?? scopes.acquire(tree);
+    const moduleScope = scopes.globalScope.childScopes.find((s) => s.type === 'module');
     const imports = new Map();
     for (const node of tree.body) {
       if (node.type === 'ImportDeclaration') {
@@ -473,9 +474,10 @@ function check() {
     const resolved = new Map();
     for (const scope of scopes.scopes) {
       for (const ref of scope.references) if (ref.resolved) resolved.set(ref.identifier, ref.resolved);
-      for (const variable of scope.variables) {
-        const name = variable.name;
-        if (scope !== moduleScope && scope !== scopes.globalScope && NEVER_LOCAL.includes(name) && moduleScope.set.has(name)) refuse(`${file}: the local ${name} newly hides an imported name or setter`);
+      if (scope === moduleScope || scope === scopes.globalScope) continue;
+      // Moved code keeps the locals that already hid a page-wide name; only the new names could be newly hidden.
+      for (const { name, defs } of scope.variables) {
+        if (NEVER_LOCAL.includes(name) && moduleScope.set.has(name)) refuse(`${file}:${defs[0].name.loc.start.line} the local ${name} newly hides an imported name, setter or new function`);
       }
     }
     for (const variable of moduleScope.variables) {
