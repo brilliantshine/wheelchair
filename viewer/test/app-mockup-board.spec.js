@@ -485,8 +485,12 @@ test.describe('All screens board', () => {
       const zoom = document.createElement('div'), host = document.createElement('div');
       host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
       window.boardScreens = cards.map((card) => ({ id: card.id, name: card.id, width: 390, height: 800, screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
-      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
-      window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+      window.resetBoard = () => {
+        window.board?.destroy();
+        window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
+        window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+      };
+      window.resetBoard();
     }, { id: made.id, cards });
     await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
     expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
@@ -506,6 +510,23 @@ test.describe('All screens board', () => {
     const picture = await page.locator('.mockup-board-picture').first().boundingBox();
     expect(picture.x).toBeLessThan(box.x + box.width);
     expect(picture.x + picture.width).toBeGreaterThan(box.x);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.evaluate(() => window.resetBoard());
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    const count = (index) => requests.filter((url) => url.includes(cards[index].id)).length;
+    const priorThird = count(3), priorFourth = count(4);
+    for (let i = 0; i < 4; i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.locator('.picture-viewport').last().dispatchEvent('wheel', { deltaX: 1900 });
+    await expect.poll(() => count(3)).toBeGreaterThan(priorThird);
+    expect(count(4)).toBe(priorFourth);
+    for (let i = 0; i < 4; i++) await page.locator('[data-action=zoom-out]').last().click();
+    await expect.poll(() => count(4)).toBeGreaterThan(priorFourth);
+    await page.evaluate(() => window.resetBoard());
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    const countLast = () => requests.filter((url) => url.includes(cards[7].id)).length;
+    const priorLast = countLast();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(countLast).toBeGreaterThan(priorLast);
   });
   test('limits downloads and drops a late answer for a withdrawn screen', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
