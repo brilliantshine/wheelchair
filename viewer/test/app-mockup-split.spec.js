@@ -12,24 +12,24 @@ test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 test.afterAll(async () => { await ctx?.close(); });
 
-async function publishComparison(made, member, image) {
+async function publishComparison(made, member, image, suffix = 'one') {
   const stored = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8'));
   const run = stored.local_run_id;
   const build = { run_id: run, approval_id: 'approved', mode: 'comparison' };
-  const sharer = { name: 'split-sharer', role: 'sub-lead', live: false, status: 'stopped', local_run_id: run, comparison_build: build };
-  const worker = { name: 'split-worker', role: 'worker', live: false, local_run_id: run, attempt_id: 'attempt', started_by: sharer.name, comparison_build: build, comparison_report: { task: 'T1', acceptance_id: 'accepted' } };
+  const sharer = { name: 'split-sharer-' + suffix, role: 'sub-lead', live: false, status: 'stopped', local_run_id: run, comparison_build: build };
+  const worker = { name: 'split-worker-' + suffix, role: 'worker', live: false, local_run_id: run, attempt_id: 'attempt-' + suffix, started_by: sharer.name, comparison_build: build, comparison_report: { task: 'T1', acceptance_id: 'accepted-' + suffix } };
   await ctx.patch(made.id, thread => { thread.comparison_build = build; thread.sessions.push(sharer, worker); });
   const revision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const result = await machinePost(ctx, '/machine/cards', { kind: 'result', task: 'T1', outcome: 'done', report: 'report.md', summary: 'Built', commit: revision,
-    session: worker.name, thread_id: made.id, delivery_id: 'result', comparison_result: { id: 'result', key: 'key', revision, report: { path: 'report.md' } } });
+    session: worker.name, thread_id: made.id, delivery_id: 'result-' + suffix, comparison_result: { id: 'result-' + suffix, key: 'key-' + suffix, revision, report: { path: 'report.md' } } });
   expect(result.status).toBe(202);
-  const filename = '0-wc-comparison-split.png';
+  const filename = '0-wc-comparison-' + suffix + '.png';
   await fs.copyFile(image, path.join(ctx.machine.uploadsDir, made.id, filename));
-  const payload = { version: 1, thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint', result_id: 'result', sharing_session: sharer.name,
+  const payload = { version: 1, thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint-' + suffix, result_id: 'result-' + suffix, sharing_session: sharer.name,
     shared_at: Date.now(), sequence: 1, order: 0,
     entries: [{ id: 'entry', screen: 'First', screenshot: { file: filename, width: 390, height: 300 }, mockup: { member_id: member } }] };
-  const proof = { thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint', result_id: 'result', sharing_session: sharer.name,
-    cohort_id: 'accepted', report_ids: ['result'], scope: { thread_id: made.id, local_run_id: run, reporter: worker.name, attempt: 'attempt', started_by: sharer.name, build, revision, ...worker.comparison_report }, sealed: JSON.stringify(payload) };
+  const proof = { thread_id: made.id, local_run_id: run, checkpoint_id: 'checkpoint-' + suffix, result_id: 'result-' + suffix, sharing_session: sharer.name,
+    cohort_id: 'accepted-' + suffix, report_ids: ['result-' + suffix], scope: { thread_id: made.id, local_run_id: run, reporter: worker.name, attempt: 'attempt-' + suffix, started_by: sharer.name, build, revision, ...worker.comparison_report }, sealed: JSON.stringify(payload) };
   const proxy = http.createServer((req, res) => {
     if (req.url === '/v1/comparisons/checkpoint') {
       req.resume();
@@ -74,7 +74,7 @@ async function setupSplit(page) {
   await page.screenshot({ path: image });
   await page.setViewportSize({ width: 1440, height: 900 });
   const filename = await publishComparison(made, cards[0].id, image);
-  return { made, cards, filename };
+  return { made, cards, filename, image };
 }
 
 test('split shows the stored picture and linked original', { tag: '@firefox' }, async ({ page }) => {
@@ -212,4 +212,23 @@ test.describe('split media failures', () => {
     expect(imageReads).toBe(2);
     expect(mockupReads).toBe(2);
   });
+});
+
+test('a newer built picture waits until the shown picture is gone', async ({ page }) => {
+  const { made, cards, filename, image } = await setupSplit(page);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: 'Mockups', exact: false }).first().click();
+  const dialog = page.locator('.mo-dialog');
+  await dialog.getByRole('button', { name: 'Built vs mockup' }).click();
+  const picture = dialog.locator('.mockup-split img');
+  await expect.poll(() => picture.evaluate(img => img.naturalWidth), { intervals: [50] }).toBeGreaterThan(0);
+  const newer = await publishComparison(made, cards[0].id, image, 'two');
+  await expect.poll(async () => {
+    const response = await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?compact=1&token=${ctx.server.token}`);
+    return (await response.json()).gallery_built?.[cards[0].id]?.card?.file;
+  }, { intervals: [50] }).toBe(newer);
+  await expect(page.locator('.comparison-reply')).toHaveCount(2, { timeout: 20000 });
+  await expect(picture).toHaveAttribute('src', new RegExp(filename));
+  await ctx.patch(made.id, thread => { thread.cards.find(card => card.file === filename).retracted_at = new Date().toISOString(); });
+  await expect(picture).toHaveAttribute('src', new RegExp(newer), { timeout: 20000 });
 });

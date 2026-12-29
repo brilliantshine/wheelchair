@@ -170,6 +170,7 @@
         o.split = window.WCMockupSplit.create({ host: o.stage, zoomEl: o.zoomEl,
           built: builtFor(o, deps), screen: card ? popupScreen(card, deps.context, deps.base) : null, base: deps.base });
       }
+      if (split) o.split.updateBuilt(builtFor(o, deps));
       showSelected(o, o.state.member, deps);
       return;
     }

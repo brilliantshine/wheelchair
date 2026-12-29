@@ -1,7 +1,8 @@
 // The paired view shares one transform while each picture keeps its own loading state.
 (function () {
   'use strict';
-  function create({ host, zoomEl, built, screen, base }) {
+  function create({ host, zoomEl, built: initialBuilt, screen, base }) {
+    let built = initialBuilt, latestBuilt = initialBuilt, checking = false;
     const root = document.createElement('div');
     root.className = 'mockup-split';
     const pane = (label, hint) => {
@@ -56,6 +57,7 @@
       status.hidden = false;
     }
     function load() {
+      img.hidden = false;
       status.hidden = true;
       img.src = base + '/files/' + encodeURIComponent(built.card.file) + '?retry=' + Date.now();
     }
@@ -74,8 +76,32 @@
       img.hidden = true;
       status.textContent = 'Nothing built to compare yet.';
     }
+    function updateBuilt(next) {
+      latestBuilt = next;
+      if (built?.card?.file === next?.card?.file || checking || dead) return;
+      if (!built?.card?.file) {
+        built = next;
+        if (built?.card?.file) load();
+        return;
+      }
+      checking = true;
+      const shown = built;
+      fetch(base + '/files/' + encodeURIComponent(shown.card.file), { cache: 'no-store' }).then((response) => {
+        if (dead || built !== shown || (response.status !== 404 && response.status !== 410)) return;
+        built = latestBuilt;
+        if (built?.card?.file) load();
+        else {
+          img.hidden = true;
+          builtHeight = 0;
+          status.textContent = 'Nothing built to compare yet.';
+          status.hidden = false;
+          a.refresh();
+        }
+      }).catch(() => {}).finally(() => { checking = false; });
+    }
     return {
       right,
+      updateBuilt,
       viewportOptions: { ...options, onRender: (state) => sync(b, a, state) },
       setViewport,
       destroy() { dead = true; a.destroy(); root.remove(); },
