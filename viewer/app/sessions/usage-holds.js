@@ -2,7 +2,7 @@
 // Hold messages at a usage limit and release them
 module.exports = { releaseLimits, settleExpiredLimit, hasNativeUsageHold, checkNativeUsageHold };
 const { splitProvider } = require('./quota-pools');
-const { PHYSICAL_PROVIDER } = require('../../../connectors/agy/selection.js');
+const { antigravitySelection: { PHYSICAL_PROVIDER } } = require('../../../connectors');
 const usage = require('../usage.js');
 const leadRecovery = require('../lead-recovery.js');
 const { replacementPlacement } = require('./placement');

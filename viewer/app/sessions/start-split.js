@@ -1,7 +1,7 @@
 'use strict';
 // Starts that draw on a split quota
 const { preparePlacement } = require('./placement');
-const { PHYSICAL_PROVIDER } = require('../../../connectors/agy/selection.js');
+const { antigravitySelection: { PHYSICAL_PROVIDER } } = require('../../../connectors');
 const { outOfDate } = require('../ready.js');
 const { isDeepStrictEqual } = require('node:util');
 const { checkedBuildStart, UNANSWERED } = require('./start-request');

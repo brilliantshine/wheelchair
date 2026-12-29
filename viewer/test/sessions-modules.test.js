@@ -19,6 +19,9 @@ function walk(node, visit, parent = null) {
 }
 const isRequire = node => node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require' && node.arguments.length === 1 && typeof node.arguments[0].value === 'string';
 const keys = object => object.properties.map(property => property.key.name || property.key.value);
+// Dotted paths, so a name taken from inside an exported object is checked too.
+const importPaths = pattern => pattern.properties.flatMap(property => property.value.type === 'ObjectPattern'
+  ? importPaths(property.value).map(rest => `${property.key.name}.${rest}`) : [property.key.name]);
 
 test('every session module loads first and its destructured imports exist', async () => {
   const entries = [...files, path.resolve(folder, '../sessions.js')];
@@ -30,10 +33,10 @@ test('every session module loads first and its destructured imports exist', asyn
       for (const statement of parse(file).body) {
         if (statement.type !== 'VariableDeclaration') continue;
         for (const decl of statement.declarations) {
-          if (decl.id.type === 'ObjectPattern' && isRequire(decl.init)) imports.push([decl.init.arguments[0].value, keys(decl.id)]);
+          if (decl.id.type === 'ObjectPattern' && isRequire(decl.init)) imports.push([decl.init.arguments[0].value, importPaths(decl.id)]);
         }
       }
-      const script = `const {createRequire} = require('node:module'); const r = createRequire(process.argv[1]); r(process.argv[1]); for (const [name, keys] of JSON.parse(process.argv[2])) { const mod = r(name); for (const key of keys) if (mod[key] === undefined) throw Error(name + ': undefined import ' + key); }`;
+      const script = `const {createRequire} = require('node:module'); const r = createRequire(process.argv[1]); r(process.argv[1]); for (const [name, keys] of JSON.parse(process.argv[2])) { const mod = r(name); for (const key of keys) if (key.split('.').reduce((value, part) => value?.[part], mod) === undefined) throw Error(name + ': undefined import ' + key); }`;
       const result = await new Promise((resolve, reject) => {
         const child = spawn(process.execPath, ['-e', script, file, JSON.stringify(imports)], { stdio: ['ignore', 'pipe', 'pipe'] });
         let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });

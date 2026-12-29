@@ -4,7 +4,8 @@ module.exports = { recordReadings, attributeLimit, applyLimit };
 const { isValidGeneration } = require('./delivery-gates');
 const leadRecovery = require('../lead-recovery.js');
 const { splitProvider, validPool } = require('./quota-pools');
-const { poolForModel, PHYSICAL_PROVIDER } = require('../../../connectors/agy/selection.js');
+const connectors = require('../../../connectors');
+const { antigravitySelection: { poolForModel, PHYSICAL_PROVIDER } } = require('../../../connectors');
 const leadInput = require('../lead-input.js');
 const usage = require('../usage.js');
 const { enqueue } = require('./queue');
@@ -14,7 +15,6 @@ const { CONTINUE } = require('./event-continue');
 const crypto = require('node:crypto');
 const quotaPending = require('../quota-pending.js');
 const { endTurn } = require('./turns');
-const connectors = require('../../../connectors');
 const { chooseSwitch } = require('../balancer.js');
 const { sessionProject } = require('./start-request');
 

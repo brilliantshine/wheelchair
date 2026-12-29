@@ -1,7 +1,7 @@
 'use strict';
 // Tell which quota pool a start uses
-const { selectionKeyForPool } = require('../../../connectors/agy/selection.js');
 const connectors = require('../../../connectors');
+const { antigravitySelection: { selectionKeyForPool } } = require('../../../connectors');
 
 
 const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);

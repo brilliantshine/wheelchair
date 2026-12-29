@@ -16,7 +16,7 @@ const { ALLOWED_START, comparisonPlan, hasUnansweredBuild, isBuildChild } = requ
 const { isDeepStrictEqual } = require('node:util');
 const { resumeUnanswered } = require('./start-resume');
 const { startSession } = require('./start');
-const { PHYSICAL_CLI } = require('../../../connectors/agy/selection.js');
+const { antigravitySelection: { PHYSICAL_CLI } } = require('../../../connectors');
 
 
 async function sessionRequest(hub, payload, options = {}) {

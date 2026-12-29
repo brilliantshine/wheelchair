@@ -28,7 +28,7 @@ for (const node of tree.body.filter(n => n.type === 'VariableDeclaration')) for 
   else for (const prop of d.id.properties) deps.set(prop.value.name, { target, imported: prop.key.name });
 }
 for (const name of ['chooseSwitch', 'slotFor', 'reviewFamilies']) deps.set(name, { target: './balancer.js', imported: name });
-for (const name of ['PHYSICAL_PROVIDER', 'PHYSICAL_CLI', 'poolForModel', 'selectionKeyForPool']) deps.set(name, { target: '../../connectors/agy/selection.js', imported: name });
+for (const name of ['PHYSICAL_PROVIDER', 'PHYSICAL_CLI', 'poolForModel', 'selectionKeyForPool']) deps.set(name, { target: '../../connectors', imported: name, via: 'antigravitySelection' });
 function movedPath(target) { return target.startsWith('.') ? `../${target.replace(/^\.\//, '')}` : target; }
 function rewrite(text) { return text.replace(/require\((['"])(\.{1,2}\/[^'"]+)\1\)/g, (_, q, target) => `require(${q}${movedPath(target)}${q})`); }
 function free(text) {
@@ -101,14 +101,16 @@ for (const [file, body] of bodies) {
     else if (deps.has(name)) { dep = { ...deps.get(name), target: movedPath(deps.get(name).target) }; }
     if (!dep) continue;
     if (!groups.has(dep.target)) groups.set(dep.target, []);
-    groups.get(dep.target).push({ name, imported: dep.imported });
+    groups.get(dep.target).push({ name, imported: dep.imported, via: dep.via });
   }
   imports.set(file, groups);
 }
 function importLines(groups) {
   return [...groups].flatMap(([target, entries]) => {
     const lines = entries.filter(e => !e.imported).map(e => `const ${e.name} = require('${target}');`);
-    const named = entries.filter(e => e.imported).map(e => e.name === e.imported ? e.name : `${e.imported}: ${e.name}`);
+    const via = Object.groupBy(entries.filter(e => e.via), e => e.via);
+    for (const [key, list] of Object.entries(via)) lines.push(`const { ${key}: { ${list.map(e => e.name).join(', ')} } } = require('${target}');`);
+    const named = entries.filter(e => e.imported && !e.via).map(e => e.name === e.imported ? e.name : `${e.imported}: ${e.name}`);
     if (named.length) lines.push(`const { ${named.join(', ')} } = require('${target}');`);
     return lines;
   }).join('\n');
