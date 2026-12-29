@@ -208,7 +208,7 @@ function loadOld(base) {
     const target = node.type === 'AssignmentExpression' ? node.left : node.type === 'UpdateExpression' ? node.argument : null;
     if (target?.type === 'Identifier' && written.has(target.range[0])) writes.set(target.range[0], node);
   });
-  return { ...unit, html: show(HTML), body, parts: out, page, binds, declared, written, writes };
+  return { ...unit, html: show(HTML), body, parts: out, binds, declared, written, writes };
 }
 
 // ---- what the new files must hold ----
@@ -267,7 +267,9 @@ function expected(old) {
   }
   for (const [setter, value] of SETTERS) {
     const param = () => made('value', `local:value-of-${setter}`);
-    add(OWNER.get(value), [setter], 'setter', [made('function'), nameToken(setter), made('('), param(), ...words(') { return'), made(value, `page:${value}`), made('='), param(), ...words('; }')], 0);
+    const code = [made('function'), nameToken(setter), made('('), param(), ...words(') { return'), made(value, `page:${value}`), made('='), param(), ...words('; }')];
+    // One line: a break after `return` would make the setter return nothing.
+    add(OWNER.get(value), [setter], 'setter', code.map((t) => ({ ...t, nl: false })), 0);
   }
   return { units, writes: toSetters(old, units) };
 }
@@ -311,7 +313,7 @@ function renderCard(old, node, tokens, token, add) {
     if (!draw || entry.consequent.length !== 1 || last?.type !== 'BreakStatement') { fail(`old ${ENTRY}`, entry.loc.start.line, `case ${kinds.join('/')} does not have the shape S5 describes`); continue; }
     const leaving = new Set();
     walk(block, (n, parent) => {
-      if (/Function|^(For|While|DoWhile|Switch)/.test(n.type) && n.type !== 'BlockStatement') return false;
+      if (/Function|^(For|While|DoWhile|Switch)/.test(n.type)) return false;
       if (n.type === 'BreakStatement' && !n.label && !(n === last && parent === block)) leaving.add(n.range[0]);
       return true;
     });
@@ -350,9 +352,9 @@ function toSetters(old, units) {
       const call = made(setter, `fn:${setter}`, { nl: t.nl, old: t.old, line: t.line });
       if (node?.type === 'AssignmentExpression' && node.operator === '=') {
         unit.tokens.splice(i, 2, call, { ...unit.tokens[i + 1], text: '(' });
+        const inside = (a) => !a.comment && a.old !== undefined && a.old >= node.left.range[0] && a.old < node.range[1];
         let end = i + 2;
-        while (end < unit.tokens.length && (unit.tokens[end].old === undefined || unit.tokens[end].comment || unit.tokens[end].old < node.range[1])) end += 1;
-        while (unit.tokens[end - 1].comment) end -= 1;
+        for (let k = i + 2; k < unit.tokens.length; k += 1) if (inside(unit.tokens[k])) end = k + 1;
         unit.tokens.splice(end, 0, made(')', undefined, { nl: false }));
         i += 1;
       } else if (node?.type === 'UpdateExpression' && node.operator === '++') {
@@ -451,7 +453,7 @@ function match(units, wanted) {
     }
     const found = where.get(want.names[0]) || [];
     const here = found.find((f) => f.unit.file === want.file) || found[0];
-    if (!here) { if (units.has(want.file)) fail(file, 0, `${want.names.join(', ')} is missing`); continue; }
+    if (!here) { if (units.has(want.file)) fail(file, 0, `${want.names.join(', ')} is missing${want.line ? ` (old ${ENTRY}:${want.line})` : ''}`); continue; }
     for (const f of found) taken.add(f.statement);
     if (here.unit.file !== want.file) fail(here.unit.name, here.statement.line, `${want.names[0]} belongs in ${file}`);
     const names = declaredNames(here.statement.node);
@@ -491,7 +493,8 @@ function compare(pairs) {
     const oldLine = want.tokens.slice(0, i + 1).reverse().find((t) => t.line !== undefined)?.line ?? want.line;
     const show = (t) => (t ? JSON.stringify(t.text.slice(0, 60)) : 'the end of the statement');
     const what = a && b && a.text === b.text ? 'a line break differs' : a?.comment || b?.comment ? 'a comment differs' : 'the code differs';
-    fail(unit.name, a?.line ?? actual[actual.length - 1]?.line ?? statement.line, `${label}: ${what}${oldLine ? ` from old ${ENTRY}:${oldLine}` : ' from the Spec form'}: expected ${show(b)}, found ${show(a)}`);
+    const found = what === 'a line break differs' ? `${show(a)} ${a.nl ? 'starts a new line and should not' : 'should start a new line'}` : `expected ${show(b)}, found ${show(a)}`;
+    fail(unit.name, a?.line ?? actual[actual.length - 1]?.line ?? statement.line, `${label}: ${what}${oldLine ? ` from old ${ENTRY}:${oldLine}` : ' from the Spec form'}: ${found}`);
   }
 }
 
@@ -510,11 +513,17 @@ function checkHidden(old, unit, pair, hidden) {
     const id = v.identifiers[0];
     const n = (counted.get(v.name) || 0) + 1;
     counted.set(v.name, n);
-    const same = actual ? before.find((t) => t === want.tokens[actual.findIndex((a) => a.at === id.range[0])]) : before.filter((t) => t.text === v.name)[n - 1];
+    const aligned = actual && want.tokens[actual.findIndex((a) => a.at === id.range[0])];
+    const same = actual ? before.find((t) => t === aligned) : before.filter((t) => t.text === v.name)[n - 1];
     const imported = unit.sources.has(v.name);
     if (!same || !OWNER.has(v.name) || NEW_FUNCTIONS.has(v.name)) fail(unit.name, id.loc.start.line, `a local ${v.name} newly hides the ${imported ? 'imported' : 'top-level'} name`);
-    else if (imported && actual) hidden.push(`${unit.name}:${id.loc.start.line} ${v.name} in ${want.names.join(', ')} (old line ${same.line})`);
+    else if (imported && actual) hidden.push(`${unit.name}:${id.loc.start.line}:${id.loc.start.column + 1} ${v.name} in ${want.names.join(', ')} (old line ${same.line})`);
   }
+}
+
+function meant(bind) {
+  const [kind, name] = (bind || 'nothing:').split(':');
+  return { page: `the page-wide ${name}`, fn: `the new function ${name}`, local: 'a local variable', global: `the browser's or an undeclared ${name}`, nothing: 'not a name' }[kind] || bind;
 }
 
 // With equal tokens, every identifier must also mean what it meant.
@@ -539,7 +548,7 @@ function checkMeaning(units, pairs) {
         const before = want.tokens[i].bind;
         const after = found.get(actual[i].at);
         if (actual[i].comment || before === after) continue;
-        fail(unit.name, actual[i].line ?? statement.line, `${want.names.join(', ')}: ${actual[i].text} no longer means what it meant (was ${before}, now ${after})`);
+        fail(unit.name, actual[i].line ?? statement.line, `${want.names.join(', ')}: ${actual[i].text} no longer means what it meant (was ${meant(before)}, now ${meant(after)})`);
         break;
       }
     }
@@ -684,18 +693,20 @@ function main(argv) {
   checkHtml(root, old);
   const values = new Set(writes.map((w) => w.value));
   if (writes.length !== S3_WRITES || values.size !== SETTERS.size) fail(`old ${ENTRY}`, 0, `${writes.length} writes to ${values.size} values from outside their files; S3 says ${S3_WRITES} to ${SETTERS.size}`);
-  return { old, wanted, writes, hidden, reads, units };
+  return { old, wanted, writes, hidden, reads };
 }
 
 try {
   const { old, wanted, writes, hidden, reads } = main(process.argv.slice(2));
   if (errors.length) {
     console.log([...new Set(errors)].join('\n'));
-    console.log(`\n${new Set(errors).size} differences`);
+    console.log(`\nDifferences: ${new Set(errors).size}`);
     process.exitCode = 1;
   } else {
     console.log(`Only moved code, apart from S6: ${old.body.length} old statements matched as ${wanted.length} in ${FILES.length} files and the entry file.`);
-    console.log(`${SETTERS.size} setters, ${writes.length} writes through them; ${STARTS.length} start calls; ${DRAW.length} card functions; ${reads.size} load-time reads, all of page.js.`);
+    console.log(`${SETTERS.size} setters, ${writes.length} writes through them; ${STARTS.length} start calls; ${DRAW.length} card functions.`);
+    console.log(`Names read from another file while loading (${reads.size}):`);
+    for (const line of [...reads].sort()) console.log('  ' + line);
     console.log(`Existing hidden names (${hidden.length}):`);
     for (const line of hidden) console.log('  ' + line);
   }
