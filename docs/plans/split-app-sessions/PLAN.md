@@ -357,7 +357,7 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 | T3 | Load test, picker entry and name-guard path | `viewer/test/sessions-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/test/name-guard.test.js` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-7 | S9 rows S2-S4 and S7 picker | in_progress |
 | T4 | Point the guide, routers and comments at the new files; repeat the field scan | `docs/guide/`, `viewer/AGENTS.md`, `connectors/contract.js` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-8 | S9 row S3, S7; code-checks | in_progress |
 | T5 | Write scripts for Check Once Built rows C1, C2, C3 and C5 | `docs/plans/split-app-sessions/checks/c1-*`, `c2-*`, `c3-*`, `c5-*` | standard (gpt-6.1-terra, effort high) | wc-3eabe44fed12-worker-5 | each passes on the old code and fails when broken; the sub-lead runs them on the split | in_progress |
-| T6 | Write the script for Check Once Built row C4, a real update onto the split | `docs/plans/split-app-sessions/checks/c4-*` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-6 | passes between two commits; the sub-lead runs it on the split | in_progress |
+| T6 | Write the script for Check Once Built row C4, a real update onto the split | `docs/plans/split-app-sessions/checks/c4-*` | standard (gpt-6.1-terra) | wc-3eabe44fed12-worker-6 | passes between two commits; the sub-lead runs it on the split | done |
 
 ## Log
 
@@ -373,3 +373,11 @@ Checks 3 and 4 matter: the trial comparison lacked them and missed a dropped `ct
 - 2026-12-29 — Choice: T1, `split.js`: refuses `this`, `__dirname`, `__filename`, non-literal requires and unexpected `module` or `exports` uses.
 - 2026-12-29 — Choice: T1, generated files: the Antigravity names come from `connectors/agy/selection.js`, which is the same object as `connectors.antigravitySelection` (checked). The worker did not list this one.
 - 2026-12-29 — T1 accepted (band: self): `send-now.js`, `manual-retry.js`, `session-lookup.js` and `stop.js` keep the load rules, so S1 stands. The sub-lead read `split.js`, the front door, the step wiring and several files, regenerated the split with no change, ran code-checks, and checked with a separate small script that the joined step bodies equal the old `event` body. All 18 S9 test files passed in the worker's run. `compare.js` still has to prove the moved bodies.
+- 2026-12-29: the whole viewer Node suite passed on the merged split (5,236 tests, 0 failed).
+- 2026-12-29 — Choice: T6, `c4-update.js`: starts the real detached updater directly in the clone, without a machine service.
+- 2026-12-29 — Choice: T6, `c4-update.js`: saves a stub thread through the real route with the fake machine, so no agent starts.
+- 2026-12-29 — Choice: T6, `c4-update.js`: a load hook records each new file by hash and process, and every one must have been loaded.
+- 2026-12-29 — Choice: T6, `c4-update.js`: `C4_TEST_NO_RESTART=1` exists only to prove the check fails without a restart.
+- 2026-12-29 — Choice: T6, `c4-update.js`: skips dependency and browser downloads and links the existing viewer packages.
+- 2026-12-29 — Choice: T6, `c4-update.js`: uses the Linux systemd path with stand-in commands; only the viewer is started.
+- 2026-12-29 — T6 accepted (band: scout; the script sits under `docs/plans/`, which the size count leaves out, so the sub-lead read it whole): C4 passes from 420b4c516 to c3b2a8f64, and the restarted viewer loaded all 40 new files.
