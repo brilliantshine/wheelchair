@@ -1,5 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
@@ -63,12 +65,45 @@ test('3 level scale controls actual size', async ({ page }) => {
   expect((await state(page)).scale).toBe(0.5);
 });
 
+test('level button and double click use the effective actual size', async ({ page }) => {
+  await make(page, '({ levelScale: () => 2, fitScale: () => 0.75 })');
+  await page.locator('#test-viewports [data-action=zoom-actual]').click();
+  await page.locator('#test-viewports [data-action=zoom-reset]').click();
+  expect((await state(page)).scale).toBe(0.75);
+  await make(page, '({ levelScale: () => 0.5, fitScale: () => 0.5 })');
+  await page.locator('#test-viewports .picture-viewport').last().dblclick();
+  expect(await page.evaluate(() => window.v.api.getState().scale)).toBe(2);
+});
+
+test('edge pan at fit survives refresh and resizing', async ({ page }) => {
+  await make(page, "({ bounds: 'edges', fitScale: () => 1 })");
+  await canvas(page).focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await state(page)).toMatchObject({ tx: -198, isFitted: false, atFitScale: true });
+  await page.evaluate(() => window.v.api.refresh());
+  expect((await state(page)).tx).toBe(-198);
+  await page.evaluate(() => { window.v.bodyEl.style.width = '320px'; });
+  await expect.poll(async () => (await state(page)).tx).toBe(-188);
+});
+
 test('4 edge bounds clamp and center', async ({ page }) => {
   await make(page, "({ bounds: 'edges' })");
   await page.evaluate(() => window.v.api.setView({ scale: 1, tx: 1000, ty: -1000 }));
   expect(await state(page)).toMatchObject({ tx: 0, ty: -200 });
   await page.evaluate(() => window.v.api.setView({ scale: 0.2, tx: 0, ty: 0 }));
   expect(await state(page)).toMatchObject({ tx: 90, ty: 60 });
+});
+
+test('wheel and arrow panning obey edge bounds', async ({ page }) => {
+  await make(page, "({ bounds: 'edges', wheelPan: true, fitScale: () => 1 })");
+  const box = await canvas(page).boundingBox();
+  await page.mouse.move(box.x + 150, box.y + 100);
+  await page.mouse.wheel(2000, 2000);
+  await expect.poll(async () => (await state(page)).tx).toBe(-300);
+  expect((await state(page)).ty).toBe(-200);
+  await canvas(page).focus();
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowLeft');
+  expect((await state(page)).tx).toBe(0);
 });
 
 test('5 fit position is clamped', async ({ page }) => {
@@ -79,17 +114,29 @@ test('5 fit position is clamped', async ({ page }) => {
 test('6 double click returns to fit', { tag: '@firefox' }, async ({ page }) => {
   await make(page, "({ doubleClick: 'fit' })");
   const initial = await state(page);
+  await page.evaluate(() => window.v.api.setView({ scale: 1, tx: 0, ty: 0 }));
   await canvas(page).dblclick();
   expect(await state(page)).toMatchObject({ scale: initial.scale, isFitted: true });
 });
 
 test('7 drag end reports gesture and fit scale', { tag: '@firefox' }, async ({ page }) => {
-  await make(page, "({ bounds: 'edges', fitScale: () => 1, onDragEnd: (e) => window.dragResult = e })");
+  await make(page, "({ bounds: 'edges', fitScale: () => 1, onDragEnd: (e) => { window.dragResult = e; window.dragCount = (window.dragCount || 0) + 1; } })");
   const box = await canvas(page).boundingBox();
   await page.mouse.move(box.x + 150, box.y + 100);
   await page.mouse.down(); await page.mouse.move(box.x + 100, box.y + 80); await page.mouse.up();
   const result = await page.evaluate(() => window.dragResult);
-  expect(result).toMatchObject({ dx: -50, dy: -20, pointerType: 'mouse', isFitted: true, atFitScale: true });
+  expect(result).toMatchObject({ dx: -50, dy: -20, pointerType: 'mouse', isFitted: false, atFitScale: true });
+  await canvas(page).dispatchEvent('pointerdown', { pointerId: 71, pointerType: 'touch', clientX: 150, clientY: 100, buttons: 1 });
+  await canvas(page).dispatchEvent('pointermove', { pointerId: 71, pointerType: 'touch', clientX: 120, clientY: 100, buttons: 1 });
+  await canvas(page).dispatchEvent('pointercancel', { pointerId: 71, pointerType: 'touch', clientX: 120, clientY: 100 });
+  expect(await page.evaluate(() => window.dragCount)).toBe(1);
+  await canvas(page).dispatchEvent('pointerdown', { pointerId: 72, pointerType: 'touch', clientX: 150, clientY: 100, buttons: 1 });
+  await canvas(page).dispatchEvent('pointermove', { pointerId: 72, pointerType: 'touch', clientX: 120, clientY: 100, buttons: 1 });
+  await canvas(page).dispatchEvent('pointerdown', { pointerId: 73, pointerType: 'touch', clientX: 200, clientY: 100, buttons: 1 });
+  await canvas(page).dispatchEvent('pointerup', { pointerId: 73, pointerType: 'touch', clientX: 200, clientY: 100 });
+  await canvas(page).dispatchEvent('pointerup', { pointerId: 72, pointerType: 'touch', clientX: 120, clientY: 100 });
+  expect(await page.evaluate(() => window.dragCount)).toBe(1);
+
 });
 
 test('8 setView and refresh', async ({ page }) => {
@@ -127,9 +174,11 @@ test('9 linked viewports mirror without echo through gestures and resize', { tag
   await same();
   await page.mouse.wheel(0, -100); await same();
   await page.locator('#test-viewports [data-action=zoom-fit]').first().click(); await same();
+  await page.evaluate(() => window.a.api.setView({ scale: 1, tx: -100, ty: -80 }));
   await page.evaluate(() => { window.a.bodyEl.style.width = '320px'; window.b.bodyEl.style.width = '320px'; });
   await expect.poll(async () => (await page.evaluate(() => window.a.api.viewportEl.clientWidth))).toBe(320);
-  await expect.poll(async () => page.evaluate(() => window.a.api.getState().tx - window.b.api.getState().tx)).toBe(0);
+  await expect.poll(async () => page.evaluate(() => window.a.api.getState().tx)).toBe(-90);
+  await expect.poll(async () => page.evaluate(() => window.b.api.getState().tx)).toBe(-90);
 });
 
 test('10 custom hint', async ({ page }) => {
@@ -138,10 +187,11 @@ test('10 custom hint', async ({ page }) => {
 });
 
 test('11 resize callback runs before fitting', async ({ page }) => {
-  await make(page, '({ contentSize: () => window.size || ({ width: 600, height: 400 }), onResize: () => { window.size = { width: 1200, height: 800 }; window.resized = true; } })');
-  await page.evaluate(() => { window.v.bodyEl.style.width = '320px'; });
+  await make(page, '({ contentSize: () => window.size || ({ width: 600, height: 400 }), onResize: () => { if (window.armed) { window.size = { width: 1200, height: 800 }; window.resized = true; } window.observed = true; } })');
+  await expect.poll(() => page.evaluate(() => window.observed)).toBe(true);
+  await page.evaluate(() => { window.armed = true; window.v.bodyEl.style.width = '320px'; });
   await expect.poll(() => page.evaluate(() => window.resized)).toBe(true);
-  await expect.poll(async () => (await state(page)).fitScale).toBeLessThan(0.3);
+  await expect.poll(async () => (await state(page)).scale).toBeCloseTo(184 / 800, 4);
 });
 
 test('edge bounds hold during a real pinch without reporting a drag', { tag: '@firefox' }, async ({ page, context, browserName }) => {
@@ -165,4 +215,437 @@ test('edge bounds hold during a real pinch without reporting a drag', { tag: '@f
   expect(after.tx).toBeGreaterThanOrEqual(300 - 600 * after.scale);
   expect(await page.evaluate(() => window.dragCount || 0)).toBe(0);
   await cdp.detach();
+});
+
+
+test.describe('All screens board', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('loads real gallery downloads, settles and keeps them across selection', { tag: '@firefox' }, async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'board-worktree');
+    const dir = path.join(worktree, 'docs/plans/board/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'board'; });
+    const cards = [];
+    for (let i = 0; i < 2; i++) {
+      await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'board', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: 390, height: i ? 1200 : 260 }));
+    }
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards }) => {
+      const root = document.createElement('div');
+      root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0';
+      root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card, i) => ({ id: card.id, name: `Screen ${i}`, width: 390, height: i ? 1200 : 260, size: i ? '390 × 1200' : '390 × 260', screen: { id: card.id, sig: card.id, draftKey: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: (id) => window.opened = id, onSelect: (id) => window.settled = id, onChange: () => {} });
+      window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+    }, { id: made.id, cards });
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(2);
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('sandbox', '');
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('tabindex', '-1');
+    const buttonHeight = await page.locator('.mockup-board-open').first().evaluate((node) => node.getBoundingClientRect().height);
+    await page.locator('[data-action=zoom-in]').last().click();
+    expect(await page.locator('.mockup-board-open').first().evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(buttonHeight, 0);
+    const zoomedTransform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(zoomedTransform);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    if (process.env.BOARD_SHOTS) {
+      const theme = async (mode) => page.evaluate((value) => {
+        const token = window.wcTheme.acquire();
+        window.wcTheme.preview(token, { mode: value, preset: 'default', accent: null, custom: [], revision: 999 });
+      }, mode);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);
+      await theme('dark'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-dark.png') });
+      await theme('light'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-light.png') });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(390);
+      await theme('dark'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-phone.png') });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+    await expect(page.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'Screen 0');
+    const longName = 'A very long screen name that must fit inside its own slot '.repeat(4);
+    await page.evaluate((name) => { window.boardScreens[0] = { ...window.boardScreens[0], name }; window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }); }, longName);
+    const title = page.locator('.mockup-board-name').first();
+    await expect(title).toHaveAttribute('title', longName);
+    expect(await title.evaluate((node) => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis')).toBe(true);
+    await page.evaluate(() => { window.boardScreens[0] = { ...window.boardScreens[0], name: 'Screen 0' }; window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.locator('.mockup-board-open').nth(1).focus();
+    const focused = await page.locator('.mockup-board-open').nth(1).boundingBox();
+    expect(focused.x + focused.width).toBeLessThanOrEqual(390.5);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const boardCanvas = page.locator('.picture-viewport').last();
+    await boardCanvas.dispatchEvent('pointerdown', { pointerId: 91, pointerType: 'touch', clientX: 100, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointerdown', { pointerId: 92, pointerType: 'touch', clientX: 200, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointermove', { pointerId: 92, pointerType: 'touch', clientX: 250, clientY: 300, buttons: 1 });
+    await boardCanvas.dispatchEvent('pointerup', { pointerId: 92, pointerType: 'touch', clientX: 250, clientY: 300 });
+    await boardCanvas.dispatchEvent('pointerup', { pointerId: 91, pointerType: 'touch', clientX: 100, clientY: 300 });
+    await page.locator('.mockup-board-picture').first().dispatchEvent('click', { detail: 1 });
+    expect(await page.evaluate(() => window.opened)).toBeUndefined();
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const vertical = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(vertical.x + 50, vertical.y + 50); await page.mouse.down();
+    await page.mouse.move(vertical.x + 30, vertical.y + 150); await page.mouse.up();
+    expect(await page.evaluate(() => window.settled)).toBeUndefined();
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const picture = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
+    await page.mouse.down(); await page.mouse.move(picture.x + picture.width / 2 - 120, picture.y + picture.height / 2); await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => window.settled)).toBe(cards[1].id);
+    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const atEdge = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(atEdge.x + 30, atEdge.y + 30); await page.mouse.down();
+    await page.mouse.move(atEdge.x + 50, atEdge.y + 30); await page.mouse.up();
+    await boardCanvas.dispatchEvent('wheel', { deltaX: 50 });
+    expect(await page.locator('.picture-stage.mockup-board-settling').count()).toBe(0);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    const stationary = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(stationary.x + 30, stationary.y + 30); await page.mouse.down();
+    await page.mouse.move(stationary.x + 50, stationary.y + 30); await page.mouse.up();
+    await expect(page.locator('.picture-stage.mockup-board-settling')).toHaveCount(0);
+    const beforeLevel = await page.locator('[data-action=zoom-reset]').last().textContent();
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
+    await expect(page.locator('[data-action=zoom-reset]').last()).not.toHaveText(beforeLevel);
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    await page.setViewportSize({ width: 600, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.frameLocator('.mockup-board-frame').first().locator('body').evaluate((body) => { body.dataset.kept = 'yes'; });
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens.map((screen) => ({ ...screen, screen: { ...screen.screen } })), selected: window.boardScreens[1].id }));
+    await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
+    const oldLeft = await page.locator('.mockup-board-tile').first().evaluate((node) => node.style.left);
+    await page.evaluate(() => window.board.update({ screens: [...window.boardScreens].reverse(), selected: window.boardScreens[1].id }));
+    await expect.poll(() => page.locator('.mockup-board-tile').first().evaluate((node) => node.style.left)).not.toBe(oldLeft);
+    await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
+    await expect(page.locator('.mockup-board-open').first()).toHaveAttribute('aria-label', 'Open screen Screen 1');
+    await expect(page.locator('.mockup-board-open').last()).toHaveAttribute('aria-label', 'Open screen Screen 0');
+    await page.locator('.picture-viewport').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.mockup-board-open').first()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.mockup-board-open').last()).toBeFocused();
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
+    await page.locator('.mockup-board-open').nth(1).click();
+    expect(await page.evaluate(() => window.opened)).toBe(cards[1].id);
+    await page.evaluate(() => { window.boardScreens[0] = { ...window.boardScreens[0], gone: true }; window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }); });
+    await expect(page.locator('.mockup-board-status').first()).toContainText('This screen is no longer available');
+    await expect(page.locator('.mockup-board-open').first()).toBeDisabled();
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(1);
+    await page.evaluate(() => { window.opened = null; });
+    const button = page.locator('.mockup-board-open').nth(1);
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down();
+    await page.mouse.move(box.x - 80, box.y + 20);
+    await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.up();
+    await button.dispatchEvent('click', { detail: 1 });
+    expect(await page.evaluate(() => window.opened)).toBeNull();
+    await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down();
+    await page.mouse.move(box.x - 80, box.y + 20); await page.mouse.up();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => window.opened)).toBe(cards[1].id);
+  });
+  test('eight mixed screens retain view, sizing and order across resize', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'eight-worktree');
+    const dir = path.join(worktree, 'docs/plans/eight/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'eight'; });
+    const sizes = [[1200, 680], [390, 844], [1200, 800], [390, 700], [900, 600], [390, 900], [1200, 720], [400, 800]];
+    const cards = [];
+    for (let i = 0; i < sizes.length; i++) {
+      await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'eight', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: sizes[i][0], height: sizes[i][1] }));
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards, sizes }) => {
+      const root = document.createElement('div'); root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card, i) => ({ id: card.id, name: `Screen ${i} with a very long descriptive label`, width: sizes[i][0], height: sizes[i][1], size: sizes[i].join(' × '), screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      const matchMedia = window.matchMedia.bind(window);
+      window.phoneListeners = 0;
+      window.matchMedia = (query) => {
+        const media = matchMedia(query);
+        if (query === '(max-width: 599px)') {
+          const add = media.addEventListener.bind(media), remove = media.removeEventListener.bind(media);
+          media.addEventListener = (...args) => { window.phoneListeners++; add(...args); };
+          media.removeEventListener = (...args) => { window.phoneListeners--; remove(...args); };
+        }
+        return media;
+      };
+      window.changeCount = 0;
+      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: (id) => window.opened = id, onSelect: () => {}, onChange: () => window.changeCount++ });
+      window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+    }, { id: made.id, cards, sizes });
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    await page.frameLocator('.mockup-board-frame').first().locator('body').evaluate((body) => { body.dataset.kept = 'yes'; });
+    const secondTile = page.locator('.mockup-board-tile').nth(1);
+    const oldWidth = await secondTile.evaluate((node) => node.style.width);
+    await page.evaluate(() => {
+      window.boardScreens[1] = { ...window.boardScreens[1], width: 500 };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
+    expect(await secondTile.evaluate((node) => node.style.width)).not.toBe(oldWidth);
+    await page.evaluate(() => {
+      window.boardScreens[1] = { ...window.boardScreens[1], width: 390 };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id });
+    });
+    const control = page.locator('.mockup-board-open').first();
+    const height = await control.evaluate((node) => node.getBoundingClientRect().height);
+    const changes = await page.evaluate(() => window.changeCount);
+    const picture = await page.locator('.mockup-board-picture').first().boundingBox();
+    await page.mouse.move(picture.x + 50, picture.y + 50);
+    await page.mouse.down(); await page.mouse.move(picture.x + 90, picture.y + 50, { steps: 4 }); await page.mouse.up();
+    expect(await page.evaluate(() => window.changeCount)).toBe(changes);
+    const namesFit = () => page.locator('.mockup-board-label').evaluateAll((nodes) => nodes.every((node) => [...node.children].filter((child) => !child.hidden).every((child) => child.getBoundingClientRect().right <= node.getBoundingClientRect().right + 0.5)));
+    expect(await namesFit()).toBe(true);
+    const smallLabel = page.locator('.mockup-board-label').nth(1);
+    expect(await smallLabel.evaluate((node) => node.getBoundingClientRect().width)).toBeCloseTo(130, 0);
+    for (const selector of ['.mockup-board-name', '.mockup-board-size', '.mockup-board-selected']) {
+      expect(await smallLabel.locator(selector).evaluate((node) => getComputedStyle(node).overflow)).toBe('hidden');
+    }
+    if (process.env.BOARD_SHOTS) {
+      const theme = async (mode) => page.evaluate((value) => { const token = window.wcTheme.acquire(); window.wcTheme.preview(token, { mode: value, preset: 'default', accent: null, custom: [], revision: 999 }); }, mode);
+      await theme('dark'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-dark.png') });
+      await theme('light'); await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-light.png') });
+    }
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await expect(page.locator('[data-action=zoom-reset]').last()).toHaveText('400%');
+    await expect(page.locator('[data-action=zoom-in]').last()).toBeDisabled();
+    expect(await control.evaluate((node) => node.getBoundingClientRect().height)).toBeCloseTo(height, 0);
+    expect(await namesFit()).toBe(true);
+    const scaleBeforeResize = await page.locator('.picture-viewport').last().getAttribute('data-zoom');
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1200);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator('.picture-viewport').last().getAttribute('data-zoom')).toBe(scaleBeforeResize);
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(1440);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(parseInt(await page.locator('[data-action=zoom-reset]').last().textContent(), 10)).toBeLessThanOrEqual(400);
+    const transform = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[0].id }));
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(transform);
+    await expect(page.frameLocator('.mockup-board-frame').first().locator('body')).toHaveAttribute('data-kept', 'yes');
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.setViewportSize({ width: 599, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Swipe sideways to see all screens');
+    if (process.env.BOARD_SHOTS) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(390);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.evaluate(() => { const token = window.wcTheme.acquire(); window.wcTheme.preview(token, { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 999 }); });
+      await page.screenshot({ path: path.join(process.env.BOARD_SHOTS, 'board-phone.png') });
+      await page.setViewportSize({ width: 599, height: 844 });
+    }
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await expect(page.locator('[data-action=zoom-reset]').last()).toHaveText('400%');
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.evaluate(() => {
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[7].id });
+      window.board.reveal(window.boardScreens[7].id);
+    });
+    const canvasAtFit = page.locator('.picture-viewport').last();
+    await canvasAtFit.dispatchEvent('wheel', { deltaX: -2000 });
+    await expect.poll(async () => (await page.locator('.mockup-board-tile.is-selected .mockup-board-picture').boundingBox()).x).toBeGreaterThan(599);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const selectedAtFit = page.locator('.mockup-board-tile.is-selected .mockup-board-picture');
+    await expect.poll(async () => {
+      const rect = await selectedAtFit.boundingBox();
+      return rect.x >= 0 && rect.x + rect.width <= 390;
+    }).toBe(true);
+    await page.setViewportSize({ width: 600, height: 844 });
+    await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
+    const selected = page.locator('.mockup-board-tile.is-selected .mockup-board-picture');
+    const visible = await selected.boundingBox();
+    expect(visible.x + visible.width).toBeGreaterThan(0);
+    expect(visible.x).toBeLessThan(600);
+    await page.setViewportSize({ width: 700, height: 844 });
+    await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.width = '400px'; });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(400);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('.picture-hint').last()).toHaveText('Drag to move · pinch or use zoom controls to zoom');
+    await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'width:0;height:0;flex:none'; });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(0);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator('.mockup-board').evaluate((node) => !node.style.cssText.includes('NaN'))).toBe(true);
+    await page.evaluate(() => { document.querySelector('.mockup-board').closest('.picture-viewport').parentElement.style.cssText = 'display:flex;flex:1;min-height:0'; });
+    await expect.poll(() => page.locator('.picture-viewport').last().evaluate((node) => node.clientWidth)).toBe(700);
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(8);
+    await page.evaluate(() => window.board.destroy());
+    expect(await page.evaluate(() => window.phoneListeners)).toBe(0);
+    await expect(page.locator('.mockup-board')).toHaveCount(0);
+  });
+  test('only nearby screens load until the view moves', { tag: '@firefox' }, async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'lazy-worktree');
+    const dir = path.join(worktree, 'docs/plans/lazy/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'lazy'; });
+    const cards = [];
+    for (let i = 0; i < 8; i++) {
+      await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'lazy', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: 390, height: 800 }));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const requests = [];
+    page.on('request', (request) => { if (request.url().includes('/download')) requests.push(request.url()); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards }) => {
+      const root = document.createElement('div'); root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card) => ({ id: card.id, name: card.id, width: 390, height: 800, screen: { id: card.id, sig: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      const load = window.WCMockupHtml.load;
+      window.activeLoads = 0;
+      window.WCMockupHtml.load = async (...args) => {
+        window.activeLoads++;
+        try { return await load(...args); } finally { window.activeLoads--; }
+      };
+      window.resetBoard = () => {
+        window.board?.destroy();
+        window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
+        window.board.update({ screens: window.boardScreens, selected: cards[0].id });
+      };
+      window.resetBoard();
+    }, { id: made.id, cards });
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
+    const viewport = page.locator('.picture-viewport').last();
+    const box = await viewport.boundingBox();
+    const parts = await Promise.all([
+      page.locator('.mockup-board-picture').nth(1).boundingBox(),
+      page.locator('.mockup-board-label').nth(1).boundingBox(),
+      page.locator('.mockup-board-open').nth(1).boundingBox(),
+    ]);
+    const expectedMove = Math.max(...parts.map((part) => part.x + part.width)) - (box.x + box.width);
+    const oldTx = Number(await viewport.getAttribute('data-tx'));
+    await page.evaluate(() => window.board.reveal(window.boardScreens[1].id));
+    expect(Number(await viewport.getAttribute('data-tx'))).toBeCloseTo(oldTx - expectedMove, 0);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(1100, 0);
+    await expect.poll(() => requests.some((url) => url.includes(cards[4].id))).toBe(true);
+    expect(requests.some((url) => url.includes(cards[7].id))).toBe(false);
+    await page.evaluate(() => window.board.reveal(window.boardScreens[7].id));
+    await expect.poll(() => requests.some((url) => url.includes(cards[7].id))).toBe(true);
+    const before = await viewport.getAttribute('data-tx');
+    await page.evaluate(() => window.board.reveal(window.boardScreens[7].id));
+    expect(await viewport.getAttribute('data-tx')).toBe(before);
+    for (let i = 0; i < 30 && await page.locator('[data-action=zoom-in]').last().isEnabled(); i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.evaluate(() => window.board.reveal(window.boardScreens[0].id));
+    const picture = await page.locator('.mockup-board-picture').first().boundingBox();
+    expect(picture.x).toBeLessThan(box.x + box.width);
+    expect(picture.x + picture.width).toBeGreaterThan(box.x);
+    await page.locator('[data-action=zoom-fit]').last().click();
+    await page.evaluate(() => window.resetBoard());
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    const count = (index) => requests.filter((url) => url.includes(cards[index].id)).length;
+    const priorThird = count(3), priorFourth = count(4);
+    for (let i = 0; i < 4; i++) await page.locator('[data-action=zoom-in]').last().click();
+    await page.locator('.picture-viewport').last().dispatchEvent('wheel', { deltaX: 1900 });
+    await expect.poll(() => count(3)).toBeGreaterThan(priorThird);
+    expect(count(4)).toBe(priorFourth);
+    for (let i = 0; i < 4; i++) await page.locator('[data-action=zoom-out]').last().click();
+    await expect.poll(() => count(4)).toBeGreaterThan(priorFourth);
+    await page.evaluate(() => window.resetBoard());
+    await expect(page.locator('.mockup-board-frame').first()).toHaveAttribute('srcdoc', /Screen 0/);
+    await expect.poll(() => page.evaluate(() => window.activeLoads)).toBe(0);
+    const countLast = () => requests.filter((url) => url.includes(cards[7].id)).length;
+    const priorLast = countLast();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(countLast).toBeGreaterThan(priorLast);
+  });
+  test('limits downloads and drops a late answer for a withdrawn screen', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const worktree = path.join(ctx.state, 'queue-worktree');
+    const dir = path.join(worktree, 'docs/plans/queue/graphs');
+    await fs.mkdir(dir, { recursive: true });
+    await ctx.patch(made.id, (thread) => { thread.worktree = worktree; thread.slug = 'queue'; });
+    const cards = [];
+    for (let i = 0; i < 6; i++) {
+      await fs.writeFile(path.join(dir, `s${i}.html`), `<h1>Screen ${i}</h1>`);
+      cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'queue', graph: `s${i}`, title: `Screen ${i}`, format: 'mockup', width: 200, height: 200 }));
+    }
+    const pending = [];
+    await page.route('**/mockups/*/download', async (route) => {
+      await new Promise((resolve) => pending.push({ route, resolve }));
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.waitForFunction(() => window.WCMockupBoard);
+    await page.evaluate(({ id, cards }) => {
+      const root = document.createElement('div'); root.className = 'mo';
+      root.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column';
+      const zoom = document.createElement('div'), host = document.createElement('div');
+      host.style.cssText = 'display:flex;flex:1;min-height:0'; root.append(zoom, host); document.body.append(root);
+      window.boardScreens = cards.map((card, i) => ({ id: card.id, name: `Screen ${i}`, width: 200, height: 200, screen: { id: card.id, sig: card.id, draftKey: card.id, htmlHref: `/wheelchair/api/threads/${id}/mockups/${card.id}/download` } }));
+      const load = window.WCMockupHtml.load;
+      window.finishedLoads = 0;
+      window.WCMockupHtml.load = async (...args) => { const answer = await load(...args); window.finishedLoads++; return answer; };
+      window.board = window.WCMockupBoard.create({ host, zoomEl: zoom, onOpen: () => {}, onSelect: () => {}, onChange: () => {} });
+      window.board.update({ screens: window.boardScreens, selected: cards[1].id });
+    }, { id: made.id, cards });
+    await expect.poll(() => pending.length).toBe(4);
+    expect(pending[0].route.request().url()).toContain(cards[1].id);
+    await page.evaluate(() => window.board.update({ screens: [...window.boardScreens].reverse(), selected: window.boardScreens[1].id }));
+    await page.evaluate(() => window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }));
+    expect(pending.length).toBe(4);
+    await pending[0].route.fulfill({ status: 503 }); pending[0].resolve();
+    await expect.poll(() => pending.length).toBe(5);
+    await expect(page.getByText('Mockup unavailable', { exact: true })).toBeVisible();
+    const held = pending.find((item) => item.route.request().url().includes(cards[0].id));
+    expect(held).toBeTruthy();
+    const before = await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform);
+    await page.evaluate(() => { window.boardScreens[0] = { ...window.boardScreens[0], gone: true }; window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id }); });
+    expect(pending.length).toBe(5);
+    await held.route.continue(); held.resolve();
+    await expect.poll(() => pending.length).toBe(6);
+    await expect(page.locator('.mockup-board-tile').first()).toContainText('This screen is no longer available');
+    await expect(page.locator('.mockup-board-frame').first()).not.toHaveAttribute('srcdoc');
+    expect(await page.locator('.mockup-board').evaluate((node) => node.parentElement.style.transform)).toBe(before);
+    await expect(page.locator('.mockup-board-tile.is-selected')).toHaveAttribute('aria-label', 'Screen 1');
+    for (const item of pending.slice(1, 5)) if (item !== held) { await item.route.continue(); item.resolve(); }
+    await pending[5].route.fulfill({ status: 404 }); pending[5].resolve();
+    await expect(page.locator('.mockup-board-tile').nth(5)).toContainText('This screen is no longer available');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(() => pending.length).toBe(7);
+    await pending[6].route.continue(); pending[6].resolve();
+    await expect(page.locator('.mockup-board-frame:not([hidden])')).toHaveCount(4);
+    await fs.writeFile(path.join(dir, 's2.html'), '<h1>Changed after destroy</h1>');
+    await page.evaluate(() => {
+      const screen = window.boardScreens[2];
+      window.oldFrame = document.querySelectorAll('.mockup-board-frame')[2];
+      window.oldSrcdoc = window.oldFrame.srcdoc;
+      window.boardScreens[2] = { ...screen, screen: { ...screen.screen, sig: 'changed' } };
+      window.board.update({ screens: window.boardScreens, selected: window.boardScreens[1].id });
+    });
+    await expect.poll(() => pending.length).toBe(8);
+    const finished = await page.evaluate(() => window.finishedLoads);
+    await page.evaluate(() => window.board.destroy());
+    await pending[7].route.continue(); pending[7].resolve();
+    await expect.poll(() => page.evaluate(() => window.finishedLoads)).toBe(finished + 1);
+    await expect.poll(() => page.evaluate(() => window.oldFrame.srcdoc)).toBe(await page.evaluate(() => window.oldSrcdoc));
+    await expect(page.locator('.mockup-board')).toHaveCount(0);
+  });
+
 });

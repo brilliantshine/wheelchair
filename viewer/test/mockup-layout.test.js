@@ -43,3 +43,20 @@ test('phone uses one row with independent width and height scales', () => {
   assert.equal(a.items[1].scale, (600 - 32 - 74) / 1000);
   assert.equal(a.items[0].y, a.items[1].y);
 });
+
+
+test('phone centers uneven pictures and all layouts return finite values in order', () => {
+  const screens = [{ width: 400, height: 100 }, { width: 100, height: 1000 }];
+  const phone = run(screens, { phone: true, width: 390, height: 600 });
+  const [first, second] = phone.items;
+  assert.equal(first.picture.y + first.picture.height / 2, second.picture.y + second.picture.height / 2);
+  for (const options of [{ width: 0, height: 0 }, {}, { phone: true, width: 390 }, { phone: true, width: 0, height: 0 }]) {
+    const result = run(screens, options);
+    assert.equal(result.items.length, screens.length);
+    for (const value of [result.scale, result.width, result.height]) assert.ok(Number.isFinite(value));
+    result.items.forEach((item, index) => {
+      assert.ok(Math.abs(item.picture.width - screens[index].width * item.scale) < 1e-8);
+      for (const value of [item.x, item.y, item.slotWidth, item.slotHeight, item.scale, ...Object.values(item.picture)]) assert.ok(Number.isFinite(value));
+    });
+  }
+});
