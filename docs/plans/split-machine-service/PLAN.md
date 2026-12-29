@@ -348,7 +348,7 @@ things live now.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | in_progress |
+| T1 | tricky: Split the machine service into focused files with a repeatable script | `docs/plans/split-machine-service/split.js`, `manifest.js`; `machine/service.js`; `machine/lib/service/**` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-3 | code-checks; S10 rows S3, S5; `bash machine/test/run.sh` | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-machine-service/compare.js` | standard (gpt-6.1-terra, effort high) | wc-af428753ee88-worker-4 | S10 row 1 mutations on a hand-made sample; on the real split by the sub-lead | in_progress |
 | T3 | Test method installing, fix the one test import and extend the test map | `machine/test/service-methods.test.js`, `viewer/test/app-verification-options.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js` | standard | | S10 rows S2, S7 | pending |
 | T4 | Point the guide, routers and comments at the new files | `docs/guide/`, `machine/AGENTS.md`, `connectors/README.md`, `connectors/contract.js` | standard | | remap script check; field grep; code-checks | pending |
@@ -360,3 +360,11 @@ things live now.
 - 2026-12-28: T1 and T2 first attempts sent back no files, each saying the work was too large for one session. Both briefs were rewritten as committed steps and restarted fresh with effort raised one level, medium to high.
 - 2026-12-28: S10 corrected at the lead's direction. The lint folder planning named holds ESLint 8.57.1, which cannot run `code-checks.js`.
 - 2026-12-28: Collin will not merge PR #437, so the S8 notes about `sweepHandoffs` and `/v1/agent/handoff` no longer apply. The rest of S8 stands.
+- 2026-12-28 — Choice: T1, `split.js`: imports are worked out from unresolved names with eslint-scope.
+- 2026-12-28 — Choice: T1, `split.js`: the default output root is found from the script's own location.
+- 2026-12-28 — Choice: T1, `split.js`: refuses an agent gate of more than one statement.
+- 2026-12-28 — Choice: T1, `install.js`: checks with `Object.hasOwn`, and a refusal names the file class and the member.
+- 2026-12-28 — Choice: T1, `routes.js`: `planningGitInput` starts as an explicit `undefined` in the context.
+- 2026-12-28 — Choice: T1, validation: used a temporary ESLint 9.39.5, and reran the screen test alone after it failed once under load.
+- 2026-12-28 — Choice: T1, refusal proofs: used altered scratch copies.
+- 2026-12-28 — T1 accepted (band: self): the sub-lead read `split.js`, `manifest.js`, `service.js`, `routes.js` and the head of eleven generated files, regenerated the split with no change, and ran code-checks and the whole machine suite (2,711 passed, 0 failed, 3 skipped). C1 and C2 also passed on it. `compare.js` still has to prove the moved bodies. The worker's one screen test failure did not repeat. Its full test log was removed from the branch.
