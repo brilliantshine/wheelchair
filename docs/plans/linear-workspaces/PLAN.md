@@ -403,7 +403,7 @@ node test-support/code-checks.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: posts belong to a project, can be dropped when it leaves, and are checked right before sending | `viewer/app/linear/{client,reads,writes}.js`, `viewer/test/linear-{client,writes}.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker | linear-client and linear-writes tests; code-checks | in_progress |
+| T1 | tricky: posts belong to a project, can be dropped when it leaves, and are checked right before sending | `viewer/app/linear/{client,reads,writes}.js`, `viewer/test/linear-{client,writes}.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker | linear-client and linear-writes tests; code-checks | done |
 | T2 | Fake Linear with several workspaces and people | `viewer/test/helpers/linear.js`, new `viewer/test/linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-2 | linear-fake, linear-client, linear-signin tests; code-checks | done |
 | T3 | tricky: one service per workspace, project choices, sign-in attempts, sign-out, upgrade and routes | `viewer/app/linear/**`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{signin,writes,client,hub,privacy,workspaces}.test.js`, `viewer/test/problem-report.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T4 | Tests for two workspaces side by side, switching, sign-out and upgrade, with Check Once Built rows 1, 2, 5 to 9 | `viewer/test/linear-workspaces*.test.js`, `viewer/test/linear-hub.test.js`, `viewer/test/multi-repo-projects.test.js`, `viewer/test/app-remove-project.test.js` | Standard | | Spec Node commands; code-checks | pending |
@@ -428,3 +428,6 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T7, cleanup: a registration in a folder whose move has not finished does not count as in use, so a failed rename cannot lose the saved addresses.
 - 2026-12-30 — Choice: T7, addresses: an old registration that cannot be read gives empty addresses, so Settings asks the user to confirm the return addresses.
 - 2026-12-30 — Choice: T7, tests: restart points are built as saved files, with one injected rename failure.
+- 2026-12-30 — T1 accepted (band: self): posts carry their project; 147 Linear tests pass. T1 was allowed to add the project to old test entries in linear-signin and linear-privacy tests.
+- 2026-12-30 — Choice: T1, index.js: a temporary stand-in for the project choices, which T3 replaces.
+- 2026-12-30 — Choice: T1, tests: related numbered cases share tests; added cases for a missing project, adding after leaving, and a failed save while dropping.
