@@ -321,6 +321,27 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 | mechanics | minor | Real redirect through a browser | check-once-built | Row 1 |
 | mechanics | minor | Timer renewal and shutdown in the real hub | check-once-built | Row 2 |
 
+### Round 2 — 2026-12-29
+
+**Lanes:** intent; mechanics.
+
+**Input:** `f1656d158d18d3461c9edc2ef7f6dd707cba2671`. **State:** reserved.
+
+**Changed since Round 1:** (diff `d2e84ae62..f1656d158`)
+
+- Section 2: one attempt at a time, checked again before saving; lasting `unfinished` notice; the `waiting` state is gone.
+- Section 3: `secretsToRedact()`; report texts cleaned in the hub before machines see them.
+- Section 4: the connection is checked when the Linear section is opened.
+- Section 5: sign-out counts and closes in one step; `signin.json` deleted last.
+- Section 7: kept keys matched with their owner.
+- Section 8: separate positions for issues and comments; saved subscriber names; `reset` rule.
+- Section 9: one threshold, one wait on 429.
+- Section 10: the page's existing poll. Section 11 and Validation follow these.
+- Check Once Built rows 1 and 2; Decisions 18 to 21.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
