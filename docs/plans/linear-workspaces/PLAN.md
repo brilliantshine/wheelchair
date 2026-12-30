@@ -238,6 +238,17 @@ node test-support/code-checks.js
 
 ## Review Rounds
 
+### Round 1 — 2026-12-30
+
+**Lanes:** intent; mechanics; cross-family: requested.
+
+**Input:** `40ab18ac0b0d03225522279d541e74d5e2c55ba6`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
