@@ -98,6 +98,7 @@ class Signin {
         }
         if (this.record && !this.record.signing_out) await this.save({ ...this.record, signing_out: true });
         this.signingOut = true;
+        if (this.onSignout) this.onSignout();
         await this.projects.clearWorkspace(this.workspaceId);
         for (const cancel of this.accessWaiters) cancel();
         await this.changed();

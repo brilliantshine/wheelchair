@@ -13,6 +13,13 @@ function registrationLink(addresses) {
   return url.href;
 }
 
+function clientId(input) {
+  const id = typeof input === 'string' ? input.trim() : '';
+  if (id.startsWith('lin_')) throw appError(400, 'That is a key, not a client ID');
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw appError(400, 'Enter a valid client ID');
+  return id;
+}
+
 class Registration {
   constructor(hub, origins = {}, dir = path.join(hub.stateDir, 'linear')) {
     this.hub = hub;
@@ -30,9 +37,7 @@ class Registration {
   }
   link() { return registrationLink(this.addresses); }
   async save(input) {
-    const id = typeof input === 'string' ? input.trim() : '';
-    if (id.startsWith('lin_')) throw appError(400, 'That is a key, not a client ID');
-    if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw appError(400, 'Enter a valid client ID');
+    const id = clientId(input);
     await this.store({ client_id: id, addresses: this.addresses });
   }
   async added() {
@@ -53,4 +58,4 @@ class Registration {
     return this.record && missing.length ? { missing } : null;
   }
 }
-module.exports = { Registration, validRecord, addressesFor, registrationLink };
+module.exports = { Registration, validRecord, addressesFor, registrationLink, clientId };

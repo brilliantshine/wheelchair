@@ -59,21 +59,31 @@ class Projects {
         if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
         if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (current === to) {
+          if (this.onChoice) this.onChoice(key);
           if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
+          else await this.changed();
           return;
         }
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
+        if (this.onChoice) this.onChoice(key);
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();
     });
   }
-  async saveSetup(project, client_id) {
+  async saveSetup(project, client_id, fence = null) {
     return this.exclusive(async () => {
       const p = typeof project === 'string' ? this.parts(project) : project;
       const item = await this.admit({ machine: p.machine, path: p.path ?? p.project });
-      await this.save({ ...this.entries, [item.key]: { machine: item.machine, path: item.path, workspace_id: this.current(item.key), setup: { client_id } } });
+      const current = this.current(item.key), old = current && this.workspace(current);
+      const save = async () => {
+        const count = old?.writes.waiting(item.key) || 0;
+        if (fence && (current !== fence.from || count > fence.waiting)) { const error = appError(409, 'The project or waiting posts changed'); error.workspace_id = current; error.waiting = count; throw error; }
+        await this.save({ ...this.entries, [item.key]: { machine: item.machine, path: item.path, workspace_id: current, setup: { client_id } } });
+      };
+      await (old ? old.writes.exclusive(save) : save());
+      return item;
     });
   }
   async clearWorkspace(id) {

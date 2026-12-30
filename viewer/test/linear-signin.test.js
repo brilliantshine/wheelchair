@@ -267,3 +267,94 @@ test('startup survives a chmod failure and retries on tick', async t => {
   await ctx.linear.tick(); assert.equal(ctx.linear.status().state, 'connected');
 });
 
+
+async function approval(service, input, origin = ORIGIN) {
+  const url = await service.attempts.start(input, origin);
+  const response = await fetch(url, { redirect: 'manual' });
+  const result = new URL(response.headers.get('location'));
+  return { url: new URL(url), state: result.searchParams.get('state'), code: result.searchParams.get('code'), error: result.searchParams.get('error') };
+}
+
+test('new sign-in uses PKCE, saves a workspace and shares repeated returns', async t => {
+  const x = await setup(t), { service, fake } = x;
+  const input = { project: { machine: 'hub', path: '/with spaces' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const a = await approval(service, input, SERVED);
+  assert.equal(a.url.searchParams.get('redirect_uri'), `${SERVED}/wheelchair/app/linear-return`);
+  assert.equal(a.url.searchParams.get('code_challenge_method'), 'S256'); assert.equal(a.url.searchParams.get('scope'), 'read,write');
+  assert.equal(a.url.searchParams.get('prompt'), 'consent');
+  const [one, two] = await Promise.all([service.attempts.returned(a, SERVED), service.attempts.returned(a, SERVED)]);
+  assert.deepEqual(one, two); assert.equal(one.outcome, 'connected');
+  assert.equal(one.next, '/wheelchair/app/projects?machine=hub&project=%2Fwith%20spaces&tab=settings#linear');
+  assert.equal(fake.requests('token').length, 1); assert.equal((await service.projectView(input.project)).workspace.id, 'workspace');
+  assert.equal((await service.projectView(input.project)).setup, null);
+});
+
+test('cancelled, refused, unknown, expired and replaced attempts keep their notices', async t => {
+  const x = await setup(t), { service, fake } = x;
+  const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  fake.denyNext('access_denied'); let a = await approval(service, input);
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'cancelled');
+  assert.equal((await service.projectView(input.project)).notice.kind, 'cancelled');
+  fake.denyNext('other'); a = await approval(service, input);
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'refused');
+  a = await approval(service, input); x.advance(600001);
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  assert.equal((await service.attempts.returned({ state: 'unknown' }, ORIGIN)).next, '/wheelchair/app/settings#linear');
+  const old = await approval(service, input); await approval(service, input);
+  assert.equal((await service.attempts.returned(old, ORIGIN)).outcome, 'start-again');
+  assert.equal((await service.projectView(input.project)).notice.kind, 'unfinished');
+  assert.deepEqual((await service.projectView(input.project)).setup, { client_id: 'invented-client' });
+  await x.restart(); assert.deepEqual((await x.service.projectView(input.project)).setup, { client_id: 'invented-client' });
+});
+
+test('different person is refused and reconnect retains the existing person', async t => {
+  const x = await setup(t), { service, fake } = x;
+  const before = service.items.get('workspace').signin.record;
+  fake.identity({ id: 'other', name: 'Other' }, { id: 'workspace', name: 'Workspace', url_key: 'example' });
+  const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const a = await approval(service, input); const result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'different-person'); assert.equal(fake.requests('revoke').length, 1);
+  assert.equal(service.items.get('workspace').signin.record.access_token, before.access_token);
+  assert.deepEqual((await service.projectView(input.project)).notice, { kind: 'different-person', person: { name: 'Other' }, workspace: { name: 'Workspace' }, other_person: { name: 'Person' }, other_workspace: null });
+});
+
+test('a new workspace is saved even when the project choice becomes stale', async t => {
+  const x = await setup(t), { service, fake } = x;
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const project = { machine: 'hub', path: '/project' };
+  const a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  await service.projects.move(project, { from: 'workspace', to: null, waiting: 0 });
+  const result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'choose-again'); assert.equal(service.projects.current(PROJECT), null);
+  assert.equal(service.items.get('new-space').signin.record.person.id, 'new-person');
+  assert.deepEqual((await service.projectView(project)).notice.workspace, { name: 'New Space' });
+});
+
+test('signing out the old workspace adjusts an open move but signing out its target rejects the pair', async t => {
+  const x = await setup(t), { service, fake } = x;
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const project = { machine: 'hub', path: '/project' };
+  let a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  await service.items.get('workspace').signin.signout({ waiting: 0, projects: [PROJECT] });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.equal(service.projects.current(PROJECT), 'new-space');
+  a = await approval(service, { project, client_id: 'client-new', from: 'new-space', waiting: 0 });
+  await service.items.get('new-space').signin.signout({ waiting: 0, projects: [PROJECT] });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  assert.equal(service.items.get('new-space').signedIn(), false); assert.equal(fake.requests('revoke').length, 3);
+});
+
+test('reconnect requires an ended workspace and saves a replacement client only on success', async t => {
+  const x = await setup(t), { service, fake } = x, workspace = service.items.get('workspace');
+  await assert.rejects(service.attempts.start({ workspace_id: 'workspace' }, ORIGIN), e => e.status === 409);
+  await workspace.signin.end('registration');
+  await assert.rejects(service.attempts.start({ workspace_id: 'workspace' }, ORIGIN), e => e.status === 400 && e.message === 'Enter a client ID first');
+  fake.denyNext('access_denied');
+  let a = await approval(service, { workspace_id: 'workspace', client_id: 'invented-client', project: { machine: 'hub', path: '/project' } });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'cancelled');
+  assert.equal((await service.workspaces())[0].notice.kind, 'cancelled');
+  a = await approval(service, { workspace_id: 'workspace', client_id: 'invented-client', project: { machine: 'hub', path: '/project' } });
+  const result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'connected'); assert.match(result.next, /project=%2Fproject/);
+  assert.equal(workspace.status().state, 'connected'); assert.equal((await service.workspaces())[0].notice, null);
+});

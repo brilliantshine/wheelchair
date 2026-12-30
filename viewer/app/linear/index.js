@@ -6,6 +6,7 @@ const { LinearError } = require('./client');
 const { Registration } = require('./registration');
 const { Workspace, WORKSPACE_ID } = require('./workspace');
 const { Projects } = require('./projects');
+const { Attempts } = require('./attempts');
 const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 
 class Linear {
@@ -13,7 +14,8 @@ class Linear {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
     this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
-    this.registration = new Registration(hub, origins); this.lastSnapshot = null; this.closed = false;
+    this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
+    this.projects.onChoice = key => this.attempts.clear(this.attempts.projectKey(key)); this.lastSnapshot = null; this.closed = false;
   }
   async init() {
     await moveFirstLayout(this.hub); await this.projects.init(); await this.registration.init();
@@ -21,11 +23,18 @@ class Linear {
     try { entries = await fs.readdir(path.join(this.hub.stateDir, 'linear', 'workspaces'), { withFileTypes: true }); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     for (const entry of entries) if (entry.isDirectory() && WORKSPACE_ID.test(entry.name)) {
-      const workspace = new Workspace(this.hub, entry.name, this.origins, this.projects, this.handlers, () => this.changed(), id => this.projectList(id), this.baseUrl);
-      this.items.set(entry.name, workspace); await workspace.init();
+      await this.createWorkspace(entry.name);
     }
     try { await this.dropLeft(); } catch { this.dropPending = true; }
     this.lastSnapshot = await this.snapshot(); this.tick();
+  }
+  async createWorkspace(id) {
+    const existing = this.items.get(id); if (existing) return existing;
+    const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl);
+    await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
+    this.items.set(id, workspace); await workspace.init();
+    workspace.signin.onSignout = () => this.attempts.signedOut(id);
+    return workspace;
   }
   async dropLeft() { for (const workspace of this.items.values()) await workspace.writes.dropLeft(); }
   async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }
@@ -46,7 +55,7 @@ class Linear {
     for (const [id, workspace] of this.items) {
       if (!workspace.signedIn()) continue;
       const record = workspace.signin.record, status = workspace.status();
-      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, ...status, notice: null, projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
+      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, ...status, notice: this.attempts.workspaceNotice(id), projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -55,9 +64,9 @@ class Linear {
     const choices = await this.workspaces();
     const remembered = [...this.items.values()].filter(w => !w.signedIn() && w.registration.record).map(w => ({ name: w.registration.record.workspace_name || w.id, client_id: w.registration.record.client_id }));
     const old = await rememberedFromBefore(this.hub); if (old) remembered.push({ name: 'From before the update', client_id: old.client_id });
-    return { workspace: choices.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup || null, remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
+    return { workspace: choices.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup || null, notice: this.attempts.projectNotice(item.key), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
   }
-  async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable }); }
+  async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable, notices: this.attempts.noticesSnapshot() }); }
   changed() {
     const result = this.changeQueue.then(async () => {
       const snapshot = await this.snapshot();
@@ -81,13 +90,13 @@ class Linear {
     const token = {}; this.handlers.set(token, { prefix, handler }); for (const workspace of this.items.values()) workspace.writes.deliver();
     return () => this.handlers.delete(token);
   }
-  secretsToRedact() { return [...new Set([...this.items.values()].flatMap(w => w.signin.secrets()))]; }
+  secretsToRedact() { return [...new Set([...this.items.values()].flatMap(w => w.signin.secrets()).concat(this.attempts.secrets()))]; }
   tick() {
     if (this.closed) return;
     for (const workspace of this.items.values()) if (!workspace.ticking) {
       const promise = workspace.tick().catch(() => {}).finally(() => { if (workspace.ticking === promise) workspace.ticking = null; }); workspace.ticking = promise;
     }
   }
-  async close() { this.closed = true; await Promise.all([...this.items.values()].map(async w => { await w.close(); if (w.ticking) await w.ticking; })); }
+  async close() { this.closed = true; await this.attempts.close(); await Promise.all([...this.items.values()].map(async w => { await w.close(); if (w.ticking) await w.ticking; })); }
 }
 module.exports = { Linear };
