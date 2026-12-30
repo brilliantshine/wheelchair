@@ -91,9 +91,13 @@ An unreadable file affects only its own workspace, which reads as `ended`, reaso
 
 - A project is `settings.projectKey(await settings.canonicalMachine(hub, machine), path)` (`viewer/app/settings.js:552`), where the hub's own machine is always `hub`. `projects.js` has the one function that builds this key, and every lookup goes through it: a thread, board item or catalog entry is turned into it from its machine and path, never from project-lead's own identity string, which names the hub differently. The same path on two machines is two projects. A multi-repo project (`multi:<id>`) has its own choice; its member repositories' choices are not consulted.
 - **A project's workspace is its entry in `projects.json` and nothing else decides it.** Choosing, stopping, sign-in completion and sign-out change it under one queue in `projects.js`.
-- **Which projects:** any project whose Settings tab the Projects page can open. Like the other project settings, the routes take a machine and path rather than a catalog entry: the machine must be known, a `multi:` id must exist, and `settings.projectAdmission` must pass (not disconnected, not being removed). A discovered folder with no thread yet therefore works.
+- **Which projects:** any project whose Settings tab the Projects page can open. Like the other project settings, the routes take a machine and path rather than a catalog entry: the machine must be known, a `multi:` id must exist on that same canonical machine, and `settings.projectAdmission` must pass (not disconnected, not being removed). A discovered folder with no thread yet therefore works.
 - **Changing or stopping:** the request carries `from`, the workspace the user was shown (or null), and the number of that project's waiting posts. If the project now uses another workspace, or more posts wait, answer 409 with the current values and change nothing. Otherwise save the new choice, then drop that project's posts in the old workspace. The save is the point of no return.
-- **What is dropped:** posts not yet sent are removed. A post marked `sending` or `uncertain` may already be in Linear, so it is looked up but never sent again: found, it settles as done and its result is delivered; not found, it is removed. The sender and the tick apply this to any post whose project no longer uses that workspace, so a crash after the save changes nothing. Other projects' posts are untouched.
+- **What is dropped**, in one step on that workspace's writes queue: posts marked `waiting` are removed; posts marked `sending` or `uncertain` may already be in Linear, so they are saved with `no_resend: true`. That mark is permanent, whatever the project chooses later. A marked post is never sent again and no longer counts as waiting:
+  - If its request is still running, the answer settles it as usual. Nothing looks it up meanwhile.
+  - Otherwise it is looked up when the workspace works: a create that is found, or an update whose sent fields all match (the first plan's comparison), settles as done and its result is delivered. Anything else is removed.
+  - A crash after the choice is saved but before this step: at start, before any choice is accepted or post sent, the same step runs for every post whose project does not use its workspace.
+  - Other projects' posts are untouched.
 - **The last check is at the moment of sending.** A post can wait for a renewal or a free slot after it is picked. `client.js` takes an optional check that it runs immediately before `fetch`, with nothing awaited in between, on the first try and on the retry after a 401. For posts it asks `projects.js` whether the project still uses this workspace. If not, the call fails as `workspace-changed` with `sent: false`. A request that has already left may still land.
 - Choosing the workspace already in use changes nothing.
 - **Disconnecting a project** keeps its choice, like its other settings (`viewer/app/API.md:70`). It is left out of the lists of projects using a workspace, its waiting posts still go out, and adding the folder back restores it. Deleting a multi-repo project removes its entry first, which drops its waiting posts, and then its catalog record, so a crash between them cannot leave a deleted project able to post.
@@ -119,7 +123,7 @@ One attempt is open at a time for the whole install; a newer one replaces it. Th
 
 - Projects sharing a workspace therefore always post as one person, and one project's sign-in can never change who the others post as.
 - If a new sign-in succeeds but the project has meanwhile changed workspace, or more of its posts wait than the user agreed to drop, the workspace is saved and the project is not moved: `choose-again`, "You're signed in to X. Choose it to switch." If the project has been disconnected or deleted, the workspace is saved and `next` is main Settings.
-- **Sign-out and open attempts:** starting any sign-out closes the open attempt, wherever it began, because the workspace it is for is not known until after the exchange. The re-check before saving then ends it as `start-again`. An attempt opened while a workspace is still signing out, and that turns out to be for it, also ends as `start-again`. Both revoke what they were given.
+- **Sign-out and open attempts:** signing out of a workspace does not touch an attempt for another. Each sign-out records its time in memory for that workspace. A return that turns out to be for a workspace that is signing out, or was signed out after the attempt was opened, saves nothing, is revoked, and ends as `start-again`.
 - `cancelled`, `refused`, `start-again` and `unfinished` keep their meaning and words.
 - **Notices** are kept in memory for the place the attempt started: that project, or that workspace. Each is cleared by the next attempt, choice or success there.
 - **After Linear**, `POST /settings/linear/return` answers `{outcome, next}`, where `next` is a path the hub builds itself: `/wheelchair/app/projects?machine=…&project=…&tab=settings#linear` or `/wheelchair/app/settings#linear`. An unknown attempt goes to main Settings. `linear-return.js` accepts only those two page paths.
@@ -130,7 +134,7 @@ One attempt is open at a time for the whole install; a newer one replaces it. Th
 
 Only in main Settings, for one workspace. The confirmation names every project that would lose its connection, including disconnected ones, marked "(disconnected)", and the waiting posts. The request sends back both. If more posts wait, or a project not named now uses it, answer 409 with the new values and change nothing. Otherwise:
 
-1. In one step: save `signing_out`, clear the choice of every project using the workspace, and close the open attempt. From here no project can choose it and nothing uses its sign-in except the revoke.
+1. In one step: save `signing_out` and clear the choice of every project using the workspace. From here no project can choose it and nothing uses its sign-in except the revoke.
 2. Then the first plan's section 5 from its step 3, for this workspace only: let a post in progress settle, revoke, clear the waiting posts, delete `signin.json` last.
 
 A restart that finds `signing_out` clears any choices left, then finishes step 2. Settled keys and the registration stay.
@@ -144,7 +148,7 @@ Callers name a project, never a workspace, so a caller cannot reach another proj
 - `await hub.linear.forProject({machine, project})` returns a handle, or throws `not-connected` when the project has no workspace.
 - The handle has `identity()` → `{workspace, person}`, `status()`, the first plan's reads, `writes.add(...)` and `writes.get(key)`. Before every call it checks that the project still uses that workspace, and throws `workspace-changed` if not.
 - A write's owner is workspace, person and project, so two projects may use the same key.
-- `hub.linear.onSettled(prefix, handler)` covers every workspace, including ones signed in to later. Results also carry `workspace_id`, `machine` and `project`. A result for a project that has since left, for a post that had already gone out, is still delivered, so the caller can record what exists.
+- `hub.linear.onSettled(prefix, handler)` covers every workspace, including ones signed in to later. Results also carry `workspace_id`, `machine` and `project`. Delivering a result needs nothing from Linear, so it does not depend on being signed in: a result for a project that has since left, or for a workspace signing out or signed out, is still delivered, also after a restart. This replaces the first plan's rule that undelivered results wait for their owner to sign in again. For that, the hub loads the settled posts of every workspace folder, and lists only the signed-in ones.
 - `hub.linear.workspaces()` lists signed-in workspaces with person, state and projects, without tokens.
 - `secretsToRedact()` returns the tokens of every workspace and of an exchange in progress.
 - The old install-wide `status()`, `identity()`, reads and `writes` on `hub.linear` are removed. No released code calls them (MAP.md).
@@ -238,12 +242,13 @@ npm --prefix viewer run test:browser -- test/project-linear.spec.js    # new: pr
 node test-support/code-checks.js
 ```
 
-`linear-workspaces.test.js` proves at least: two workspaces read and post at once, each request carrying only its own token; a limit, outage or ended sign-in in one leaves the other sending; a held request in one does not delay the other's tick; a handle refuses after its project switches; a switch drops only that project's posts, also when the hub stops right after the choice is saved; a post held in a real client slot, and one held in a renewal, across a switch are never sent; a post whose reply was lost before the switch is looked up, not resent; a stale `from` changes nothing; every 409; a sign-out during an exchange; a held revoke in one workspace does not delay a choice or post in another; every row of the section 3 table; sign-out restarted at each saved step; the upgrade restarted at each step, with no old file left behind, with an interrupted renewal, an interrupted sign-out, and a client ID that was never used.
+`linear-workspaces.test.js` proves at least: two workspaces read and post at once, each request carrying only its own token; a limit, outage or ended sign-in in one leaves the other sending; a held request in one does not delay the other's tick; a handle refuses after its project switches; a switch drops only that project's posts, also when the hub stops right after the choice is saved; a post held in a real client slot, and one held in a renewal, across a switch are never sent; a create held at the fake before it applies, then a switch, then released, gives one delivered result; a post whose reply was lost before the switch is looked up and not resent, also after the project returns and the workspace reconnects; a lost update that never applied is not reported as done; a result settled during sign-out is delivered; a stale `from` changes nothing; every 409; a sign-out during an exchange for the same workspace, and for another one, which completes; a held revoke in one workspace does not delay a choice or post in another; every row of the section 3 table; sign-out restarted at each saved step; the upgrade restarted at each step, with no old file left behind, with an interrupted renewal, an interrupted sign-out, and a client ID that was never used.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A crash between removing a multi-repo project's Linear choice and removing the project leaves it listed without Linear, and its waiting posts are gone | Two saves a moment apart; the user was deleting it and can press Delete again | review-round-2 |
 | When a workspace's `signin.json` is unreadable, its person is unknown, so reconnecting accepts whoever signs in | Needs a damaged state file | review-round-1 |
 
 ## Check Once Built
@@ -253,6 +258,8 @@ node test-support/code-checks.js
 | 1 | Disconnect a project that has a workspace and a waiting post through the real project route. Main Settings stops listing it, the post still goes out, and adding the folder back restores the choice | review-round-1 |
 | 2 | Register `hub.linear.onSettled` before any workspace exists, then settle the same key for two projects in one workspace and one in another. The handler gets three results that name their workspace, machine and project, and one not yet delivered survives a restart with those intact | review-round-1 |
 | 3 | With main Settings open on two workspaces and a project's Settings open in another tab, revoke one at the fake Linear. Main Settings checks both, the project page only its own, and the affected row turns to ended by itself. Leaving the project's Settings tab stops its checks | review-round-1 |
+| 4 | Start the real hub with only a first-layout `registration.json` and open a project's Linear settings. "From before the update" fills in that client ID, and is gone after signing in with it | review-round-2 |
+| 5 | Choose workspaces for a multi-repo project through its real Settings page, then delete the project. No choice for it is left | review-round-2 |
 
 ## Review Rounds
 
@@ -283,9 +290,9 @@ node test-support/code-checks.js
 
 ### Round 2 — 2026-12-30
 
-**Lanes:** intent; mechanics; cross-family: requested.
+**Lanes:** gpt / gpt-6.2-sol (intent); gpt / gpt-6.2-sol (mechanics); cross-family: no.
 
-**Input:** `655822cae7c07b1ce0a270d380d7db497213f23a`. **State:** reserved.
+**Input:** `655822cae7c07b1ce0a270d380d7db497213f23a`. **Outcome:** unclean
 
 **Changed since Round 1:** (diff `40ab18ac0..655822cae`)
 
@@ -297,6 +304,14 @@ node test-support/code-checks.js
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Cleanup can erase a post whose request is still running | upheld | Section 2: the running request settles it |
+| mechanics | blocking | Returning to a workspace can resend a dropped post | upheld | Section 2: permanent `no_resend` |
+| both | major | A lost update is reported as done because the record exists | upheld | Section 2: field comparison |
+| both | major | One workspace's sign-out breaks a sign-in to another | upheld | Section 3: only the same workspace's return is refused |
+| intent | major | A post that landed during sign-out has no delivered result | upheld | Section 5: delivery does not need a sign-in |
+| mechanics | major | A multi-repo choice under another machine survives deletion | upheld | Section 2: same machine required; row 5 |
+| intent | major | A crash between the two deletion steps | accepted-risk | Rare path: two saves a moment apart |
+| mechanics | minor | The remembered ID reaching the form | check-once-built | Row 4 |
 
 ## Implementation Tasks
 
