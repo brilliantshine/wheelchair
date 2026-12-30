@@ -91,7 +91,7 @@ What a watcher can rely on, all documented in `API.md`:
 
 ### 3. Joining and leaving
 
-- A project is **here** when `projects.uses` says so and `settings.isDisconnected` does not. Each tick loads the settings once for this, and only when a watcher is registered or in the file. If they cannot be loaded, that tick does nothing.
+- A project is **here** when `projects.uses` says so and `settings.isDisconnected` does not. Each tick loads the settings once for this, and only when a watcher is registered or in the file. If they cannot be loaded, that tick does nothing. Every other check of "here" uses the settings that tick loaded. So a disconnect counts once a tick has seen it. A project disconnected and connected again before that, or while the sign-in has ended, simply carries on from its saved position; nothing was missed, so no `reset` is needed.
 - **Join.** Each tick, every registered watcher whose project is here and which is not in the file is added with a new `id`, `reset: true` and nothing waiting. All joins in a tick are one save.
 - **A watcher already in the file resumes.** It keeps its waiting changes, and keeps collecting even before `watch` is called again.
 - **Leave.** `Projects.move` and `Projects.forget` call `old.changes.drop(projectKey)` right after `old.writes.drop(...)`, inside the same `try`, so a failure sets `dropPending`. `changes.dropLeft()` removes every watcher whose project is not here. It runs first in every `changes.tick()`, and `Linear.dropLeft` calls it too, which covers startup and a move after a failed drop. So a failed drop repairs itself within a tick, and moving away and back always ends in a `reset`. It does nothing while `projects.json` is unreadable.
@@ -122,7 +122,7 @@ What a watcher can rely on, all documented in `API.md`:
 - Only while `signin.working()`, the project is still here and a handler is registered. This is checked again immediately before each handler call.
 - Each watcher has one handler call running at a time; watchers do not wait for each other, and the tick does not wait for handlers. When a call finishes, that watcher's next event starts without waiting for a tick.
 - `reset` first, then changes from oldest to newest `updated_at`.
-- When a handler finishes, its key is removed from the watcher with the same `id`. If that watcher is gone, nothing is saved. The next event does not wait for this save and skips anything already handled; if the save fails, the event is delivered again later. Also, events finished while a save is running share the next one, so a long backlog does not rewrite the file for every change.
+- When a handler finishes, its key is removed from the watcher with the same `id`. If that watcher is gone, nothing is saved. The next event does not wait for this save and skips anything already handled; if the save fails, the event stays handled in memory and the next save or tick saves it. Only a restart can repeat it, and then in the usual oldest-first order. Also, events finished while a save is running share the next one, so a long backlog does not rewrite the file for every change.
 - A failed handler call is retried after 10 s, doubling to 5 minutes, kept in memory. A failed `reset` holds back that watcher's changes; a failed change does not hold back the others. If a newer change for the same item is waiting when a call fails, the older one is dropped, so an old version never arrives after a newer one.
 - A handler left running after its watcher went away does not hold up the watcher that replaced it.
 - Records are cloned for each handler, as `writes.js` does. No event text or handler error is logged.
@@ -171,6 +171,8 @@ New `viewer/test/linear-changes.test.js` covers sections 1 to 5 and 7, including
 - a newer change arrives while the older one is being handled and that call fails: only the newer one arrives afterwards
 - a failed drop with no further move: checks of the old workspace stop within a tick
 - disconnect a project: no more requests; connect it again: a `reset`
+- a sign-in file that cannot be read, with changes waiting: another person signs in through a real attempt, cleanup is interrupted after the new sign-in is saved, and the restart clears the old changes before the new `reset`
+- a save that fails after a handler finished, with a newer change for the same item delivered next: the older one does not come back
 - `unwatch` with changes waiting, then rebuild on the same folder: no requests until `watch`, which then starts with a `reset` and nothing waiting
 - an edit made between two pages; a backlog of more than 1,000 changes, interrupted partway, then delivered in full with far fewer saves than changes
 - a check held at Linear does not delay renewal, posts or sign-out; a check that gets a refused token renews once and continues; a limited check pauses posts, which go out afterwards; close during a check writes nothing afterwards
@@ -196,6 +198,7 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 | Linear does not move `updatedAt` for some background changes, so they are not noticed | Linear says these are not meaningful updates | planning |
 | A later version stops using a watcher name without calling `unwatch`, so that workspace keeps being checked and its changes pile up | A coding mistake in a later part, visible in review; `API.md` says to call `unwatch` | planning |
 | An item is deleted, or access to it lost, between two pages of a long catch-up, and one other change is skipped | Only if Linear's cursors count rows instead of naming one, and only in that moment | review-round-1 |
+| A catch-up too big for one hour of Linear's allowance starts over each time and never finishes | Needs roughly 70,000 changed issues in one gap: about 1,450 points per page of 50, of 2,000,000 an hour | review-round-2 |
 
 ## Check Once Built
 
@@ -229,7 +232,9 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 ### Round 2 — 2026-12-30
 
-**Input:** `f8c81c22a2d6ccd70ea34880520f03563469b278`. **State:** reserved.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `f8c81c22a2d6ccd70ea34880520f03563469b278`. **Outcome:** clean
 
 **Changed since Round 1** (`git diff e0cfe440062eba2946e43055ac5ce29f39785c1d f8c81c22a2d6ccd70ea34880520f03563469b278 -- docs/plans/linear-changes/PLAN.md`):
 - No limit on replayed changes; the overflow `reset` is gone (sections 4, 5; D14)
@@ -239,6 +244,13 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 - `changes.clear()` where a sign-in has no previous person on record (section 3; D17)
 - A check's shared sign-in and limit effects stated; saves are shared during a backlog (sections 4, 5)
 - Validation and Accepted Risks extended
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| both | major (mechanics), minor (intent) | A disconnect and reconnect that no tick sees gives no `reset` | downgraded | Minor: same workspace, positions kept, so nothing is lost or wrong. Section 3 now says so |
+| mechanics | major | A catch-up larger than one rate-limit window never finishes | accepted-risk | Rare path: about 70,000 issues in one gap, from the published point costs |
+| mechanics | major | A failed confirmation save can bring back an older version | downgraded | Minor: needs a failed disk write at that moment. Fixed in section 5, test added |
+| mechanics | minor | Owner-cleanup path untested | upheld | Validation |
 
 ## Implementation Tasks
 
