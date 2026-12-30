@@ -216,8 +216,12 @@ test('a held revoke does not delay another workspace and close waits for ticks',
     assert.equal(handle.writes.get('post').ok, true);
   } finally { hold.release(); await signingOut; }
   let release, entered; const ready = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
-  const workspace = service.items.get('second'); if (workspace.ticking) await workspace.ticking;
-  workspace.tick = async () => { entered(); await gate; }; service.tick(); await ready;
+  const workspace = service.items.get('second'), other = service.items.get('first');
+  if (workspace.ticking) await workspace.ticking; if (other.ticking) await other.ticking;
+  let firstTicks = 0, secondTicks = 0;
+  other.tick = async () => { firstTicks++; await gate; };
+  workspace.tick = async () => { secondTicks++; entered(); await gate; }; service.tick(); await ready; service.tick();
+  try { assert.equal(firstTicks, 1); assert.equal(secondTicks, 1); } catch (error) { release(); throw error; }
   let closed = false; const closing = service.close().then(() => { closed = true; }); await new Promise(resolve => setImmediate(resolve));
   try { assert.equal(closed, false); } finally { release(); await closing; } assert.equal(closed, true);
 });
