@@ -909,3 +909,49 @@ test('a Linear token rotated between batches is removed before the next machine 
   });
   assert(calls > 1); assert(seen.every(value => !value.includes(next))); assert(result.texts.every(value => !value.includes(next)));
 });
+
+test('report retains tokens present before logs and chat are read across renewal', async () => {
+  const { chatReport } = require('../app/problem-report');
+  for (const kind of ['logs', 'chat']) {
+    const hub = fakeHub(); let current = 'old-invented-rotation-secret'; const seen = [];
+    hub.linear = { secretsToRedact: () => [current] };
+    const options = baseOptions();
+    options.requestMachine = async (_, payload) => {
+      if (payload.sources) {
+        const old = current; current = 'new-invented-rotation-secret';
+        return { status: 200, body: { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: [`before ${old} after`], dropped: 0 }])) } };
+      }
+      seen.push(...payload.texts); return good(payload.texts);
+    };
+    options.recentMessages = async () => { const old = current; current = 'new-invented-rotation-secret'; return { messages: [{ text: `before ${old} after`, who: 'user', at: '2026-01-01T00:00:00Z' }] }; };
+    const report = kind === 'logs' ? await baseReport(hub, {}, options) : await chatReport(hub, { thread: { machine: 'hub' } }, options);
+    assert(seen.some(value => value.includes('before'))); assert(!JSON.stringify(seen).includes('old-invented-rotation-secret'));
+    assert(!JSON.stringify(report).includes('old-invented-rotation-secret')); assert(JSON.stringify(report).includes('before'));
+  }
+});
+
+test('rotated token masking preserves machine byte ranges after the token', async () => {
+  const { filterTexts } = require('../app/problem-report'); const hub = fakeHub();
+  let current = 'previous-invented-token'; const next = 'new-rotated-token-longer'; const seen = [];
+  hub.linear = { secretsToRedact: () => [current] };
+  const texts = [`é ${next} target end`, ...Array(9).fill('x'.repeat(250000))];
+  const result = await filterTexts(hub, texts, {}, { ...baseOptions(), requestMachine: async (name, payload) => {
+    if (name !== 'hub') return good(payload.texts);
+    seen.push(payload.texts);
+    if (seen.length === 1) {
+      current = next; const start = Buffer.byteLength(payload.texts[0].slice(0, payload.texts[0].indexOf('target')));
+      return { status: 200, body: { known: {}, matches: payload.texts.map((_, i) => i ? [] : [[start, start + 6]]) } };
+    }
+    return good(payload.texts);
+  } });
+  assert(seen.length > 1); assert(seen[0][0].includes(next));
+  assert.match(result.texts[0], /\[filtered secret\] end$/); assert(!result.texts[0].includes('target')); assert(!result.texts[0].includes(next));
+});
+
+test('Linear token is removed before checking the text size', async () => {
+  const { filterTexts } = require('../app/problem-report'); const hub = fakeHub();
+  const token = 'invented-size-token-'.repeat(5); hub.linear = { secretsToRedact: () => [token] };
+  const kept = 'x'.repeat(256 * 1024 - 50); const sent = [];
+  const result = await filterTexts(hub, [kept + token], {}, { ...baseOptions(), requestMachine: async (_, payload) => { sent.push(...payload.texts); return good(payload.texts); } });
+  assert(Buffer.byteLength(kept + token) > 256 * 1024); assert(sent.every(value => value.startsWith(kept))); assert(result.texts[0].startsWith(kept));
+});

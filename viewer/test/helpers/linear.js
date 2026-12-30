@@ -35,7 +35,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   const clock = () => now() + offset;
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
   const data = { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] };
-  const token = () => `${tokenPrefix}-${++serial}`;
+  const token = () => `${tokenPrefix}-${String(++serial).padStart(12, '0')}`;
   function respond(res, status, body, headers = {}) {
     if (res.destroyed) return;
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
