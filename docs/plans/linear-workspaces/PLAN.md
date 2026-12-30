@@ -410,8 +410,8 @@ node test-support/code-checks.js
 | T5 | Linear section in project settings, workspace list in main Settings, return page, with Check Once Built rows 3, 4 and the page half of 5 | `viewer/pages/{project-linear,linear-common,linear-settings,linear-return}.*`, `viewer/pages/{projects,settings,settings-categories}.*`, `viewer/test/{linear-settings,project-linear}.spec.js` | Standard | | Both browser specs; projects specs; code-checks | pending |
 | T6 | Guide, API document, routers, test map and moved Source lines | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | Standard | | Source line check; test-support tests; code-checks | pending |
 | T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | done |
-| T8 | tricky: signing in to a workspace: the open attempt, its outcomes and notices | new `viewer/app/linear/attempts.js`, seams in the other service files, `viewer/test/linear-{signin,workspaces}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-6 | linear-signin and linear-workspaces tests; code-checks | in_progress |
-| T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard |  | Spec Node commands; code-checks | pending |
+| T8 | tricky: signing in to a workspace: the open attempt, its outcomes and notices | new `viewer/app/linear/attempts.js`, seams in the other service files, `viewer/test/linear-{signin,workspaces}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-6 | linear-signin and linear-workspaces tests; code-checks | done |
+| T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | in_progress |
 
 ## Log
 
@@ -442,3 +442,9 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T3, `index.js`: a project's shown name is its saved folder name when there is one, otherwise the last part of its path.
 - 2026-12-30 — Choice: T3, tests: related checks share scenarios; four route tests wait for T9 and fifteen sign-in tests for T8.
 - 2026-12-30 — T8 starts at effort high: it was split from T3, whose first attempt at medium came back unfinished.
+- 2026-12-30 — T8 accepted (band: self): 173 service tests pass and code-checks pass, re-run by the sub-lead at ff9070581. Three small faults found in the read (a reconnect hid an unfinished address change, a replaced or expired return revoked its new pair, the exchange client closed last) go to T9.
+- 2026-12-30 — Choice: T8, `signin.js`: a `cleaning_owner` mark in `signin.json` holds sending until another person's leftover posts are dropped after a new sign-in, also across a restart.
+- 2026-12-30 — Choice: T8, `registration.js`: when saving the sign-in fails, the earlier registration is put back.
+- 2026-12-30 — Choice: T8, `index.js`: two returns that find the same new workspace share its creation.
+- 2026-12-30 — Choice: T8, `attempts.js`: a known but expired attempt goes back to its project; an unknown one goes to main Settings.
+- 2026-12-30 — Choice: T8, tests: related cases are grouped in the existing sign-in suite.
