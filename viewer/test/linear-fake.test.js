@@ -1,0 +1,46 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { startFakeLinear } = require('./helpers/linear');
+
+test('workspace isolation, controls and OAuth identities', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const a = fake.workspace({ name: 'A', clientId: 'app-a', person: { id: 'pa', name: 'Alice' } });
+  const b = fake.workspace({ name: 'B', clientId: 'app-b', person: { id: 'pb', name: 'Bob' } });
+  a.data.issues.push({ id: 'issue-a', title: 'A' }); b.data.issues.push({ id: 'issue-b', title: 'B' });
+  const graph = (pair, operationName, query, variables = {}) => fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${pair.access_token}` }, body: JSON.stringify({ operationName, query, variables }) });
+  const viewer = pair => graph(pair, 'Viewer', '{ viewer { id name } organization { id name } }');
+  const issues = pair => graph(pair, 'Issues', 'query($filter: IssueFilter) { issues(filter: $filter) { nodes { id title } } }', { filter: { id: { eq: 'issue-a' } } });
+  const pa = a.grant(), pb = b.grant();
+  assert.equal((await (await viewer(pa)).json()).data.viewer.id, 'pa');
+  assert.equal((await (await viewer(pb)).json()).data.organization.id, b.id);
+  assert.equal((await (await issues(pa)).json()).data.issues.nodes.length, 1);
+  assert.equal((await (await issues(pb)).json()).data.issues.nodes.length, 0);
+  const held = a.hold('Viewer'); const pending = viewer(pa); await held.waitUntilHeld;
+  assert.equal((await viewer(pb)).status, 200); held.release(); assert.equal((await pending).status, 200);
+  a.limit({}); assert.equal((await viewer(pa)).status, 429); assert.equal((await viewer(pb)).status, 200);
+  a.fail('Viewer', { status: 500 }); assert.equal((await viewer(pa)).status, 500); assert.equal((await viewer(pb)).status, 200);
+  a.outage(true); assert.equal((await viewer(pa)).status, 503); assert.equal((await viewer(pb)).status, 200); a.outage(false);
+  const post = (path, values) => fetch(`${fake.url}/oauth/${path}`, { method: 'POST', body: new URLSearchParams(values) });
+  const refreshed = await post('token', { grant_type: 'refresh_token', client_id: a.clientId, refresh_token: pa.refresh_token });
+  assert.equal(refreshed.status, 200); assert.equal((await viewer(pb)).status, 200);
+  assert.equal((await post('revoke', { token: pa.access_token })).status, 200); assert.equal((await viewer(pb)).status, 200);
+  assert.equal((await viewer(pa)).status, 401);
+  const verifier = 'verifier'; const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  async function approve(client, destination) {
+    const params = new URLSearchParams({ client_id: client, response_type: 'code', code_challenge_method: 'S256', code_challenge: challenge, redirect_uri: 'http://localhost/return', state: 'state' });
+    if (destination) fake.approveIn(destination);
+    return fetch(`${fake.url}/oauth/authorize?${params}`, { redirect: 'manual' });
+  }
+  const wrong = await approve(a.clientId, b); assert.equal(wrong.status, 400); assert.match(wrong.headers.get('content-type'), /text\/html/); assert.equal(wrong.headers.get('location'), null);
+  fake.landIn(b); const landed = await approve(a.clientId); const code = new URL(landed.headers.get('location')).searchParams.get('code');
+  const exchange = await post('token', { grant_type: 'authorization_code', client_id: a.clientId, code, code_verifier: verifier, redirect_uri: 'http://localhost/return' });
+  const landedPair = await exchange.json(); assert.equal((await (await viewer(landedPair)).json()).data.organization.id, b.id);
+  a.signInAs({ id: 'pa2', name: 'Alicia' });
+  const approval = await approve(a.clientId); const nextCode = new URL(approval.headers.get('location')).searchParams.get('code');
+  const nextPair = await (await post('token', { grant_type: 'authorization_code', client_id: a.clientId, code: nextCode, code_verifier: verifier, redirect_uri: 'http://localhost/return' })).json();
+  assert.equal((await (await viewer(nextPair)).json()).data.viewer.id, 'pa2');
+  const old = b.grant(); b.signInAs({ id: 'pb2', name: 'Bea' }); assert.equal((await (await viewer(old)).json()).data.viewer.id, 'pb');
+  assert.ok(fake.allRequests().some(call => call.op === 'Viewer' && call.workspace === b.id && call.token === pb.access_token));
+});
