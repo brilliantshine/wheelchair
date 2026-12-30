@@ -15,10 +15,6 @@ created: 2026-12-30
 - **Options:** a temporary private test page that holds two sign-ins; design for either result and test after the build.
 - **Recommendation:** the test page. It reports person and workspace for each, whether the first still works after the second, whether each renews on its own, and whether ending one leaves the other.
 
-### Q2: Where does the user see every signed-in workspace?
-- **Options:** a list in main Settings with the projects using each; only inside each project's settings.
-- **Recommendation:** the list in main Settings, with sign-in started from projects.
-
 ### Q3: What does signing out do when several projects share a workspace?
 - **Options:** a project can stop using a workspace without ending the sign-in, and signing out is a separate act that names every project affected; signing out in a project always ends it for all.
 - **Recommendation:** the first.
@@ -46,6 +42,7 @@ created: 2026-12-30
 | 1 | Plan thoroughly | Later parts build on this, and a mistake could post to the wrong company's Linear | user |
 | 2 | One person per workspace: projects sharing a workspace share its sign-in and post as the same person | Follows from the idea | defaulted |
 | 3 | An existing sign-in is kept and listed, and no project is attached to it automatically | Nothing uses it yet, and guessing could point a project at the wrong company | defaulted |
+| 4 | Main Settings keeps a Linear page listing every signed-in workspace, its person, its state and the projects using it, with Reconnect and Sign out. New sign-ins start from a project | Signing out can affect several projects, so it belongs where they all show | user |
 
 ## Spec
 
