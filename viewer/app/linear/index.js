@@ -1,58 +1,109 @@
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { LinearClient, testBaseUrl } = require('./client');
-const { LinearReads } = require('./reads');
-const { Writes, isAgentWritten } = require('./writes');
+const settings = require('../settings');
+const { LinearError } = require('./client');
 const { Registration } = require('./registration');
-const { Signin } = require('./signin');
-const FIELDS = ['state', 'reason', 'notice', 'since', 'retry_at', 'person', 'workspace', 'waiting_writes', 'client_id', 'registration_url', 'addresses', 'address_changed'];
+const { Workspace, WORKSPACE_ID } = require('./workspace');
+const { Projects } = require('./projects');
+const { Attempts } = require('./attempts');
+const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
+
+const noticeView = notice => notice && ({ kind: notice.kind, person: notice.person && { name: notice.person.name }, workspace: notice.workspace && { name: notice.workspace.name }, other_person: notice.other_person && { name: notice.other_person.name }, other_workspace: notice.other_workspace && { name: notice.other_workspace.name } });
+
 class Linear {
-  constructor(hub, origins) {
-    this.hub = hub;
-    this.writes = new Writes(hub); this.registration = new Registration(hub, origins);
-    this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
-    this.reads = new LinearReads({ client: this.client, isAgentWritten });
-    this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, () => this.changed());
-    this.client.useSignin(this.signin);
-    this.writes.attach(this.signin, this.reads, this.client, () => this.changed()); this.lastSnapshot = null; this.lastCheck = null; this.checkPromise = null; this.closed = false;
-    const gap = Number(process.env.WHEELCHAIR_LINEAR_CHECK_GAP_MS ?? 30000); this.checkGap = Number.isFinite(gap) && gap >= 0 ? gap : 30000;
-    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) this[name] = (...args) => this.reads[name](...args);
+  constructor(hub, origins = {}, { baseUrl } = {}) {
+    this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
+    this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
+    this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
+    this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
+    this.projects.onChoice = key => this.attempts.clear(this.attempts.projectKey(key)); this.lastSnapshot = null; this.closed = false;
   }
   async init() {
-    await fs.chmod(path.join(this.hub.stateDir, 'linear'), 0o700).catch(error => { if (error.code !== 'ENOENT') this.signin.folderUnreadable = true; });
-    await this.registration.init(); await this.writes.init(); await this.signin.init(); this.lastSnapshot = JSON.stringify(this.status()); }
-  status() {
-    const s = this.signin, r = s.record, reg = this.registration;
-    const unreadable = s.storageUnreadable();
-    const state = unreadable ? 'ended' : r?.ended ? 'ended' : s.working() ? (s.since !== null ? 'trouble' : 'connected') : reg.record ? 'signed-out' : 'setup';
-    const values = { state, reason: unreadable ? 'unreadable' : r?.ended?.reason || null, notice: s.notice, since: s.since, retry_at: s.retryAt, person: r ? { name: r.person.name } : null, workspace: r ? { name: r.workspace.name } : null, waiting_writes: this.writes.waiting(), client_id: reg.record?.client_id || null, registration_url: reg.link(), addresses: reg.addresses, address_changed: reg.changed() };
-    return Object.fromEntries(FIELDS.map(name => [name, values[name]]));
+    await moveFirstLayout(this.hub); await this.projects.init(); await this.registration.init();
+    let entries = [];
+    try { entries = await fs.readdir(path.join(this.hub.stateDir, 'linear', 'workspaces'), { withFileTypes: true }); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const entry of entries) if (entry.isDirectory() && WORKSPACE_ID.test(entry.name)) {
+      await this.createWorkspace(entry.name);
+    }
+    try { await this.dropLeft(); } catch { this.dropPending = true; }
+    this.lastSnapshot = await this.snapshot(); this.tick();
   }
-  async changed() { const next = JSON.stringify(this.status()); if (this.lastSnapshot !== null && next !== this.lastSnapshot) this.hub.bumpSettingsRevision('linear'); this.lastSnapshot = next; }
-  identity() { return this.signin.identity(); }
-  secretsToRedact() { return this.signin.secrets(); }
-  async check() {
-    if (this.closed || !this.signin.working() || this.checkPromise || this.lastCheck !== null && this.hub.now() - this.lastCheck < this.checkGap) return this.status();
-    this.lastCheck = this.hub.now();
-    const promise = this.reads.viewer().catch(async error => { if (this.signin.working()) { this.signin.trouble(error); await this.changed(); } }).finally(() => { if (this.checkPromise === promise) this.checkPromise = null; });
-    this.checkPromise = promise; return this.status();
+  async createWorkspace(id) {
+    const existing = this.items.get(id); if (existing) return existing;
+    if (this.creating.has(id)) return this.creating.get(id);
+    const creating = (async () => {
+      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl);
+      await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
+      await workspace.init(); workspace.signin.onSignout = () => this.attempts.signedOut(id);
+      this.items.set(id, workspace); return workspace;
+    })();
+    this.creating.set(id, creating);
+    try { return await creating; } finally { this.creating.delete(id); }
   }
-  async tick() {
+  async dropLeft() { for (const workspace of this.items.values()) await workspace.writes.dropLeft(); }
+  async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }
+  async projectList(id) {
+    const value = await settings.load(this.hub);
+    const result = [], machines = await this.hub.state.machines();
+    for (const [key, item] of Object.entries(this.projects.entries)) {
+      if (item.workspace_id !== id) continue;
+      const group = item.path.startsWith('multi:') ? await settings.getMultiRepoProject(this.hub, item.path.slice(6)) : null;
+      let saved;
+      for (const dir of value.saved_dirs || []) if (settings.projectKey(await settings.canonicalMachine(this.hub, dir.machine || 'hub', machines), dir.path) === key) { saved = dir; break; }
+      const name = group?.name || saved?.name || path.basename(item.path);
+      result.push({ key, name, machine: item.machine, disconnected: settings.isDisconnected(value, item.machine, item.path) });
+    }
+    return result;
+  }
+  async workspaces() {
+    const rows = [];
+    for (const [id, workspace] of this.items) {
+      if (!workspace.signedIn()) continue;
+      const record = workspace.signin.record, status = workspace.status();
+      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, state: status.state, reason: status.reason, since: status.since, retry_at: status.retry_at, waiting: status.waiting, notice: noticeView(this.attempts.workspaceNotice(id)), projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
+    }
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async projectView(project) {
+    const item = await this.projects.admit(project), id = this.projects.current(item.key), workspace = this.items.get(id);
+    const all = await this.workspaces(), choices = all.filter(w => w.state !== 'signing-out');
+    const remembered = [...this.items.values()].filter(w => !w.signedIn() && w.registration.record).map(w => ({ name: w.registration.record.workspace_name || w.id, client_id: w.registration.record.client_id }));
+    const old = await rememberedFromBefore(this.hub); if (old) remembered.push({ name: 'From before the update', client_id: old.client_id });
+    return { workspace: all.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup ? { client_id: this.projects.entries[item.key].setup.client_id } : null, notice: noticeView(this.attempts.projectNotice(item.key)), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
+  }
+  async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable, notices: this.attempts.noticesSnapshot() }); }
+  changed() {
+    const result = this.changeQueue.then(async () => {
+      const snapshot = await this.snapshot();
+      if (this.lastSnapshot !== null && snapshot !== this.lastSnapshot) this.hub.bumpSettingsRevision('linear');
+      this.lastSnapshot = snapshot;
+    });
+    this.changeQueue = result.catch(() => {}); return result;
+  }
+  async forProject({ machine, project }) {
+    const item = await this.projects.key({ machine, path: project }), id = this.projects.current(item.key), workspace = this.items.get(id);
+    if (!workspace || !workspace.signedIn()) throw new LinearError('not-connected');
+    const check = () => { if (!this.projects.uses(item.key, id)) throw new LinearError('workspace-changed'); };
+    const handle = { identity: () => { check(); return workspace.signin.identity(); }, status: () => { check(); return { ...workspace.status(), waiting: workspace.writes.waiting(item.key) }; }, writes: {
+      add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
+    } };
+    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    return handle;
+  }
+  onSettled(prefix, handler) {
+    if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');
+    const token = {}; this.handlers.set(token, { prefix, handler }); for (const workspace of this.items.values()) workspace.writes.deliver();
+    return () => this.handlers.delete(token);
+  }
+  secretsToRedact() { return [...new Set([...this.items.values()].flatMap(w => w.signin.secrets()).concat(this.attempts.secrets()))]; }
+  tick() {
     if (this.closed) return;
-    if (this.signin.folderUnreadable) {
-      try { await fs.chmod(path.join(this.hub.stateDir, 'linear'), 0o700); this.signin.folderUnreadable = false; await this.changed(); } catch {}
+    for (const workspace of this.items.values()) if (!workspace.ticking) {
+      const promise = workspace.tick().catch(() => {}).finally(() => { if (workspace.ticking === promise) workspace.ticking = null; }); workspace.ticking = promise;
     }
-    if (this.signin.attempt?.expires <= this.hub.now()) this.signin.invalidate();
-    if (this.signin.record?.signing_out) {
-      try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
-      return;
-    }
-    await this.writes.tick();
-    if (!this.signin.working()) return;
-    try { await this.signin.renew(); } catch {}
-    if (this.signin.since !== null && this.signin.retryAt <= this.hub.now() && !this.checkPromise) { this.lastCheck = null; await this.check(); }
   }
-  async close() { this.closed = true; const closingWrites = this.writes.close(); await this.signin.close(); await closingWrites; if (this.checkPromise) await this.checkPromise; }
+  async close() { this.closed = true; await this.attempts.close(); await Promise.all([...this.items.values()].map(async w => { await w.close(); if (w.ticking) await w.ticking; })); }
 }
-module.exports = { Linear, FIELDS };
+module.exports = { Linear };

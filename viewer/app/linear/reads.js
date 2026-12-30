@@ -53,8 +53,8 @@ function connection(value) {
 function next(value) { const page = connection(value).pageInfo; return page.hasNextPage ? page.endCursor : null; }
 class LinearReads {
   constructor({ client, isAgentWritten }) { this.client = client; this.isAgentWritten = isAgentWritten; }
-  async send(name, variables) {
-    const data = required(await this.client.query(name, DOCUMENTS[name], variables));
+  async send(name, variables, options) {
+    const data = required(await this.client.query(name, DOCUMENTS[name], variables, options));
     const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
     for (const root of roots[name] || []) required(data[root]);
     return data;
@@ -123,20 +123,20 @@ class LinearReads {
   labels(options) { return this.list('Labels', 'issueLabels', options); }
   workflowStates(options) { return this.list('WorkflowStates', 'workflowStates', options); }
   // Raw sends for writes.js; callers must use the durable write queue.
-  async write(method, id, input) {
+  async write(method, id, input, options) {
     const names = { createIssue: ['CreateIssue', 'issueCreate', 'issue'], updateIssue: ['UpdateIssue', 'issueUpdate', 'issue'], createComment: ['CreateComment', 'commentCreate', 'comment'], updateComment: ['UpdateComment', 'commentUpdate', 'comment'] };
     const [name, root, field] = names[method];
     if (method === 'updateIssue' || method === 'updateComment') validId(id);
     const variables = { input: convert(input, FIELDS[method]) };
     if (id !== null) variables.id = id;
-    const payload = (await this.send(name, variables))[root];
+    const payload = (await this.send(name, variables, options))[root];
     if (!payload?.success || !payload[field]) throw new LinearError('linear-error', { sent: true });
     try { return field === 'issue' ? await this.issueRecord(payload[field]) : this.commentRecord(payload[field]); }
     catch { throw new LinearError('linear-error', { sent: true }); }
   }
-  createIssue(input) { return this.write('createIssue', null, input); }
-  updateIssue(id, input) { return this.write('updateIssue', id, input); }
-  createComment(input) { return this.write('createComment', null, input); }
-  updateComment(id, input) { return this.write('updateComment', id, input); }
+  createIssue(input, options) { return this.write('createIssue', null, input, options); }
+  updateIssue(id, input, options) { return this.write('updateIssue', id, input, options); }
+  createComment(input, options) { return this.write('createComment', null, input, options); }
+  updateComment(id, input, options) { return this.write('updateComment', id, input, options); }
 }
 module.exports = { LinearReads };

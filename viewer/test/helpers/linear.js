@@ -30,21 +30,38 @@ function project(value, fields) {
 }
 
 async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clientId = 'invented-client', redirectUris = [] } = {}) {
-  let offset = 0, serial = 0, person = { id: crypto.randomUUID(), name: 'Example Person' }, workspace = { id: crypto.randomUUID(), name: 'Example Workspace', urlKey: 'example' };
+  let offset = 0, serial = 0, browserWorkspace = null, landingWorkspace = null;
   let denied = null, echo = false, limitControl = null;
   const clock = () => now() + offset;
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
-  const data = { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] };
+  const workspaces = [], history = [];
+  function createWorkspace({ id = crypto.randomUUID(), name, urlKey = name, clientId: app, person = { id: crypto.randomUUID(), name: 'Example Person' } }) {
+    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
+    w.signInAs = p => { w.person = { id: p.id || crypto.randomUUID(), name: p.name }; };
+    w.grant = () => grant(w, w.person);
+    w.revokeAll = () => revokeAll(w);
+    w.hold = op => makeHold(w.holds, op);
+    w.holdAfterApplying = op => makeHold(w.afterHolds, op);
+    w.fail = (op, options) => w.failures.set(op, { times: 1, ...options });
+    w.limit = options => { w.limitControl = { times: 1, ...options }; };
+    w.dropReplyAfterApplying = (op, times = 1) => w.drops.set(op, times);
+    w.requests = op => w.calls.get(op) || [];
+    w.outage = on => { w.offline = on; };
+    workspaces.push(w); return w;
+  }
+  const first = createWorkspace({ name: 'Example Workspace', urlKey: 'example', clientId });
+  function revokeAll(w) { for (const entry of [...tokens.values(), ...refreshes.values()]) if (!w || entry.workspace === w) entry.valid = false; }
+  function makeHold(map, op) { let arrive, release; const arrived = new Promise(resolve => { arrive = resolve; }); const promise = new Promise(resolve => { release = resolve; }); map.set(op, { arrive, promise, release }); return { waitUntilHeld: arrived, release() { map.delete(op); release(); } }; }
   const token = () => `${tokenPrefix}-${String(++serial).padStart(12, '0')}`;
   function respond(res, status, body, headers = {}) {
     if (res.destroyed) return;
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
     res.end(JSON.stringify(body));
   }
-  function grant(family = token()) {
+  function grant(workspace = first, person = workspace.person, family = token(), app = workspace.clientId) {
     const access = token(), refresh = token();
-    tokens.set(access, { expires: clock() + 86399000, valid: true, family });
-    refreshes.set(refresh, { validUntil: clock() + 30 * 86400000, valid: true, family });
+    tokens.set(access, { expires: clock() + 86399000, valid: true, family, workspace, person, app });
+    refreshes.set(refresh, { validUntil: clock() + 30 * 86400000, valid: true, family, workspace, person, app });
     return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 86399, scope: 'read write' };
   }
   const page = (rows, after, size = 50) => {
@@ -56,7 +73,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   function matches(row, filter = {}) {
     return (!filter.or || filter.or.some(part => matches(row, part))) && idMatch(row.id, filter.id) && (!filter.accessibleTeams || (row.teamIds || []).some(id => idMatch(id, filter.accessibleTeams.some?.id))) && (!filter.issue || idMatch(row.issueId, filter.issue.id)) && (!filter.team || (filter.team.null === true ? !row.team : !!row.team && idMatch(row.team.id, filter.team.id))) && (!filter.project || idMatch(row.project?.id, filter.project.id)) && (!filter.assignee || idMatch(row.assignee?.id, filter.assignee.id)) && (!filter.state || idMatch(row.state?.id, filter.state.id)) && (!filter.updatedAt?.gte || row.updatedAt >= filter.updatedAt.gte);
   }
-  function graph(operation, variables) {
+  function graph(operation, variables, owner, person) {
+    const data = owner.data, workspace = { id: owner.id, name: owner.name, urlKey: owner.urlKey };
     const { filter, after, archived } = variables;
     if (operation === 'Viewer') return { viewer: person, organization: workspace };
     if (operation === 'Issues' || operation === 'Comments') {
@@ -110,43 +128,51 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const secrets = [req.headers.authorization, payload.refresh_token, payload.code, payload.code_verifier, payload.token].filter(Boolean).join(' ');
     res.linearSecrets = secrets;
     const answer = (status, body, headers = {}) => respond(res, status, echo && (status >= 400 || body?.errors || body?.error) ? { ...body, echo: secrets } : body, { ...headers, ...(echo && (status >= 400 || body?.errors || body?.error) ? { 'x-echo': secrets } : {}) });
-    const drop = () => { if (!(drops.get(op) > 0)) return false; drops.set(op, drops.get(op) - 1); res.destroy(); return true; };
+    const presented = (req.headers.authorization || '').replace(/^Bearer /, '');
+    const owner = op === 'authorize' ? workspaces.find(w => w.clientId === url.searchParams.get('client_id')) : op === 'refresh' ? refreshes.get(payload.refresh_token)?.workspace : op === 'token' ? codes.get(payload.code)?.workspace : op === 'revoke' ? (tokens.get(payload.token) || refreshes.get(payload.token))?.workspace : tokens.get(presented)?.workspace;
+    history.push({ op, workspace: owner?.id || null, token: presented || (op === 'revoke' && tokens.has(payload.token) ? payload.token : null) });
+    const drop = () => { const map = owner?.drops.get(op) > 0 ? owner.drops : drops; if (!(map.get(op) > 0)) return false; map.set(op, map.get(op) - 1); res.destroy(); return true; };
     if (!calls.has(op)) calls.set(op, []);
     const call = { method: req.method, url: req.url, headers: req.headers, body: payload };
     calls.get(op).push(call);
     if (op === 'refresh') { if (!calls.has('token')) calls.set('token', []); calls.get('token').push(call); }
-    const hold = holds.get(op);
-    if (hold) { hold.arrive(); await hold.promise; }
-    const failure = failures.get(op);
+    if (owner) { if (!owner.calls.has(op)) owner.calls.set(op, []); owner.calls.get(op).push(call); if (op === 'refresh') { if (!owner.calls.has('token')) owner.calls.set('token', []); owner.calls.get('token').push(call); } }
+    for (const hold of [holds.get(op), owner?.holds.get(op)]) if (hold) { hold.arrive(); await hold.promise; }
+    if (owner?.offline) { answer(503, {}); return; }
+    const failure = owner?.failures.get(op)?.times > 0 ? owner.failures.get(op) : failures.get(op);
     if (failure && failure.times-- > 0) {
       const body = failure.body || { errors: [{ extensions: { code: failure.code } }] };
       answer(failure.status || 200, body, failure.headers || {}); return;
     }
     if (limitControl && limitControl.times-- > 0 && op !== 'revoke') { answer(429, {}, limitControl.retryAfter == null ? {} : { 'retry-after': String(limitControl.retryAfter) }); return; }
+    if (owner?.limitControl && owner.limitControl.times-- > 0 && op !== 'revoke') { answer(429, {}, owner.limitControl.retryAfter == null ? {} : { 'retry-after': String(owner.limitControl.retryAfter) }); return; }
     if (op === 'authorize') {
       const uri = url.searchParams.get('redirect_uri');
-      if (url.searchParams.get('client_id') !== clientId || url.searchParams.get('response_type') !== 'code' || url.searchParams.get('code_challenge_method') !== 'S256') { answer(400, {}); return; }
+      if (!owner || url.searchParams.get('response_type') !== 'code' || url.searchParams.get('code_challenge_method') !== 'S256') { answer(400, {}); return; }
       if (redirectUris.length && !redirectUris.includes(uri)) { answer(400, {}); return; }
+      if (browserWorkspace && browserWorkspace !== owner && !landingWorkspace) { browserWorkspace = null; res.writeHead(400, { 'content-type': 'text/html' }); res.end('<html><body>App unavailable in this workspace</body></html>'); return; }
+      const approved = landingWorkspace || browserWorkspace || owner; landingWorkspace = null; browserWorkspace = null;
       const target = new URL(uri);
       target.searchParams.set('state', url.searchParams.get('state') || '');
       if (denied) { target.searchParams.set('error', denied); denied = null; }
-      else { const code = token(); codes.set(code, { clientId: url.searchParams.get('client_id'), redirect: uri, challenge: url.searchParams.get('code_challenge') }); target.searchParams.set('code', code); }
+      else { const code = token(); codes.set(code, { clientId: url.searchParams.get('client_id'), redirect: uri, challenge: url.searchParams.get('code_challenge'), workspace: approved, person: { ...approved.person } }); target.searchParams.set('code', code); }
       res.writeHead(302, { location: target.href }); res.end(); return;
     }
     if (op === 'token' || op === 'refresh') {
-      let family;
-      if (payload.client_id !== clientId) { answer(400, { error: 'invalid_client' }); return; }
+      let family, targetWorkspace, targetPerson;
+      if (!workspaces.some(w => w.clientId === payload.client_id)) { answer(400, { error: 'invalid_client' }); return; }
       if (payload.grant_type === 'authorization_code') {
         const code = codes.get(payload.code); codes.delete(payload.code);
         const challenge = crypto.createHash('sha256').update(payload.code_verifier || '').digest('base64url');
         if (!code || code.clientId !== payload.client_id || code.redirect !== payload.redirect_uri || code.challenge !== challenge) { answer(400, { error: 'invalid_grant' }); return; }
+        targetWorkspace = code.workspace; targetPerson = code.person;
       } else if (payload.grant_type === 'refresh_token') {
         const previous = refreshes.get(payload.refresh_token);
-        if (!previous?.valid || previous.validUntil < clock()) { answer(400, { error: 'invalid_grant' }); return; }
+        if (!previous?.valid || previous.validUntil < clock() || previous.app !== payload.client_id) { answer(400, { error: 'invalid_grant' }); return; }
         previous.validUntil = Math.min(previous.validUntil, clock() + 1800000);
-        family = previous.family;
+        family = previous.family; targetWorkspace = previous.workspace; targetPerson = previous.person;
       } else { answer(400, { error: 'invalid_grant' }); return; }
-      const result = grant(family); if (!drop()) answer(200, result); return;
+      const result = grant(targetWorkspace, targetPerson, family, payload.client_id); if (!drop()) answer(200, result); return;
     }
     if (op === 'revoke') {
       if (!payload.token) { answer(401, {}); return; }
@@ -156,15 +182,16 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       if (!drop()) answer(200, { success: true }); return;
     }
     if (url.pathname !== '/graphql') { answer(404, {}); return; }
-    const presented = (req.headers.authorization || '').replace(/^Bearer /, '');
     const access = tokens.get(presented);
     if (!access?.valid || access.expires <= clock()) { answer(401, {}); return; }
     const variables = { ...(payload.variables || {}) };
     for (const [key, arg] of [['filter', 'filter'], ['after', 'after'], ['archived', 'includeArchived']]) {
       if (!new RegExp(`\\b${arg}\\s*:\\s*\\$${key}\\b`).test(payload.query || '')) delete variables[key];
     }
-    const result = graph(op, variables);
+    const result = graph(op, variables, access.workspace, access.person);
     if (!result) { answer(400, { errors: [{ extensions: { code: 'UNKNOWN' } }] }); return; }
+    const afterHold = owner?.afterHolds.get(op);
+    if (afterHold) { afterHold.arrive(); await afterHold.promise; }
     if (drop()) return;
     answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selection(payload.query || '')) });
   }
@@ -172,14 +199,15 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {
-    url: `http://127.0.0.1:${server.address().port}`, data, grant,
-    advance(ms) { offset += ms; }, identity(p, w) { person = p; workspace = { ...w, urlKey: w.urlKey ?? w.url_key }; },
+    url: `http://127.0.0.1:${server.address().port}`, data: first.data, grant: () => grant(first, first.person),
+    workspace: createWorkspace, approveIn(w) { browserWorkspace = w; }, landIn(w) { landingWorkspace = w; }, allRequests() { return history; },
+    advance(ms) { offset += ms; }, identity(p, w) { first.person = p; for (const entry of [...tokens.values(), ...refreshes.values()]) if (entry.workspace === first) entry.person = p; Object.assign(first, { id: w.id, name: w.name, urlKey: w.urlKey ?? w.url_key }); },
     dropReplyAfterApplying(op, times = 1) { drops.set(op, times); },
-    hold(op) { let arrive, release; const arrived = new Promise(resolve => { arrive = resolve; }); const promise = new Promise(resolve => { release = resolve; }); holds.set(op, { arrive, promise, release }); return { waitUntilHeld: arrived, release() { holds.delete(op); release(); } }; },
+    hold(op) { return makeHold(holds, op); },
     fail(op, options) { failures.set(op, { times: 1, ...options }); }, limit(options) { limitControl = { times: 1, ...options }; },
-    echoTokens(value) { echo = value; }, revokeAll() { for (const entry of tokens.values()) entry.valid = false; for (const entry of refreshes.values()) entry.valid = false; },
+    echoTokens(value) { echo = value; }, revokeAll() { revokeAll(); },
     denyNext(error) { denied = error; }, requests(op) { return calls.get(op) || []; },
-    async close() { for (const hold of holds.values()) hold.release(); holds.clear(); for (const socket of sockets) socket.destroy(); await new Promise(resolve => server.close(resolve)); }
+    async close() { for (const map of [holds, ...workspaces.flatMap(w => [w.holds, w.afterHolds])]) { for (const hold of map.values()) hold.release(); map.clear(); } for (const socket of sockets) socket.destroy(); await new Promise(resolve => server.close(resolve)); }
   };
 }
 module.exports = { startFakeLinear };

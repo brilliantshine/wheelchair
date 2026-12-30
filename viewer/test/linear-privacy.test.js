@@ -13,6 +13,7 @@ const { api, machinePost, thread: makeThread, waitForHubEffect } = require('./he
 async function fixture(t) {
   const fake = await startFakeLinear({ tokenPrefix: 'inventedPrivacyMarker' }); fake.echoTokens(true);
   fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  fake.workspace({ id: 'second', name: 'Second', clientId: 'second-client', person: { id: 'other', name: 'Other' } });
   const machine = await startMachine(); const calls = []; let log = ''; const logReplies = [];
   const proxy = http.createServer(async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
@@ -32,7 +33,10 @@ async function fixture(t) {
   const capture = path.join(scratch, 'random'); const preload = path.join(scratch, 'preload.js');
   await fs.writeFile(preload, `const c = require('node:crypto'), f = require('node:fs'); const original = c.randomBytes; c.randomBytes = function(n, ...args) { const result = original.call(this, n, ...args); if (n === 32 && Buffer.isBuffer(result)) f.appendFileSync(${JSON.stringify(capture)}, result.toString('base64url') + String.fromCharCode(10)); return result; };`);
   await fs.mkdir(path.join(state, 'linear'));
-  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
+  await fs.mkdir(path.join(state, 'linear/workspaces/second'), { recursive: true });
+  const secondKey = JSON.stringify(['hub', '/second']);
+  await fs.writeFile(path.join(state, 'linear/projects.json'), JSON.stringify({ version: 1, projects: { [secondKey]: { machine: 'hub', path: '/second', workspace_id: 'second', setup: null } } }));
+  await fs.writeFile(path.join(state, 'linear/workspaces/second/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', project: secondKey, issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'other', workspace_id: 'second' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: machine.secret } }));
   const exportThread = require('../app/threads').emptyThread({ project: scratch, machine: 'hub' });
   Object.assign(exportThread, { slug: 'plan', title: 'Invented plan', worktree: scratch, branch: `wc/${exportThread.id}` });
@@ -49,8 +53,8 @@ function absent(value, markers) {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   for (const marker of markers) assert(!text.includes(marker), 'private marker appeared in an output');
 }
-async function start(ctx) {
-  const response = await api(ctx, '/settings/linear/sign-in', { method: 'POST', body: {} }); assert.equal(response.status, 200);
+async function start(ctx, client = 'invented-client', project = '/project', from = null) {
+  const response = await api(ctx, '/settings/linear/sign-in', { method: 'POST', body: { project: { machine: 'hub', path: project }, client_id: client, from, waiting: from === 'second' ? 1 : 0 } }); assert.equal(response.status, 200);
   const authorization = new URL(response.body.url); const state = authorization.searchParams.get('state');
   assert.equal(authorization.searchParams.getAll('state').length, 1);
   const values = (await fs.readFile(ctx.capture, 'utf8')).trim().split('\n');
@@ -66,29 +70,42 @@ async function start(ctx) {
 test('Linear sign-in stays out of server outputs and machine requests', async t => {
   const ctx = await fixture(t); const outputs = [];
   const call = async (route, options) => { const result = await api(ctx, route, options); outputs.push(result); return result; };
-  assert.equal((await call('/settings/linear/registration', { method: 'PUT', body: { client_id: 'invented-client' } })).status, 200);
   const refused = await start(ctx); const refusedResult = await call('/settings/linear/return', { method: 'POST', body: { state: refused.state, error: 'refused' } }); assert.equal(refusedResult.status, 200); assert.equal(refusedResult.body.outcome, 'refused');
   const failing = await start(ctx); ctx.fake.fail('token', { status: 503 }); const failedResult = await call('/settings/linear/return', { method: 'POST', body: { state: failing.state, code: failing.code } }); assert.equal(failedResult.status, 200); assert.equal(failedResult.body.outcome, 'start-again');
   assert.equal(ctx.fake.requests('token').at(-1).body.code_verifier, failing.verifier);
   const attempt = await start(ctx); assert(attempt.state && attempt.code);
   const success = await call('/settings/linear/return', { method: 'POST', body: { state: attempt.state, code: attempt.code } }); assert.equal(success.status, 200); assert.equal(success.body.outcome, 'connected');
-  const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'linear/signin.json'), 'utf8'));
+  const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'linear/workspaces/workspace/signin.json'), 'utf8'));
   const exchange = ctx.fake.requests('token').at(-1).body;
   const authMarkers = [refused, failing, attempt].flatMap(item => [item.state, item.code, item.verifier]);
   const markers = [saved.access_token, saved.refresh_token, ...authMarkers];
   assert(markers.every(value => typeof value === 'string' && value.length > 0));
   assert.equal(exchange.code, attempt.code); assert.equal(exchange.code_verifier, attempt.verifier); assert.notEqual(saved.access_token, saved.refresh_token);
-  const tokens = [saved.access_token, saved.refresh_token];
-  ctx.setLog(`ordinary before ${tokens[0]} ordinary middle ${tokens[1]} ordinary after`);
-  const writesPath = path.join(ctx.state, 'linear/writes.json');
+  const second = await start(ctx, 'second-client', '/second', 'second');
+  assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: second.state, code: second.code } })).body.outcome, 'connected');
+  const secondSaved = JSON.parse(await fs.readFile(path.join(ctx.state, 'linear/workspaces/second/signin.json'), 'utf8'));
+  markers.push(second.state, second.code, second.verifier, secondSaved.access_token, secondSaved.refresh_token);
+  const tokens = [saved.access_token, saved.refresh_token, secondSaved.access_token, secondSaved.refresh_token];
+  ctx.setLog(`ordinary before ${tokens.join(" ordinary middle ")} ordinary after`);
+  const writesPath = path.join(ctx.state, 'linear/workspaces/second/writes.json');
   await waitForHubEffect(async () => { const entry = JSON.parse(await fs.readFile(writesPath, 'utf8')).entries[0]; return entry.status === 'uncertain' && entry.retryAt > 0; }, 'refused queued write');
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   const savedWrites = await fs.readFile(writesPath, 'utf8'); assert(savedWrites.includes('invented queued text')); absent(savedWrites, markers);
   for (const route of ['/settings/linear', '/settings', '/settings/revision']) assert.equal((await call(route)).status, 200);
-  assert.equal((await call('/settings/linear/check', { method: 'POST', body: {} })).status, 200);
-  assert.equal((await call('/settings/linear/registration', { method: 'PUT', body: { client_id: 'another-client' } })).status, 409);
-  assert.equal((await call('/settings/linear/sign-in', { method: 'POST', body: {} })).status, 409);
+  assert.equal((await call('/settings/linear/check', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
+  assert.equal((await call('/settings/linear/addresses', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
+  assert.equal((await call('/settings/linear/project?machine=hub&path=%2Fproject')).status, 200);
+  assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { project: { machine: 'hub', path: '/project' }, from: 'workspace', workspace_id: 'workspace', waiting: 0 } })).status, 200);
+  const connectedConflict = await call('/settings/linear/sign-in', { method: 'POST', body: { workspace_id: 'workspace' } });
+  assert.equal(connectedConflict.status, 409); assert.deepEqual(connectedConflict.body, { error: 'app-error', detail: 'Sign-in has not ended' });
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: { extra: true } })).status, 400);
+  for (const action of ['check', 'sign-in', 'addresses', 'sign-out']) {
+    assert.equal((await call(`/settings/linear/${action}`, { method: 'POST', body: { workspace_id: 'missing', ...(action === 'sign-out' ? { waiting: 0, projects: [] } : {}) } })).status, 404);
+    assert.equal((await call(`/settings/linear/${action}`, { method: 'POST', body: { extra: true } })).status, 400);
+  }
+  assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { project: { machine: 'hub', path: '/project' }, from: null, workspace_id: null, waiting: 0 } })).status, 409);
+  assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { extra: true } })).status, 400);
+  assert.equal((await call('/settings/linear/project?machine=missing&path=%2Fproject')).status, 404);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: attempt.state, error: 'refused' } })).status, 200);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: '', code: 'bad' } })).status, 400);
   const unauthenticated = await fetch(`${ctx.server.url}/api/settings/linear`); assert.equal(unauthenticated.status, 401); outputs.push(await unauthenticated.text());
@@ -116,13 +133,13 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const archivedPath = path.join(ctx.state, 'threads', `${made.id}.json`);
   const archivedText = await fs.readFile(archivedPath, 'utf8'); assert.equal(JSON.parse(archivedText).archived, true); absent(archivedText, markers);
   assert(ctx.calls.some(call => call.method === 'POST' && ['/v1/sessions', '/v1/native/sessions'].includes(call.path)));
-  assert.equal((await call('/settings/linear/sign-out', { method: 'POST', body: { waiting: 0 } })).status, 409);
-  const signin = path.join(ctx.state, 'linear/signin.json'); const backup = `${signin}.backup`;
+  assert.equal((await call('/settings/linear/sign-out', { method: 'POST', body: { workspace_id: 'workspace', waiting: 0, projects: [] } })).status, 409);
+  const signin = path.join(ctx.state, 'linear/workspaces/workspace/signin.json'); const backup = `${signin}.backup`;
   await fs.rename(signin, backup); await fs.mkdir(signin);
-  assert.equal((await call('/settings/linear/sign-out', { method: 'POST', body: { waiting: 1 } })).status, 500);
+  assert.equal((await call('/settings/linear/sign-out', { method: 'POST', body: { workspace_id: 'workspace', waiting: 0, projects: [JSON.stringify(['hub', '/project'])] } })).status, 500);
   await fs.rmdir(signin); await fs.rename(backup, signin);
   ctx.fake.fail('revoke', { status: 503 });
-  const signout = await call('/settings/linear/sign-out', { method: 'POST', body: { waiting: 1 } });
+  const signout = await call('/settings/linear/sign-out', { method: 'POST', body: { workspace_id: 'workspace', waiting: 0, projects: [JSON.stringify(['hub', '/project'])] } });
   assert.equal(signout.status, 200); assert.equal(signout.body.revoked, false);
   const later = await start(ctx); authMarkers.push(later.state, later.code, later.verifier); markers.push(later.state, later.code, later.verifier);
   const connected = await call('/settings/linear/return', { method: 'POST', body: { state: later.state, code: later.code } });
@@ -130,13 +147,13 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const beforeRenewal = JSON.parse(await fs.readFile(signin, 'utf8'));
   markers.push(beforeRenewal.access_token, beforeRenewal.refresh_token);
   ctx.fake.fail('Viewer', { status: 401 });
-  assert.equal((await call('/settings/linear/check', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await call('/settings/linear/check', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
   const renewed = await waitForHubEffect(async () => { const value = JSON.parse(await fs.readFile(signin, 'utf8')); return value.access_token !== beforeRenewal.access_token && value; }, 'renewal');
   assert(ctx.fake.requests('refresh').some(request => request.body.refresh_token === beforeRenewal.refresh_token));
   markers.push(renewed.access_token, renewed.refresh_token);
   ctx.fake.fail('Viewer', { status: 401, times: 2 });
   const refreshCount = ctx.fake.requests('refresh').length; const heldRefresh = ctx.fake.hold('refresh');
-  assert.equal((await call('/settings/linear/check', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await call('/settings/linear/check', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
   await waitForHubEffect(() => ctx.fake.requests('refresh').length > refreshCount, 'second renewal request');
   const viewerCount = ctx.fake.requests('Viewer').length;
   const heldViewer = ctx.fake.hold('Viewer'); heldRefresh.release();
@@ -144,7 +161,7 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const finalPair = JSON.parse(await fs.readFile(signin, 'utf8'));
   assert.notEqual(finalPair.access_token, renewed.access_token); markers.push(finalPair.access_token, finalPair.refresh_token);
   heldViewer.release();
-  const ended = await waitForHubEffect(async () => { const value = await api(ctx, '/settings/linear'); return value.status === 200 && value.body.state === 'ended' && value; }, 'revoked sign-in');
+  const ended = await waitForHubEffect(async () => { const value = await api(ctx, '/settings/linear'); return value.status === 200 && value.body.workspaces.find(w => w.id === 'workspace')?.state === 'ended' && value; }, 'revoked sign-in');
   outputs.push(ended);
   assert(markers.every((value, i) => markers.every((other, j) => i === j || value === other || !other.startsWith(value))));
   const diskFiles = await fs.readdir(ctx.state, { recursive: true, withFileTypes: true });
@@ -160,7 +177,7 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   absent(ctx.output(), markers);
   const files = await fs.readdir(ctx.state, { recursive: true, withFileTypes: true });
   for (const file of files.filter(file => file.isFile())) {
-    const name = path.join(file.parentPath, file.name); if (name === path.join(ctx.state, 'linear/signin.json')) continue;
+    const name = path.join(file.parentPath, file.name); if (name === path.join(ctx.state, 'linear/workspaces/workspace/signin.json') || name === path.join(ctx.state, 'linear/workspaces/second/signin.json')) continue;
     absent((await fs.readFile(name)).toString('utf8'), markers);
   }
 });

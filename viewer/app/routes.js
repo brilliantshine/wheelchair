@@ -295,7 +295,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
           require('./consultation.js').projectRemoving(hub, key);
         }));
         try {
-          await settings.deleteMultiRepoProject(hub, existing.id);
+          await hub.linear.projects.forget({ machine: canonical, path: project }); await settings.deleteMultiRepoProject(hub, existing.id);
           const registry = await hub.machines();
           const machine = await projectLead.machineKey(hub, registry, existing.machine);
           for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === project)) {

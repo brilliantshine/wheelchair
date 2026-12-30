@@ -4,6 +4,8 @@ const MESSAGES = {
   'signed-out': 'Linear is signed out.', ended: 'The Linear sign-in has ended.',
   offline: 'Linear is unavailable.', busy: 'Linear is busy.',
   'not-found': 'The Linear item was not found.', 'not-allowed': 'Linear did not allow this.',
+  'workspace-changed': 'The project’s Linear workspace has changed.',
+  'not-connected': 'This project has no Linear workspace.',
   invalid: 'The Linear request is invalid.', 'linear-error': 'Linear could not complete the request.'
 };
 
@@ -92,7 +94,7 @@ class LinearClient {
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     return url.href;
   }
-  async request(path, options, { revoke = false, graphql = false } = {}) {
+  async request(path, options, { revoke = false, graphql = false, check } = {}) {
     if (revoke) { if (this.closed) throw new LinearError('offline', { sent: false }); }
     else {
       await this.place();
@@ -104,6 +106,7 @@ class LinearClient {
     const timer = setTimeout(() => controller.abort(), revoke ? 5000 : this.timeoutMs);
     let response;
     try {
+      if (check && !check()) throw new LinearError('workspace-changed', { sent: false });
       response = await this.fetch(this.url(path), { ...options, redirect: 'manual', signal: controller.signal });
       if (response.status === 429) throw this.pause(response.headers.get('retry-after'));
       if (response.status >= 500) throw new LinearError('offline', { sent: true, server: true });
@@ -137,20 +140,20 @@ class LinearClient {
     }
   }
 
-  async queryWith(accessToken, name, document, variables = {}) {
-    return this.request('/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ operationName: name, query: document, variables }) }, { graphql: true });
+  async queryWith(accessToken, name, document, variables = {}, { check } = {}) {
+    return this.request('/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ operationName: name, query: document, variables }) }, { graphql: true, check });
   }
-  async query(name, document, variables = {}) {
+  async query(name, document, variables = {}, { check } = {}) {
     const unavailable = this.unavailable();
     if (unavailable) throw unavailable;
     if (!this.signin) throw new LinearError('signed-out');
     let token = await this.signin.accessToken();
     let result;
-    try { result = await this.queryWith(token, name, document, variables); }
+    try { result = await this.queryWith(token, name, document, variables, { check }); }
     catch (error) {
       if (!(error instanceof LinearError) || !error.unauthorized) throw error;
       token = await this.signin.rejected(token);
-      try { result = await this.queryWith(token, name, document, variables); }
+      try { result = await this.queryWith(token, name, document, variables, { check }); }
       catch (retryError) {
         if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }
         throw retryError;

@@ -8,8 +8,8 @@ function fixture() {
   let value = settings.defaults();
   const local = { name: 'host' }, remote = { name: 'remote' };
   const machines = { host: local, remote };
-  const threads = [];
-  const hub = { now: () => Date.parse('2026-12-15T12:00:00Z'), removingProjects: new Set(), state: {
+  const threads = [], forgotten = [];
+  const hub = { linear: { projects: { forget: async project => { forgotten.push({ project, catalogPresent: value.multi_repo_projects.some(item => `multi:${item.id}` === project.path), removing: hub.removingProjects.has(settings.projectKey(project.machine, project.path)) }); } } }, now: () => Date.parse('2026-12-15T12:00:00Z'), removingProjects: new Set(), state: {
     machines: async () => machines,
     resolveMachine: async (registry, name) => registry[name === 'hub' ? 'host' : name],
     settingsPath: 'settings', settings: async () => value,
@@ -19,7 +19,7 @@ function fixture() {
   threadSnapshot: async (id) => threads.find((t) => t.id === id),
   archive: async (id) => { threads.find((t) => t.id === id).archived = true; return {}; },
   save: async () => {}, };
-  return { hub, threads, get value() { return value; } };
+  return { hub, threads, forgotten, get value() { return value; } };
 }
 
 test('canonical identity and normalized disconnected settings', async () => {
@@ -520,6 +520,28 @@ test('deleting a multi-repo project cancels its active schedules', async () => {
   let status; const response = { writeHead(code) { status = code; }, end() {} };
   await require('../app/routes.js').handle(f.hub, request, response, new URL('http://localhost/wheelchair/api/multi-repo-projects/g'), false);
   assert.equal(status, 200);
+  assert.deepEqual(f.forgotten, [{ project: { machine: 'hub', path: 'multi:g' }, catalogPresent: true, removing: true }]);
+  assert.equal(f.value.multi_repo_projects.length, 0);
   assert.equal(schedule.status, 'cancelled');
   assert.equal(schedule.end_reason, 'project_disconnected');
+});
+
+test('deleting a multi-repo project on a removed machine forgets its stored choice', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { runDir } = require('../../test-support/run-dir');
+  const { Projects } = require('../app/linear/projects');
+  const { Readable } = require('node:stream');
+  for (const chosen of [false, true]) {
+    const f = fixture(); f.hub.stateDir = await fs.mkdtemp(path.join(runDir(), 'removed-linear-'));
+    f.hub.state.queued = async (_file, work) => work(); f.hub.machines = f.hub.state.machines;
+    f.value.multi_repo_projects.push({ id: 'g', name: 'Group', machine: 'missing', primary: 'one', repos: [] });
+    const writes = { exclusive: work => work(), drop: async () => {} };
+    const projects = new Projects(f.hub, () => ({ writes })); f.hub.linear.projects = projects;
+    const key = settings.projectKey('missing', 'multi:g');
+    if (chosen) await projects.save({ [key]: { machine: 'missing', path: 'multi:g', workspace_id: 'workspace', setup: null } });
+    const request = Readable.from([]); request.method = 'DELETE'; request.headers = {};
+    let status; const response = { writeHead(code) { status = code; }, end() {} };
+    await require('../app/routes.js').handle(f.hub, request, response, new URL('http://localhost/wheelchair/api/multi-repo-projects/g'), false);
+    assert.equal(status, 200); assert.equal(f.value.multi_repo_projects.length, 0); assert.equal(projects.entries[key], undefined);
+  }
 });
