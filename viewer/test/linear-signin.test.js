@@ -734,3 +734,14 @@ test('registration chooses addresses for the client being saved', async t => {
   await registration.forSignin({ client_id: 'different-client', workspace_name: 'Workspace' }, async () => {});
   assert.deepEqual(registration.record.addresses, registration.addresses);
 });
+
+test('obsolete return with invalid workspace identity does not revoke', async t => {
+  for (const mode of ['replaced', 'expired']) {
+    const x = await setup(t), input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+    x.fake.identity({ id: 'person', name: 'Person' }, { id: 'invalid/id', name: 'Invalid', urlKey: 'invalid' });
+    const a = await approval(x.service, input), hold = x.fake.hold('Viewer');
+    const returning = x.service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+    if (mode === 'replaced') await approval(x.service, input); else x.advance(600001);
+    hold.release(); assert.equal((await returning).outcome, 'start-again'); assert.equal(x.fake.requests('revoke').length, 0);
+  }
+});

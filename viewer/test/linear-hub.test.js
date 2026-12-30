@@ -290,9 +290,9 @@ test('every route rejects malformed fields without writing Linear state', async 
   }))));
   const before = await snapshot(path.join(ctx.dir, 'linear'));
   const cases = [
-    ['project', 'PUT', { project: PROJECT, from: 'workspace', workspace_id: null, waiting: 0 }, { project: [null, {}, { ...PROJECT, extra: 1 }, { machine: 1, path: '/project' }, { machine: 'hub', path: 1 }], from: [1, ''], workspace_id: [1, ''], waiting: [-1, 0.5, '0'] }],
-    ['sign-in', 'POST', { project: PROJECT, client_id: 'invented-client', from: null, waiting: 0 }, { project: [null, { ...PROJECT, extra: 1 }], client_id: [1, null], from: [1, ''], waiting: [-1, 0.5, '0'] }],
-    ['sign-in', 'POST', { workspace_id: 'workspace', client_id: 'invented-client', project: PROJECT }, { workspace_id: [1, ''], client_id: [1, null], project: [null, { ...PROJECT, extra: 1 }] }],
+    ['project', 'PUT', { project: PROJECT, from: 'workspace', workspace_id: null, waiting: 0 }, { project: [null, {}, { machine: 'hub' }, { path: '/project' }, { ...PROJECT, extra: 1 }, { machine: 1, path: '/project' }, { machine: 'hub', path: 1 }], from: [1, ''], workspace_id: [1, ''], waiting: [-1, 0.5, '0'] }],
+    ['sign-in', 'POST', { project: PROJECT, client_id: 'invented-client', from: null, waiting: 0 }, { project: [null, { machine: 'hub' }, { path: '/project' }, { machine: 1, path: '/project' }, { machine: 'hub', path: 1 }, { ...PROJECT, extra: 1 }], client_id: [1, null], from: [1, ''], waiting: [-1, 0.5, '0'] }],
+    ['sign-in', 'POST', { workspace_id: 'workspace', client_id: 'invented-client', project: PROJECT }, { workspace_id: [1, ''], client_id: [1, null], project: [null, { machine: 'hub' }, { path: '/project' }, { machine: 1, path: '/project' }, { machine: 'hub', path: 1 }, { ...PROJECT, extra: 1 }] }],
     ['return', 'POST', { state: 'state', code: 'code' }, { state: [1, ''], code: [1, ''] }],
     ['return', 'POST', { state: 'state', error: 'error' }, { state: [null, ''], error: [1, ''] }],
     ['check', 'POST', { workspace_id: 'workspace' }, { workspace_id: [null, 1, ''] }],
