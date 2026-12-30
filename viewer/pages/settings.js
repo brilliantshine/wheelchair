@@ -1,6 +1,6 @@
 'use strict';
 
-// The Settings page: nine categories (CATEGORIES), each a column of blocks that repaint on
+// The Settings page: categories (CATEGORIES), each a column of blocks that repaint on
 // their own, so one block's save or timer never drops what is typed in another. Everything
 // reads from and writes to the hub's /settings routes (viewer/app/API.md); the page keeps no
 // copy of its own beyond the unsaved editor drafts.

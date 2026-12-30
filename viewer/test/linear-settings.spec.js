@@ -123,12 +123,13 @@ test.describe('return when the hub cannot be reached', () => {
   });
 });
 
- test('served HTTPS origin completes the real redirect', async ({ browser }) => {
+test('served HTTPS origin completes the real redirect', async ({ browser }) => {
   const root = await makeDir('linear-tls-');
   const key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
-  let port;
+  let port, failReturn = true;
   const proxy = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (req, res) => {
+    if (req.url === '/wheelchair/api/settings/linear/return' && failReturn) { failReturn = false; res.writeHead(502); res.end('Proxy unavailable'); return; }
     const upstream = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
     upstream.on('error', () => res.destroy()); req.pipe(upstream);
   });
@@ -143,6 +144,9 @@ test.describe('return when the hub cannot be reached', () => {
     await expect(page.getByRole('heading', { name: 'Set up Linear' })).toBeVisible();
     await register(page);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    expect(page.url()).toBe(`${origin}/wheelchair/app/linear-return`);
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('Example Person')).toBeVisible();
     expect(page.url()).toBe(`${origin}/wheelchair/app/settings#linear`);
     expect(fake.requests('token')).toHaveLength(1);
@@ -176,45 +180,6 @@ test('phone setup and confirmation fit without horizontal scrolling', async ({ p
   await fits();
 });
 
-test('capture agreed Linear screens', async ({ browser }) => {
-  test.skip(!process.env.WC_LINEAR_CAPTURES, 'manual visual comparison');
-  const folder = process.env.WC_LINEAR_CAPTURES;
-  await fs.mkdir(folder, { recursive: true });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
-  const capture = name => page.screenshot({ path: path.join(folder, `${name}.png`) });
-  try {
-    await open(page); await capture('setup-phone');
-    await page.setViewportSize({ width: 1280, height: 800 }); await capture('setup-desktop');
-    await page.setViewportSize({ width: 390, height: 844 }); await register(page); await capture('registered-phone');
-    fake.denyNext('refused'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByText(/Sign-in wasn’t approved/)).toBeVisible(); await capture('refused-phone');
-    const held = fake.hold('authorize');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click({ noWaitAfter: true });
-    await held.waitUntilHeld;
-    const pending = await context.newPage();
-    await pending.goto(`${server.url}/app/settings#linear`);
-    await expect(pending.getByText(/Sign-in isn't finished/)).toBeVisible();
-    await pending.screenshot({ path: path.join(folder, 'pending-phone.png') });
-    await pending.close(); held.release();
-    await expect(page.getByText('Example Person')).toBeVisible(); await capture('connected-phone');
-    await page.setViewportSize({ width: 1280, height: 800 }); await capture('connected-desktop');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click(); await capture('signout-phone');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    fake.fail('Viewer', { status: 503 });
-    await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
-    await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
-    await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).state), { intervals: [50] }).toBe('trouble');
-    await page.evaluate(() => window.wcLinear.refresh()); await capture('unreachable-phone');
-    fake.revokeAll();
-    await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
-    await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
-    await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).state), { intervals: [50] }).toBe('ended');
-    await page.evaluate(() => window.wcLinear.refresh()); await capture('ended-phone');
-  } finally { await context.close(); }
-});
-
 test('a hidden section sends no checks and catches up when visible', async ({ page }) => {
   await page.clock.install(); await open(page);
   let checks = 0;
@@ -244,8 +209,9 @@ test('confirmation displays the waiting count and asks again if it grows', async
   const person = { id: '11111111-1111-4111-8111-111111111111', name: 'Example Person' };
   const workspace = { id: '22222222-2222-4222-8222-222222222222', name: 'Example Workspace', urlKey: 'example' };
   fake.identity(person, workspace);
+  fake.fail('CreateComment', { status: 503, times: 10000 });
   const { stateDir, root, port } = server;
-  const entries = [1, 2].map(n => ({ key: `invented-${n}`, id: `entry-${n}`, op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, status: 'waiting' }));
+  const entries = [1, 2].map(n => ({ key: `invented-${n}`, id: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, input: { issueId: '44444444-4444-4444-8444-444444444444', body: 'Invented post' }, status: 'waiting' }));
   const writes = path.join(stateDir, 'linear', 'writes.json');
   await server.stop(); await fs.mkdir(path.dirname(writes), { recursive: true });
   await fs.writeFile(writes, JSON.stringify({ version: 1, entries: entries.slice(0, 1) }));
@@ -271,9 +237,10 @@ test('another account is refused while the earlier account has waiting posts', a
   const person = { id: '11111111-1111-4111-8111-111111111111', name: 'Earlier Person' };
   const workspace = { id: '22222222-2222-4222-8222-222222222222', name: 'Earlier Workspace', urlKey: 'earlier' };
   fake.identity(person, workspace);
+  fake.fail('CreateComment', { status: 503, times: 10000 });
   const { stateDir, root, port } = server; await server.stop();
   const dir = path.join(stateDir, 'linear'); await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'invented', id: 'entry', op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, status: 'waiting' }] }));
+  await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'invented', id: '33333333-3333-4333-8333-333333333333', op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, input: { issueId: '44444444-4444-4444-8444-444444444444', body: 'Invented post' }, status: 'waiting' }] }));
   server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
   await open(page); await register(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -318,24 +285,161 @@ test('unreadable sign-in without a client ID offers entry and sign-out', async (
   await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
   await expect(page.getByText('● Sign-in ended')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Change client ID' }).click();
   await expect(page.getByLabel('Client ID')).toBeVisible();
+  await expect(page.getByText('Reconnect to let wheelchair use Linear again.')).toHaveCount(0);
 });
 
-test('capture sign-out with three waiting posts', async ({ page }) => {
-  test.skip(!process.env.WC_LINEAR_CAPTURES, 'manual visual comparison');
-  await page.setViewportSize({ width: 390, height: 844 });
-  const person = { id: '11111111-1111-4111-8111-111111111111', name: 'Example Person' };
-  const workspace = { id: '22222222-2222-4222-8222-222222222222', name: 'Example Workspace', urlKey: 'example' };
-  fake.identity(person, workspace);
-  const { stateDir, root, port } = server; await server.stop();
-  const dir = path.join(stateDir, 'linear'); await fs.mkdir(dir, { recursive: true });
-  const entries = [1, 2, 3].map(n => ({ key: `invented-${n}`, id: `entry-${n}`, op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, status: 'waiting' }));
-  await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries }));
-  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
-  await open(page); await register(page); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Example Person')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText(/3 posts are still waiting/)).toBeVisible();
-  await page.screenshot({ path: path.join(process.env.WC_LINEAR_CAPTURES, 'signout-phone.png') });
+
+test.describe('controls and transient state', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('Enter twice cancels confirmation; failed sign-out restores its button focus', async ({ page }) => {
+    await open(page); await register(page);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Example Person')).toBeVisible();
+    const signout = page.getByRole('button', { name: 'Sign out', exact: true });
+    await signout.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await expect(page.getByText(/still waiting to go to Linear/)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Sign out of Linear?')).toHaveCount(0);
+    expect(fake.requests('revoke')).toHaveLength(0);
+    await signout.click();
+    await page.route('**/api/settings/linear/sign-out', route => route.abort());
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
+  });
+
+  test('registration keeps a failed draft, clears on Cancel, and Enter saves', async ({ page }) => {
+    await open(page);
+    await page.getByLabel('Client ID').fill('invented-client');
+    await page.route('**/api/settings/linear/registration', route => route.abort());
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await expect(page.getByLabel('Client ID')).toHaveValue('invented-client');
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeFocused();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.getByLabel('Client ID').press('Enter');
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Change client ID' }).click();
+    await page.getByLabel('Client ID').fill('abandoned');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Change client ID' }).click();
+    await expect(page.getByLabel('Client ID')).toHaveValue('');
+    await page.getByLabel('Client ID').fill('also abandoned');
+    await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
+    await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
+    await expect(page.getByRole('button', { name: 'Change client ID' })).toBeVisible();
+    await page.getByRole('button', { name: 'Change client ID' }).click();
+    await expect(page.getByLabel('Client ID')).toHaveValue('');
+  });
+
+  test('a good read clears an initial read error', async ({ page }) => {
+    await page.route('**/api/settings/linear', route => route.abort());
+    await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.evaluate(() => window.wcLinear.refresh());
+    await expect(page.getByRole('heading', { name: 'Set up Linear' })).toBeVisible();
+    await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
+  });
+
+  test('confirmation survives a revision refresh and closes after outside sign-out', async ({ page }) => {
+    await page.clock.install(); await open(page); await register(page);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Example Person')).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    fake.fail('Viewer', { status: 503 });
+    await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/check', { method: 'POST' }); });
+    await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).state), { intervals: [50] }).toBe('trouble');
+    await page.clock.runFor(5000);
+    await expect(page.getByText('● Linear is unreachable')).toBeVisible();
+    await expect(page.getByText('Sign out of Linear?')).toBeVisible();
+    await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ waiting: 0 }) }); });
+    await page.clock.runFor(5000);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByText('Sign out of Linear?')).toHaveCount(0);
+  });
+
+  test('revoke message clears when a new sign-in starts', async ({ page }) => {
+    await open(page); await register(page); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Example Person')).toBeVisible();
+    fake.fail('revoke', { status: 500 });
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText(/Wheelchair no longer has access/)).toBeVisible();
+    fake.fail('authorize', { status: 200, body: { waiting: true } });
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(/authorize/);
+    await page.goBack();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+    await expect(page.getByText(/Wheelchair no longer has access/)).toHaveCount(0);
+  });
+});
+
+test('a status read overtaken by a failed action is retried by the revision poll', async ({ browser }) => {
+  const root = await makeDir('linear-stale-');
+  const key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
+  let port, hold = false, failAction = false, release, arrived;
+  const held = new Promise(resolve => { arrived = resolve; });
+  const proxy = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (req, res) => {
+    if (failAction && req.method === 'PUT' && req.url.endsWith('/settings/linear/registration')) { failAction = false; res.writeHead(503); res.end(); return; }
+    const upstream = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, reply => {
+      if (hold && req.method === 'GET' && req.url.endsWith('/settings/linear')) {
+        hold = false; release = () => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); }; arrived();
+      } else { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); }
+    });
+    upstream.on('error', () => res.destroy()); req.pipe(upstream);
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const origin = `https://127.0.0.1:${proxy.address().port}`;
+  await fs.writeFile(path.join(root, '.serving'), JSON.stringify({ serve: true, origin }));
+  const hub = await startServer({ cacheRoot: root, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } }); port = hub.port;
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const page = await context.newPage(); await page.clock.install();
+    await page.goto(`${origin}/wheelchair/app/settings?token=${hub.token}#linear`);
+    await expect(page.getByLabel('Client ID')).toBeVisible();
+    await page.getByLabel('Client ID').fill('draft-client');
+    await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/registration', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'outside-client' }) }); });
+    hold = true; await page.clock.runFor(5000); await held;
+    failAction = true; await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Could not complete the request.')).toBeVisible();
+    release(); release = null;
+    await page.clock.runFor(5000);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  } finally { if (release) release(); await context.close(); await hub.stop(); await new Promise(resolve => proxy.close(resolve)); }
+});
+
+
+test('persisted pageshow re-enables sign-in after navigation starts', async ({ page }) => {
+  await open(page); await register(page);
+  await page.evaluate(() => window.addEventListener('pagehide', () => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    sessionStorage.setItem('test-pageshow', document.querySelector('[data-key="Sign in"]').disabled ? 'disabled' : 'enabled');
+  }, { once: true }));
+  fake.fail('authorize', { status: 200, body: { waiting: true } });
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/authorize/);
+  await page.goBack();
+  expect(await page.evaluate(() => sessionStorage.getItem('test-pageshow'))).toBe('enabled');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+});
+
+
+test('an outside sign-in closes client ID editing', async ({ page, context }) => {
+  await open(page); await register(page);
+  await page.getByRole('button', { name: 'Change client ID' }).click();
+  await page.getByLabel('Client ID').fill('unfinished draft');
+  const second = await context.newPage();
+  try {
+    await second.goto(`${server.url}/app/settings#linear`);
+    await second.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(second.getByText('Example Person')).toBeVisible();
+    await page.evaluate(() => window.wcLinear.refresh());
+    await expect(page.getByText('Example Person')).toBeVisible();
+    await expect(page.getByLabel('Client ID')).toHaveCount(0);
+  } finally { await second.close(); }
 });
