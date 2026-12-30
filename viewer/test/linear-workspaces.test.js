@@ -247,3 +247,19 @@ test('a sign-in whose workspace id does not match its folder is unreadable', asy
   const service = await startService(hub, fake); t.after(() => service.close());
   assert.equal(service.items.get('folder').status().reason, 'unreadable'); assert.equal(await fs.readFile(file, 'utf8'), text);
 });
+
+test('startup upgrades the old layout before a post can be sent', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-upgrade-service-')); const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  await seedWorkspace(hub, fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } }));
+  const root = path.join(dir, 'linear'), folder = path.join(root, 'workspaces', 'target'), key = JSON.stringify(['hub', '/work']);
+  await fs.rename(path.join(folder, 'signin.json'), path.join(root, 'signin.json'));
+  await fs.writeFile(path.join(root, 'projects.json'), JSON.stringify({ version: 1, projects: { [key]: { machine: 'hub', path: '/work', workspace_id: 'target', setup: null } } }));
+  await fs.writeFile(path.join(root, 'writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'old', id: 'id', op: 'createIssue', project: key, owner: { workspace_id: 'target', person_id: 'person' }, status: 'waiting', input: { team_id: 'team', title: 'Title' } }] }));
+  const service = await startService(hub, fake); t.after(() => service.close()); const workspace = service.items.get('target');
+  if (workspace.ticking) await workspace.ticking;
+  assert.equal(workspace.signedIn(), true); assert.equal(workspace.writes.entries.length, 0); assert.equal(fake.requests('CreateIssue').length, 0);
+  await assert.rejects(fs.stat(path.join(root, 'writes.json')), e => e.code === 'ENOENT');
+});
