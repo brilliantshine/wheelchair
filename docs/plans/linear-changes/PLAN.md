@@ -227,6 +227,19 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 | mechanics | minor | No real-hub close test with a check and handler held | upheld | Validation |
 | mechanics | minor | Fake-fixture suites missing from Validation | upheld | Validation |
 
+### Round 2 — 2026-12-30
+
+**Input:** `f8c81c22a2d6ccd70ea34880520f03563469b278`. **State:** reserved.
+
+**Changed since Round 1** (`git diff e0cfe440062eba2946e43055ac5ce29f39785c1d f8c81c22a2d6ccd70ea34880520f03563469b278 -- docs/plans/linear-changes/PLAN.md`):
+- No limit on replayed changes; the overflow `reset` is gone (sections 4, 5; D14)
+- `current()` on events and an `id` per watcher; late confirmations match by id (sections 1, 2, 5; D15)
+- A failed older change is dropped when a newer one waits (section 5)
+- `dropLeft` in every tick; disconnected projects count as left (section 3; D16)
+- `changes.clear()` where a sign-in has no previous person on record (section 3; D17)
+- A check's shared sign-in and limit effects stated; saves are shared during a backlog (sections 4, 5)
+- Validation and Accepted Risks extended
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
