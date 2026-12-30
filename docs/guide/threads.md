@@ -93,9 +93,9 @@ Source: `protocol/app/lead.md:105-107`, `protocol/app/cards-lead.md:81`, `machin
 
 Open the thread header’s **⋯** menu and choose **Report a problem**. For an app-wide report, use **Settings → You → Help**. Add what went wrong and preview the report. It includes app and machine logs, browser errors, version and thread details when applicable. Recent chat is off by default; you can add it to a thread report. Code blocks are left out of the chat, so put any error output that matters in your note.
 
-Passwords, keys, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
+Passwords, keys, Linear sign-in tokens, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
 
-Source: `viewer/pages/thread/head.js:185`, `viewer/pages/settings.js:3984`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:244`
+Source: `viewer/pages/thread/head.js:185`, `viewer/pages/settings.js:3973`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:254`, `viewer/app/problem-report.js:178-180`
 
 ### Can my lead run the full test suite or open a pull request?
 

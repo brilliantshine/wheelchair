@@ -24,8 +24,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await context.server.stop(); });
 
-const KEYS = ['you', 'providers', 'usage', 'models', 'leads', 'threads', 'behavior', 'shared-tools', 'updates'];
-const TITLES = ['You', 'AI providers', 'Usage and balancing', 'Models', 'Assistant and project leads', 'Threads', 'Agent behavior', 'Shared tools', 'Updates'];
+const KEYS = ['you', 'providers', 'usage', 'models', 'leads', 'threads', 'behavior', 'shared-tools', 'linear', 'updates'];
+const TITLES = ['You', 'AI providers', 'Usage and balancing', 'Models', 'Assistant and project leads', 'Threads', 'Agent behavior', 'Shared tools', 'Linear', 'Updates'];
 const settings = (page) => page.evaluate(async () => (await fetch('/wheelchair/api/settings', { headers: { 'x-wc-test-probe': '1' } })).json());
 const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 const pills = (page, cell) => page.getByRole('radiogroup', { name: `${cell} effort`, exact: true });
@@ -99,7 +99,7 @@ test.describe('desktop', () => {
     await expect(page.locator('.catview h1')).toHaveText('You');
   });
 
-  test('nine categories in order, kept across a reload through the hash', async ({ page }) => {
+  test('ten categories in order, kept across a reload through the hash', async ({ page }) => {
     await openPage(page, context, '/app/settings');
     const nav = page.locator('#sections a');
     await expect(nav).toHaveText(TITLES);

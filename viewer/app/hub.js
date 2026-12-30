@@ -21,10 +21,10 @@ const { handle } = require('./routes.js');
 const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, reportTokens = null, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, reportTokens = null, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes, origins, linearTickInterval } = {}) {
     this.reportTokens = reportTokens;
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
-    this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
+    this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0, linear: 0 };
     this.usagePollInterval = usagePollInterval;
     this.updateCheckInterval = updateCheckInterval ?? Number(process.env.WHEELCHAIR_UPDATE_CHECK_MS ?? 3_600_000);
     this.now = now;
@@ -77,6 +77,8 @@ class Hub {
       require('./project-follow.js').onThreadDelete(this, id);
     };
     this.stateDir = this.state.dir;
+    this.linear = new (require('./linear').Linear)(this, origins);
+    this.linearTickInterval = linearTickInterval ?? Number(process.env.WHEELCHAIR_LINEAR_TICK_MS ?? 10000);
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();
     this.seenSaved = new Map();
@@ -116,6 +118,7 @@ class Hub {
 
   async init() {
     await this.state.init();
+    await this.linear.init();
     this.threadWork.beginSeed();
     const noticeSeedToken = this.assistantNotices.beginSeed();
     try {
@@ -201,13 +204,15 @@ class Hub {
     this.waitTimer = setInterval(() => { if (this.closed) return; sweepRounds(); launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
+    this.linearTimer = setInterval(() => { if (this.closed) return; launch('linearPromise', () => this.linear.tick()); }, this.linearTickInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
-    for (const timer of [this.asideTimer, this.archiveTimer, this.scheduleTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
+    for (const timer of [this.asideTimer, this.archiveTimer, this.scheduleTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer, this.linearTimer]) timer.unref();
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
+    launch('linearPromise', () => this.linear.tick());
     // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
     if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
     sweepRounds();
@@ -233,10 +238,12 @@ class Hub {
 
   async close() {
     this.closed = true;
-    for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
+    for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer', 'linearTimer']) {
       clearTimeout(this[field]);
       this[field] = null;
     }
+    await this.linear.close();
+    if (this.linearPromise) await this.linearPromise;
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();

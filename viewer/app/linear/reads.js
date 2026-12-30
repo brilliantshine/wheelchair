@@ -1,0 +1,142 @@
+'use strict';
+
+const { LinearError } = require('./client');
+const PAGE = 'pageInfo { hasNextPage endCursor }';
+const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt`;
+const COMMENT = 'id issueId parentId user { id name } body createdAt updatedAt';
+const DOCUMENTS = {
+  Viewer: 'query Viewer { viewer { id name } organization { id name urlKey } }',
+  Issues: `query Issues($filter: IssueFilter, $after: String, $archived: Boolean) { issues(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${ISSUE} } ${PAGE} } }`,
+  Comments: `query Comments($filter: CommentFilter, $after: String, $archived: Boolean) { comments(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${COMMENT} } ${PAGE} } }`,
+  IssueLabels: `query IssueLabels($id: String!, $after: String) { issue(id: $id) { labels(first: 20, after: $after) { nodes { id } ${PAGE} } } }`,
+  People: `query People($after: String) { users(first: 50, after: $after) { nodes { id name } ${PAGE} } }`,
+  TeamPeople: `query TeamPeople($id: String!, $after: String, $first: Int!) { team(id: $id) { members(first: $first, after: $after) { nodes { id name } ${PAGE} } } }`,
+  Teams: `query Teams($filter: TeamFilter, $after: String) { teams(first: 50, after: $after, filter: $filter) { nodes { id name key } ${PAGE} } }`,
+  Projects: `query Projects($filter: ProjectFilter, $after: String) { projects(first: 50, after: $after, filter: $filter) { nodes { id name } ${PAGE} } }`,
+  Labels: `query Labels($filter: IssueLabelFilter, $after: String) { issueLabels(first: 50, after: $after, filter: $filter) { nodes { id name color team { id } } ${PAGE} } }`,
+  WorkflowStates: `query WorkflowStates($filter: WorkflowStateFilter, $after: String) { workflowStates(first: 50, after: $after, filter: $filter) { nodes { id name type team { id } } ${PAGE} } }`,
+  CreateIssue: `mutation CreateIssue($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { ${ISSUE} } } }`,
+  UpdateIssue: `mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${ISSUE} } } }`,
+  CreateComment: `mutation CreateComment($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { ${COMMENT} } } }`,
+  UpdateComment: `mutation UpdateComment($id: String!, $input: CommentUpdateInput!) { commentUpdate(id: $id, input: $input) { success comment { ${COMMENT} } } }`
+};
+const FIELDS = {
+  createIssue: { id: 'id', team_id: 'teamId', title: 'title', description: 'description', project_id: 'projectId', assignee_id: 'assigneeId', state_id: 'stateId', label_ids: 'labelIds', priority: 'priority' },
+  updateIssue: { team_id: 'teamId', title: 'title', description: 'description', project_id: 'projectId', assignee_id: 'assigneeId', state_id: 'stateId', label_ids: 'labelIds', add_label_ids: 'addedLabelIds', remove_label_ids: 'removedLabelIds', priority: 'priority' },
+  createComment: { id: 'id', issue_id: 'issueId', parent_id: 'parentId', body: 'body' },
+  updateComment: { body: 'body' }
+};
+function convert(input, fields) {
+  const out = {};
+  for (const [key, value] of Object.entries(input || {})) {
+    if (!Object.hasOwn(fields, key)) throw new LinearError('invalid');
+    out[fields[key]] = value;
+  }
+  return out;
+}
+function issueFilter(filter = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(filter)) {
+    if (key === 'ids') out.id = { in: value };
+    else if (key === 'updated_since') out.updatedAt = { gte: value };
+    else if (['team_id', 'project_id', 'assignee_id', 'state_id'].includes(key)) out[key.slice(0, -3)] = { id: { eq: value } };
+    else throw new LinearError('invalid');
+  }
+  return out;
+}
+function required(value) { if (value == null) throw new LinearError('linear-error', { sent: true }); return value; }
+function validId(id) { if (typeof id !== 'string' || !id) throw new LinearError('invalid'); }
+function connection(value) {
+  if (!value || !Array.isArray(value.nodes) || value.nodes.some(row => !row || typeof row !== 'object') || !value.pageInfo || typeof value.pageInfo.hasNextPage !== 'boolean' || (value.pageInfo.hasNextPage && typeof value.pageInfo.endCursor !== 'string')) throw new LinearError('linear-error', { sent: true });
+  return value;
+}
+function next(value) { const page = connection(value).pageInfo; return page.hasNextPage ? page.endCursor : null; }
+class LinearReads {
+  constructor({ client, isAgentWritten }) { this.client = client; this.isAgentWritten = isAgentWritten; }
+  async send(name, variables) {
+    const data = required(await this.client.query(name, DOCUMENTS[name], variables));
+    const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
+    for (const root of roots[name] || []) required(data[root]);
+    return data;
+  }
+  identity(data) {
+    required(data); const person = required(data.viewer), workspace = required(data.organization);
+    if ([person.id, person.name, workspace.id, workspace.name, workspace.urlKey].some(value => typeof value !== 'string' || !value)) throw new LinearError('linear-error', { sent: true });
+    return { person: { id: person.id, name: person.name }, workspace: { id: workspace.id, name: workspace.name, url_key: workspace.urlKey } };
+  }
+  async viewer() { return this.identity(await this.send('Viewer', {})); }
+  async viewerWith(token) { return this.identity(await this.client.queryWith(token, 'Viewer', DOCUMENTS.Viewer, {})); }
+  async issueRecord(row) {
+    required(row);
+    const ids = connection(row.labels).nodes.map(label => label.id);
+    let cursor = next(row.labels);
+    while (cursor) {
+      const data = await this.send('IssueLabels', { id: row.id, after: cursor });
+      ids.push(...connection(data.issue.labels).nodes.map(label => label.id));
+      cursor = next(data.issue.labels);
+    }
+    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, agent_written: this.isAgentWritten(row.description) };
+  }
+  commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
+  async issues({ filter = {}, after = null } = {}) {
+    const data = await this.send('Issues', { filter: issueFilter(filter), after, archived: false });
+    return { items: await Promise.all(connection(data.issues).nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
+  }
+  async issue(id) {
+    validId(id);
+    const data = await this.send('Issues', { filter: { id: { in: [id] } }, archived: true });
+    if (!connection(data.issues).nodes.length) throw new LinearError('not-found');
+    return this.issueRecord(data.issues.nodes[0]);
+  }
+  async comments({ issueId, after = null } = {}) {
+    validId(issueId);
+    const data = await this.send('Comments', { filter: { issue: { id: { eq: issueId } } }, after, archived: false });
+    return { items: connection(data.comments).nodes.map(row => this.commentRecord(row)), next: next(data.comments) };
+  }
+  async comment(id) {
+    validId(id);
+    const data = await this.send('Comments', { filter: { id: { eq: id } }, archived: true });
+    if (!connection(data.comments).nodes.length) throw new LinearError('not-found');
+    return this.commentRecord(data.comments.nodes[0]);
+  }
+  async list(name, root, { teamId, after = null } = {}) {
+    const filter = !teamId ? undefined : name === 'Teams' ? { id: { eq: teamId } } : name === 'Projects' ? { accessibleTeams: { some: { id: { eq: teamId } } } } : name === 'Labels' ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : { team: { id: { eq: teamId } } };
+    const variables = name === 'People' ? { after } : { filter, after };
+    const result = (await this.send(name, variables))[root];
+    return { items: connection(result).nodes.map(row => { const { team, ...rest } = row; return team === undefined ? rest : { ...rest, team_id: team?.id || null }; }), next: next(result) };
+  }
+  async people({ teamId, after = null } = {}) {
+    if (!teamId) return this.list('People', 'users', { after });
+    const items = [];
+    let cursor = after;
+    do {
+      const data = await this.send('TeamPeople', { id: teamId, after: cursor, first: Math.min(20, 50 - items.length) });
+      if (data.team === null) throw new LinearError('not-found');
+      const result = required(required(data.team).members);
+      items.push(...connection(result).nodes);
+      cursor = next(result);
+    } while (cursor && items.length < 50);
+    return { items, next: cursor };
+  }
+  teams(options) { return this.list('Teams', 'teams', options); }
+  projects(options) { return this.list('Projects', 'projects', options); }
+  labels(options) { return this.list('Labels', 'issueLabels', options); }
+  workflowStates(options) { return this.list('WorkflowStates', 'workflowStates', options); }
+  // Raw sends for writes.js; callers must use the durable write queue.
+  async write(method, id, input) {
+    const names = { createIssue: ['CreateIssue', 'issueCreate', 'issue'], updateIssue: ['UpdateIssue', 'issueUpdate', 'issue'], createComment: ['CreateComment', 'commentCreate', 'comment'], updateComment: ['UpdateComment', 'commentUpdate', 'comment'] };
+    const [name, root, field] = names[method];
+    if (method === 'updateIssue' || method === 'updateComment') validId(id);
+    const variables = { input: convert(input, FIELDS[method]) };
+    if (id !== null) variables.id = id;
+    const payload = (await this.send(name, variables))[root];
+    if (!payload?.success || !payload[field]) throw new LinearError('linear-error', { sent: true });
+    try { return field === 'issue' ? await this.issueRecord(payload[field]) : this.commentRecord(payload[field]); }
+    catch { throw new LinearError('linear-error', { sent: true }); }
+  }
+  createIssue(input) { return this.write('createIssue', null, input); }
+  updateIssue(id, input) { return this.write('updateIssue', id, input); }
+  createComment(input) { return this.write('createComment', null, input); }
+  updateComment(id, input) { return this.write('updateComment', id, input); }
+}
+module.exports = { LinearReads };

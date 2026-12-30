@@ -74,6 +74,7 @@ const MAX_BATCH = 2 * 1024 * 1024;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 async function context(hub, origin, options = {}) {
+  const linearAtStart = linearSecrets(hub);
   try {
     const registry = await hub.state.machines();
     const local = await hub.state.resolveMachine(registry, 'hub');
@@ -108,7 +109,7 @@ async function context(hub, origin, options = {}) {
     for (const entry of entries) entry.secret = secretByMachine.get(entry.machine);
     if (entries.some(entry => !entry.secret)) throw Error('missing machine secret');
     const projectPaths = [...projects];
-    const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
+    const known = { secrets: [...tokens, ...secrets, ...linearAtStart], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
     for (const [name, machine] of Object.entries(registry)) known.names.push(...[name, machine.name, machine.address, machine.host].flatMap(hostNames));
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
     for (const id of settings.retired_accounts || []) known.names.push(id);
@@ -123,7 +124,7 @@ async function context(hub, origin, options = {}) {
       }
     }
     for (const project of projectPaths) if (typeof project === 'string' && !project.startsWith('multi:')) known.names.push(path.basename(project));
-    return { entries, known };
+    return { entries, known, linearAtStart };
   } catch { throw new Error('Could not read report filter values'); }
 }
 
@@ -174,8 +175,13 @@ async function requestMachine(hub, entry, payload, timeout, options) {
   return bounded(() => options.requestMachine ? options.requestMachine(entry.name, payload, timeout)
     : requestJson(hub.client.url(entry.machine, '/v1/report-logs'), 'POST', { 'x-wheelchair-machine-secret': entry.secret }, payload, timeout, true), timeout);
 }
+function linearSecrets(hub) { return hub.linear ? hub.linear.secretsToRedact() : []; }
+function removeLinearSecrets(hub, ctx, value, preserveBytes = false) {
+  for (const secret of new Set([...ctx.linearAtStart, ...linearSecrets(hub)])) if (typeof secret === 'string' && secret) value = value.split(secret).join(preserveBytes ? '*'.repeat(Buffer.byteLength(secret)) : '[credential removed]');
+  return value;
+}
 async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
-  const clean = texts.map(t => Buffer.byteLength(t) > MAX_TEXT ? '[too long, left out]' : t);
+  const clean = texts.map(t => removeLinearSecrets(hub, ctx, t)).map(t => Buffer.byteLength(t) > MAX_TEXT ? '[too long, left out]' : t);
   const groups = batches(clean), ranges = clean.map(() => []), state = memory(hub), unchecked = [];
   await Promise.all(ctx.entries.map(async entry => {
     let failed = false;
@@ -188,6 +194,8 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
       const remaining = limit - (monotonic() - started);
       if (remaining <= 0) { failed = true; break; }
       try {
+        // Keep byte offsets stable for ranges already returned by other machines.
+        for (let i = 0; i < clean.length; i++) clean[i] = removeLinearSecrets(hub, ctx, clean[i], true);
         const result = await requestMachine(hub, entry, { texts: group.map(i => clean[i]) }, remaining, opts);
         if (result.status !== 200 || !validMatches(result.body?.matches, group.map(i => clean[i]))) { failed = true; break; }
         rememberReply(hub, entry, result.body.known);
@@ -199,6 +207,8 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
     remember(ctx.known, state.known.get(entry.identity));
   }));
   if (config.beforeFilter) await config.beforeFilter;
+  // Earlier passes cover every text; the known secrets also protect ranges when tokens rotate.
+  ctx.known.secrets.push(...linearSecrets(hub));
   for (const key of Object.keys(ctx.known)) if (Array.isArray(ctx.known[key])) ctx.known[key] = [...new Set(ctx.known[key])];
   const result = [];
   const groupsToFilter = config.textGroups || clean.map((_, i) => [i]);
@@ -214,8 +224,8 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
   }
   return { texts: result, unchecked: unchecked.sort((a, b) => a - b) };
 }
-async function filterTexts(hub, texts, { origin, skipRecentFailures = false } = {}, options = {}) {
-  const ctx = await context(hub, origin, options);
+async function filterTexts(hub, texts, { origin, skipRecentFailures = false } = {}, options = {}, existingContext = null) {
+  const ctx = existingContext || await context(hub, origin, options);
   const timeout = options.timeout ?? 3000;
   const now = options.now || Date.now;
   const beforeFilter = Promise.all(ctx.entries.map(async entry => {
@@ -275,12 +285,13 @@ function leaveOutCode(message) {
 }
 
 async function chatReport(hub, { thread, origin }, options = {}) {
+  const ctx = await context(hub, origin, options);
   const registry = await hub.state.machines();
   const machine = await hub.state.resolveMachine(registry, thread.machine || 'hub');
   if (!machine) throw Object.assign(new Error('Could not read chat'), { status: 502 });
   const history = await (options.recentMessages || require('./history.js').recentMessages)(hub, thread, { limit: 20 });
   const messages = history.messages;
-  const filtered = await filterTexts(hub, messages.length ? messages.map(message => leaveOutCode(message.text)) : [''], { origin }, options);
+  const filtered = await filterTexts(hub, messages.length ? messages.map(message => leaveOutCode(message.text)) : [''], { origin }, options, ctx);
   const number = memory(hub).numbers.get(machineIdentity(machine));
   if (!number || filtered.unchecked.includes(number)) throw Object.assign(new Error('Could not read chat'), { status: 502 });
   if (!messages.length) return { text: '', unchecked: filtered.unchecked };

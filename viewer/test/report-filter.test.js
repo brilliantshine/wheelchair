@@ -73,7 +73,7 @@ const cases = [
     'AKIA123456789ABCDEFG', 'AIzaAbCdEf1234567890GhIjKlMnOpQrSt',
     'xoxb-AbCdEf1234567890GhIj', 'hf_AbCdEf1234567890GhIjKl',
     'npm_AbCdEf1234567890GhIjKl', 'pypi-AbCdEf1234567890GhIjKl',
-    'lin_api_AbCdEf1234567890GhIjKl', 'SG.AbCdEf1234567890GhIj.AbCdEf1234567890GhIj',
+    'lin_api_AbCdEf1234567890GhIjKl', 'lin_oauth_AbCdEf1234567890GhIj_-', 'lin_refresh_AbCdEf1234567890GhIj_-', 'SG.AbCdEf1234567890GhIj.AbCdEf1234567890GhIj',
     'eyJAbCdEf123456.eyJAbCdEf123456.AbCdEf1234567890GhIj',
     'Bearer AbCdEf1234567890GhIjKlMn',
   ].map((input, index) => ({name:`2 credential pattern ${index + 1}`, input, expected:'[filtered secret]'})),
@@ -756,3 +756,12 @@ test('a failed command and raw headers as Node prints them', async t => {
 });
 for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n`', 'token:\n', 'token:\n\n> ', 'token: ``', 'token: ``a', '"token"] = ']) test('long run of real output shape ' + JSON.stringify(unit), () =>
   growsInStep(size => filterText(repeated(unit, size))));
+
+
+test('Linear OAuth and refresh credentials match complete tokens and reject near misses', () => {
+  for (const prefix of ['lin_oauth_', 'lin_refresh_']) {
+    const token = prefix + 'AbCdEf1234567890GhIj_-';
+    assert.equal(guard.stripCredentials(token), '[credential removed]');
+    for (const near of [prefix + 'AbCd12', 'x' + token, prefix + 'placeholder123456789012']) assert.equal(guard.containsCredential(near), false);
+  }
+});

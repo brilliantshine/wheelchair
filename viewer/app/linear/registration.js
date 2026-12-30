@@ -1,0 +1,51 @@
+'use strict';
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { atomicWrite, readJson, appError } = require('../state');
+
+class Registration {
+  constructor(hub, origins = {}) {
+    this.hub = hub;
+    this.file = path.join(hub.stateDir, 'linear', 'registration.json');
+    this.addresses = [...new Set([origins.served, origins.loopback].filter(Boolean).map(origin => `${origin}/wheelchair/app/linear-return`))];
+    this.record = null;
+    this.unreadable = false;
+  }
+  async init() {
+    try {
+      const value = await readJson(this.file, null);
+      if (value !== null && (!value || typeof value.client_id !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(value.client_id) || value.client_id.startsWith('lin_') || !Array.isArray(value.addresses) || value.addresses.some(a => typeof a !== 'string'))) throw new Error();
+      this.record = value;
+    } catch { this.unreadable = true; }
+  }
+  link() {
+    const url = new URL('https://linear.app/settings/api/applications/new');
+    for (const [key, value] of [['oauth.client_name', 'Wheelchair'], ['developer.name', 'Wheelchair'], ['oauth.grant_types', 'authorization_code']]) url.searchParams.set(key, value);
+    for (const address of this.addresses) url.searchParams.append('oauth.redirect_uris', address);
+    return url.href;
+  }
+  async save(input) {
+    const id = typeof input === 'string' ? input.trim() : '';
+    if (id.startsWith('lin_')) throw appError(400, 'That is a key, not a client ID');
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw appError(400, 'Enter a valid client ID');
+    await this.store({ client_id: id, addresses: this.addresses });
+  }
+  async added() {
+    if (!this.record) throw appError(400, 'Enter a client ID first');
+    await this.store({ ...this.record, addresses: this.addresses });
+  }
+  async store(value) {
+    await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(value, null, 2)}\n`));
+    this.record = value; this.unreadable = false;
+  }
+  async clearUnreadable() {
+    if (!this.unreadable) return;
+    await this.hub.state.queued(this.file, () => fs.unlink(this.file).catch(error => { if (error.code !== 'ENOENT') throw error; }));
+    this.record = null; this.unreadable = false;
+  }
+  changed() {
+    const missing = this.addresses.filter(address => !this.record?.addresses.includes(address));
+    return this.record && missing.length ? { missing } : null;
+  }
+}
+module.exports = { Registration };

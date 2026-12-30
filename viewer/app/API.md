@@ -405,6 +405,38 @@ A state directory supports one running hub writer. Tests must use independent st
 
 `PUT /wheelchair/api/settings/theme` accepts either the exact five-key object above or the legacy four-key object `{ mode, preset, accent, revision }`, which preserves the current custom themes. Names are trimmed and uppercase hex is accepted and stored lowercase. The request body is limited to 32 KiB. The revision must match the current revision; changes increment it, while an unchanged save leaves it alone. A conflict returns 409 with `{ error: "Theme changed elsewhere", ...current }`. Invalid input returns 400, oversized requests 413, and unreadable settings 500, each with an `error` message.
 
+### Linear
+
+All six routes are under `/wheelchair/api/settings/linear` and use the existing API authentication. Successful answers are HTTP 200. Bodies are exact JSON objects; empty bodies are accepted where `{}` is shown.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/wheelchair/api/settings/linear` | none | status |
+| PUT `/wheelchair/api/settings/linear/registration` | `{client_id}` or `{addresses_added:true}` | status |
+| POST `/wheelchair/api/settings/linear/check` | `{}` | status (a check may continue asynchronously) |
+| POST `/wheelchair/api/settings/linear/sign-in` | `{}` | `{url}` |
+| POST `/wheelchair/api/settings/linear/return` | `{state,code}` or `{state,error}` | `{outcome,status}` |
+| POST `/wheelchair/api/settings/linear/sign-out` | `{waiting}` | `{status,revoked}` |
+
+Invalid bodies and registration values return 400; oversized bodies return 413, unknown paths and wrong methods on the base path 404, and wrong methods on known child paths 405. Changing the client ID or signing in while connected returns 409; `addresses_added` is accepted in any state with a saved client ID. Sign-out returns 409 `{error:"conflict",detail,waiting}` if more posts now wait than the confirmed count. Other unexpected failures return 500 with fixed text. The return outcome is `connected`, `cancelled`, `refused`, `start-again`, or `different-account`.
+
+Status contains `state` (`setup`, `signed-out`, `connected`, `trouble`, or `ended`), `reason`, `notice` (`{kind,person,workspace}` or null), `since`, `retry_at`, `person` and `workspace` (each `{name}` or null), `waiting_writes`, `client_id`, `registration_url`, `addresses`, and `address_changed` (`{missing:[...]}` or null). `reason` is null or `unreadable`, `expired`, `registration`, or `revoked`. `notice.kind` is `unfinished`, `cancelled`, `refused`, `start-again`, or `different-account`. `since` and `retry_at` are millisecond timestamps or null. Settings revisions include `linear`, bumped on status changes.
+
+Later features use `hub.linear.status()` and `identity()` (the latter returns `{workspace,person}` or null); `issue(id)`, `issues({filter,after})`, `comment(id)`, `comments({issueId,after})`, and `people`, `teams`, `projects`, `labels`, `workflowStates` with `({teamId?,after})`. Lists return `{items,next}`, up to 50, and `next` is passed back as `after`. Issue filter keys are `ids`, `team_id`, `project_id`, `assignee_id`, `state_id`, and `updated_since`. Issue records contain `id`, `identifier`, `url`, `title`, `description`, `priority`, `team_id`, `project_id`, `assignee_id`, `state_id`, `label_ids`, `created_at`, `updated_at`, `archived_at`, and `agent_written`. Comment records contain `id`, `issue_id`, `parent_id`, `author` (`{id,name}` or null), `body`, `created_at`, `updated_at`, and `agent_written`.
+
+`writes.add({key,op,issueId,input})` saves and returns `{key,id}`; operations are `createIssue`, `updateIssue`, `createComment`, and `updateComment`. Inputs for each operation are:
+
+| Operation | Input fields | Required input fields |
+|---|---|---|
+| `createIssue` | `team_id`, `title`, `description`, `project_id`, `assignee_id`, `state_id`, `label_ids`, `priority` | `team_id`, `title` |
+| `updateIssue` | `title`, `description`, `project_id`, `assignee_id`, `state_id`, `label_ids`, `add_label_ids`, `remove_label_ids`, `priority` | At least one field |
+| `createComment` | `body`, `parent_id` | `body` |
+| `updateComment` | `comment_id`, `body` | `comment_id`, `body` |
+
+`issueId` is required for every operation except `createIssue`, where it must be absent or null. The key is stable per owner, and repeats return the same id. `writes.get(key)` returns the owner's entry or null; its `status` is `waiting`, `sending`, `uncertain`, or `settled`; after a successful result has been delivered its `record` is null. `writes.onSettled(prefix,handler)` returns an unsubscribe function and delivers `{key,id,ok,record|kind}` at least once. It selects the first registered handler whose prefix matches; a failed delivery retries on the next timer tick, new registration, or settled post, not immediately. After delivery the receipt retains the key, owner, id and outcome for 30 days, with bookkeeping. Blank comment bodies are `invalid`; null, empty and whitespace-only descriptions are sent as given without the agent line. Nonblank descriptions and comment bodies gain the agent line. Sign-out drops waiting writes; one already sent may land.
+
+Errors are `LinearError` with fixed text and `kind`: `signed-out`, `ended`, `offline`, `busy`, `not-found`, `not-allowed`, `invalid`, or `linear-error`. `busy` can carry `retry_at`; `sent` indicates whether the operation was sent, and `answered` whether a renewal failure received a server answer when provided. Settled writes can also report `conflict` or `parent-failed`. A rate-limit pause holds reads as well as writes; only a rate limit met by a post survives restart; revoke bypasses the pause.
+
 ### Updates
 
 `GET /wheelchair/api/settings/updates` returns the hub machine update status, preferences, active turns and updates revision. `POST /wheelchair/api/settings/updates/check` checks the selected channel. `POST /wheelchair/api/settings/updates/run` checks and starts an update, accepting `{ "force": true }` to confirm updating during active turns. Machine refusals retain their HTTP status and error body. Update preferences are set through `PUT /wheelchair/api/settings/preferences` as `auto_update: { enabled, channel }`, with channel `release` or `main`.

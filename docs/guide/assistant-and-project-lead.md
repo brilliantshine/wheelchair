@@ -12,7 +12,7 @@ Source: `viewer/pages/voice.js:647-649`, `viewer/pages/voice.js:1106-1126`, `vie
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it, or in the background to group a saved idea.
 
-Source: `viewer/app/project-lead.js:427-460`, `viewer/pages/settings.js:1463`, `viewer/pages/settings.js:1465`
+Source: `viewer/app/project-lead.js:427-460`, `viewer/pages/settings.js:1452`, `viewer/pages/settings.js:1454`
 
 ### Where do I open a project lead?
 
@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:750-809`, `viewer/app/threads.js:1751-1759`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread/follows.js:222`
+Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:750-809`, `viewer/app/threads.js:1751-1759`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2603-2611`, `viewer/pages/thread/follows.js:222`
 
 ### When does the assistant consult a project lead?
 
@@ -142,7 +142,7 @@ Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread/head.js:86`, 
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:416-418`, `viewer/pages/thread/chat-view.js:230-232`, `viewer/pages/thread/messages.js:22-37`, `viewer/pages/thread/waiting-bubbles.js:29-30`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1256`, `viewer/pages/assistant-popup.js:1733-1738`, `viewer/app/routes.js:406-429`, `viewer/app/routes.js:1193-1196`, `viewer/app/routes.js:1636-1639`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:211-213`
+Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:448-450`, `viewer/pages/thread/chat-view.js:230-232`, `viewer/pages/thread/messages.js:22-37`, `viewer/pages/thread/waiting-bubbles.js:29-30`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1256`, `viewer/pages/assistant-popup.js:1733-1738`, `viewer/app/routes.js:406-429`, `viewer/app/routes.js:1193-1196`, `viewer/app/routes.js:1636-1639`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:211-213`
 
 ### Can a project lead manage the Board?
 
@@ -176,10 +176,10 @@ If **Permission needed** stays open after an update for a terminal session and i
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1029-1101`, `viewer/app/threads.js:961-984`, `viewer/app/signin-requests.js:91-105`, `viewer/pages/thread/follows.js:222`, `viewer/pages/settings.js:2621`
+Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1029-1101`, `viewer/app/threads.js:961-984`, `viewer/app/signin-requests.js:91-105`, `viewer/pages/thread/follows.js:222`, `viewer/pages/settings.js:2610`
 
 ### Where do I see a failed start, and how do I restart?
 
 If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:614-623`, `viewer/app/hub.js:624-628`, `viewer/pages/thread/stub.js:258`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:621-630`, `viewer/app/hub.js:631-635`, `viewer/pages/thread/stub.js:258`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
