@@ -1,5 +1,5 @@
 .linear-box { color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 760px; font-size: 13px; overflow-wrap: anywhere; }
-.linear-box h2 { font-size: 16px; margin: 0 0 8px; }
+.linear-box h2 { color: var(--ink); font-size: 16px; margin: 0 0 8px; }
 .linear-box p { margin: 8px 0; }
 .linear-steps { margin: 12px 0 14px; padding-left: 20px; }
 .linear-steps li { margin: 8px 0; }
@@ -9,6 +9,7 @@
 .linear-status { color: var(--good-text); }
 .linear-identity { padding: 12px 0; border-block: 1px solid var(--line); margin-top: 12px; }
 .linear-identity strong, .linear-identity span { display: block; }
+.linear-identity strong { color: var(--ink); }
 .linear-identity span { color: var(--dim); font-size: 12px; }
 .linear-notice { padding: 10px 12px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); border-radius: 8px; }
 .linear-confirm { margin-top: 14px; }

@@ -220,11 +220,11 @@ test('confirmation displays the waiting count and asks again if it grows', async
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Example Person')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText(/1 post is still waiting/)).toBeVisible();
+  await expect(page.getByText('1 post is still waiting to go to Linear. Signing out drops it.', { exact: true })).toBeVisible();
   await server.stop(); await fs.writeFile(writes, JSON.stringify({ version: 1, entries }));
   server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText(/2 posts are still waiting/)).toBeVisible();
+  await expect(page.getByText('2 posts are still waiting to go to Linear. Signing out drops them.', { exact: true })).toBeVisible();
   await expect(page.getByText(/number of waiting posts changed/)).toBeVisible();
   expect(fake.requests('revoke')).toHaveLength(0);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -303,6 +303,7 @@ test.describe('controls and transient state', () => {
     await expect(page.getByText(/still waiting to go to Linear/)).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(page.getByText('Sign out of Linear?')).toHaveCount(0);
+    await expect(signout).toBeFocused();
     expect(fake.requests('revoke')).toHaveLength(0);
     await signout.click();
     await page.route('**/api/settings/linear/sign-out', route => route.abort());
@@ -369,12 +370,13 @@ test.describe('controls and transient state', () => {
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByText(/Wheelchair no longer has access/)).toBeVisible();
-    fake.fail('authorize', { status: 200, body: { waiting: true } });
+    let release; const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/settings/linear/sign-in', async route => { await held; await route.abort(); });
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page).toHaveURL(/authorize/);
-    await page.goBack();
-    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
     await expect(page.getByText(/Wheelchair no longer has access/)).toHaveCount(0);
+    release();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   });
 });
 
@@ -406,7 +408,7 @@ test('a status read overtaken by a failed action is retried by the revision poll
     await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/registration', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'outside-client' }) }); });
     hold = true; await page.clock.runFor(5000); await held;
     failAction = true; await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Could not complete the request.')).toBeVisible();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
     release(); release = null;
     await page.clock.runFor(5000);
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
@@ -488,4 +490,118 @@ test('revoke message clears after an outside sign-in and on leaving', async ({ p
   await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByText(/Wheelchair no longer has access/)).toHaveCount(0);
+});
+
+test.describe('settings response and transient regressions', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const connected = { state: 'connected', person: { name: 'Example Person' }, workspace: { name: 'Example Workspace' }, waiting_writes: 0, client_id: 'invented-client' };
+  const signedOut = { state: 'signed-out', client_id: 'invented-client' };
+
+  for (const [label, status, body] of [['non-JSON success', 200, 'proxy'], ['proxy failure', 503, '{}']]) {
+    test(label + ' shows the hub error on first load', async ({ page }) => {
+      await page.route('**/api/settings/linear', route => route.fulfill({ status, body }));
+      await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+      await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+      await expect(page.getByText('Loading Linear settings…')).toHaveCount(0);
+      await expect(page.getByText('● Sign-in ended')).toHaveCount(0);
+    });
+  }
+
+  test('changed address omits null and places action error below its button', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/api/settings/linear', route => route.fulfill({ json: { ...signedOut, address_changed: { missing: ['http://127.0.0.1:12345/example'] } } }));
+    await page.route('**/api/settings/linear/registration', route => route.fulfill({ status: 503, body: '{}' }));
+    await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+    await expect(page.getByRole('button', { name: 'I added it' })).toBeVisible();
+    await expect(page.locator('.linear-box')).not.toContainText('null');
+    await page.screenshot({ path: '/tmp/w13-linear-changed.png' });
+    await page.getByRole('button', { name: 'I added it' }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    const order = await page.locator('.linear-box').evaluate(box => [...box.children].map(node => node.textContent));
+    expect(order.findIndex(text => text === 'Could not reach the hub.')).toBeGreaterThan(order.findIndex(text => text === 'I added it'));
+  });
+
+  test('cancel restores opener and expired focus wish cannot steal focus', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let current = connected;
+    await page.route('**/api/settings/linear', route => route.fulfill({ json: current }));
+    await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+    const opener = page.getByRole('button', { name: 'Sign out', exact: true });
+    await expect(opener).toBeVisible();
+    await page.screenshot({ path: '/tmp/w13-linear-connected.png' });
+    await opener.click(); await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await page.route('**/api/settings/linear/sign-out', route => route.fulfill({ json: { status: signedOut, revoked: true } }));
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
+    await expect(signIn).toBeVisible();
+    await page.evaluate(() => { const input = document.createElement('input'); input.id = 'outside-focus'; document.body.append(input); input.focus(); });
+    const outside = page.locator('#outside-focus'); current = connected;
+    await page.evaluate(() => window.wcLinear.refresh());
+    await expect(outside).toBeFocused();
+  });
+
+  test('leaving the section closes confirmation', async ({ page }) => {
+    await page.route('**/api/settings/linear', route => route.fulfill({ json: connected }));
+    await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText('Sign out of Linear?')).toBeVisible();
+    await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
+    await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
+    await expect(page.getByText('Sign out of Linear?')).toHaveCount(0);
+  });
+
+  test('next action clears the previous error while pending', async ({ page }) => {
+    await open(page);
+    await page.route('**/api/settings/linear/registration', route => route.abort());
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    let release; const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/settings/linear/registration', async route => { await held; await route.abort(); });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
+    release();
+  });
+
+  test('newer status wins when an older read answers last', async ({ page }) => {
+    await page.route('**/api/settings/linear', route => route.fulfill({ json: signedOut }));
+    await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    let release, arrived; const held = new Promise(resolve => { release = resolve; });
+    const arrival = new Promise(resolve => { arrived = resolve; }); let reads = 0;
+    await page.route('**/api/settings/linear', async route => {
+      if (++reads === 1) { arrived(); await held; await route.fulfill({ json: signedOut }); }
+      else await route.fulfill({ json: connected });
+    });
+    const old = page.evaluate(() => window.wcLinear.refresh());
+    await arrival; await page.evaluate(() => window.wcLinear.refresh());
+    await expect(page.getByText('Example Person')).toBeVisible();
+    release(); await old;
+    await expect(page.getByText('Example Person')).toBeVisible();
+  });
+
+  test('expired focus wish does not return when the control reappears', async ({ page }) => {
+    await open(page);
+    await page.getByLabel('Client ID').fill('invented-client');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Change client ID' })).toBeVisible();
+    await page.evaluate(() => { const input = document.createElement('input'); input.id = 'outside-focus'; document.body.append(input); input.focus(); });
+    await page.getByRole('button', { name: 'Change client ID' }).evaluate(node => node.click());
+    await expect(page.locator('#outside-focus')).toBeFocused();
+  });
+
+  test('sign in remains disabled after the hub answers until navigation', async ({ page }) => {
+    await open(page); await register(page);
+    await page.evaluate(() => window.addEventListener('pagehide', () => {
+      sessionStorage.setItem('disabled-before-leaving', String(document.querySelector('[data-key="Sign in"]').disabled));
+    }, { once: true }));
+    fake.fail('authorize', { status: 200, body: { waiting: true } });
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(/authorize/);
+    await page.goBack();
+    expect(await page.evaluate(() => sessionStorage.getItem('disabled-before-leaving'))).toBe('true');
+  });
 });
