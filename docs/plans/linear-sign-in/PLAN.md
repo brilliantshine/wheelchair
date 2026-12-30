@@ -12,16 +12,26 @@ created: 2026-12-29
 
 Ordered by leverage; discussed one at a time.
 
+### Q6: Which Linear things does this part write?
+- **Context:** IDEA.md says wheelchair can "read and write issues, people, teams, labels and comments". The draft writes issues (including putting existing labels on them) and comments, and only reads people, teams, projects, labels and states. People cannot sensibly be written; creating teams and labels belongs to the workspace setup part.
+- **Options:** read those, write issues and comments; also create labels here.
+- **Recommendation:** the first; reword IDEA.md.
+
+### Q7: Does Linear's registration form accept our prefilled link?
+- **Context:** the docs do not say whether a non-admin can register, whether `http://127.0.0.1:<port>` is accepted as a return address, or how `grant_types` should be given. One look at the real form settles these before building.
+- **Options:** the user opens the prefilled link and says what it shows; find out after building.
+- **Recommendation:** open it now.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | 1 | Hub state is owner-only, but agents run as the same OS user and could open the file | Where the sign-in is kept, and what "kept from agents" can honestly promise on Linux, Mac and WSL | yes | promoted: Q4 |
-| 2 | Linear documents a 30-minute window for retrying a refresh with the old token | Renewal must save the replacement safely and retry within that window | no | to be settled in the Spec draft |
+| 2 | Linear documents a 30-minute window for retrying a refresh with the old token | Renewal must save the replacement safely and retry within that window | no | settled: Spec sections 2 and 4 |
 | 3 | Create inputs for issues, comments, labels and attachments accept a client-supplied UUID v4 (public SDK schema); behaviour on a duplicate id is not documented | How a lost reply is reconciled: resend with the same id, or read by id first | no | settled: Decision 8 |
 | 4 | Linear lists up to 32 absolute http or https return addresses per registration; any-port and exact-match rules are not documented | Treat matching as exact | no | settled: Decision 4 |
 | 5 | The map's list of outside calls is representative, not complete | Only matters if the Spec relies on a shared HTTP client existing; none was found | no | settled: this work brings its own small client |
-| 6 | Paid workspaces can require admin approval before a member connects an outside app | Settings must explain a refused or pending sign-in | no | in the mockup brief; to be settled in the Spec draft |
+| 6 | Paid workspaces can require admin approval before a member connects an outside app | Settings must explain a refused or pending sign-in | no | settled: Spec sections 2 and 4 |
 | 7 | The browser returns from another site, so the remembered-browser cookie may not be sent on that request | How the return page proves the sign-in was started here | no | settled: the cookie is SameSite=Lax (`viewer/server.js:1304`), so a top-level return carries it; the return also needs a matching single-use state value |
 
 ## Decision Log
@@ -39,8 +49,14 @@ Ordered by leverage; discussed one at a time.
 | 9 | Writes wait through an outage and belong to the person and workspace they were made for; signing out drops them after the confirmation says how many are waiting, and signing in as someone else never sends them | Nothing is posted under the wrong name | defaulted |
 | 10 | Changes are checked about once a minute, asking only for what changed since the last check, and only when a later part has asked to be told | Well inside 5,000 requests an hour, and idle installs ask nothing | defaulted |
 | 11 | The ten Linear Settings mockups are agreed (question ccb2ab5a-d954-8517-d71f-4466efe5e98a, group ga-ba2b195c-b264-4e74-96f7-0cd148cd678f), in this order: eaabd5f9-f29d-4841-b9d3-01805b3c519c `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-phone.html` Setup · phone 390x844; f6edbdcd-c978-4b24-b462-d30050556cf7 `docs/plans/linear-sign-in/artifacts/mockup-linear-registered-phone-v2.html` Ready to sign in · phone 390x844; 1f6610f9-3665-45bb-add1-854b15dba095 `docs/plans/linear-sign-in/artifacts/mockup-linear-refused-phone-v2.html` Sign-in refused · phone 390x844; e2c5a5e5-2a61-4555-b5cc-72e451f65967 `docs/plans/linear-sign-in/artifacts/mockup-linear-pending-phone-v2.html` Waiting for approval · phone 390x844; 65db3dbe-24bd-4a87-9b45-4fe740a4d96a `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-phone.html` Connected · phone 390x844; d4701509-5ea3-4cf4-9756-3ed5c76369f3 `docs/plans/linear-sign-in/artifacts/mockup-linear-unreachable-phone.html` Linear unreachable · phone 390x844; aaccc5a0-8d72-43e9-b5bd-9b1faabdb745 `docs/plans/linear-sign-in/artifacts/mockup-linear-ended-phone.html` Sign-in ended · phone 390x844; b4a36e0a-3db9-42f9-892e-35cb8662fa73 `docs/plans/linear-sign-in/artifacts/mockup-linear-signout-phone-v2.html` Sign-out confirmation · phone 390x844; e7f00b97-0808-448f-a722-91aa19e1fc70 `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-desktop.html` Setup · desktop 1280x800; dd65089c-f217-4d0b-9517-e61f62a50282 `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-desktop.html` Connected · desktop 1280x800 | They match the rest of Settings and separate a sign-in that ended from Linear being down | user |
+| 12 | The shared Linear service lives in `viewer/app/linear/`, inside the hub, with one entrance. The alternative was a new top-level home for outside-service connectors | One hub owns the account, and boards, threads, cards and handoffs already live there, so later parts call it directly. A top-level home would split each rule in two and pays off only with a second outside service or machines calling Linear themselves, neither planned. Moving it later is simple while callers use only the entrance. `connectors/` is for agent CLIs by contract (`connectors/contract.js:24`) | defaulted |
+| 13 | Signing in as a different person or workspace while writes wait is turned away with an explanation; signing out first is the way to drop them | Refines Decision 9 without an extra screen or a held second sign-in | defaulted |
+| 14 | The agent line reads "Written by an agent in Wheelchair." | Short, and says who and where | defaulted |
+| 15 | The "Waiting for approval" screen keeps its look, but its text is conditional | Wheelchair cannot tell a pending approval from a half-finished sign-in | defaulted |
 
 ## Spec
+
+The service is one folder inside the hub, entered only through `index.js`. The names `hub.linear` and the files below are its whole outside surface; later package parts call it directly.
 
 ### Mockups
 
@@ -57,10 +73,211 @@ Ordered by leverage; discussed one at a time.
 | `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-desktop.html` | Setup · desktop | 1280x800 |
 | `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-desktop.html` | Connected · desktop | 1280x800 |
 
+These settle the look. Where a state has no mockup of its own (`different-account`, `start-again`, `cancelled`, `address_changed`), it uses the notice box of the refused screen or a plain line in the same card. Reconnect while signed in but ended uses the "Sign-in ended" screen. The approval text differs from its mockup as section 2 says. A pending count of one reads "1 post is still waiting"; with none, that line is absent.
+
+### Files
+
+`viewer/app/linear/`:
+- `index.js`: the only entrance, `hub.linear`; status, timer tick, close.
+- `registration.js`, `signin.js`, `client.js` (HTTP, limits, error kinds), `reads.js`, `writes.js`, `changes.js`, `routes.js`.
+
+Pages: `viewer/pages/linear-settings.js`, `linear-return.html`, `linear-return.js`.
+
+State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWrite` through `state.queued`): `registration.json`, `signin.json`, `writes.json`, `changes.json`. A missing file means empty. An unreadable file never stops the hub from starting: status becomes `ended`, reason `unreadable`, and the file is kept until the user reconnects or signs out.
+
+### 1. Registration
+
+- Return addresses are `<origin>/wheelchair/app/linear-return` for the served HTTPS origin, when serving is on, and `http://127.0.0.1:<port>`. `server.js` passes both origins to `new Hub({...})` on the existing line. It already reads the served origin at start (`viewer/server.js:2135`).
+- The link is `https://linear.app/settings/api/applications/new` with `oauth.client_name=Wheelchair` (Linear refuses names containing "Linear"), `oauth.grant_types=authorization_code`, and `oauth.redirect_uris` repeated once per address. Distribution stays at Linear's default, private.
+- The client ID is trimmed and must match `[A-Za-z0-9_-]{8,128}`. Values starting `lin_` are refused with "That is a key, not a client ID", and are neither stored nor echoed. The first sign-in is the real check.
+- Saving stores the client ID and the addresses listed at that moment.
+- It can be changed whenever there is no working sign-in (signed out, waiting or ended). Otherwise the answer is 409, "Sign out first". Changing it closes open attempts. Changing it keeps waiting writes, which belong to the person and workspace.
+- **Served address changed:** status carries `address_changed` and the missing address. Settings explains adding it in Linear, with a button that records it as done. An existing sign-in keeps working, because renewal sends no return address.
+
+### 2. Sign-in
+
+1. `POST /settings/linear/sign-in` passes the existing cookie and origin check (`viewer/server.js:1334`). The request's `Origin` picks the return address, so the user returns to the address they are using.
+2. The hub makes an attempt in memory: random 32-byte state (only its hash kept), PKCE verifier, return address, client ID, 10-minute expiry. At most five are open; the oldest is dropped.
+3. It answers with `https://linear.app/oauth/authorize` carrying `response_type=code`, client ID, return address, `scope=read,write`, state, `code_challenge`, `code_challenge_method=S256` and `prompt=consent`, so the user always sees which account and workspace they are allowing. The page opens it in the same tab.
+4. Linear returns to `/wheelchair/app/linear-return`, a normal app page: add the name to `APP_PAGES` (`viewer/server.js:1753`), no new line. The remembered-browser cookie is `SameSite=Lax` (`:1304`), so it arrives.
+5. `linear-return.js` is the page's first script. It reads the values, immediately replaces the address with the clean path, then sends them once to `POST /settings/linear/return`.
+6. The hub matches the state, checks that the request origin equals the attempt's, marks the attempt used, exchanges the code, reads `viewer` and `organization`, saves, then answers.
+
+**Why a page plus a POST rather than a GET that signs in:** it reuses the existing cookie and origin rules, a reload or link preview cannot use up the code, and `server.js` does not grow. The server logs no request addresses today, and browser error capture records only the path (`viewer/pages/browser-errors.js`). Keep both true, and never put the values in an error.
+
+| Case | Result |
+|---|---|
+| Browser not remembered | Existing 401 page; the attempt stays open. The code is useless without the hub's verifier |
+| User cancels (`access_denied`) | `cancelled`; any earlier sign-in is untouched |
+| Any other `error` | `refused`, fixed text; Linear's description is not shown |
+| Workspace approval pending | Linear shows its own request screen and may never return, so wheelchair cannot tell this from a sign-in left half done. While an attempt is open, Settings shows the "Waiting for approval" screen with the text: "Sign-in isn't finished. If Linear says a workspace admin has to approve the app, ask one, then sign in again." |
+| Unknown or expired state, or hub restarted meanwhile | `start-again` |
+| Same return sent twice | The recorded outcome is repeated for 10 minutes; no second exchange |
+| Two tabs | The first to finish wins and closes the others, which report "already connected as X" |
+| Exchange fails or times out | `start-again`; the code is never retried |
+| Same person and workspace | Sign-in replaced; writes and check position kept |
+| Different person or workspace, nothing waiting | Replaced; check position cleared |
+| Different person or workspace, with writes waiting | `different-account`: the new sign-in is revoked and not saved, the earlier one and its writes are untouched. Settings names both people and workspaces and the count, and says to sign in as the earlier person, or sign out first to drop the writes |
+
+The last unsuccessful outcome (`cancelled`, `refused`, `start-again`, `different-account`) is kept in memory as the status `notice` until the next attempt or a successful sign-in, and is shown on the signed-out, connected or ended screen the user returns to. Every outcome sends the return page on to the Linear section in Settings; a return page that cannot reach the hub says so and offers Try again without putting the values back in the address.
+
+### 3. The stored sign-in
+
+`signin.json` holds access token, refresh token, expiry, scope, client ID, workspace `{id,name,url_key}`, person `{id,name}`, `renewing_since`, `signing_out` and `ended {reason, at}`. Only `signin.js` reads it, and only `client.js` receives an access token.
+
+- Status is built from a named list of fields and never by copying the record. It stays out of `GET /settings`, whose projection already names its fields (`viewer/app/settings.js:887`).
+- Errors are created from a kind and a fixed sentence. Raw response bodies, headers and causes are never attached, because route errors can reach the browser (`viewer/server.js:2228`).
+- Nothing Linear-related goes into threads, cards, prompts, session environments or `/api/machine/*`.
+- Problem reports add both tokens to the known secrets (`viewer/app/problem-report.js:111`). `credential-guard.js` gains `lin_oauth_` and `lin_refresh_` beside `lin_api_` (`viewer/pages/credential-guard.js:34`).
+
+**Privacy test:** plant distinct marker tokens, then search the real output of each surface: every `/settings/linear` route including failures, `GET /settings`, `/settings/revision`, a thread's chat, a problem report whose log contains a marker, a handoff export, an archived thread's files, the launch request sent to the fake machine, and hub stdout and stderr. The fake Linear service also echoes tokens in error bodies.
+
+### 4. Renewal
+
+- Access lasts 24 hours. Renew when under 2 hours remain, on the hub tick and before any call. This runs about once a day even when nothing else uses Linear, so an idle install stays signed in.
+- One renewal runs at a time and all callers share it. Sign-in, renewal and sign-out use one queue.
+- Order: save `renewing_since`; send; save the new pair atomically; only then use it. If the save fails, the new pair is not used, and the renewal is retried with the old refresh token.
+- **Lost reply, crash or restart:** `renewing_since` is still set, so the next tick or start renews at once with the old refresh token, which Linear accepts for 30 minutes.
+- **Sleep:** times are compared with the clock, not counted by timers, so the first tick after waking renews if due.
+- Temporary (network, timeout, 5xx, 429): keep the sign-in, retry after 5 s, doubling to 5 min.
+- Ended: `invalid_grant` (reason `expired`), or `invalid_client` (reason `registration`).
+- A 401 on a call triggers one renewal and one retry. A second 401 ends the sign-in (reason `revoked`).
+
+| `state` | Meaning | Offers |
+|---|---|---|
+| `setup` | No client ID | Registration link, client ID entry |
+| `signed-out` | Client ID saved | Sign in, change client ID |
+| `waiting` | Signed out with an attempt open | Sign in again, change client ID, approval note |
+| `connected` | Working; shows person and workspace | Sign out |
+| `trouble` | Signed in, but Linear unreachable or limiting; `since`, `retry_at` | Nothing needed; sign out |
+| `ended` | Needs the user; `reason` | Reconnect, sign out, change client ID |
+
+An open attempt while connected or ended leaves the main state alone and sets `attempt_open`.
+
+### 5. Sign-out
+
+1. Settings shows the waiting count, and the request sends it back. If more are waiting now, the hub answers 409 with the new count and asks again.
+2. Pause the sender, giving a write in progress up to 10 s to settle. Wait for any renewal.
+3. Save `signing_out`. From here nothing may use the sign-in, and a restart finishes the job.
+4. Revoke at `https://api.linear.app/oauth/revoke`, 5 s limit, one try.
+5. Delete `signin.json`, waiting writes and check positions, **whether or not Linear answered**. Keep the registration.
+6. If revoking failed, say wheelchair no longer has access but Linear could not be told, and that the user can remove Wheelchair in Linear's settings.
+
+A write in progress when sign-out starts may still land.
+
+### 6. Service interface
+
+`hub.linear`:
+- `status()`, `identity()` → `{workspace, person}` or null.
+- Reads: `issue(id)`, `issues({filter, after})`, `comment(id)`, `comments({issueId, after})`, and `people`, `teams`, `projects`, `labels`, `workflowStates`, each `({teamId?, after})`.
+- Writes: `writes.add(...)`, `writes.get(key)`, `writes.onSettled(prefix, handler)`.
+- Changes: `changes.subscribe(name, handler)`, `changes.unsubscribe(name)`.
+
+Lists return `{items, next}`, 50 per page; callers pass `next` back as `after`. Issue filters are a small named set: ids, team, project, assignee, state, updated since. Callers never send GraphQL. Records are plain objects with UUIDs; comments include `parent_id`, `author` and `agent_written`.
+
+Failures throw one class with `kind`: `signed-out`, `ended`, `offline`, `busy` (with `retry_at`), `not-found`, `not-allowed`, `invalid`, `linear-error`.
+
+Later parts add: label and status creation (workspace setup); attachment and file upload operations (handoff files; the schema has `attachmentCreate` and `fileUpload`); reply decisions (comments). Reading comments and posting a threaded reply are included now.
+
+### 7. Writes
+
+Operations: `createIssue`, `updateIssue` (including adding and removing labels), `createComment`, `updateComment`.
+
+- `writes.add({key, op, issueId, input})` saves before returning `{key, id}`. `key` is the caller's own stable name for the action. Adding the same key again returns the same entry, so a caller that crashes and repeats itself does not post twice.
+- A create's UUID v4 is chosen here (Decision 8), so a comment can target an issue still waiting to be created.
+- Each entry stores its owner (workspace and person), checked before every send. While `ended`, new writes are accepted for that same owner. While signed out, `add` throws `signed-out`.
+- One sender handles one write at a time, in order within each issue. A waiting entry holds only its own issue; being offline or limited holds all.
+- The entry is saved as `sending` before the request. After a lost reply, a 5xx, or a restart that finds `sending`, it is `uncertain` and settled first:
+  - **Create:** look the id up, including archived items. Found means done. Not found means send again with the same id. If that is refused, look up once more before failing.
+  - **Update:** `updatedAt` is read and saved before the first send. Afterwards read the item again. All sent fields match: done. `updatedAt` unchanged: send again. Otherwise settle as `conflict`, so a teammate's later edit is not overwritten; the caller re-reads and decides.
+- Temporary (offline, 429, 5xx, renewal): keep waiting, 5 s doubling to 5 min. An entry Linear keeps answering with 5xx for 24 hours while other calls work settles as `linear-error`.
+- Permanent: `invalid`, `not-allowed`, `not-found`, `conflict`. Writes depending on a failed create settle as `parent-failed`.
+- **What the caller learns:** `onSettled` receives `{key, id, ok, record | kind}` at least once, and again after a restart until its handler finishes. The key and id are then kept 30 days to recognise repeats.
+- **Agent line:** the text is "Written by an agent in Wheelchair." `writes.js` alone adds it, when the entry is saved, as a final paragraph on comment bodies and on any issue description it sends. If the text already ends with the line, it is not added again. Changes to status, labels or assignee have no text to carry it. The same module sets `agent_written` on reads, so the comment part can ignore wheelchair's own posts even though they share the user's name.
+
+### 8. Checking for changes
+
+- Runs every 60 s, only while a handler is registered and the sign-in works. One check asks for issues and one for comments, because it is unconfirmed that a comment moves its issue's `updatedAt`.
+- Query: `updatedAt >= position - 2 min`, `includeArchived: true`, ordered by `updatedAt`, read **oldest first** (`last: 50`, then `before`). The schema documents this order. The position can therefore be saved after every page, and a long gap resumes where it stopped.
+- `position` is the newest `updatedAt` Linear has returned, so this computer's clock does not matter.
+- Each change has key `kind:id:updatedAt`. Keys inside the 2-minute overlap are remembered, so equal and slightly late timestamps are neither missed nor repeated.
+- One atomic save stores position, remembered keys and each subscriber's undelivered changes. Delivery follows, and a change is removed when its handler finishes. A failing handler is retried without holding others up.
+- A crash between a handler finishing and that save repeats one change **with the same key**, so handlers save the key with their own work.
+- First subscriber: record the current position and deliver nothing old. `subscribe` resolves once that is saved, and the caller then reads its starting state. A later subscriber starts at the current position.
+- A change means "this item now looks like this"; several edits between checks may arrive as one.
+- Archived and trashed issues arrive with `archived_at` and `trashed`. Deleted comments and permanently deleted issues cannot be seen this way; a caller that cares reads the item and gets `not-found`.
+- After a different person or workspace signs in, each subscriber gets one `reset`.
+- The last `unsubscribe` clears the position and checks stop.
+
+### 9. Limits
+
+- `client.js` owns one budget for reads, writes and checks, updated from the `X-RateLimit-Requests-*` and `X-RateLimit-Complexity-*` headers. Until the first reply it assumes 5,000 requests and 2,000,000 points. At most four calls run at once, each with a 15 s limit and redirects refused.
+- When either allowance falls below 20%, checks pause until reset. Below 5%, writes wait too. Reads the user is waiting for go last.
+- On 429 or `RATELIMITED`: wait for `Retry-After`, else the reset header, else 60 s. With an `X-RateLimit-Endpoint-Name` header, only that operation waits. A limited write was refused, so it is not `uncertain`.
+- Queries are fixed documents. A test computes each one's cost by Linear's published rule and fails above 10,000.
+- Normal checking costs about 120 requests an hour.
+
+### 10. Settings, live refresh, documents
+
+Routes, all under the existing `/api` authentication:
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /settings/linear` | | status |
+| `PUT /settings/linear/registration` | `{client_id}` or `{addresses_added:true}` | status |
+| `POST /settings/linear/sign-in` | | `{url}` |
+| `POST /settings/linear/return` | `{state, code}` or `{state, error}` | `{outcome, status}` |
+| `POST /settings/linear/sign-out` | `{waiting}` | `{status, revoked}` |
+
+Status fields: `state, reason, notice, since, retry_at, attempt_open, person{name}, workspace{name}, waiting_writes, client_id, registration_url, addresses, address_changed`.
+
+Changes to frozen files:
+- `routes.js:152-153`: replace the theme and background lines with one small lookup of three literal `require`s.
+- `settings.js`: first move `CATEGORIES` and `ALIASES` (from `:10`) to `viewer/pages/settings-categories.js`, then add the `linear` category, its `BLOCKS` entry (`:3983`) and a constant repaint key. All other behaviour is in `linear-settings.js`.
+- **Live refresh:** add a `linear` domain to `settingsRevs` (`viewer/app/hub.js:27`), bumped on every status change. `linear-settings.js` polls `/settings/revision` every 5 s with `wcPoller` while its section is open, and re-reads on change without disturbing a half-typed client ID.
+- **Hub timer:** a 10 s tick through `launch`, added to the timer list in `close()`.
+
+Documents, in the same change: new `docs/guide/linear.md` (set up, sign in, approval, reconnect, sign out, what is kept and that an agent reading the user's files could open it) plus its index line; `viewer/app/API.md`; `viewer/AGENTS.md` rows. Remap guide `Source:` lines into `settings.js`, `routes.js` and `hub.js` by script.
+
+### 11. Owners
+
+- Registration, addresses, link: `registration.js`; callers `routes.js`, `signin.js`.
+- Attempts, stored sign-in, renewal, revoke: `signin.js`; callers `routes.js`, `client.js`.
+- HTTP, limits, error kinds: `client.js`; callers `signin.js`, `reads.js`, `writes.js`, `changes.js`.
+- Queries and record shapes: `reads.js`; callers `index.js`, `writes.js`, `changes.js`.
+- Queue, ids, lost replies, agent line: `writes.js`; callers through `index.js`.
+- Position, subscribers, delivery: `changes.js`; callers through `index.js`.
+- Status, tick, close: `index.js`; callers `hub.js`, `routes.js`, later parts.
+- Settings section: `linear-settings.js`. Return page: `linear-return.js`.
+
+### Validation
+
+`viewer/test/helpers/linear.js` is a local fake with authorize, token, revoke and GraphQL. It can drop a reply after applying it, delay, limit, rotate tokens and move its clock. Node tests construct the service with a fake address and clock. Full-server tests use `WHEELCHAIR_LINEAR_TEST_URL`, **accepted only for `http://127.0.0.1`**.
+
+New files, because the matching suites (`app-settings`, `app-handoff`, `app-archive-confirmed`, `app-hub-runtime`, `app-settings.spec`) are over 1,000 lines:
+
+```bash
+npm --prefix viewer test -- test/linear-signin.test.js    # sections 1, 2, 4, 5
+npm --prefix viewer test -- test/linear-client.test.js    # sections 6, 9
+npm --prefix viewer test -- test/linear-writes.test.js    # section 7
+npm --prefix viewer test -- test/linear-changes.test.js   # section 8
+npm --prefix viewer test -- test/linear-privacy.test.js   # section 3, full server
+npm --prefix viewer test -- test/app-pages.test.js test/problem-report.test.js test/report-filter.test.js   # extended
+npm --prefix viewer run test:browser -- test/linear-settings.spec.js   # states, clean address, live refresh, phone width
+node test-support/code-checks.js
+```
+
+The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step.
+
+Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*,settings-categories}*` to the browser spec, plus `app-settings.spec.js` for the categories file.
+
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A renewal reply is lost and the computer then sleeps past 30 minutes | Two unlikely things together; the user reconnects | planning |
+| Someone deletes a wheelchair comment before its lost reply is checked, so it is posted again | Needs a lost reply and a deletion within seconds | planning |
+| Linear shows a change more than 2 minutes late, so it is missed until the item next changes | Not known to happen; the next edit corrects it | planning |
 
 ## Check Once Built
 
