@@ -2,15 +2,15 @@
 
 ### How do I connect Linear?
 
-Open **Projects**, select the project, and open its **Settings** tab. Under **Linear**, choose **Sign in to a workspace**. In **Set up Linear**, switch to the right workspace in Linear, open **Open the prefilled Linear app form ↗**, and save it. Copy the client ID into **Client ID**, choose **Sign in**, and finish in Linear. Only a workspace admin can register the app; ask one for the client ID if needed.
+Open **Projects**, select the project, and open its **Settings** tab. Under **Linear**, choose **Sign in to a workspace**, or **Sign in to another workspace** if one is already signed in here. In **Set up Linear**, switch to the right workspace in Linear, open **Open the prefilled Linear app form ↗**, and save it. Copy the client ID into **Client ID**, choose **Sign in**, and finish in Linear. Only a workspace admin can register the app; ask one for the client ID if needed.
 
-Source: `viewer/pages/projects.html:109-113`, `viewer/pages/project-linear.js:37-45`, `viewer/pages/project-linear.js:56-58`
+Source: `viewer/pages/projects.html:109-113`, `viewer/pages/project-linear.js:37-45`, `viewer/pages/project-linear.js:56-58`, `viewer/pages/project-linear.js:65`
 
 ### Can projects share a sign-in or use different workspaces?
 
 Yes. Under **Choose a workspace**, press **Choose** beside a workspace already signed in. Projects using it share that person's sign-in. To use a different workspace, choose **Sign in to another workspace** and complete its setup. Different projects can use different workspaces.
 
-Source: `viewer/pages/project-linear.js:33-35`, `viewer/pages/project-linear.js:59-65`, `viewer/app/linear/projects.js:67-70`, `viewer/app/linear/index.js:60-65`
+Source: `viewer/pages/project-linear.js:33-35`, `viewer/pages/project-linear.js:59-65`, `viewer/pages/project-linear.js:67`, `viewer/app/linear/projects.js:67-70`
 
 ### How do I change or stop using a workspace?
 
@@ -32,9 +32,9 @@ Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.j
 
 ### What happened to my sign-in from before the update?
 
-An earlier readable sign-in moves to the workspace list, but no project is connected to it automatically. Choose it in a project's settings. An unused earlier client ID is offered as **From before the update** when setting up a workspace.
+An earlier readable sign-in moves to the workspace list, but no project is connected to it automatically. Choose it in a project's settings. Posts that had not gone out yet were dropped by the update. An unused earlier client ID is offered as **From before the update** when setting up a workspace.
 
-Source: `viewer/app/linear/upgrade.js:43-59`, `viewer/app/linear/index.js:23-30`, `viewer/app/linear/index.js:69-74`, `viewer/pages/project-linear.js:41`
+Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:35`, `viewer/app/linear/index.js:23-30`, `viewer/app/linear/index.js:69-74`, `viewer/pages/project-linear.js:41`
 
 ### What stays on this computer?
 
