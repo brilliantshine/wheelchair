@@ -41,7 +41,7 @@ class Projects {
     this.entries = entries; this.unreadable = false; await this.changed();
   }
   current(key) { return this.entries[key]?.workspace_id || null; }
-  async move(project, { from, to, waiting }) {
+  async move(project, { from, to, waiting, clearSetup = false }) {
     const admitted = typeof project === 'string' ? this.parts(project) : project;
     const input = admitted && { machine: admitted.machine, path: admitted.path ?? admitted.project };
     return this.exclusive(async () => {
@@ -51,13 +51,16 @@ class Projects {
       const change = async () => {
         const count = old?.writes.waiting(key) || 0;
         if (current !== from || count > waiting) { const error = appError(409, 'The project or waiting posts changed'); error.workspace_id = current; error.waiting = count; throw error; }
-        if (current === to) return;
+        if (current === to) {
+          if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
+          return;
+        }
         const next = to && this.workspace(to);
         if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
         if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (!this.readable()) await this.save({});
         if (next) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
-        await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: this.entries[key]?.setup || null } });
+        await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();

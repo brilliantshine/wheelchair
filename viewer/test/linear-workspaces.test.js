@@ -30,6 +30,7 @@ test('project choices preserve setup, fence stale moves, and forget', async () =
   await choices.move(project, { from: 'one', to: 'one', waiting: 1 }); assert.equal(await fs.readFile(choices.file, 'utf8'), before);
   await choices.move(project, { from: 'one', to: null, waiting: 1 });
   assert.equal(posts[0].dropped, true); assert.equal(posts[1].dropped, undefined);
+  await choices.move(project, { from: null, to: null, waiting: 0, clearSetup: true }); assert.equal(choices.entries[project.key].setup, null);
   hub.removingProjects.add(project.key); await choices.forget(project);
   assert.equal(choices.entries[project.key], undefined);
   assert.deepEqual(choices.parts(project.key), { machine: 'hub', project: '/folder' });
