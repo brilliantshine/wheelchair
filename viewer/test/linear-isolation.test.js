@@ -41,6 +41,14 @@ async function until(check) {
   assert.fail('condition did not become true');
 }
 const issue = key => ({ key, op: 'createIssue', input: { team_id: 'team', title: key } });
+async function chooseThroughRoute(hub, path, from, workspace_id, waiting) {
+  const { Readable } = require('node:stream');
+  const request = Readable.from([Buffer.from(JSON.stringify({ project: { machine: 'hub', path }, from, workspace_id, waiting }))]);
+  request.method = 'PUT'; request.headers = {};
+  let status;
+  await require('../app/linear/routes').handle(hub, request, {}, new URL('http://localhost/'), ['settings', 'linear', 'project'], (_, code) => { status = code; });
+  assert.equal(status, 200);
+}
 
 test('two workspaces read and post concurrently with only their own tokens', async t => {
   const { fake, credentials, handles } = await setup(t);
@@ -168,19 +176,18 @@ test('a landed create remains possibly present after delivery, restart, and a re
   await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
   await seedWorkspace(seedHub, first); await seedWorkspace(seedHub, second);
   let hub = await makeHub(); t.after(async () => { await hub.close(); await fake.close(); });
-  const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
-  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  await chooseThroughRoute(hub, '/work', null, 'first', 0);
   let handle = await hub.linear.forProject({ machine: 'hub', project: '/work' });
   const hold = first.holdAfterApplying('CreateIssue'), results = [];
   try {
     hub.linear.onSettled('create', result => results.push(result));
     const created = await handle.writes.add(issue('create'));
     await until(() => first.data.issues.some(row => row.id === created.id));
-    await hub.linear.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+    await chooseThroughRoute(hub, '/work', 'first', 'second', 1);
     await until(() => results.length === 1); assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
     hold.release(); await until(() => !hub.linear.items.get('first').writes.sending);
     await hub.close(); hub = await makeHub();
-    await hub.linear.projects.move(project, { from: 'second', to: 'first', waiting: 0 });
+    await chooseThroughRoute(hub, '/work', 'second', 'first', 0);
     handle = await hub.linear.forProject({ machine: 'hub', project: '/work' });
     assert.equal(handle.writes.get('create').may_exist, true);
     await handle.writes.add({ key: 'comment', op: 'createComment', issueId: created.id, input: { body: 'After returning' } });
@@ -202,8 +209,7 @@ test('an uncertain lookup waiting for a client slot is dropped once without anot
     await until(() => workspaces.first.requests('Teams').length === 4);
     ctx.advance(5000); service.tick(); await until(() => workspace.client.waiters.length > 0);
     service.onSettled('uncertain', result => results.push(result));
-    const project = await service.projects.admit({ machine: 'hub', path: '/first' });
-    await service.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+    await chooseThroughRoute(service.hub, '/first', 'first', 'second', 1);
     await until(() => results.length === 1);
     assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
     hold.release(); await Promise.all(busy); await until(() => !workspace.writes.sending);
