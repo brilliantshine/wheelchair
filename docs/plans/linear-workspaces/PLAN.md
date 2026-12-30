@@ -412,7 +412,7 @@ node test-support/code-checks.js
 | T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | done |
 | T8 | tricky: signing in to a workspace: the open attempt, its outcomes and notices | new `viewer/app/linear/attempts.js`, seams in the other service files, `viewer/test/linear-{signin,workspaces}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-6 | linear-signin and linear-workspaces tests; code-checks | done |
 | T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | done |
-| T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | in_progress |
+| T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | done |
 
 ## Log
 
@@ -453,3 +453,7 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T9, `routes.js`: the 409 answer keeps today's `error` and `detail` and adds the current workspace or project list and the count; another method on the base path answers 405.
 - 2026-12-30 — Choice: T9, `routes.js`: an unknown or signed-out workspace answers 404; an empty client ID on reconnect uses the saved one.
 - 2026-12-30 — Choice: T9, tests: related body, error and conflict cases share fixtures.
+- 2026-12-30 — T10 accepted (band: scout): 335 Node tests pass and code-checks pass, re-run by the sub-lead at 4a6d0387a. The scout's remaining notes are test polish; the deadline and early-release points in `linear-signin.test.js` are noted for the last test pass.
+- 2026-12-30 — Choice: T10, `index.js`: a project's name comes from the first saved folder that matches its machine and path, including a disconnected one; this replaces T9's path-only name.
+- 2026-12-30 — Choice: T10, `projects.js`: `forget` takes the already canonical machine and path, so a removed machine cannot block deleting a project.
+- 2026-12-30 — Choice: T10, tests: malformed bodies are grouped by route and compared with a snapshot of the state folder.
