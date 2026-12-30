@@ -259,3 +259,34 @@ test('an open stop confirmation and its focus survive a live refresh', async ({ 
   const refresh = page.waitForResponse(r => r.url().includes('/linear/project?') && new URL(r.url()).searchParams.get('path') === project); await page.clock.runFor(5000); await refresh;
   await expect(page.locator('#project-linear')).toContainText('Stop using Linear here?'); await expect(cancel).toBeFocused();
 });
+
+test('client ID submission accepts Enter and clears a pasted API key', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  const input = page.getByLabel('Client ID'); await input.fill('lin_invented_secret'); await input.press('Enter');
+  await expect(page.getByText('That is a key, not a client ID')).toBeVisible(); await expect(input).toHaveValue('');
+  await input.fill('invented-client'); await input.press('Enter'); await expect(page.locator('#project-linear')).toContainText('● Connected');
+});
+
+test('served HTTPS returns to the project after a retry', async ({ browser }) => {
+  const fs = require('node:fs/promises'), path = require('node:path'), https = require('node:https'), http = require('node:http');
+  const { execFileSync } = require('node:child_process'), { makeDir, startServer } = require('./helpers/server');
+  const root = await makeDir('linear-tls-'), key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
+  let port, failReturn = true;
+  const proxy = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (req, res) => {
+    if (req.url === '/wheelchair/api/settings/linear/return' && failReturn) { failReturn = false; res.writeHead(502); res.end(); return; }
+    const upstream = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
+    upstream.on('error', () => res.destroy()); req.pipe(upstream);
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve)); const origin = `https://127.0.0.1:${proxy.address().port}`;
+  await fs.writeFile(path.join(root, '.serving'), JSON.stringify({ serve: true, origin })); const stateDir = ctx.server.stateDir; await ctx.server.stop();
+  ctx.server = await startServer({ stateDir, cacheRoot: root, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } }); port = ctx.server.port;
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const page = await context.newPage(); await page.goto(`${origin}/wheelchair/app/projects?token=${ctx.server.token}&machine=hub&project=%2Ftmp%2Fharbor&tab=settings`);
+    await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('invented-client'); await page.getByLabel('Client ID').press('Enter');
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible(); await expect(page).toHaveURL(`${origin}/wheelchair/app/linear-return`);
+    await page.getByRole('button', { name: 'Try again' }).click(); await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+    await expect(page).toHaveURL(new RegExp(`^${origin}/wheelchair/app/projects\\?machine=hub&project=%2Ftmp%2Fharbor&tab=settings#linear$`)); expect(fake.requests('token')).toHaveLength(1);
+  } finally { await context.close(); await new Promise(resolve => proxy.close(resolve)); }
+});
