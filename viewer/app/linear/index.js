@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { LinearClient, testBaseUrl } = require('./client');
+const { LinearClient, LinearError, testBaseUrl } = require('./client');
 const { LinearReads } = require('./reads');
 const { Writes, isAgentWritten } = require('./writes');
 const { Registration } = require('./registration');
@@ -10,7 +10,9 @@ const FIELDS = ['state', 'reason', 'notice', 'since', 'retry_at', 'person', 'wor
 class Linear {
   constructor(hub, origins) {
     this.hub = hub;
-    this.writes = new Writes(hub); this.registration = new Registration(hub, origins);
+    this.handlers = new Map();
+    const projects = { uses: () => true, readable: () => true, parts: project => ({ machine: 'hub', project }) };
+    this.writes = new Writes(hub, { file: path.join(hub.stateDir, 'linear', 'writes.json'), workspaceId: 'single', projects, handlers: this.handlers }); this.registration = new Registration(hub, origins);
     this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, () => this.changed());
@@ -30,6 +32,11 @@ class Linear {
     return Object.fromEntries(FIELDS.map(name => [name, values[name]]));
   }
   async changed() { const next = JSON.stringify(this.status()); if (this.lastSnapshot !== null && next !== this.lastSnapshot) this.hub.bumpSettingsRevision('linear'); this.lastSnapshot = next; }
+  onSettled(prefix, handler) {
+    if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');
+    const token = {}; this.handlers.set(token, { prefix, handler }); this.writes.deliver();
+    return () => this.handlers.delete(token);
+  }
   identity() { return this.signin.identity(); }
   secretsToRedact() { return this.signin.secrets(); }
   async check() {
@@ -45,6 +52,7 @@ class Linear {
     }
     if (this.signin.attempt?.expires <= this.hub.now()) this.signin.invalidate();
     if (this.signin.record?.signing_out) {
+      await this.writes.tick();
       try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
       return;
     }
