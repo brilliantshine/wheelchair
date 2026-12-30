@@ -282,3 +282,82 @@ test('all other conflict fences leave Linear files unchanged', async t => {
   assert.deepEqual(stale.body, { error: 'conflict', detail: 'The project or waiting posts changed', waiting: 0, workspace_id: 'workspace' });
   assert.deepEqual(await disk(), before);
 });
+
+test('every route rejects malformed fields without writing Linear state', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  const snapshot = async dir => Object.fromEntries((await Promise.all((await fs.readdir(dir, { withFileTypes: true })).map(async e => {
+    const file = path.join(dir, e.name); return [e.name, e.isDirectory() ? await snapshot(file) : await fs.readFile(file, 'utf8')];
+  }))));
+  const before = await snapshot(path.join(ctx.dir, 'linear'));
+  const cases = [
+    ['project', 'PUT', { project: PROJECT, from: 'workspace', workspace_id: null, waiting: 0 }, { project: [null, {}, { ...PROJECT, extra: 1 }, { machine: 1, path: '/project' }, { machine: 'hub', path: 1 }], from: [1, ''], workspace_id: [1, ''], waiting: [-1, 0.5, '0'] }],
+    ['sign-in', 'POST', { project: PROJECT, client_id: 'invented-client', from: null, waiting: 0 }, { project: [null, { ...PROJECT, extra: 1 }], client_id: [1, null], from: [1, ''], waiting: [-1, 0.5, '0'] }],
+    ['sign-in', 'POST', { workspace_id: 'workspace', client_id: 'invented-client', project: PROJECT }, { workspace_id: [1, ''], client_id: [1, null], project: [null, { ...PROJECT, extra: 1 }] }],
+    ['return', 'POST', { state: 'state', code: 'code' }, { state: [1, ''], code: [1, ''] }],
+    ['return', 'POST', { state: 'state', error: 'error' }, { state: [null, ''], error: [1, ''] }],
+    ['check', 'POST', { workspace_id: 'workspace' }, { workspace_id: [null, 1, ''] }],
+    ['addresses', 'POST', { workspace_id: 'workspace' }, { workspace_id: [null, 1, ''] }],
+    ['sign-out', 'POST', { workspace_id: 'workspace', waiting: 0, projects: [KEY] }, { workspace_id: [1, ''], waiting: [-1, 0.5, '0'], projects: [null, 'x', [1]] }]
+  ];
+  for (const [action, method, valid, fields] of cases) {
+    const bodies = [{ ...valid, extra: true }, ...Object.entries(fields).flatMap(([key, values]) => values.map(value => ({ ...valid, [key]: value })))];
+    for (const key of Object.keys(valid)) {
+      if (action === 'sign-in' && valid.workspace_id && key !== 'workspace_id') continue;
+      const body = { ...valid }; delete body[key]; bodies.push(body);
+    }
+    if (action === 'return') bodies.push({ state: 'state', code: 'code', error: 'error' });
+    for (const body of bodies) {
+      await assert.rejects(route(ctx, method, action, body), e => e.status === 400, `${action}: ${JSON.stringify(body)}`);
+      assert.deepEqual(await snapshot(path.join(ctx.dir, 'linear')), before);
+    }
+  }
+});
+
+test('route forwards an owner validation sentence unchanged', async t => {
+  const ctx = await setup(t); const owner = ctx.hub.linear.attempts, start = owner.start;
+  owner.start = async () => { throw Object.assign(new Error('An invented validation sentence.'), { status: 400 }); };
+  try { await assert.rejects(route(ctx, 'POST', 'sign-in', { project: PROJECT, client_id: 'invented-client', from: null, waiting: 0 }), e => e.status === 400 && e.message === 'An invented validation sentence.'); }
+  finally { owner.start = start; }
+});
+
+test('setup and notice alone each advance the Linear revision', async t => {
+  const ctx = await setup(t), linear = ctx.hub.linear, rev = () => ctx.hub.settingsRevs.linear;
+  let before = rev(); await linear.projects.saveSetup(PROJECT, 'invented-client'); assert(rev() > before);
+  const attempt = await authorize(ctx); before = rev();
+  await route(ctx, 'POST', 'return', { state: attempt.state, error: 'access_denied' }); assert(rev() > before);
+});
+
+test('each unreadable workspace file supports reconnect and sign-out through routes', async t => {
+  for (const file of ['registration', 'signin', 'writes']) for (const action of ['reconnect', 'sign-out']) {
+    const ctx = await setup(t); await connect(ctx); const item = ctx.hub.linear.items.get('workspace');
+    const owner = file === 'registration' ? item.registration : item[file];
+    await fs.writeFile(owner.file, '{'); await owner.init();
+    assert.equal(item.status().reason, 'unreadable', `${file} ${action}`);
+    if (action === 'reconnect') {
+      ctx.signinInput = { workspace_id: 'workspace', client_id: 'invented-client' };
+      const result = await route(ctx, 'POST', 'return', await authorize(ctx));
+      assert.equal(result.body.outcome, 'connected', file); assert.equal(item.status().state, 'connected', file);
+    } else {
+      const result = await route(ctx, 'POST', 'sign-out', { workspace_id: 'workspace', waiting: 0, projects: [KEY] });
+      assert.equal(result.status, 200, file); assert.equal(item.signedIn(), false, file);
+    }
+  }
+});
+
+test('route answers include saved setup, real workspace notice and return destination', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  const item = ctx.hub.linear.items.get('workspace'); await item.signin.end('expired');
+  const start = await route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace', project: PROJECT });
+  assert.deepEqual(Object.keys(start.body), ['url']);
+  const url = new URL((await fetch(start.body.url, { redirect: 'manual' })).headers.get('location'));
+  const result = await route(ctx, 'POST', 'return', { state: url.searchParams.get('state'), error: 'access_denied' });
+  assert.deepEqual(result.body, { outcome: 'cancelled', next: '/wheelchair/app/projects?machine=hub&project=%2Fproject&tab=settings#linear' });
+  const row = (await route(ctx, 'GET', '')).body.workspaces[0];
+  assert.deepEqual(row.notice, { kind: 'cancelled', person: null, workspace: null, other_person: null, other_workspace: null });
+  assert.deepEqual(Object.keys(row).sort(), ['address_changed', 'id', 'name', 'needs_client_id', 'notice', 'person', 'projects', 'reason', 'retry_at', 'since', 'state', 'waiting']);
+  const fresh = await route(ctx, 'POST', 'sign-in', { project: PROJECT, client_id: 'invented-client', from: 'workspace', waiting: 0 });
+  assert.deepEqual(Object.keys(fresh.body), ['url']);
+  const view = (await route(ctx, 'GET', 'project?machine=hub&path=%2Fproject')).body;
+  assert.deepEqual(view.setup, { client_id: 'invented-client' });
+  assert.deepEqual(Object.keys(view).sort(), ['addresses', 'choices', 'notice', 'registration_url', 'remembered', 'setup', 'waiting', 'workspace']);
+});

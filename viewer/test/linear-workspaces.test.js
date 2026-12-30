@@ -83,7 +83,7 @@ test('sign-out checks the project list and clears its choices', async t => {
   await service.projects.move(other, { from: null, to: 'target', waiting: 0 });
   state.settings = async () => ({ agy_order_split: true, saved_dirs: [{ machine: 'hub', path: '/work', name: 'Named work' }] });
   const workspace = service.items.get('target'), before = await fs.readFile(service.projects.file, 'utf8');
-  await assert.rejects(workspace.signin.signout({ waiting: 0, projects: [other.key] }), e => e.status === 409 && e.projects[0].key === project.key && e.projects[0].name === 'work');
+  await assert.rejects(workspace.signin.signout({ waiting: 0, projects: [other.key] }), e => e.status === 409 && e.projects[0].key === project.key && e.projects[0].name === 'Named work');
   assert.equal(await fs.readFile(service.projects.file, 'utf8'), before);
   assert.equal(await workspace.signin.signout({ waiting: 0, projects: [project.key, other.key] }), true);
   assert.equal(service.projects.current(project.key), null); assert.equal(service.projects.current(other.key), null); assert.equal(workspace.signedIn(), false);

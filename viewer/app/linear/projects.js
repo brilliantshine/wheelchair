@@ -92,7 +92,7 @@ class Projects {
   }
   async forget(project) {
     if (!this.readable()) return;
-    const { key } = await this.key(project);
+    const key = settings.projectKey(project.machine, project.path);
     return this.exclusive(async () => {
       if (!this.readable() || !this.entries[key]) return;
       const current = this.current(key), old = current && this.workspace(current);
