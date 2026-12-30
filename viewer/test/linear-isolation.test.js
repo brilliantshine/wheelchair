@@ -247,3 +247,33 @@ test('sign-out during an exchange fences its own workspace and preserves unrelat
     } finally { hold.release(); await pending; }
   });
 });
+
+test('real routes reject a foreign machine and delete the multi-repo choice from disk', async t => {
+  const { Hub } = require('../app/hub'); const settings = require('../app/settings');
+  const { Readable } = require('node:stream'); const appRoutes = require('../app/routes');
+  const linearRoutes = require('../app/linear/routes');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-multi-route-'));
+  const fake = await startFakeLinear();
+  const workspace = fake.workspace({ id: 'first', name: 'First', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' }, remote: { name: 'remote' } }));
+  await seedWorkspace({ stateDir: dir, now: Date.now }, workspace);
+  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+  const hub = new Hub({ stateDir: dir, now: Date.now, codeVersion: 'test' });
+  try { await hub.init(); } finally { if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous; }
+  t.after(async () => { await hub.close(); await fake.close(); });
+  await settings.createMultiRepoProject(hub, { id: 'group', name: 'Group', machine: 'hub', primary: 'one', repos: [{ alias: 'one', path: '/one' }] });
+  const input = { project: { machine: 'remote', path: 'multi:group' }, from: null, workspace_id: 'first', waiting: 0 };
+  const linearRequest = Readable.from([Buffer.from(JSON.stringify(input))]); linearRequest.method = 'PUT'; linearRequest.headers = {};
+  await assert.rejects(linearRoutes.handle(hub, linearRequest, {}, new URL('http://localhost/'), ['settings', 'linear', 'project'], () => {}), e => e.status === 404);
+  assert.deepEqual(hub.linear.projects.entries, {});
+  input.project.machine = 'hub';
+  const accepted = Readable.from([Buffer.from(JSON.stringify(input))]); accepted.method = 'PUT'; accepted.headers = {};
+  let status; await linearRoutes.handle(hub, accepted, {}, new URL('http://localhost/'), ['settings', 'linear', 'project'], (_, code) => { status = code; });
+  assert.equal(status, 200);
+  const file = path.join(dir, 'linear', 'projects.json'), key = JSON.stringify(['hub', 'multi:group']);
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).projects[key].workspace_id, 'first');
+  const request = Readable.from([]); request.method = 'DELETE'; request.headers = {};
+  const response = { writeHead(code) { status = code; }, end() {} };
+  await appRoutes.handle(hub, request, response, new URL('http://localhost/wheelchair/api/multi-repo-projects/group'), false);
+  assert.equal(status, 200); assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).projects[key], undefined);
+});
