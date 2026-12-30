@@ -136,3 +136,20 @@ test('a failed recovery drop does not stop startup and blocks choices until retr
   await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
   assert.equal(service.items.get('target').writes.entries[0].kind, 'workspace-changed');
 });
+
+test('admission canonicalizes machines and rejects removed, disconnected and foreign projects', async () => {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-admit-'));
+  const state = new State(dir, Date.now), local = { name: 'local' }, remote = { name: 'remote' };
+  state.machines = async () => ({ local, remote }); state.resolveMachine = async (_, name) => ['hub', 'local'].includes(name) ? local : name === 'remote' ? remote : null;
+  state.settings = async () => ({ agy_order_split: true, disconnected_projects: [{ machine: 'hub', path: '/disconnected' }], multi_repo_projects: [{ id: 'group', name: 'Group', machine: 'remote' }] });
+  const hub = { stateDir: dir, state, removingProjects: new Set([JSON.stringify(['hub', '/removing'])]) }, choices = new Projects(hub, () => null);
+  await choices.init();
+  await assert.rejects(choices.admit({ machine: 'unknown', path: '/work' }), e => e.status === 404);
+  await assert.rejects(choices.admit({ machine: 'hub', path: '/disconnected' }), e => e.status === 409);
+  await assert.rejects(choices.admit({ machine: 'hub', path: '/removing' }), e => e.status === 409);
+  await assert.rejects(choices.admit({ machine: 'hub', path: 'multi:group' }), e => e.status === 404);
+  const folder = await choices.admit({ machine: 'local', path: '/work/' });
+  assert.equal(folder.key, (await choices.admit({ machine: 'hub', path: '/work' })).key);
+  assert.notEqual(folder.key, (await choices.admit({ machine: 'remote', path: '/work' })).key);
+  assert.equal((await choices.admit({ machine: 'remote', path: 'multi:group' })).machine, 'remote');
+});
