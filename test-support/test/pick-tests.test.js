@@ -419,6 +419,9 @@ test('thread modules select everything selected for the entry page', () => {
   for (const expected of entry) {
     const actual = module.find(suite => suite.suite === expected.suite);
     assert.ok(actual, expected.suite);
+    for (const reason of expected.reason.split(', map: ').filter(reason => reason.includes('thread.js'))) {
+      assert.ok(actual.reason.includes(reason), reason);
+    }
     if (expected.files.length === 0) assert.equal(actual.files.length, 0, expected.suite);
     else if (actual.files.length) for (const file of expected.files) assert.ok(actual.files.includes(file), file);
   }
