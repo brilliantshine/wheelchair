@@ -569,3 +569,30 @@ test('a failed setup clear keeps the notice when choosing the same workspace', a
   assert.equal(service.attempts.projectNotice(PROJECT).kind, 'cancelled');
   hub.state.queued = original;
 });
+
+test('multi-repo return paths are encoded and a deleted project returns to main settings', async t => {
+  const x = await setup(t), { service, hub, fake } = x;
+  let projects = [{ id: 'group', name: 'Group', machine: 'hub' }, { id: 'gone', name: 'Gone', machine: 'hub' }];
+  hub.state.settings = async () => ({ agy_order_split: true, multi_repo_projects: projects });
+  const input = { project: { machine: 'hub', path: 'multi:group' }, client_id: 'invented-client', from: null, waiting: 0 };
+  let a = await approval(service, input);
+  let result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'connected'); assert.match(result.next, /project=multi%3Agroup/);
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  a = await approval(service, { ...input, project: { machine: 'hub', path: 'multi:gone' }, client_id: 'client-new' });
+  projects = projects.filter(p => p.id !== 'gone');
+  result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'connected'); assert.equal(result.next, '/wheelchair/app/settings#linear');
+  assert.equal(service.items.get('new-space').signedIn(), true);
+});
+
+test('signing out the old workspace does not rescue a project that already stopped', async t => {
+  const x = await setup(t), { service, fake, linear } = x;
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const project = { machine: 'hub', path: '/project' };
+  const a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  await service.projects.move(project, { from: 'workspace', to: null, waiting: 0 });
+  await linear.signin.signout({ waiting: 0, projects: [] });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'choose-again');
+  assert.equal(service.projects.current(PROJECT), null); assert.equal(service.items.get('new-space').signedIn(), true);
+});
