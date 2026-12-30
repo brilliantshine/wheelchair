@@ -157,7 +157,11 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const presented = (req.headers.authorization || '').replace(/^Bearer /, '');
     const access = tokens.get(presented);
     if (!access?.valid || access.expires <= clock()) { answer(401, {}); return; }
-    const result = graph(op, payload.variables || {});
+    const variables = { ...(payload.variables || {}) };
+    for (const [key, arg] of [['filter', 'filter'], ['after', 'after'], ['archived', 'includeArchived']]) {
+      if (!new RegExp(`\\b${arg}\\s*:\\s*\\$${key}\\b`).test(payload.query || '')) delete variables[key];
+    }
+    const result = graph(op, variables);
     if (!result) { answer(400, { errors: [{ extensions: { code: 'UNKNOWN' } }] }); return; }
     if (drop()) return;
     answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selection(payload.query || '')) });

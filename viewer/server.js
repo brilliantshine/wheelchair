@@ -1750,7 +1750,7 @@ async function handleDiagramFile(request, response, url, state, format) {
 
 // The app's pages (docs/plans/app-shell, "Views") live in viewer/pages/ and their vendored
 // libraries in viewer/vendor/; both are public assets like doc.js, matched by a narrow name.
-const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal']);
+const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal', 'linear-return']);
 // The thread page embeds the graph page for `diagram` cards, so app pages may frame this origin.
 const APP_PAGE_CSP = `${PAGE_CSP}; frame-src 'self'`;
 const INLINE_COMPARISON_PAGE_CSP = APP_PAGE_CSP.replace("font-src 'self'", "font-src 'self' data:");
@@ -2182,7 +2182,7 @@ async function startServer(config) {
     try { await handler; } finally { state.inFlight.delete(handler); }
   });
   async function ensureApp() {
-        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
+        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion, origins: { served: state.servedOrigin, loopback: `http://127.0.0.1:${state.port}` },
           reportTokens: async () => { const active = state.lock?.token; const disk = await readToken(config); return disk && disk !== active ? [active, disk] : [active]; },
           registerPlan: (planPath) => withMutex(() => registerPlanPath(config, planPath, null, 'other')),
           registerGraph: (graphPath) => withMutex(() => registerPath(config, graphPath, false, null, 'other')),

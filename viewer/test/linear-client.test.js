@@ -79,10 +79,8 @@ test('refuses redirects, times out, and distinguishes connection refusal', async
   fake.fail('Viewer', { status: 302, body: {}, headers: { location: `http://127.0.0.1:${target.address().port}/` } });
   await assert.rejects(reads.viewer(), kind('linear-error'));
   assert.equal(targetHits, 0);
-  client.timeoutMs = 30;
-  const hold = fake.hold('Viewer');
-  const request = reads.viewer(); await hold.waitUntilHeld;
-  await assert.rejects(request, error => { assert.equal(error.kind, 'offline'); assert.equal(error.sent, true); return true; }); hold.release();
+  const timeout = new LinearClient({ timeoutMs: 30, fetch: (_url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))) });
+  await assert.rejects(timeout.queryWith('invented', 'Viewer', ''), error => { assert.equal(error.kind, 'offline'); assert.equal(error.sent, true); return true; }); timeout.close();
   const socket = net.createServer();
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port;
@@ -379,5 +377,63 @@ test('token, refresh and revoke holds and failures use their operation names', {
     const pending = action(); pending.catch(() => {});
     await hold.waitUntilHeld; assert.equal(fake.requests(op).length, 1); hold.release();
     await assert.rejects(pending, kind('linear-error'));
+  }
+});
+
+test('queued limit errors are independent from the sent request', async () => {
+  const client = new LinearClient();
+  client.active = 4;
+  const first = client.place().catch(error => error);
+  const second = client.place().catch(error => error);
+  const sent = client.pause('2');
+  const [one, two] = await Promise.all([first, second]);
+  assert.notEqual(one, two); assert.notEqual(one, sent);
+  sent.sent = true; assert.equal(one.sent, false); assert.equal(two.sent, false);
+  client.close();
+});
+
+test('paging after a successful mutation reports an uncertain write', async t => {
+  const { fake, reads } = await setup(t);
+  fake.fail('IssueLabels', { status: 429 });
+  await assert.rejects(reads.createIssue({ id: 'paged', team_id: 'team', title: 'Paged', label_ids: Array.from({ length: 21 }, (_, i) => `l${i}`) }), error => error.kind === 'linear-error' && error.sent === true);
+});
+
+test('malformed nested connections and rows are safe Linear errors', async t => {
+  const { fake, reads } = await setup(t);
+  for (const issues of [{}, { nodes: [] }, { nodes: [null], pageInfo: { hasNextPage: false } }, { nodes: [{ labels: null }], pageInfo: { hasNextPage: false } }]) {
+    fake.fail('Issues', { body: { data: { issues } } });
+    await assert.rejects(reads.issues(), error => error.kind === 'linear-error' && error.sent === true);
+  }
+});
+
+test('update methods reject missing and non-string ids before sending', async t => {
+  const { fake, reads } = await setup(t);
+  for (const id of [undefined, null, 42, '']) {
+    await assert.rejects(reads.updateIssue(id, {}), kind('invalid'));
+    await assert.rejects(reads.updateComment(id, {}), kind('invalid'));
+  }
+  assert.equal(fake.requests('UpdateIssue').length, 0); assert.equal(fake.requests('UpdateComment').length, 0);
+});
+
+test('a place granted immediately before a pause does not send', async () => {
+  let sent = 0;
+  const client = new LinearClient({ fetch: async () => { sent++; return new Response('{}'); } });
+  client.place = async () => { client.active++; client.pause('2'); };
+  await assert.rejects(client.queryWith('invented', 'Viewer', ''), kind('busy'));
+  assert.equal(sent, 0); assert.equal(client.active, 0); client.close();
+});
+
+test('the fake applies only variables referenced by the document', async t => {
+  const { fake, client, reads, pair } = await setup(t);
+  fake.data.teams.push({ id: 't1', name: 'One', key: 'ONE' }, { id: 't2', name: 'Two', key: 'TWO' });
+  assert.deepEqual((await reads.teams({ teamId: 't1' })).items.map(row => row.id), ['t1']);
+  const result = await client.queryWith(pair.access_token, 'Teams', 'query Teams($filter: TeamFilter) { teams(first: 50) { nodes { id } pageInfo { hasNextPage endCursor } } }', { filter: { id: { eq: 't1' } } });
+  assert.equal(result.teams.nodes.length, 2);
+});
+
+test('incomplete identity is rejected before it can be saved', async t => {
+  const { fake, reads } = await setup(t);
+  for (const data of [ { viewer: {}, organization: { id: 'w', name: 'W', urlKey: 'w' } }, { viewer: { id: 'p', name: 'P' }, organization: { id: 'w', name: 'W' } } ]) {
+    fake.fail('Viewer', { body: { data } }); await assert.rejects(reads.viewer(), error => error.kind === 'linear-error' && error.sent === true);
   }
 });
