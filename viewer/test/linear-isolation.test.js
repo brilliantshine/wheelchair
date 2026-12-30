@@ -233,7 +233,7 @@ test('a held revoke in one workspace leaves another free to choose, post, and st
 test('sign-out during an exchange fences its own workspace and preserves unrelated attempts', async t => {
   const origin = 'http://127.0.0.1:4567';
   for (const variant of ['same', 'leaving', 'stopped', 'switched']) await t.test(variant, async t => {
-    const { fake, workspaces, service } = await setup(t);
+    const { workspaces, service } = await setup(t);
     const project = await service.projects.admit({ machine: 'hub', path: '/first' });
     const target = variant === 'same' ? workspaces.first : workspaces.second;
     const url = await service.attempts.start({ project: { machine: 'hub', path: '/first' }, client_id: target.clientId, from: 'first', waiting: 0 }, origin);
