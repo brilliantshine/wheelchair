@@ -308,7 +308,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-9 | S10 rows S8 module test, S8 picker | in_progress |
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-10 | S10 row S8 router and guide | in_progress |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
-| T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | in_progress |
+| T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | done |
 
 ## Log
 
@@ -359,3 +359,9 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T1, `nav.js`: the wait is one shared promise made when the file loads; `load` covers the file being added after `DOMContentLoaded`.
 - 2026-12-29 — Choice: T1, `app-popup-loader.spec.js`: holds back `voice.js` itself, because holding a thread module does not reliably show the double load; it counts script elements.
 - 2026-12-29 — T1 accepted (band: self): the sub-lead read `split.js`, the entry file, `cards.js`, the page tags, the lint line and the `nav.js` fix. The rerun changes nothing, and `compare.js` passes on the merged branch, which proves the moved bodies the sub-lead did not read line by line. Code checks pass with `--require-all`, with pyflakes from a temp folder because this machine lacks it. The popup loader test passes 10 of 10 and the voice shortcut test 60 of 60. No bugs were noticed in the moved code.
+- 2026-12-29 — Choice: T6, `breakages.js`: uses exact texts that must occur once, and parses each changed file.
+- 2026-12-29 — Choice: T6, `breakages.js`: looks for the expected reason and the changed file on one line, and prints the first message.
+- 2026-12-29 — Choice: T6, `breakages.js`: honours `WHEELCHAIR_LINT_MODULES`, as `compare.js` does.
+- 2026-12-29 — Choice: T6, case 24: changes an ordinary string, because the split has no multi-line template literal.
+- 2026-12-29 — T6 accepted (band: scout; the script sits under `docs/plans/`, which the size count leaves out, so the sub-lead read it whole): the sub-lead's rerun catches all 24 breakages on the real split.
+- 2026-12-29: On the merged split at 281d98c5d: C1 median 1448 ms on the base and 1489 ms on the split, 41 ms more and within the 100 ms limit. C3 passes. The C2 script passes in Chromium.
