@@ -596,3 +596,24 @@ test('signing out the old workspace does not rescue a project that already stopp
   assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'choose-again');
   assert.equal(service.projects.current(PROJECT), null); assert.equal(service.items.get('new-space').signedIn(), true);
 });
+
+test('signing out an unrelated workspace does not close a project attempt', async t => {
+  const x = await setup(t), { service, fake, hub } = x;
+  const other = fake.workspace({ id: 'unrelated', name: 'Unrelated', clientId: 'other-client', person: { id: 'other', name: 'Other' } });
+  await seedWorkspace(hub, other, { served: SERVED, loopback: ORIGIN }); await service.createWorkspace('unrelated');
+  const project = { machine: 'hub', path: '/new' }, a = await approval(service, { project, client_id: 'invented-client', from: null, waiting: 0 });
+  await service.items.get('unrelated').signin.signout({ waiting: 0, projects: [] });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.equal((await service.projectView(project)).workspace.id, 'workspace');
+});
+
+test('reconnect with its remembered ID keeps same-person waiting posts', async t => {
+  const x = await setup(t), { service, linear } = x;
+  await linear.signin.end('expired');
+  await linear.writes.add(PROJECT, { key: 'same-person', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  const a = await approval(service, { workspace_id: 'workspace' });
+  assert.equal(a.url.searchParams.get('client_id'), 'invented-client');
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  const entry = linear.writes.entries.find(e => e.key === 'same-person');
+  assert.notEqual(entry.kind, 'workspace-changed');
+});
