@@ -23,7 +23,7 @@ if (oldTags.length !== 1 || newTags.length !== 1 || oldTags[0] !== newTags[0]) {
 }
 const tagIndex = oldTags[0];
 const shift = newHtml.length - oldHtml.length;
-if (shift < 0 || oldHtml.slice(0, tagIndex).join('\n') !== newHtml.slice(0, tagIndex).join('\n') ||
+if (tagIndex + shift < 0 || oldHtml.slice(0, tagIndex).join('\n') !== newHtml.slice(0, tagIndex).join('\n') ||
     oldHtml.slice(tagIndex + 1).join('\n') !== newHtml.slice(tagIndex + shift + 1).join('\n')) {
   throw new Error('thread.html changed outside the thread.js tag');
 }
