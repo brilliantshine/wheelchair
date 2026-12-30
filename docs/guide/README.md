@@ -246,6 +246,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off) Includes confirming stop in Agents before re-enabling.
 - [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
 
+- [How do I connect Linear?](linear.md#how-do-i-connect-linear) Setup, sign-in, reconnecting and local storage.
+
 ## How do I approach…
 
 - [How do I fix something small?](recipes.md#how-do-i-fix-something-small)

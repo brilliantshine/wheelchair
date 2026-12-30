@@ -36,7 +36,7 @@ Source: `viewer/app/handoff.js:198`, `viewer/app/handoff.js:324`, `viewer/app/ha
 
 Ask the personal assistant. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
 
-Source: `viewer/pages/settings.js:1459`, `viewer/pages/settings.js:1462`, `protocol/app/assistant.md:21`
+Source: `viewer/pages/settings.js:1448`, `viewer/pages/settings.js:1451`, `protocol/app/assistant.md:21`
 
 ### How do I give agents a tool or an API key?
 
@@ -48,7 +48,7 @@ Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:156`, `viewer/page
 
 Choose the AI for reviews and checks in Settings. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
 
-Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`
+Source: `viewer/pages/settings.js:1336`, `viewer/pages/settings.js:1337`
 
 ### How do I let an agent run a command that needs root?
 

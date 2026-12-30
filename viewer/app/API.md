@@ -504,3 +504,27 @@ The thread list, chat and whole-thread responses carry, per repository (`thread`
 A dispatched lead start is marked `start_unconfirmed` until settled. Before restarting it, the hub asks the machine to settle the old start; an unknown answer blocks replacement. Public chat includes `first_start_waiting` and `restart_start_wait`; the Agents lead row also includes `restart_start_wait`. A waiting helper row includes `waiting_kind: "start_problem"` when that is its cause.
 
 Failed starts save `start_failure: {code, status}` on the session on ordinary starts, live and gated restarts, and handovers. `code` is `native_program`, `native_settings`, `native_model`, `native_exit`, or null; `status` is an HTTP error status (400–599) or null.
+
+
+## Linear
+
+All six routes are under `/api/settings/linear` and use the existing API authentication. Successful answers are HTTP 200. Bodies are exact JSON objects; empty bodies are accepted where `{}` is shown.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/` | none | status |
+| PUT `/registration` | `{client_id}` or `{addresses_added:true}` | status |
+| POST `/check` | `{}` | status (a check may continue asynchronously) |
+| POST `/sign-in` | `{}` | `{url}` |
+| POST `/return` | `{state,code}` or `{state,error}` | `{outcome,status}` |
+| POST `/sign-out` | `{waiting}` | `{status,revoked}` |
+
+Invalid bodies and registration values return 400; oversized bodies return 413, unknown paths 404 and wrong methods 405. Registration or sign-in while connected returns 409. Sign-out returns 409 `{error:"conflict",detail,waiting}` if more posts now wait than the confirmed count. Other unexpected failures return 500 with fixed text. The return outcome is `connected`, `cancelled`, `refused`, `start-again`, or `different-account`.
+
+Status contains `state` (`setup`, `signed-out`, `connected`, `trouble`, or `ended`), `reason`, `notice` (`{kind,person,workspace}` or null), `since`, `retry_at`, `person` and `workspace` (each `{name}` or null), `waiting_writes`, `client_id`, `registration_url`, `addresses`, and `address_changed` (`{missing:[...]}` or null). Settings revisions include `linear`, bumped on status changes.
+
+Later features use `hub.linear.status()` and `identity()` (the latter returns `{workspace,person}` or null); `issue(id)`, `issues({filter,after})`, `comment(id)`, `comments({issueId,after})`, and `people`, `teams`, `projects`, `labels`, `workflowStates` with `({teamId?,after})`. Lists return `{items,next}`, up to 50, and `next` is passed back as `after`. Issue filters support ids, team, project, assignee, state and updated-since; records are plain objects, and comments include `parent_id`, `author` and `agent_written`.
+
+`writes.add({key,op,issueId,input})` saves and returns `{key,id}`; operations are `createIssue`, `updateIssue`, `createComment`, and `updateComment`. The key is stable per owner, and repeats return the same id. `writes.get(key)` returns the owner's entry or null; after a successful result has been delivered its `record` is null. `writes.onSettled(prefix,handler)` returns an unsubscribe function and delivers `{key,id,ok,record|kind}` at least once, retrying until the handler completes. After delivery the receipt retains the key, owner, id and outcome for 30 days, with bookkeeping. Blank comment bodies are `invalid`; null, empty and whitespace-only descriptions are sent as given without the agent line. Nonblank descriptions and comment bodies gain the agent line. Sign-out drops waiting writes; one already sent may land.
+
+Errors are `LinearError` with fixed text and `kind`: `signed-out`, `ended`, `offline`, `busy`, `not-found`, `not-allowed`, `invalid`, or `linear-error`. `busy` can carry `retry_at`; `sent` indicates whether the operation was sent, and `answered` whether a renewal failure received a server answer when provided. Settled writes can also report `conflict` or `parent-failed`. A rate-limit pause survives restart and holds reads as well as writes; revoke bypasses the pause.
