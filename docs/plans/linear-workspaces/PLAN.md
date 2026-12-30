@@ -15,13 +15,10 @@ created: 2026-12-30
 - **Options:** a temporary private test page that holds two sign-ins; design for either result and test after the build.
 - **Recommendation:** the test page. It reports person and workspace for each, whether the first still works after the second, whether each renews on its own, and whether ending one leaves the other.
 
-### Q3: What does signing out do when several projects share a workspace?
-- **Options:** a project can stop using a workspace without ending the sign-in, and signing out is a separate act that names every project affected; signing out in a project always ends it for all.
-- **Recommendation:** the first.
-
 ### Q4: What happens to waiting posts and issue links when a project changes workspace?
-- **Options:** waiting posts still go to the workspace they were written for, and links are kept but inactive until the project returns; drop both after a warning; refuse to switch while posts wait.
-- **Recommendation:** to be settled after Q1.
+- **Context:** Posts normally wait seconds, longer only when Linear is down or the sign-in ended. Issue links arrive in a later part; this part sets the rule. The same rule covers a project that stops using Linear.
+- **Options:** drop them after a warning with the count; send them to the old workspace anyway; refuse to switch while posts wait. Links are kept and inactive in every option.
+- **Recommendation:** drop after a warning, which matches sign-out and keeps "a project only ever writes its own workspace" true.
 
 ### Q5: Agree the mockups
 
@@ -43,6 +40,7 @@ created: 2026-12-30
 | 2 | One person per workspace: projects sharing a workspace share its sign-in and post as the same person | Follows from the idea | defaulted |
 | 3 | An existing sign-in is kept and listed, and no project is attached to it automatically | Nothing uses it yet, and guessing could point a project at the wrong company | defaulted |
 | 4 | Main Settings keeps a Linear page listing every signed-in workspace, its person, its state and the projects using it, with Reconnect and Sign out. New sign-ins start from a project | Signing out can affect several projects, so it belongs where they all show | user |
+| 5 | A project can stop using a workspace without signing out, and the sign-in stays even when no project uses it. Signing out happens only in main Settings and names every project it disconnects | Nothing is disconnected by surprise, and returning takes one press | user |
 
 ## Spec
 
