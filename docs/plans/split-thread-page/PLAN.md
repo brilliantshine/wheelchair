@@ -252,6 +252,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 |------|--------------|-------|
 | An app update that lands while a thread page is loading can mix old and new files; a reload fixes it | Rare path: needs an update inside a sub-second window. The page's other 30 or so scripts already have this risk | planning |
 | `split.js` and `compare.js` accept a side effect hidden inside a first value | Rare path: main would have to change `thread.js` before this merges and also put an effect inside a first value; the scripts are not used after that. If main does change `thread.js`, the first values in that diff are read by hand | verification-1 |
+| The module test misses a load-time read of another file inside an array callback when the method name is in brackets (`[0]["findIndex"](...)`) or the read is a callback's default parameter | Rare path: needs a new load-time read of another file and also one of two spellings nobody uses in this code; such a read usually breaks the page visibly in any browser test | verification-2 |
 
 ## Check Once Built
 
@@ -391,3 +392,4 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T8, `app-popup-loader.spec.js`: compares script addresses without any query string, and does not check the type of the `thread.js` tag itself, since the page does not start if that is wrong.
 - 2026-12-29 — Choice: T8, `thread-modules.test.js`: a method counts as an array method by its name alone, whatever object it is called on, so it can only be too strict.
 - 2026-12-29 — T8 accepted (band: scout): module test 2 of 2 and the browser spec 10 of 10 (five repeats) rerun by the sub-lead; the worker's report shows every asked breakage failing.
+- 2026-12-29: Verification attempt 2 on 7f9bc384e: Claude passes it. GPT reports one gap, the rest of G3, which the lead accepted as a rare path. No gap is left, so the full run starts on that commit.
