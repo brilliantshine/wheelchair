@@ -142,3 +142,45 @@ test('a post held for a client slot or renewal is dropped before it can leave', 
     } finally { hold.release(); await Promise.allSettled(busy); }
   });
 });
+
+test('a landed create remains possibly present after delivery, restart, and a return with a comment', async t => {
+  const { Hub } = require('../app/hub');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-real-hub-'));
+  const fake = await startFakeLinear();
+  const first = fake.workspace({ id: 'first', name: 'First', clientId: 'client-first', person: { id: 'person-first', name: 'First' } });
+  const second = fake.workspace({ id: 'second', name: 'Second', clientId: 'client-second', person: { id: 'person-second', name: 'Second' } });
+  const origin = 'http://127.0.0.1:4567';
+  const makeHub = async () => {
+    const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+    const hub = new Hub({ stateDir: dir, now: Date.now, origins: { loopback: origin }, linearTickInterval: 20, codeVersion: 'test' });
+    try { await hub.init(); } finally {
+      if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous;
+    }
+    return hub;
+  };
+  const seedHub = { stateDir: dir, now: Date.now };
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  await seedWorkspace(seedHub, first); await seedWorkspace(seedHub, second);
+  let hub = await makeHub(); t.after(async () => { await hub.close(); await fake.close(); });
+  const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
+  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  let handle = await hub.linear.forProject({ machine: 'hub', project: '/work' });
+  const hold = first.holdAfterApplying('CreateIssue'), results = [];
+  try {
+    hub.linear.onSettled('create', result => results.push(result));
+    const created = await handle.writes.add(issue('create'));
+    await until(() => first.data.issues.some(row => row.id === created.id));
+    await hub.linear.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+    await until(() => results.length === 1); assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
+    hold.release(); await until(() => !hub.linear.items.get('first').writes.sending);
+    await hub.close(); hub = await makeHub();
+    await hub.linear.projects.move(project, { from: 'second', to: 'first', waiting: 0 });
+    handle = await hub.linear.forProject({ machine: 'hub', project: '/work' });
+    assert.equal(handle.writes.get('create').may_exist, true);
+    await handle.writes.add({ key: 'comment', op: 'createComment', issueId: created.id, input: { body: 'After returning' } });
+    await until(() => handle.writes.get('comment')?.status === 'settled');
+    assert.equal(handle.writes.get('comment').ok, true);
+    assert.equal(first.data.comments[0].issueId, created.id);
+    assert.equal(first.requests('CreateIssue').length, 1);
+  } finally { hold.release(); }
+});
