@@ -14,8 +14,8 @@
     let response;
     try { response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
     catch { throw new Error('Could not reach the hub.'); }
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) { const e = new Error(result.detail || 'Could not complete the request.'); e.status = response.status; e.body = result; throw e; }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) { const e = new Error(result?.detail || (response.status >= 500 || response.ok ? 'Could not reach the hub.' : 'Could not complete the request.')); e.status = response.status; e.body = result; throw e; }
     return result;
   }
   async function refresh() {
@@ -31,7 +31,7 @@
     try { const result = await request(path, method, body); if (actionGeneration !== generation) return; if (done) done(result); else applyStatus(result); }
     catch (e) {
       if (actionGeneration !== generation) return;
-      if (path === '/sign-out' && e.status === 409 && Number.isSafeInteger(e.body.waiting)) { shownWaiting = e.body.waiting; error = 'The number of waiting posts changed. Please confirm again.'; }
+      if (path === '/sign-out' && e.status === 409 && Number.isSafeInteger(e.body?.waiting)) { shownWaiting = e.body.waiting; error = 'The number of waiting posts changed. Please confirm again.'; }
       else error = e.message;
       if (path === '/registration' && body?.client_id !== undefined && e.status === 400) draft = '';
     }
@@ -76,7 +76,7 @@
         (state === 'signed-out' || (state === 'ended' && status.client_id)) && button('Change client ID', () => { editing = true; draw(); }, 'linear-link'),
         (state === 'connected' || state === 'trouble' || state === 'ended') && !confirming && button('Sign out', () => { confirming = true; shownWaiting = status.waiting_writes; draw('cancel-signout'); }, '', 'open-signout')),
       !confirming && errorAt('/sign-in'),
-      confirming && h('div', { class: 'linear-confirm' }, h('h2', { text: 'Sign out of Linear?' }), h('p', { text: 'wheelchair will lose access to this workspace and stop reading and posting to Linear.' }), shownWaiting > 0 && h('p', { text: `${count(shownWaiting)} to go to Linear. Signing out drops ${shownWaiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action('/sign-out', 'POST', { waiting: shownWaiting }, result => { applyStatus(result.status); confirming = false; if (!result.revoked) message = 'Wheelchair no longer has access, but Linear could not be told. You can remove Wheelchair in Linear’s settings.'; }), 'danger', 'confirm-signout'), button('Cancel', () => { confirming = false; error = ''; draw(); }, '', 'cancel-signout')), errorAt('/sign-out'))];
+      confirming && h('div', { class: 'linear-confirm' }, h('h2', { text: 'Sign out of Linear?' }), h('p', { text: 'wheelchair will lose access to this workspace and stop reading and posting to Linear.' }), shownWaiting > 0 && h('p', { text: `${count(shownWaiting)} to go to Linear. Signing out drops ${shownWaiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action('/sign-out', 'POST', { waiting: shownWaiting }, result => { applyStatus(result.status); confirming = false; if (!result.revoked) message = 'Wheelchair no longer has access, but Linear could not be told. You can remove Wheelchair in Linear’s settings.'; }), 'danger', 'confirm-signout'), button('Cancel', () => { confirming = false; error = ''; draw('open-signout'); }, '', 'cancel-signout')), errorAt('/sign-out'))];
   }
   function draw(focusKey) {
     if (!host || !host.isConnected || !h) return;
@@ -85,18 +85,19 @@
     if (active && !focus && active.dataset.key) previousFocus = active.dataset.key;
     if (focusKey) previousFocus = focusKey;
     const box = h('div', { class: 'linear-box' });
-    if (!status) box.append(h('p', { text: 'Loading Linear settings…' }));
-    else {
-      box.append(...(status.state === 'setup' || editing ? registration() : account()).filter(Boolean));
-      if (status.state === 'ended' && !status.client_id && !editing && !confirming) box.append(...registration().filter(Boolean));
-      if (status.address_changed) box.append(h('p', { class: 'linear-notice', text: `Add this return address in Linear: ${status.address_changed.missing.join(', ')}` }), button('I added it', () => action('/registration', 'PUT', { addresses_added: true }), '', 'address-added'), errorAt('/address'));
-      if (message) box.append(h('p', { role: 'status', text: message }));
+    const add = (...parts) => box.append(...parts.filter(Boolean));
+    if (!status && !error) add(h('p', { text: 'Loading Linear settings…' }));
+    else if (status) {
+      add(...(status.state === 'setup' || editing ? registration() : account()));
+      if (status.state === 'ended' && !status.client_id && !editing && !confirming) add(...registration());
+      if (status.address_changed) add(h('p', { class: 'linear-notice', text: `Add this return address in Linear: ${status.address_changed.missing.join(', ')}` }), button('I added it', () => action('/registration', 'PUT', { addresses_added: true }), '', 'address-added'), errorAt('/address'));
+      if (message) add(h('p', { role: 'status', text: message }));
     }
-    if (errorFor === 'read') box.append(errorAt('read'));
+    if (errorFor === 'read') add(errorAt('read'));
     host.replaceChildren(box);
     const field = focus && host.querySelector('#linear-client-id');
     if (field) { field.focus(); field.setSelectionRange(focus.start, focus.end); }
-    else if (previousFocus) { const control = [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === previousFocus && !node.disabled); if (control) { control.focus(); previousFocus = null; } }
+    else if (previousFocus) { const control = [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === previousFocus && !node.disabled); if (control) control.focus(); if (control || !busy) previousFocus = null; }
   }
   function check() { if (location.hash === '#linear' && document.visibilityState === 'visible') request('/check', 'POST', {}).catch(() => {}); }
   function sync() {
