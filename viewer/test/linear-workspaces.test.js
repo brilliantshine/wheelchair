@@ -175,3 +175,20 @@ test('unreadable project choices neither drop posts nor block a new choice', asy
   assert.equal(service.projects.readable(), true); assert.equal(JSON.parse(await fs.readFile(projectsFile, 'utf8')).projects[key].workspace_id, 'target');
   assert.equal(workspace.writes.entries[0].kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
 });
+
+test('a subscriber registered before loading receives results from every workspace', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace } = require('./helpers/linear-service'); const { Linear } = require('../app/linear');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-results-')); const state = new State(dir, Date.now);
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  for (const id of ['first', 'second']) {
+    const workspace = fake.workspace({ id, name: id, clientId: 'client-test', person: { id: 'person', name: 'Person' } }); await seedWorkspace(hub, workspace);
+    const file = path.join(dir, 'linear', 'workspaces', id, 'writes.json');
+    const entry = { key: `result-${id}`, id: 'item', op: 'createIssue', project: JSON.stringify(['hub', `/${id}`]), owner: { workspace_id: id, person_id: 'person' }, status: 'settled', settledAt: hub.now(), ok: false, kind: 'workspace-changed' };
+    await fs.writeFile(file, JSON.stringify({ version: 1, entries: [entry] }));
+  }
+  await fs.unlink(path.join(dir, 'linear', 'workspaces', 'second', 'signin.json'));
+  const service = new Linear(hub, {}, { baseUrl: fake.url }), results = []; t.after(() => service.close());
+  service.onSettled('result-', value => results.push(value)); await service.init();
+  const deadline = Date.now() + 1000; while (results.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(results.map(r => [r.workspace_id, r.machine, r.project]).sort(), [['first', 'hub', '/first'], ['second', 'hub', '/second']]);
+});
