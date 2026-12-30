@@ -413,9 +413,9 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | done |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
-| T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` | `linear-settings.spec.js`, code checks | in_progress |
-| T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | | the five Linear Node suites, `linear-settings.spec.js`, code checks | pending |
-| T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | | citations opened, code checks | pending |
+| T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` (gpt-6.1-terra) | `linear-settings.spec.js`, code checks | done |
+| T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | in_progress |
+| T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | in_progress |
 
 ## Log
 
@@ -487,3 +487,8 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — T6 accepted (band: scout): 192 test-support tests and code checks pass; all 1,772 guide references checked with a separate script; wording and placement fixes go to T10
 - 2026-12-29 — Choice: T6, test-map.json: two rows for the page files, so the category file also picks the general Settings browser tests
 - 2026-12-29 — Choice: T6, linear.md: says plainly that Linear issues and changes are not shown yet, citing the plan
+- 2026-12-29 — T8 accepted (band: scout): 37 browser tests and code checks pass
+- 2026-12-29 — Choice: T8, linear-settings.js: a control's wish to get focus back is kept while its request runs and dropped if the control is gone afterwards
+- 2026-12-29 — Choice: T8, linear-settings.js: a refusal from the hub without a reason reads 'Could not complete the request.'
+- 2026-12-29 — Choice: T8, linear-settings.spec.js: short-lived states are tested with invented status answers and held local requests
+- 2026-12-29 — T9 and T10 dispatched side by side: tests only, and documents only
