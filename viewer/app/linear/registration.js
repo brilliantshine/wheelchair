@@ -3,6 +3,8 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { atomicWrite, readJson, appError } = require('../state');
 
+const validRecord = value => !(!value || typeof value.client_id !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(value.client_id) || value.client_id.startsWith('lin_') || !Array.isArray(value.addresses) || value.addresses.some(a => typeof a !== 'string'));
+
 class Registration {
   constructor(hub, origins = {}) {
     this.hub = hub;
@@ -14,7 +16,7 @@ class Registration {
   async init() {
     try {
       const value = await readJson(this.file, null);
-      if (value !== null && (!value || typeof value.client_id !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(value.client_id) || value.client_id.startsWith('lin_') || !Array.isArray(value.addresses) || value.addresses.some(a => typeof a !== 'string'))) throw new Error();
+      if (value !== null && !validRecord(value)) throw new Error();
       this.record = value;
     } catch { this.unreadable = true; }
   }
@@ -48,4 +50,4 @@ class Registration {
     return this.record && missing.length ? { missing } : null;
   }
 }
-module.exports = { Registration };
+module.exports = { Registration, validRecord };
