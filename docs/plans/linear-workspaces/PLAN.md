@@ -1,6 +1,6 @@
 ---
 slug: linear-workspaces
-status: planning
+status: ready-for-review
 created: 2026-12-30
 ---
 
@@ -10,16 +10,13 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q1: How do we test two real workspaces at once?
-- **Context:** The design depends on one sign-in covering one workspace and on several being held together. Linear's docs suggest both and state neither. Only the user can sign in. The installed app predates the Linear section and holds one sign-in.
-- **Options:** a temporary private test page that holds two sign-ins; design for either result and test after the build.
-- **Recommendation:** the test page. It reports person and workspace for each, whether the first still works after the second, whether each renews on its own, and whether ending one leaves the other.
+None.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Linear's private apps can be used only by their own workspace | Each workspace then needs its own registration and client ID; confirm in the Q1 test | no | |
+| 1 | Linear's private apps can be used only by their own workspace | Each workspace then needs its own registration and client ID; confirm in the Q1 test | yes | settled: Decision 14 |
 | 2 | Some per-project settings are keyed by path alone and shared across machines; project leads and boards use machine and path | Which identity the workspace choice uses | no | settled: Decision 10 |
 | 3 | A limit pause, queue, timer check, notice and attempt are each single today | Each must belong to one workspace so a problem in one never stops the others | no | settled: Decision 9, Spec sections 1 and 6 |
 | 4 | Removing a project leaves its path-keyed settings behind | What happens to its workspace choice | no | settled: Decision 12 |
@@ -42,6 +39,7 @@ created: 2026-12-30
 | 11 | Signing in to a workspace already held by a different person is refused until the user signs out of it | Otherwise one project could silently change who the others post as | defaulted |
 | 12 | A disconnected project keeps its choice of workspace | Same as its other settings; adding the folder back restores it | defaulted |
 | 13 | Signing out remembers the workspace's client ID and offers it when registering again | Otherwise signing in as the right person means finding the ID again, or asking an admin | defaulted |
+| 14 | Tested by the user with two real workspaces on 2026-12-30: each workspace needs its own registration, and two sign-ins work side by side, renew separately and end separately | Settles the constraint in IDEA.md; the Log has the details | user |
 
 ## Spec
 
@@ -183,11 +181,21 @@ On start, before anything is sent, `upgrade.js` looks for the first layout's `li
 
 The sign-in keeps its tokens, `renewing_since`, `signing_out` and `ended`, so an interrupted renewal or sign-out continues. No project is attached to it (Decision 3); it appears in the list as "Not used by any project". If the destination already has a `signin.json`, that one is kept and the old one deleted. A client ID saved without ever signing in is not carried over. An old sign-in whose contents cannot be understood is deleted, and the user signs in again; one that cannot be read for another reason is left for the next start.
 
-### 9. Documents
+### 9. What the real test showed, and what stays unknown
+
+Tested on 2026-12-30 with two real workspaces and one Linear login:
+
+- One workspace's client ID used in the other: Linear shows "Could not find OAuth client with clientId …. Please check that you are logged into the correct workspace." and never returns. Wheelchair sees only an unfinished attempt, so the `unfinished` notice of a new sign-in adds: "If Linear says it could not find the client, switch to the right workspace in Linear and try again."
+- The person's id differs between workspaces even with one login, so a person is only ever compared within one workspace.
+- After Linear accepts a revoke, the old access token can keep answering for some seconds (it had stopped within half a minute) and renewing is then refused. Sign-out therefore never checks that the token is dead; deleting the stored sign-in is what ends Wheelchair's access at once.
+
+Not confirmed, and how the design copes: whether a second person approving the same app in the same workspace ends the first person's sign-in. If it does, that workspace reads `ended` at its next check and offers Reconnect.
+
+### 10. Documents
 
 In the same change: rewrite `docs/guide/linear.md` (sign in from a project, share, change, stop, reconnect, sign out, where it is listed) and its index line; `viewer/app/API.md` Linear section; `viewer/AGENTS.md` rows; `test-support/test-map.json` rows for the new pages. Update guide `Source:` lines that move.
 
-### 10. Owners
+### 11. Owners
 
 - Which workspace a project uses, its setup, leaving a workspace: `projects.js`; callers `index.js`, `attempts.js`, `writes.js` (asks before sending), `routes.js`.
 - The open attempt, return outcomes, notices, `next`: `attempts.js`; callers `routes.js`.
@@ -199,7 +207,7 @@ In the same change: rewrite `docs/guide/linear.md` (sign in from a project, shar
 - Moving the first layout: `upgrade.js`; caller `index.js` at start.
 - Lock order, everywhere: projects, then sign-in, then writes.
 
-### 11. Validation
+### 12. Validation
 
 The fake (`viewer/test/helpers/linear.js`) gains several workspaces and people, tokens tied to the one they were issued for, and per-workspace limits, holds and failures.
 
@@ -240,3 +248,5 @@ node test-support/code-checks.js
 - 2026-12-30: overlap look found no running thread on this work apart from the package coordinator. The unopened "Notice changes made in Linear" builds on this part.
 - 2026-12-30: Linear's app manifest docs say apps are private by default and only the current workspace can use them.
 - 2026-12-30: the user chose the test page for Q1. It runs as the user service `linear-two-test` from `~/.cache/linear-two-test/page.js` on loopback port 18447, holds sign-ins in memory, and writes findings without names or tokens to `results.json` beside it. Its address is `https://<private address>:8447/<KEY>/`; the key is in `systemctl --user show linear-two-test -p Environment`. The Tailscale address needs a root command, asked on a sudo card, and is removed by a timer after two days. When the test is over, stop the service and delete the folder.
+- 2026-12-30: two-workspace test done. Both sign-ins read at once; each renewed without affecting the other; each was revoked without affecting the other. Read again about half a minute after the revoke, both tokens were dead and both renewals were refused (`invalid_grant`). The test service and its folder are removed; the Tailscale address on port 8447 is removed by its own timer by 2027-01-01.
+- 2026-12-30: MAP.md's Not checked items: real Linear behaviour is settled by the test or tolerated in Spec section 9; project-tools providers and archive attachments are not relied on, since no Linear state enters them.
