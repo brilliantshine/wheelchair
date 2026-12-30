@@ -58,7 +58,7 @@ async function chooseThroughRoute(hub, path, from, workspace_id, waiting) {
 }
 
 test('two workspaces read and post concurrently with only their own tokens', async t => {
-  const { fake, credentials, handles } = await setup(t);
+  const { fake, credentials, handles, workspaces } = await setup(t);
   const holds = [fake.hold('CreateIssue'), fake.hold('Teams')];
   try {
     const reads = Promise.all([handles.first.teams(), handles.second.teams()]);
@@ -69,6 +69,8 @@ test('two workspaces read and post concurrently with only their own tokens', asy
     await until(() => handles.first.writes.get('first-post')?.status === 'settled' && handles.second.writes.get('second-post')?.status === 'settled');
     assert.equal(handles.first.writes.get('first-post').ok, true);
     assert.equal(handles.second.writes.get('second-post').ok, true);
+    assert.deepEqual(workspaces.first.data.issues.map(row => row.title), ['first-post']);
+    assert.deepEqual(workspaces.second.data.issues.map(row => row.title), ['second-post']);
     const requests = fake.allRequests().filter(r => ['Teams', 'CreateIssue'].includes(r.op));
     assert.equal(requests.length, 4);
     for (const request of requests) assert.equal(request.token, credentials[request.workspace].access_token);
@@ -82,9 +84,11 @@ test('a limit, outage, or ended sign-in in one workspace leaves the other postin
       const { workspaces, service, handles } = await setup(t);
       if (failure === 'limit') workspaces.first.limit({ retryAfter: 60 });
       if (failure === 'outage') workspaces.first.outage(true);
-      if (failure === 'ended') { workspaces.first.revokeAll(); await service.items.get('first').signin.end('expired'); }
+      if (failure === 'ended') workspaces.first.revokeAll();
+      const first = service.items.get('first');
+      await first.check();
+      await until(() => first.status().state === (failure === 'ended' ? 'ended' : 'trouble'));
       await handles.first.writes.add(issue('blocked'));
-      if (failure !== 'ended') await until(() => workspaces.first.requests('CreateIssue').length > 0);
       await handles.second.writes.add(issue('unaffected'));
       await until(() => handles.second.writes.get('unaffected')?.status === 'settled');
       assert.equal(handles.second.writes.get('unaffected').ok, true);
@@ -96,17 +100,16 @@ test('a limit, outage, or ended sign-in in one workspace leaves the other postin
 
 test('a held workspace request does not delay another workspace tick and post', async t => {
   const ctx = await setup(t), { workspaces, service, handles } = ctx;
-  const hold = workspaces.first.hold('CreateIssue');
+  const hold = workspaces.first.hold('refresh');
   try {
-    await handles.first.writes.add(issue('held'));
-    await until(() => workspaces.first.requests('CreateIssue').length === 1);
     ctx.advance(23 * 3600000); service.tick();
+    await until(() => workspaces.first.requests('refresh').length === 1);
     await until(() => workspaces.second.requests('refresh').length === 1);
     await handles.second.writes.add(issue('free'));
     service.tick();
     await until(() => handles.second.writes.get('free')?.status === 'settled');
     assert.equal(handles.second.writes.get('free').ok, true);
-    assert.equal(handles.first.writes.get('held').status, 'sending');
+    assert.equal(workspaces.first.requests('refresh').length, 1);
   } finally { hold.release(); }
 });
 
@@ -358,7 +361,7 @@ test('a result settled during sign-out is delivered after sign-out and hub resta
     await hub.close(); hub = await makeHub();
     const results = []; hub.linear.onSettled('delayed-result', result => results.push(result));
     await until(() => results.length === 1);
-    assert.equal(results[0].ok, true); assert.equal(results[0].workspace_id, 'first'); assert.equal(results[0].project, '/work');
+    assert.equal(results[0].ok, true); assert.equal(results[0].workspace_id, 'first'); assert.equal(results[0].machine, 'hub'); assert.equal(results[0].project, '/work');
     assert.deepEqual(await hub.linear.workspaces(), []);
   } finally { hold.release(); }
 });
@@ -386,17 +389,20 @@ test('disconnecting a folder keeps its waiting post and restores its workspace o
     return { status, body: answer };
   };
   await chooseThroughRoute(hub, '/work', null, 'first', 0);
-  const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.hold('CreateIssue');
+  const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.hold('Teams');
+  const busy = Array.from({ length: 4 }, () => handle.teams());
   try {
-    await handle.writes.add(issue('waiting')); await until(() => workspace.requests('CreateIssue').length === 1);
+    await until(() => workspace.requests('Teams').length === 4);
+    await handle.writes.add(issue('waiting')); await until(() => hub.linear.items.get('first').client.waiters.length > 0);
+    assert.equal(workspace.requests('CreateIssue').length, 0);
     assert.equal((await app('projects/remove', { machine: 'hub', path: '/work' })).status, 200);
     const req = Readable.from([]); req.method = 'GET'; req.headers = {}; let view;
     await linearRoutes.handle(hub, req, {}, new URL('http://localhost/'), ['settings', 'linear'], (_, status, body) => { assert.equal(status, 200); view = body; });
     assert.equal(view.workspaces[0].projects[0].disconnected, true);
-    hold.release(); await until(() => handle.writes.get('waiting')?.status === 'settled'); assert.equal(handle.writes.get('waiting').ok, true);
+    hold.release(); await Promise.all(busy); await until(() => handle.writes.get('waiting')?.status === 'settled'); assert.equal(handle.writes.get('waiting').ok, true);
     assert.equal((await app('settings/saved-dirs', { machine: 'hub', path: '/work', name: 'Work' })).status, 201);
     assert.equal((await hub.linear.projectView({ machine: 'hub', path: '/work' })).workspace.id, 'first');
-  } finally { hold.release(); }
+  } finally { hold.release(); await Promise.allSettled(busy); }
 });
 
 test('switch settles each departing post once and leaves another project posting', async t => {
