@@ -401,3 +401,21 @@ test('large extensionless code is read without exhausting the git buffer', () =>
   const f = fixture(); f.write('machine/large', '#!/bin/sh\n' + 'x'.repeat(1024 * 1024 + 1));
   assert.ok(names(f.pick()).includes('code-checks'));
 });
+
+test('thread modules select everything selected for the entry page', () => {
+  const selected = file => {
+    const f = fixture();
+    f.write('test-support/test-map.json', fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    f.write(file, 'before'); f.git('add', '.'); f.git('commit', '-qm', 'page');
+    f.write(file, 'after');
+    return f.pick().suites;
+  };
+  const entry = selected('viewer/pages/thread.js');
+  const module = selected('viewer/pages/thread/cards.js');
+  for (const expected of entry) {
+    const actual = module.find(suite => suite.suite === expected.suite);
+    assert.ok(actual, expected.suite);
+    if (expected.files.length === 0) assert.equal(actual.files.length, 0, expected.suite);
+    else if (actual.files.length) for (const file of expected.files) assert.ok(actual.files.includes(file), file);
+  }
+});
