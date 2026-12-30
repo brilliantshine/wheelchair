@@ -91,6 +91,13 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { project: { machine: 'hub', path: '/project' }, from: 'workspace', workspace_id: 'workspace', waiting: 0 } })).status, 200);
   assert.equal((await call('/settings/linear/sign-in', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 409);
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: { extra: true } })).status, 400);
+  for (const action of ['check', 'sign-in', 'addresses', 'sign-out']) {
+    assert.equal((await call(`/settings/linear/${action}`, { method: 'POST', body: { workspace_id: 'missing', ...(action === 'sign-out' ? { waiting: 0, projects: [] } : {}) } })).status, 404);
+    assert.equal((await call(`/settings/linear/${action}`, { method: 'POST', body: { extra: true } })).status, 400);
+  }
+  assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { project: { machine: 'hub', path: '/project' }, from: null, workspace_id: null, waiting: 0 } })).status, 409);
+  assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { extra: true } })).status, 400);
+  assert.equal((await call('/settings/linear/project?machine=missing&path=%2Fproject')).status, 404);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: attempt.state, error: 'refused' } })).status, 200);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: '', code: 'bad' } })).status, 400);
   const unauthenticated = await fetch(`${ctx.server.url}/api/settings/linear`); assert.equal(unauthenticated.status, 401); outputs.push(await unauthenticated.text());

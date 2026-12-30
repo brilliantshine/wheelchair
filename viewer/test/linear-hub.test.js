@@ -231,3 +231,20 @@ test('every route turns unexpected failures into fixed text', async t => {
     finally { owner[name] = old; }
   }
 });
+
+test('workspace lists are sorted, exclude signing-out choices and offer remembered clients', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  const linear = ctx.hub.linear, current = linear.items.get('workspace');
+  ctx.fake.workspace({ id: 'alpha', name: 'Alpha', clientId: 'alpha-client', person: { id: 'alpha-person', name: 'Alpha Person' } });
+  ctx.signinInput = { project: { machine: 'hub', path: '/other' }, client_id: 'alpha-client', from: null, waiting: 0 };
+  assert.equal((await route(ctx, 'POST', 'return', await authorize(ctx))).body.outcome, 'connected');
+  assert.deepEqual((await route(ctx, 'GET', '')).body.workspaces.map(w => w.name), ['Alpha', 'Workspace']);
+  current.signin.signingOut = true;
+  let view = (await route(ctx, 'GET', 'project?machine=hub&path=%2Fproject')).body;
+  assert.equal(view.workspace.id, 'workspace'); assert.deepEqual(view.choices.map(w => w.id), ['alpha']);
+  current.signin.signingOut = false;
+  await route(ctx, 'POST', 'sign-out', { workspace_id: 'workspace', waiting: 0, projects: [KEY] });
+  await fs.writeFile(path.join(ctx.dir, 'linear/registration.json'), JSON.stringify({ client_id: 'legacy-client', addresses: [] }));
+  view = (await route(ctx, 'GET', 'project?machine=hub&path=%2Fproject')).body;
+  assert.deepEqual(view.remembered, [{ name: 'Workspace', client_id: 'invented-client' }, { name: 'From before the update', client_id: 'legacy-client' }]);
+});
