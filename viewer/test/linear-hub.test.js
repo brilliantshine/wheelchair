@@ -261,3 +261,24 @@ test('route passes application validation messages without copying them', async 
   await connect(ctx); const item = ctx.hub.linear.items.get('workspace'); await item.signin.end('registration');
   await assert.rejects(route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace' }), e => e.status === 400 && e.message === 'Enter a client ID first');
 });
+
+test('all other conflict fences leave Linear files unchanged', async t => {
+  const ctx = await setup(t); await connect(ctx); const linear = ctx.hub.linear, item = linear.items.get('workspace');
+  const files = ['projects.json', 'workspaces/workspace/signin.json', 'workspaces/workspace/registration.json'];
+  const disk = () => Promise.all(files.map(file => fs.readFile(path.join(ctx.dir, 'linear', file), 'utf8')));
+  let before = await disk();
+  await assert.rejects(route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace' }), e => e.status === 409 && e.message === 'Sign-in has not ended');
+  linear.attempts.closed = true;
+  await assert.rejects(route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace' }), e => e.status === 409 && e.message === 'Sign-in is unavailable');
+  linear.attempts.closed = false; assert.deepEqual(await disk(), before);
+  ctx.hub.removingProjects.add(KEY);
+  await assert.rejects(route(ctx, 'GET', 'project?machine=hub&path=%2Fproject'), e => e.status === 409 && e.message === 'This project is being removed');
+  ctx.hub.removingProjects.delete(KEY); assert.deepEqual(await disk(), before);
+  const conflict = await route(ctx, 'POST', 'sign-out', { workspace_id: 'workspace', waiting: 0, projects: [] });
+  assert.deepEqual(conflict.body, { error: 'conflict', detail: 'The projects or waiting posts changed', waiting: 0, projects: [{ key: KEY, name: 'project', machine: 'hub', disconnected: false }] });
+  assert.deepEqual(await disk(), before);
+  await item.signin.end('expired'); before = await disk();
+  const stale = await route(ctx, 'PUT', 'project', { project: PROJECT, from: null, workspace_id: null, waiting: 0 });
+  assert.deepEqual(stale.body, { error: 'conflict', detail: 'The project or waiting posts changed', waiting: 0, workspace_id: 'workspace' });
+  assert.deepEqual(await disk(), before);
+});

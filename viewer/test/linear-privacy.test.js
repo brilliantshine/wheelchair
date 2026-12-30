@@ -96,7 +96,8 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   assert.equal((await call('/settings/linear/addresses', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
   assert.equal((await call('/settings/linear/project?machine=hub&path=%2Fproject')).status, 200);
   assert.equal((await call('/settings/linear/project', { method: 'PUT', body: { project: { machine: 'hub', path: '/project' }, from: 'workspace', workspace_id: 'workspace', waiting: 0 } })).status, 200);
-  assert.equal((await call('/settings/linear/sign-in', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 409);
+  const connectedConflict = await call('/settings/linear/sign-in', { method: 'POST', body: { workspace_id: 'workspace' } });
+  assert.equal(connectedConflict.status, 409); assert.deepEqual(connectedConflict.body, { error: 'app-error', detail: 'Sign-in has not ended' });
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: { extra: true } })).status, 400);
   for (const action of ['check', 'sign-in', 'addresses', 'sign-out']) {
     assert.equal((await call(`/settings/linear/${action}`, { method: 'POST', body: { workspace_id: 'missing', ...(action === 'sign-out' ? { waiting: 0, projects: [] } : {}) } })).status, 404);
