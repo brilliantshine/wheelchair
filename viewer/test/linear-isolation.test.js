@@ -10,11 +10,12 @@ const { seedWorkspace, startService } = require('./helpers/linear-service');
 
 async function setup(t) {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-isolation-'));
-  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  let time = Date.now(); const now = () => time;
+  const state = new State(dir, now), machine = { name: 'hub' };
   state.machines = async () => ({ hub: machine });
   state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
-  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} };
-  const fake = await startFakeLinear();
+  const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
+  const fake = await startFakeLinear({ now });
   const workspaces = {}, credentials = {};
   for (const id of ['first', 'second']) {
     workspaces[id] = fake.workspace({ id, name: id, clientId: `client-${id}`, person: { id: `person-${id}`, name: id } });
@@ -28,7 +29,7 @@ async function setup(t) {
     await service.projects.move(project, { from: null, to: id, waiting: 0 });
     handles[id] = await service.forProject({ machine: 'hub', project: `/${id}` });
   }
-  return { fake, workspaces, credentials, service, handles };
+  return { fake, workspaces, credentials, service, handles, advance(ms) { time += ms; } };
 }
 async function until(check) {
   const deadline = Date.now() + 2000;
@@ -115,4 +116,29 @@ test('late success or 401 after a switch cannot revive a post, including after r
       } finally { hold.release(); }
     });
   }
+});
+
+test('a post held for a client slot or renewal is dropped before it can leave', async t => {
+  for (const reason of ['slot', 'renewal']) await t.test(reason, async t => {
+    const ctx = await setup(t), { workspaces, service, handles } = ctx;
+    const workspace = service.items.get('first'), hold = workspaces.first.hold(reason === 'slot' ? 'Teams' : 'refresh');
+    let busy = [];
+    try {
+      if (reason === 'slot') {
+        busy = Array.from({ length: 4 }, () => handles.first.teams());
+        await until(() => workspaces.first.requests('Teams').length === 4);
+      } else ctx.advance(23 * 3600000);
+      await handles.first.writes.add(issue('blocked-post'));
+      if (reason === 'slot') await until(() => workspace.client.waiters.length > 0);
+      else await until(() => workspaces.first.requests('refresh').length === 1);
+      const project = await service.projects.admit({ machine: 'hub', path: '/first' });
+      await service.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+      hold.release(); await Promise.all(busy); await until(() => !workspace.writes.sending);
+      assert.equal(workspaces.first.requests('CreateIssue').length, 0);
+      await service.projects.move(project, { from: 'second', to: 'first', waiting: 0 });
+      const back = await service.forProject({ machine: 'hub', project: '/first' });
+      assert.equal(back.writes.get('blocked-post').kind, 'workspace-changed');
+      assert.equal(back.writes.get('blocked-post').may_exist, true);
+    } finally { hold.release(); await Promise.allSettled(busy); }
+  });
 });
