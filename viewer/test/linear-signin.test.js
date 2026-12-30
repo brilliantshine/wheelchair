@@ -617,3 +617,25 @@ test('reconnect with its remembered ID keeps same-person waiting posts', async t
   const entry = linear.writes.entries.find(e => e.key === 'same-person');
   assert.notEqual(entry.kind, 'workspace-changed');
 });
+
+test('switching the project before old-workspace sign-out leaves its new choice intact', async t => {
+  const x = await setup(t), { service, fake, hub, linear } = x;
+  const third = fake.workspace({ id: 'third', name: 'Third', clientId: 'third-client', person: { id: 'third-person', name: 'Third Person' } });
+  await seedWorkspace(hub, third, { served: SERVED, loopback: ORIGIN }); await service.createWorkspace(third.id);
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const project = { machine: 'hub', path: '/project' };
+  const a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  await service.projects.move(project, { from: 'workspace', to: 'third', waiting: 0 });
+  await linear.signin.signout({ waiting: 0, projects: [] });
+  assert.equal(service.attempts.attempt.from, 'workspace');
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'choose-again');
+  assert.equal(service.projects.current(PROJECT), 'third'); assert.equal(service.items.get('new-space').signedIn(), true);
+});
+
+test('reconnect rejection for a connected workspace leaves its files unchanged', async t => {
+  const x = await setup(t), { service, linear } = x;
+  const before = await Promise.all([fs.readFile(linear.signin.file, 'utf8'), fs.readFile(linear.registration.file, 'utf8'), fs.readFile(service.projects.file, 'utf8')]);
+  await assert.rejects(service.attempts.start({ workspace_id: 'workspace', client_id: 'replacement-client' }, ORIGIN), e => e.status === 409);
+  const after = await Promise.all([fs.readFile(linear.signin.file, 'utf8'), fs.readFile(linear.registration.file, 'utf8'), fs.readFile(service.projects.file, 'utf8')]);
+  assert.deepEqual(after, before);
+});
