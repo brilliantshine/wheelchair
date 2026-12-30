@@ -31,3 +31,46 @@ test('project choices preserve setup, fence stale moves, and forget', async () =
   assert.equal(choices.entries[project.key], undefined);
   assert.deepEqual(choices.parts(project.key), { machine: 'hub', project: '/folder' });
 });
+
+test('workspace handles follow choices and isolated tokens are redacted', async t => {
+  const { startFakeLinear } = require('./helpers/linear');
+  const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-service-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} };
+  const fake = await startFakeLinear();
+  const first = fake.workspace({ id: 'first', name: 'First', clientId: 'client-first', person: { id: 'p1', name: 'Person One' } });
+  const second = fake.workspace({ id: 'second', name: 'Second', clientId: 'client-second', person: { id: 'p2', name: 'Person Two' } });
+  const one = await seedWorkspace(hub, first), two = await seedWorkspace(hub, second);
+  const service = await startService(hub, fake); t.after(async () => { await service.close(); await fake.close(); });
+  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+  await assert.rejects(service.forProject({ machine: 'hub', project: '/work' }), e => e.kind === 'not-connected');
+  await service.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  const handle = await service.forProject({ machine: 'hub', project: '/work' }); assert.equal(handle.identity().person.name, 'Person One');
+  await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+  assert.throws(() => handle.status(), e => e.kind === 'workspace-changed');
+  assert.deepEqual((await service.workspaces()).map(w => w.name), ['First', 'Second']);
+  const publicText = JSON.stringify(await service.workspaces()); assert(!publicText.includes(one.access_token)); assert(!publicText.includes(two.refresh_token));
+  assert(service.secretsToRedact().includes(one.access_token)); assert(service.secretsToRedact().includes(two.refresh_token));
+});
+
+test('sign-out checks the project list and clears its choices', async t => {
+  const { startFakeLinear } = require('./helpers/linear');
+  const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-signout-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, target); const service = await startService(hub, fake);
+  t.after(async () => { await service.close(); await fake.close(); });
+  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  const workspace = service.items.get('target'), before = await fs.readFile(service.projects.file, 'utf8');
+  await assert.rejects(workspace.signin.signout({ waiting: 0, projects: [] }), e => e.status === 409 && e.projects[0].key === project.key);
+  assert.equal(await fs.readFile(service.projects.file, 'utf8'), before);
+  assert.equal(await workspace.signin.signout({ waiting: 0, projects: [project.key] }), true);
+  assert.equal(service.projects.current(project.key), null); assert.equal(workspace.signedIn(), false);
+  assert.equal((await service.workspaces()).length, 0); assert.equal(workspace.registration.record.client_id, 'client-target');
+});
