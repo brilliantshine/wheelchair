@@ -185,6 +185,12 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 ## Review Rounds
 
+### Round 1 — 2026-12-30
+
+**Input:** `e0cfe440062eba2946e43055ac5ce29f39785c1d`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
