@@ -45,7 +45,7 @@ async function seedWrites(ctx, entries) {
   const file = path.join(ctx.dir, 'linear', 'writes.json'); await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await fs.writeFile(file, JSON.stringify({ version: 1, entries }), { mode: 0o600 }); await ctx.linear.writes.init();
 }
-const entry = (owner, status = 'waiting') => ({ key: 'key', id: 'invented-id', op: 'createIssue', owner, status });
+const entry = (owner, status = 'waiting') => ({ key: 'key', id: 'invented-id', op: 'createIssue', owner, status, ...(status === 'waiting' ? { issueId: 'invented-id', input: { team_id: 'invented-team', title: 'Invented issue' }, retryAt: 0, backoff: 5000 } : { settledAt: 1800000000000, ok: false, kind: 'invalid' }) });
 
 test('1 registration link lists the parameters and both addresses', async t => {
   const ctx = await setup(t); const url = new URL(ctx.linear.status().registration_url);
@@ -206,8 +206,14 @@ test('18 sign-out checks the count, revokes once and keeps settled writes', asyn
   const before = await saved(ctx, 'signin'); await assert.rejects(ctx.linear.signin.signout(0), e => e.status === 409 && e.waiting === 1);
   assert.equal(await saved(ctx, 'signin'), before); assert.equal(ctx.fake.requests('revoke').length, 0);
   assert.equal(await ctx.linear.signin.signout(1), true); assert.equal(ctx.fake.requests('revoke').length, 1);
-  assert.equal(ctx.linear.status().state, 'signed-out'); assert.equal(JSON.parse(await saved(ctx, 'writes')).entries[0].key, 'settled'); assert(await saved(ctx, 'registration'));
+  assert.equal(ctx.linear.status().state, 'signed-out'); await ctx.linear.writes.tick(); assert.equal(JSON.parse(await saved(ctx, 'writes')).entries[0].key, 'settled'); assert(await saved(ctx, 'registration'));
   const other = await setup(t); await connect(other); other.fake.fail('revoke', { status: 503 }); assert.equal(await other.linear.signin.signout(0), false); assert.equal(other.linear.status().state, 'signed-out');
+});
+
+test('sign-out reports an already revoked token could not be told', async t => {
+  const ctx = await setup(t); await connect(ctx); ctx.fake.revokeAll();
+  assert.equal(await ctx.linear.signin.signout(0), false);
+  assert.equal(ctx.linear.status().state, 'signed-out');
 });
 
 test('19 sign-out waits for sent renewal but bypasses a paused client', async t => {

@@ -14,6 +14,7 @@ test.beforeEach(async () => {
   server = await startServer({ env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
 });
 test.afterEach(async () => { await server.stop(); await fake.close(); });
+const waitingEntry = (person, workspace, n) => ({ key: `invented-${n}`, id: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, op: 'createComment', issueId: '44444444-4444-4444-8444-444444444444', input: { body: 'Invented post\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: person.id, workspace_id: workspace.id }, status: 'waiting', retryAt: 0, backoff: 5000 });
 async function open(page) {
   await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
   await expect(page.getByRole('heading', { name: 'Set up Linear' })).toBeVisible();
@@ -211,18 +212,19 @@ test('confirmation displays the waiting count and asks again if it grows', async
   fake.identity(person, workspace);
   fake.fail('CreateComment', { status: 503, times: 10000 });
   const { stateDir, root, port } = server;
-  const entries = [1, 2].map(n => ({ key: `invented-${n}`, id: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, input: { issueId: '44444444-4444-4444-8444-444444444444', body: 'Invented post' }, status: 'waiting' }));
+  const entries = [1, 2].map(n => waitingEntry(person, workspace, n));
   const writes = path.join(stateDir, 'linear', 'writes.json');
   await server.stop(); await fs.mkdir(path.dirname(writes), { recursive: true });
   await fs.writeFile(writes, JSON.stringify({ version: 1, entries: entries.slice(0, 1) }));
-  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
+  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_TICK_MS: '50' } });
   await open(page); await register(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Example Person')).toBeVisible();
+  await expect.poll(() => fake.requests('CreateComment').length, { intervals: [50] }).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByText('1 post is still waiting to go to Linear. Signing out drops it.', { exact: true })).toBeVisible();
   await server.stop(); await fs.writeFile(writes, JSON.stringify({ version: 1, entries }));
-  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
+  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_TICK_MS: '50' } });
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByText('2 posts are still waiting to go to Linear. Signing out drops them.', { exact: true })).toBeVisible();
   await expect(page.getByText(/number of waiting posts changed/)).toBeVisible();
@@ -240,11 +242,12 @@ test('another account is refused while the earlier account has waiting posts', a
   fake.fail('CreateComment', { status: 503, times: 10000 });
   const { stateDir, root, port } = server; await server.stop();
   const dir = path.join(stateDir, 'linear'); await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'invented', id: '33333333-3333-4333-8333-333333333333', op: 'createComment', owner: { person_id: person.id, workspace_id: workspace.id }, input: { issueId: '44444444-4444-4444-8444-444444444444', body: 'Invented post' }, status: 'waiting' }] }));
-  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: [waitingEntry(person, workspace, 1)] }));
+  server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0', WHEELCHAIR_LINEAR_TICK_MS: '50' } });
   await open(page); await register(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Earlier Person', { exact: true })).toBeVisible();
+  await expect.poll(() => fake.requests('CreateComment').length, { intervals: [50] }).toBeGreaterThan(0);
   fake.revokeAll();
   await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/check', { method: 'POST' }); });
   await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).state), { intervals: [50] }).toBe('ended');
@@ -514,7 +517,6 @@ test.describe('settings response and transient regressions', () => {
     await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
     await expect(page.getByRole('button', { name: 'I added it' })).toBeVisible();
     await expect(page.locator('.linear-box')).not.toContainText('null');
-    await page.screenshot({ path: '/tmp/w13-linear-changed.png' });
     await page.getByRole('button', { name: 'I added it' }).click();
     await expect(page.getByText('Could not reach the hub.')).toBeVisible();
     const order = await page.locator('.linear-box').evaluate(box => [...box.children].map(node => node.textContent));
@@ -528,7 +530,6 @@ test.describe('settings response and transient regressions', () => {
     await page.goto(`${server.url}/app/settings?token=${server.token}#linear`);
     const opener = page.getByRole('button', { name: 'Sign out', exact: true });
     await expect(opener).toBeVisible();
-    await page.screenshot({ path: '/tmp/w13-linear-connected.png' });
     await opener.click(); await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(opener).toBeFocused();
     await opener.click();

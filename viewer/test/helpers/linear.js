@@ -43,9 +43,9 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   }
   function grant(family = token()) {
     const access = token(), refresh = token();
-    tokens.set(access, { expires: clock() + 86400000, valid: true, family });
+    tokens.set(access, { expires: clock() + 86399000, valid: true, family });
     refreshes.set(refresh, { validUntil: clock() + 30 * 86400000, valid: true, family });
-    return { access_token: access, refresh_token: refresh, expires_in: 86400, scope: 'read,write' };
+    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 86399, scope: 'read write' };
   }
   const page = (rows, after, size = 50) => {
     const start = after ? Number(after) : 0, slice = rows.slice(start, start + size), end = start + slice.length;
@@ -149,8 +149,10 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       const result = grant(family); if (!drop()) answer(200, result); return;
     }
     if (op === 'revoke') {
-      const family = tokens.get(payload.token)?.family || refreshes.get(payload.token)?.family;
-      if (family) for (const entry of [...tokens.values(), ...refreshes.values()]) if (entry.family === family) entry.valid = false;
+      if (!payload.token) { answer(401, {}); return; }
+      const tokenEntry = tokens.get(payload.token) || refreshes.get(payload.token);
+      if (!tokenEntry?.valid) { answer(400, {}); return; }
+      for (const entry of [...tokens.values(), ...refreshes.values()]) if (entry.family === tokenEntry.family) entry.valid = false;
       if (!drop()) answer(200, { success: true }); return;
     }
     if (url.pathname !== '/graphql') { answer(404, {}); return; }

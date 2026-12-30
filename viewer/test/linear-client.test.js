@@ -62,7 +62,7 @@ test('pauses on limits and rejects queued requests', async t => {
     await assert.rejects(client.refresh({ client_id: 'invented-client', refresh_token: 'invented' }), kind('busy'));
     await assert.rejects(client.exchangeCode({ client_id: 'invented-client', code: 'invented', redirect_uri: 'http://example.invalid', code_verifier: 'invented' }), kind('busy'));
     assert.equal(fake.requests('Viewer').length, before); assert.equal(fake.requests('token').length, 0);
-    await client.revoke({ access_token: 'invented' });
+    await client.revoke({ access_token: fake.grant().access_token });
     advance(duration);
   }
   fake.fail('Viewer', { code: 'RATELIMITED' });
@@ -436,4 +436,16 @@ test('incomplete identity is rejected before it can be saved', async t => {
   for (const data of [ { viewer: {}, organization: { id: 'w', name: 'W', urlKey: 'w' } }, { viewer: { id: 'p', name: 'P' }, organization: { id: 'w', name: 'W' } } ]) {
     fake.fail('Viewer', { body: { data } }); await assert.rejects(reads.viewer(), error => error.kind === 'linear-error' && error.sent === true);
   }
+});
+
+
+test('fake token and revoke responses follow the service contract', async t => {
+  const { fake } = await setup(t);
+  const pair = fake.grant();
+  assert.equal(pair.token_type, 'Bearer'); assert.equal(pair.scope, 'read write'); assert.equal(pair.expires_in, 86399);
+  const revoke = token => fetch(`${fake.url}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }) });
+  assert.equal((await revoke('')).status, 401);
+  assert.equal((await revoke('invented-unknown')).status, 400);
+  assert.equal((await revoke(pair.access_token)).status, 200);
+  assert.equal((await revoke(pair.access_token)).status, 400);
 });
