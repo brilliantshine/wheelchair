@@ -221,8 +221,9 @@ test('the real hub timer renews and close waits for in-flight Linear work', asyn
 });
 
 test('an existing Linear folder is made owner-only before use', async t => {
-  const ctx = await setup(t); const dir = path.join(ctx.dir, 'linear', 'workspaces', 'workspace'); await fs.chmod(dir, 0o755);
-  await ctx.restart(); assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
+  const ctx = await setup(t); const root = path.join(ctx.dir, 'linear'), parent = path.join(root, 'workspaces'), dir = path.join(parent, 'workspace');
+  for (const folder of [root, parent, dir]) await fs.chmod(folder, 0o755);
+  await ctx.restart(); for (const folder of [root, parent, dir]) assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
 });
 
 test('startup does not wait for a revoke and a later tick retries a failed delete', async t => {

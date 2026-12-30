@@ -23,8 +23,12 @@ class Workspace {
     this.lastCheck = null; this.checkPromise = null; this.closed = false; this.ticking = null;
     const gap = Number(process.env.WHEELCHAIR_LINEAR_CHECK_GAP_MS ?? 30000); this.checkGap = Number.isFinite(gap) && gap >= 0 ? gap : 30000;
   }
+  async privateFolders() {
+    const root = path.join(this.hub.stateDir, 'linear');
+    for (const folder of [root, path.join(root, 'workspaces'), this.dir]) await fs.chmod(folder, 0o700);
+  }
   async init() {
-    try { await fs.chmod(this.dir, 0o700); } catch { this.signin.folderUnreadable = true; }
+    try { await this.privateFolders(); } catch { this.signin.folderUnreadable = true; }
     await this.registration.init(); await this.writes.init(); await this.signin.init();
   }
   signedIn() { return this.signin.exists; }
@@ -41,7 +45,7 @@ class Workspace {
   }
   async tick() {
     if (this.closed) return;
-    if (this.signin.folderUnreadable) { try { await fs.chmod(this.dir, 0o700); this.signin.folderUnreadable = false; await this.changed(); } catch {} }
+    if (this.signin.folderUnreadable) { try { await this.privateFolders(); this.signin.folderUnreadable = false; await this.changed(); } catch {} }
     if (this.signin.record?.signing_out) {
       try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
       return;
