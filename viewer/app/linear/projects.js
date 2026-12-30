@@ -62,8 +62,7 @@ class Projects {
           if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
           return;
         }
-        if (!this.readable()) await this.save({});
-        if (next) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
+        if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
