@@ -34,7 +34,7 @@ async function reachTarget(hub, thread, id) {
   return { target };
 }
 
-// Mirrors progressWords and pinLabel in pages/thread.js, which are private to the page.
+// Mirrors progressWords in pages/thread/cards-progress.js and pinLabel in pages/thread/pins.js, which are private to the page.
 function progressLabel(card) {
   if (card.stage !== 'review' && card.stage !== 'verify') return `Building ${card.done} of ${card.total}${card.choice_waiting ? ': choice for you' : ''}`;
   const review = card.stage === 'review';
