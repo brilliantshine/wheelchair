@@ -443,3 +443,22 @@ test('an outside sign-in closes client ID editing', async ({ page, context }) =>
     await expect(page.getByLabel('Client ID')).toHaveCount(0);
   } finally { await second.close(); }
 });
+
+test.describe('leaving and returning', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('registration link keeps focus and leaving clears a failed action', async ({ page }) => {
+    await open(page);
+    const link = page.getByRole('link', { name: /Open the prefilled Linear app form/ });
+    await link.focus(); await page.evaluate(() => window.wcLinear.refresh());
+    await expect(link).toBeFocused();
+    await page.getByLabel('Client ID').fill('abandoned');
+    await page.route('**/api/settings/linear/registration', route => route.abort());
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
+    await expect(page.getByLabel('Client ID')).toHaveValue('');
+    await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
+  });
+});
