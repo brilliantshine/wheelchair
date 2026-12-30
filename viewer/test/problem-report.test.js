@@ -887,3 +887,25 @@ test('an unanswered machine session list is bounded and leaves stop details out'
     assert.doesNotMatch(report.parts.details, /^(stopped because|exit code|signal):/m);
   } finally { clearTimeout(watchdog); }
 });
+
+
+test('Linear secrets are removed before machine filtering, batching and size checks', async () => {
+  const { filterTexts } = require('../app/problem-report');
+  const hub = fakeHub(); const token = 'inventedLinearAccessValue';
+  hub.linear = { secretsToRedact: () => [token] };
+  const seen = [];
+  const input = [...Array(8).fill('x'.repeat(250000)), 'x'.repeat(97000) + token, 'x'.repeat(262145) + token];
+  const result = await filterTexts(hub, input, {}, { hubTokens: ['fixture-token'], requestMachine: async (_, payload) => { seen.push(...payload.texts); return good(payload.texts); } });
+  assert(seen.length > input.length); assert(seen.every(value => !value.includes(token)));
+  assert(result.texts.every(value => !value.includes(token))); assert.equal(result.texts.at(-1), '[too long, left out]');
+});
+
+test('a Linear token rotated between batches is removed before the next machine request', async () => {
+  const { filterTexts } = require('../app/problem-report'); const hub = fakeHub();
+  let current = 'oldInventedToken'; const next = 'newInventedToken'; let calls = 0; const seen = [];
+  hub.linear = { secretsToRedact: () => [current] };
+  const result = await filterTexts(hub, [...Array(9).fill('x'.repeat(250000)), next], {}, {
+    hubTokens: ['fixture-token'], requestMachine: async (_, payload) => { seen.push(...payload.texts); if (++calls === 1) current = next; return good(payload.texts); },
+  });
+  assert(calls > 1); assert(seen.every(value => !value.includes(next))); assert(result.texts.every(value => !value.includes(next)));
+});
