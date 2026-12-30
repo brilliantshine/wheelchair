@@ -8,21 +8,25 @@ const { runDir } = require('../../test-support/run-dir');
 const { startFakeLinear } = require('./helpers/linear');
 const { seedWorkspace, startService } = require('./helpers/linear-service');
 
-async function setup(t) {
+async function setup(t, { realHub = false } = {}) {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-isolation-'));
   let time = Date.now(); const now = () => time;
   const state = new State(dir, now), machine = { name: 'hub' };
   state.machines = async () => ({ hub: machine });
   state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
-  const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
+  const hub = realHub ? new (require('../app/hub').Hub)({ stateDir: dir, now, codeVersion: 'test' }) : { stateDir: dir, state, now, bumpSettingsRevision() {} };
   const fake = await startFakeLinear({ now });
   const workspaces = {}, credentials = {};
   for (const id of ['first', 'second']) {
     workspaces[id] = fake.workspace({ id, name: id, clientId: `client-${id}`, person: { id: `person-${id}`, name: id } });
     credentials[id] = await seedWorkspace(hub, workspaces[id]);
   }
-  const service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
-  t.after(async () => { await service.close(); await fake.close(); });
+  let service;
+  if (realHub) {
+    await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+    hub.linear.baseUrl = fake.url; await hub.init(); service = hub.linear;
+  } else service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
+  t.after(async () => { if (realHub) await hub.close(); else await service.close(); await fake.close(); });
   const handles = {};
   for (const id of ['first', 'second']) {
     const project = await service.projects.admit({ machine: 'hub', path: `/${id}` });
@@ -188,7 +192,7 @@ test('a landed create remains possibly present after delivery, restart, and a re
 });
 
 test('an uncertain lookup waiting for a client slot is dropped once without another post', async t => {
-  const ctx = await setup(t), { workspaces, service, handles } = ctx;
+  const ctx = await setup(t, { realHub: true }), { workspaces, service, handles } = ctx;
   const workspace = service.items.get('first'), results = [];
   workspaces.first.dropReplyAfterApplying('CreateIssue');
   await handles.first.writes.add(issue('uncertain'));
