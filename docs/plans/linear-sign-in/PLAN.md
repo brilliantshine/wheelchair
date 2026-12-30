@@ -1,6 +1,6 @@
 ---
 slug: linear-sign-in
-status: approved
+status: implementing
 created: 2026-12-29
 ---
 
@@ -406,6 +406,12 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | | `linear-client.test.js`, code checks | pending |
+| T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | | `linear-signin.test.js`, neighbours, code checks | pending |
+| T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | standard, effort xhigh | | `linear-writes.test.js`, neighbours, code checks | pending |
+| T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | pending |
+| T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | pending |
+| T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
 
 ## Log
 
@@ -416,3 +422,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - Split after round 3 (card bf243f25-722e-6057-926b-8d6ff3fafee0). Stub handoff: complete (stub card ab8a41d1-e097-d91a-f336-3029e19e7c0b); the package coordinator was told.
 - Ready check on 2026-12-29: the app and machine service answer, Claude Code 2.1.358 and Codex 0.180.0 are installed, and the Codex preflight passed. Nothing missing.
 - The coordinator proposed making the change check a package part in place of the split stub; that is the user's to decide and does not alter this plan.
+- 2026-12-29 — Build started. Order: T1, T2, then T3, T4 and T5 side by side, then T6. The "strong workers" asked for T2 and T3 are Standard at effort xhigh, with their diffs read by the sub-lead.
+- 2026-12-29 — Choice (sub-lead): status `notice` is `{kind, person, workspace}` and `address_changed` is `{missing: [...]}`, so `different-account` can name both people and Settings can name the missing address.
+- 2026-12-29 — Choice (sub-lead): during a limit pause nothing is sent and callers get `busy` with `retry_at` at once instead of a held promise; renewal and the write sender wait until then themselves (sections 6 and 9).
+- 2026-12-29 — Choice (sub-lead): the real-hub tests for Check Once Built rows 2, 3, 5 and 6 get their own file, `viewer/test/linear-hub.test.js`.
