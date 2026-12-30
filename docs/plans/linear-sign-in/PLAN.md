@@ -364,6 +364,22 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | mechanics | minor | Recovery without the page open | check-once-built | Row 5 |
 | mechanics | minor | Sign-out during a limit pause | check-once-built | Row 6 |
 
+### Round 4 — 2026-12-29
+
+**Lanes:** intent; mechanics.
+
+**Input:** `e1d25f6ae304ea4757d31121130da88aee92d90b`. **State:** reserved.
+
+**Changed since Round 3:** (diff `a2ecfce11..e1d25f6ae`)
+
+- Section 8 (noticing changes) removed to its own thread, with `changes.js`, `changes.json`, their owners, tests and risk; IDEA.md follows (Decision 22).
+- Section 5: sign-out waits only for a renewal already sent; clears writes, then `signin.json`.
+- Section 9: no allowance threshold; one wait on 429.
+- Check Once Built rows 4 to 6; row 2 reworded.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
@@ -375,4 +391,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - Overlap look on 2026-12-29: no running thread touches this work apart from the package coordinator.
 - MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
 - Second overlap look on 2026-12-29: nothing new.
-- Split after round 3 (card bf243f25-722e-6057-926b-8d6ff3fafee0). Stub handoff: OUTSTANDING. Post the `stub` with that question's saved details (title "Notice changes made in Linear", depends on this thread, group Project tools), then tell the package coordinator that parts 2 and 5 need it.
+- Split after round 3 (card bf243f25-722e-6057-926b-8d6ff3fafee0). Stub handoff: complete (stub card ab8a41d1-e097-d91a-f336-3029e19e7c0b); the package coordinator was told.
