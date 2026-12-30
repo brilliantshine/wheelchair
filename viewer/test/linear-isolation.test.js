@@ -87,3 +87,32 @@ test('a held workspace request does not delay another workspace tick and post', 
     assert.equal(handles.first.writes.get('held').status, 'sending');
   } finally { hold.release(); }
 });
+
+test('late success or 401 after a switch cannot revive a post, including after returning', async t => {
+  for (const response of ['success', '401']) for (const back of [false, true]) {
+    await t.test(`${response}, ${back ? 'returned' : 'away'}`, async t => {
+      const { workspaces, service, handles } = await setup(t);
+      const hold = workspaces.first.hold('CreateIssue'), results = [];
+      service.onSettled('late', result => results.push(result));
+      try {
+        const added = await handles.first.writes.add(issue('late'));
+        await until(() => workspaces.first.requests('CreateIssue').length === 1);
+        const project = await service.projects.admit({ machine: 'hub', path: '/first' });
+        await service.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+        await until(() => results.length === 1);
+        assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
+        if (back) await service.projects.move(project, { from: 'second', to: 'first', waiting: 0 });
+        if (response === '401') workspaces.first.fail('CreateIssue', { status: 401 });
+        hold.release(); await until(() => !service.items.get('first').writes.sending);
+        service.tick(); await Promise.all([...service.items.values()].map(w => w.ticking));
+        assert.equal(workspaces.first.requests('CreateIssue').length, 1); assert.equal(results.length, 1);
+        if (back) {
+          const again = await service.forProject({ machine: 'hub', project: '/first' });
+          assert.equal(again.writes.get('late').kind, 'workspace-changed');
+          assert.equal((await again.writes.add(issue('late'))).id, added.id);
+          assert.equal(again.writes.get('late').may_exist, true);
+        }
+      } finally { hold.release(); }
+    });
+  }
+});
