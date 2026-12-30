@@ -153,3 +153,25 @@ test('admission canonicalizes machines and rejects removed, disconnected and for
   assert.notEqual(folder.key, (await choices.admit({ machine: 'remote', path: '/work' })).key);
   assert.equal((await choices.admit({ machine: 'remote', path: 'multi:group' })).machine, 'remote');
 });
+
+test('unreadable project choices neither drop posts nor block a new choice', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-unreadable-projects-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+  t.after(() => fake.close());
+  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, target); const key = JSON.stringify(['hub', '/work']);
+  const writesFile = path.join(dir, 'linear', 'workspaces', 'target', 'writes.json');
+  const entry = { key: 'pending', id: 'id', op: 'createIssue', project: key, owner: { workspace_id: 'target', person_id: 'person' }, status: 'waiting', input: { team_id: 'team', title: 'Title' } };
+  await fs.writeFile(writesFile, JSON.stringify({ version: 1, entries: [entry] }));
+  const projectsFile = path.join(dir, 'linear', 'projects.json'); await fs.writeFile(projectsFile, '{broken');
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const workspace = service.items.get('target'); await workspace.ticking;
+  assert.equal(workspace.writes.entries[0].status, 'waiting'); assert.equal(fake.requests('CreateIssue').length, 0);
+  await service.projects.forget({ machine: 'hub', path: '/work' }); assert.equal(await fs.readFile(projectsFile, 'utf8'), '{broken');
+  await service.projects.move({ machine: 'hub', path: '/work' }, { from: null, to: 'target', waiting: 0 });
+  assert.equal(service.projects.readable(), true); assert.equal(JSON.parse(await fs.readFile(projectsFile, 'utf8')).projects[key].workspace_id, 'target');
+  assert.equal(workspace.writes.entries[0].kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
+});
