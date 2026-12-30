@@ -402,12 +402,13 @@ node test-support/code-checks.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: posts belong to a project, can be dropped when it leaves, and are checked right before sending | `viewer/app/linear/{client,reads,writes}.js`, `viewer/test/linear-{client,writes}.test.js` | Standard | | linear-client and linear-writes tests; code-checks | pending |
-| T2 | Fake Linear with several workspaces and people | `viewer/test/helpers/linear.js`, new `viewer/test/linear-fake.test.js` | Standard | | linear-fake, linear-client, linear-signin tests; code-checks | pending |
+| T1 | tricky: posts belong to a project, can be dropped when it leaves, and are checked right before sending | `viewer/app/linear/{client,reads,writes}.js`, `viewer/test/linear-{client,writes}.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker | linear-client and linear-writes tests; code-checks | in_progress |
+| T2 | Fake Linear with several workspaces and people | `viewer/test/helpers/linear.js`, new `viewer/test/linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-2 | linear-fake, linear-client, linear-signin tests; code-checks | in_progress |
 | T3 | tricky: one service per workspace, project choices, sign-in attempts, sign-out, upgrade and routes | `viewer/app/linear/**`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{signin,writes,client,hub,privacy,workspaces}.test.js`, `viewer/test/problem-report.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T4 | Tests for two workspaces side by side, switching, sign-out and upgrade, with Check Once Built rows 1, 2, 5 to 9 | `viewer/test/linear-workspaces*.test.js`, `viewer/test/linear-hub.test.js`, `viewer/test/multi-repo-projects.test.js`, `viewer/test/app-remove-project.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T5 | Linear section in project settings, workspace list in main Settings, return page, with Check Once Built rows 3, 4 and the page half of 5 | `viewer/pages/{project-linear,linear-common,linear-settings,linear-return}.*`, `viewer/pages/{projects,settings,settings-categories}.*`, `viewer/test/{linear-settings,project-linear}.spec.js` | Standard | | Both browser specs; projects specs; code-checks | pending |
 | T6 | Guide, API document, routers, test map and moved Source lines | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | Standard | | Source line check; test-support tests; code-checks | pending |
+| T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard | | linear-upgrade and linear-signin tests; code-checks | pending |
 
 ## Log
 
@@ -419,3 +420,4 @@ node test-support/code-checks.js
 - 2026-12-30: pending review decision, round 3: dropping a project's posts drew upheld blocking or major findings in rounds 1 to 3, and nothing else did in round 3. Asking the user whether to split off "what happens to posts when a project leaves a workspace" or keep it here with Decision 15's simpler rule. Question card bc1c7144-9139-8c09-4e2a-85c87eb49044 (replaces the withdrawn 4ec7b684-ee94-efeb-7d48-c6177d30033b).
 - 2026-12-30: Ready check passed: hub and machine service answer, claude, codex and gh are installed and signed in, and the Codex preflight passes.
 - 2026-12-30: build started. T1 and T2 run together; T3 follows both; T4 and T5 follow T3; T6 is last. Check Once Built: rows 1, 2, 6, 7, 8, 9 belong to T4, rows 3 and 4 to T5, and row 5 to T5 through the page and T4 through the route.
+- 2026-12-30: T7 split from T3: the upgrade works only on files, so it runs beside T1 and T2.
