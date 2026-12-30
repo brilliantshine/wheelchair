@@ -290,3 +290,10 @@ test('served HTTPS returns to the project after a retry', async ({ browser }) =>
     await expect(page).toHaveURL(new RegExp(`^${origin}/wheelchair/app/projects\\?machine=hub&project=%2Ftmp%2Fharbor&tab=settings#linear$`)); expect(fake.requests('token')).toHaveLength(1);
   } finally { await context.close(); await new Promise(resolve => proxy.close(resolve)); }
 });
+
+test('cancelling a stop confirmation restores its opener focus', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByLabel('Client ID').press('Enter');
+  const opener = page.getByRole('button', { name: 'Stop using Linear here' }); await opener.click();
+  await page.getByRole('button', { name: 'Cancel' }).click(); await expect(opener).toBeFocused();
+});

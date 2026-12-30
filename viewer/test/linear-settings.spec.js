@@ -20,7 +20,7 @@ async function connect(page) {
 }
 async function settings(page) { await page.goto(`${ctx.server.url}/app/settings#linear`); await expect(page.getByRole('heading', { name: 'Signed-in workspaces' })).toBeVisible(); }
 test('workspace list shows its project and signs out', async ({ page }) => {
-  await settings(page); await expect(page.getByText('No workspaces yet. To sign in, open a project’s settings.')).toBeVisible();
+  await settings(page); await expect(page.getByText("No workspaces yet. To sign in, open a project's settings.")).toBeVisible();
   await connect(page); await settings(page);
   const row = page.locator('.linear-row'); await expect(row).toContainText('Example Person'); await expect(row).toContainText('Projects: harbor');
   await row.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -175,5 +175,17 @@ test.describe('focus after a failed action', () => {
       const link = page.getByRole('link', { name: /Settings/ }).first(); await link.focus(); release();
       await expect(page.getByText('Could not reach the hub.')).toBeVisible(); await expect(link).toBeFocused();
     } finally { release(); }
+  });
+});
+
+test.describe('return destination', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('rejects normalized, external and non-Linear destinations', async ({ page }) => {
+    let next = '';
+    await page.route('**/wheelchair/api/settings/linear/return', route => route.fulfill({ json: { outcome: 'connected', next } }));
+    for (const candidate of ['/wheelchair/app/x/../projects?machine=hub#linear', `${ctx.server.url}/app/projects#linear`, '//example.com/wheelchair/app/projects#linear', '/wheelchair/app/projects#other', '/wheelchair/app/settings?other=1#linear']) {
+      next = candidate; await page.goto(`${ctx.server.url}/app/linear-return?state=invented&code=invented`);
+      await expect(page).toHaveURL(/\/app\/settings#linear$/); await expect(page.getByRole('heading', { name: 'Signed-in workspaces' })).toBeVisible();
+    }
   });
 });

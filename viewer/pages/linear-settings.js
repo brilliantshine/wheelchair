@@ -47,7 +47,7 @@
   function draw() {
     if (!host?.isConnected) return;
     const active = host.contains(document.activeElement) ? document.activeElement : null, key = focusKey || active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
-    const box = h('div', { class: 'linear-box' }, h('h2', { text: 'Signed-in workspaces' }), readError ? h('p', { class: 'v-error', role: 'status', text: readError }) : workspaces?.length ? h('p', { class: 'hint', text: "To sign in to another workspace, open a project's settings." }) : h('p', { text: 'No workspaces yet. To sign in, open a project’s settings.' }));
+    const box = h('div', { class: 'linear-box' }, h('h2', { text: 'Signed-in workspaces' }), readError ? h('p', { class: 'v-error', role: 'status', text: readError }) : workspaces?.length ? h('p', { class: 'hint', text: "To sign in to another workspace, open a project's settings." }) : h('p', { text: "No workspaces yet. To sign in, open a project's settings." }));
     if (returnNotice && !workspaces?.some(w => w.notice?.kind === 'start-again')) box.append(h('p', { class: 'linear-notice', role: 'status', text: notice({ kind: 'start-again' }) }));
     for (const w of workspaces || []) box.append(drawRow(w));
     for (const [id, r] of rows) if (r.message && !workspaces?.some(w => w.id === id)) box.append(h('p', { role: 'status', text: r.message }));

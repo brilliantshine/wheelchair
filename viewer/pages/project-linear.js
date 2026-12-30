@@ -41,7 +41,7 @@
       const signin = () => act('/sign-in', 'POST', { project, client_id: draft, from: shownFrom, waiting: shownWaiting }, result => location.assign(result.url));
       const label = el('label', 'Client ID'); label.htmlFor = 'project-linear-client'; const input = el('input'); input.id = label.htmlFor; input.dataset.key = 'client'; input.placeholder = 'Paste client ID'; input.autocomplete = 'off'; input.value = draft; input.oninput = () => { draft = input.value; }; input.onkeydown = event => { if (event.key === 'Enter' && !busy) { event.preventDefault(); signin(); } };
       add(box, label, input);
-      const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', signin, 'primary'), button('Cancel', () => { mode = ''; error = ''; draw(); })); add(box, actions, el('p', 'Sign in opens Linear in your browser and brings you back here.', 'hint'));
+      const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', signin, 'primary'), button('Cancel', () => { mode = ''; error = ''; focusKey = shownWorkspace ? 'Change workspace' : data.choices.length ? 'Sign in to another workspace' : 'Sign in to a workspace'; draw(); })); add(box, actions, el('p', 'Sign in opens Linear in your browser and brings you back here.', 'hint'));
     }
     function draw() {
       if (!alive || !host.isConnected) return;
@@ -60,10 +60,10 @@
           if (shownWaiting > 0 && w) add(box, el('p', `${count(shownWaiting)} to go to ${w.name}. If you change workspace, ${shownWaiting === 1 ? "it won't" : "they won't"} be sent.`, 'linear-notice'));
           for (const item of data.choices.filter(item => item.id !== w?.id)) add(box, choice(item));
           if (!data.choices.length && !w) add(box, el('p', 'No workspaces are signed in yet.'));
-          const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in to another workspace', () => begin('form')), w && button('Cancel', () => { mode = ''; error = ''; draw(); })); add(box, actions);
+          const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in to another workspace', () => begin('form'), w ? '' : 'primary'), w && button('Cancel', () => { mode = ''; error = ''; focusKey = 'Change workspace'; draw(); })); add(box, actions);
         } else if (w && mode === 'stop') {
           add(box, el('h2', 'Stop using Linear here?'), el('p', `${projectName} will stop using ${w.name}.`), shownWaiting > 0 && el('p', `${count(shownWaiting)} to go to ${w.name}. If you stop using Linear here, ${shownWaiting === 1 ? "it won't" : "they won't"} be sent.`, 'linear-notice'), el('p', `${w.person?.name || 'This person'} stays signed in, so other projects can carry on using ${w.name}.`));
-          const actions = el('div', null, 'linear-actions'); add(actions, button('Stop using Linear', () => act('/project', 'PUT', { project, from: shownFrom, workspace_id: null, waiting: shownWaiting }), 'danger'), button('Cancel', () => { mode = ''; error = ''; draw(); })); add(box, actions);
+          const actions = el('div', null, 'linear-actions'); add(actions, button('Stop using Linear', () => act('/project', 'PUT', { project, from: shownFrom, workspace_id: null, waiting: shownWaiting }), 'danger'), button('Cancel', () => { mode = ''; error = ''; focusKey = 'Stop using Linear here'; draw(); })); add(box, actions);
         } else if (w) {
           const identity = el('div', null, 'linear-identity'); add(identity, el('strong', w.name), el('span', `${w.person?.name || 'Sign-in unreadable'} · ${w.state === 'connected' ? 'signed in' : 'Linear workspace'}`));
           add(box, el('h2', 'Linear workspace'), el('p', state(w), `linear-status${w.state === 'connected' ? '' : ' warn'}`), identity);

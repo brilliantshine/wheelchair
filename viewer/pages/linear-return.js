@@ -7,6 +7,8 @@
   function destination(value) {
     try {
       if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return fallback;
+      const rawPath = value.split(/[?#]/, 1)[0];
+      if (rawPath !== '/wheelchair/app/projects' && rawPath !== '/wheelchair/app/settings') return fallback;
       const url = new URL(value, location.origin);
       if (url.origin !== location.origin || url.hash !== '#linear') return fallback;
       if (url.pathname === '/wheelchair/app/settings' && !url.search) return fallback;
