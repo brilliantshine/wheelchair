@@ -192,3 +192,27 @@ test('a subscriber registered before loading receives results from every workspa
   const deadline = Date.now() + 1000; while (results.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(results.map(r => [r.workspace_id, r.machine, r.project]).sort(), [['first', 'hub', '/first'], ['second', 'hub', '/second']]);
 });
+
+test('a held revoke does not delay another workspace and close waits for ticks', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-isolation-')); const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  for (const id of ['first', 'second']) await seedWorkspace(hub, fake.workspace({ id, name: id, clientId: 'client-test', person: { id: 'person', name: 'Person' } }));
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const first = await service.projects.admit({ machine: 'hub', path: '/first' }), second = await service.projects.admit({ machine: 'hub', path: '/second' });
+  await service.projects.move(first, { from: null, to: 'first', waiting: 0 }); const hold = fake.hold('revoke');
+  const signingOut = service.items.get('first').signin.signout({ waiting: 0, projects: [first.key] });
+  let timer; try { await Promise.race([hold.waitUntilHeld, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('revoke did not start')), 1000); })]); } finally { clearTimeout(timer); }
+  try {
+    let timeout; try { await Promise.race([service.projects.move(second, { from: null, to: 'second', waiting: 0 }), new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('choice was blocked')), 1000); })]); } finally { clearTimeout(timeout); }
+    const handle = await service.forProject({ machine: 'hub', project: '/second' }); await handle.writes.add({ key: 'post', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+    const deadline = Date.now() + 1000; while (handle.writes.get('post')?.status !== 'settled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(handle.writes.get('post').ok, true);
+  } finally { hold.release(); await signingOut; }
+  let release, entered; const ready = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
+  const workspace = service.items.get('second'); if (workspace.ticking) await workspace.ticking;
+  workspace.tick = async () => { entered(); await gate; }; service.tick(); await ready;
+  let closed = false; const closing = service.close().then(() => { closed = true; }); await new Promise(resolve => setImmediate(resolve));
+  try { assert.equal(closed, false); } finally { release(); await closing; } assert.equal(closed, true);
+});
