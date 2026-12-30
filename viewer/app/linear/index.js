@@ -11,7 +11,8 @@ const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
-    this.projects = new Projects(hub, id => this.items.get(id), () => this.changed());
+    this.dropPending = false;
+    this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.lastSnapshot = null; this.closed = false;
   }
   async init() {
@@ -23,9 +24,11 @@ class Linear {
       const workspace = new Workspace(this.hub, entry.name, this.origins, this.projects, this.handlers, () => this.changed(), id => this.projectList(id), this.baseUrl);
       this.items.set(entry.name, workspace); await workspace.init();
     }
-    for (const workspace of this.items.values()) await workspace.writes.dropLeft();
+    try { await this.dropLeft(); } catch { this.dropPending = true; }
     this.lastSnapshot = await this.snapshot(); this.tick();
   }
+  async dropLeft() { for (const workspace of this.items.values()) await workspace.writes.dropLeft(); }
+  async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }
   async projectList(id) {
     const value = await settings.load(this.hub);
     const result = [];

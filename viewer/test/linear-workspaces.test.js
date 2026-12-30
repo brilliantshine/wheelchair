@@ -115,3 +115,24 @@ test('an unreadable sign-in cannot be chosen while sign-out is finishing', async
   try { await Promise.race([assert.rejects(service.projects.move(project, { from: null, to: 'target', waiting: 0 }), e => e.status === 409), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('choice did not finish')), 250); })]); }
   finally { clearTimeout(timer); release(); await signingOut; }
 });
+
+test('a failed recovery drop does not stop startup and blocks choices until retried', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-recovery-failure-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, target); const key = JSON.stringify(['hub', '/work']);
+  const file = path.join(dir, 'linear', 'workspaces', 'target', 'writes.json');
+  await fs.writeFile(file, JSON.stringify({ version: 1, entries: [{ key: 'pending', id: 'id', op: 'createIssue', project: key, owner: { workspace_id: 'target', person_id: 'person' }, status: 'waiting', input: { team_id: 'team', title: 'Title' } }] }));
+  const queued = state.queued.bind(state); let failing = true;
+  state.queued = (name, fn) => name === file && failing ? Promise.reject(new Error('injected failure')) : queued(name, fn);
+  t.after(() => fake.close());
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+  await assert.rejects(service.projects.move(project, { from: null, to: 'target', waiting: 0 }), /injected failure/);
+  assert.equal(service.projects.current(key), null); failing = false;
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  assert.equal(service.items.get('target').writes.entries[0].kind, 'workspace-changed');
+});

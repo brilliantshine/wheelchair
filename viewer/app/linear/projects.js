@@ -4,8 +4,8 @@ const settings = require('../settings');
 const { appError, atomicWrite, normalizeProjectPath, readJson } = require('../state');
 
 class Projects {
-  constructor(hub, workspace, changed = () => {}) {
-    this.hub = hub; this.workspace = workspace; this.changed = changed;
+  constructor(hub, workspace, changed = () => {}, dropLeft = async () => {}, dropFailed = () => {}) {
+    this.hub = hub; this.workspace = workspace; this.changed = changed; this.dropLeft = dropLeft; this.dropFailed = dropFailed;
     this.file = path.join(hub.stateDir, 'linear', 'projects.json');
     this.entries = {}; this.unreadable = false; this.queue = Promise.resolve();
   }
@@ -45,6 +45,7 @@ class Projects {
     const admitted = typeof project === 'string' ? this.parts(project) : project;
     const input = admitted && { machine: admitted.machine, path: admitted.path ?? admitted.project };
     return this.exclusive(async () => {
+      if (this.readable()) await this.dropLeft();
       const item = await this.admit(input || {}), key = item.key;
       const current = this.current(key), old = current && this.workspace(current);
       const change = async () => {
@@ -56,7 +57,7 @@ class Projects {
         if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: this.entries[key]?.setup || null } });
-        if (old) { try { await old.writes.drop(e => e.project === key); } catch { /* The next tick completes the drop. */ } }
+        if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();
     });
