@@ -404,12 +404,12 @@ node test-support/code-checks.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: posts belong to a project, can be dropped when it leaves, and are checked right before sending | `viewer/app/linear/{client,reads,writes}.js`, `viewer/test/linear-{client,writes}.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker | linear-client and linear-writes tests; code-checks | in_progress |
-| T2 | Fake Linear with several workspaces and people | `viewer/test/helpers/linear.js`, new `viewer/test/linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-2 | linear-fake, linear-client, linear-signin tests; code-checks | in_progress |
+| T2 | Fake Linear with several workspaces and people | `viewer/test/helpers/linear.js`, new `viewer/test/linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-2 | linear-fake, linear-client, linear-signin tests; code-checks | done |
 | T3 | tricky: one service per workspace, project choices, sign-in attempts, sign-out, upgrade and routes | `viewer/app/linear/**`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{signin,writes,client,hub,privacy,workspaces}.test.js`, `viewer/test/problem-report.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T4 | Tests for two workspaces side by side, switching, sign-out and upgrade, with Check Once Built rows 1, 2, 5 to 9 | `viewer/test/linear-workspaces*.test.js`, `viewer/test/linear-hub.test.js`, `viewer/test/multi-repo-projects.test.js`, `viewer/test/app-remove-project.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T5 | Linear section in project settings, workspace list in main Settings, return page, with Check Once Built rows 3, 4 and the page half of 5 | `viewer/pages/{project-linear,linear-common,linear-settings,linear-return}.*`, `viewer/pages/{projects,settings,settings-categories}.*`, `viewer/test/{linear-settings,project-linear}.spec.js` | Standard | | Both browser specs; projects specs; code-checks | pending |
 | T6 | Guide, API document, routers, test map and moved Source lines | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | Standard | | Source line check; test-support tests; code-checks | pending |
-| T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | in_progress |
+| T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | done |
 
 ## Log
 
@@ -422,3 +422,9 @@ node test-support/code-checks.js
 - 2026-12-30: Ready check passed: hub and machine service answer, claude, codex and gh are installed and signed in, and the Codex preflight passes.
 - 2026-12-30: build started. T1 and T2 run together; T3 follows both; T4 and T5 follow T3; T6 is last. Check Once Built: rows 1, 2, 6, 7, 8, 9 belong to T4, rows 3 and 4 to T5, and row 5 to T5 through the page and T4 through the route.
 - 2026-12-30: T7 split from T3: the upgrade works only on files, so it runs beside T1 and T2.
+- 2026-12-30 — T2 accepted (band: scout): fake Linear with several workspaces; all 131 Linear Node tests pass.
+- 2026-12-30 — Choice: T2, fake Linear: a new workspace's URL key defaults to its name and its person to "Example Person"; `approveIn` and `landIn` count for one approval; the request history keeps the token given to a revoke; its eight cases share one test server.
+- 2026-12-30 — T7 accepted (band: scout): upgrade steps on files; 54 upgrade and sign-in tests pass. T4 tightens four of its tests.
+- 2026-12-30 — Choice: T7, cleanup: a registration in a folder whose move has not finished does not count as in use, so a failed rename cannot lose the saved addresses.
+- 2026-12-30 — Choice: T7, addresses: an old registration that cannot be read gives empty addresses, so Settings asks the user to confirm the return addresses.
+- 2026-12-30 — Choice: T7, tests: restart points are built as saved files, with one injected rename failure.
