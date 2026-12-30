@@ -502,3 +502,43 @@ test('restart finishes owner cleanup interrupted after saving a replacement sign
   assert.equal(workspace.writes.entries.find(e => e.key === 'old-owner').kind, 'workspace-changed');
   assert.equal(x.fake.requests('CreateIssue').length, 0);
 });
+
+test('remembered pre-update client is offered and forgotten after use', async t => {
+  const x = await setup(t), { service, hub } = x, file = path.join(hub.stateDir, 'linear', 'registration.json');
+  await fs.writeFile(file, JSON.stringify({ client_id: 'invented-client', addresses: [`${ORIGIN}/wheelchair/app/linear-return`] }));
+  const project = { machine: 'hub', path: '/new' };
+  assert((await service.projectView(project)).remembered.some(r => r.name === 'From before the update'));
+  const a = await approval(service, { project, client_id: 'invented-client', from: null, waiting: 0 });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  await assert.rejects(fs.stat(file), e => e.code === 'ENOENT');
+  assert(!(await service.projectView(project)).remembered.some(r => r.name === 'From before the update'));
+});
+
+test('a replacement registration ID is saved only after successful reconnect', async t => {
+  const x = await setup(t), { service, linear, fake } = x;
+  const app = fake.workspace({ id: 'app-owner', name: 'App Owner', clientId: 'replacement-client', person: { id: 'unused', name: 'Unused' } });
+  await linear.signin.end('registration');
+  const input = { workspace_id: 'workspace', client_id: app.clientId };
+  fake.denyNext('access_denied'); let a = await approval(service, input);
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'cancelled');
+  assert.equal(linear.registration.record.client_id, 'invented-client');
+  const target = fake.workspace({ id: 'workspace', name: 'Workspace', urlKey: 'example', clientId: app.clientId, person: { id: 'person', name: 'Person' } });
+  fake.landIn(target); a = await approval(service, input);
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.equal(linear.registration.record.client_id, 'replacement-client');
+});
+
+test('a return while its target is signing out is revoked without saving', async t => {
+  const x = await setup(t), { service, fake, linear } = x;
+  const project = { machine: 'hub', path: '/new' };
+  const a = await approval(service, { project, client_id: 'invented-client', from: null, waiting: 0 });
+  const hold = fake.hold('revoke'); const signingOut = linear.signin.signout({ waiting: 0, projects: [PROJECT] });
+  await waitHeld(hold);
+  const returning = service.attempts.returned(a, ORIGIN);
+  const deadline = Date.now() + 1000;
+  while (fake.requests('revoke').length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  try { assert.equal(fake.requests('revoke').length, 2); } finally { hold.release(); }
+  const result = await returning; await signingOut;
+  assert.equal(result.outcome, 'start-again'); assert.equal(linear.signedIn(), false);
+  assert.equal(service.projects.current(JSON.stringify(['hub', '/new'])), null);
+});
