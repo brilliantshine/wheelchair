@@ -53,7 +53,7 @@ class Registration {
     try { previous = await fs.readFile(this.file, 'utf8'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const record = this.record, unreadable = this.unreadable;
-    await this.store(value);
+    await this.store({ ...value, addresses: record?.client_id === value.client_id ? record.addresses : this.addresses });
     try { await saveSignin(); }
     catch (error) {
       await this.hub.state.queued(this.file, () => previous === undefined

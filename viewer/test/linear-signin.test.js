@@ -683,3 +683,65 @@ test('closing attempts closes their client before waiting for in-flight work', a
   attempts.client.close = () => { clientClosed = true; closeClient(); };
   const closing = attempts.close(); const closedImmediately = clientClosed; release(); await closing; assert.equal(closedImmediately, true);
 });
+
+test('queued returns replaced or expired save and revoke nothing; sign-out takes precedence', async t => {
+  for (const mode of ['replaced', 'expired', 'replaced-signout', 'expired-signout']) {
+    const x = await setup(t), { service, fake, linear } = x;
+    const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+    const a = await approval(service, input), before = await saved(x, 'signin');
+    let release; const gate = new Promise(resolve => { release = resolve; });
+    let entered; const queued = new Promise(resolve => { entered = resolve; });
+    const busy = linear.signin.exclusive(() => gate);
+    const original = linear.signin.exclusive.bind(linear.signin);
+    linear.signin.exclusive = work => { entered(); return original(work); };
+    const hold = fake.hold('Viewer');
+    const returning = service.attempts.returned(a, ORIGIN);
+    await waitHeld(hold); hold.release();
+    try {
+      await Promise.race([queued, new Promise((_, reject) => setTimeout(() => reject(Error('return did not enter queue')), 1000))]);
+      if (mode.startsWith('replaced')) await approval(service, input); else x.advance(600001);
+      if (mode.endsWith('signout')) service.attempts.signedOut('workspace');
+    } finally { linear.signin.exclusive = original; release(); await busy; }
+    assert.equal((await returning).outcome, 'start-again'); assert.equal(await saved(x, 'signin'), before);
+    assert.equal(fake.requests('revoke').length, mode.endsWith('signout') ? 1 : 0);
+  }
+});
+
+test('closing during a held exchange sends no subsequent Linear request', async t => {
+  const x = await setup(t), input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const a = await approval(x.service, input), hold = x.fake.hold('token'); t.after(() => hold.release());
+  const returning = x.service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+  const closing = x.service.close(); hold.release(); await closing; await returning;
+  assert.equal(x.fake.requests('Viewer').length, 0); assert.equal(x.fake.requests('revoke').length, 0);
+});
+
+test('sign-out takes precedence over replacement or expiry before the workspace queue', async t => {
+  for (const mode of ['replaced', 'expired']) {
+    const x = await setup(t), input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+    const a = await approval(x.service, input), hold = x.fake.hold('Viewer');
+    const returning = x.service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+    if (mode === 'replaced') await approval(x.service, input); else x.advance(600001);
+    x.service.attempts.signedOut('workspace'); hold.release();
+    assert.equal((await returning).outcome, 'start-again'); assert.equal(x.fake.requests('revoke').length, 1);
+  }
+});
+
+test('registration chooses addresses for the client being saved', async t => {
+  const x = await setup(t), registration = x.linear.registration;
+  await registration.store({ ...registration.record, addresses: [] });
+  await registration.forSignin({ client_id: 'invented-client', workspace_name: 'Workspace' }, async () => {});
+  assert.deepEqual(registration.record.addresses, []);
+  await registration.forSignin({ client_id: 'different-client', workspace_name: 'Workspace' }, async () => {});
+  assert.deepEqual(registration.record.addresses, registration.addresses);
+});
+
+test('obsolete return with invalid workspace identity does not revoke', async t => {
+  for (const mode of ['replaced', 'expired']) {
+    const x = await setup(t), input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+    x.fake.identity({ id: 'person', name: 'Person' }, { id: 'invalid/id', name: 'Invalid', urlKey: 'invalid' });
+    const a = await approval(x.service, input), hold = x.fake.hold('Viewer');
+    const returning = x.service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+    if (mode === 'replaced') await approval(x.service, input); else x.advance(600001);
+    hold.release(); assert.equal((await returning).outcome, 'start-again'); assert.equal(x.fake.requests('revoke').length, 0);
+  }
+});

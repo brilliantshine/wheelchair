@@ -46,11 +46,13 @@ class Linear {
   async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }
   async projectList(id) {
     const value = await settings.load(this.hub);
-    const result = [];
+    const result = [], machines = await this.hub.state.machines();
     for (const [key, item] of Object.entries(this.projects.entries)) {
       if (item.workspace_id !== id) continue;
       const group = item.path.startsWith('multi:') ? await settings.getMultiRepoProject(this.hub, item.path.slice(6)) : null;
-      const name = group?.name || path.basename(item.path);
+      let saved;
+      for (const dir of value.saved_dirs || []) if (settings.projectKey(await settings.canonicalMachine(this.hub, dir.machine || 'hub', machines), dir.path) === key) { saved = dir; break; }
+      const name = group?.name || saved?.name || path.basename(item.path);
       result.push({ key, name, machine: item.machine, disconnected: settings.isDisconnected(value, item.machine, item.path) });
     }
     return result;

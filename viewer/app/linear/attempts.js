@@ -102,11 +102,11 @@ class Attempts {
       this.temporary.add(pair.access_token); this.temporary.add(pair.refresh_token);
       const identity = await this.reads.viewerWith(pair.access_token);
       const result = await (async () => {
-        if (this.closed || this.attempt !== a || a.expires <= this.hub.now()) return this.finish(a, 'start-again');
-        if (!WORKSPACE_ID.test(identity.workspace.id)) { revoke = true; return this.finish(a, 'start-again'); }
         const id = identity.workspace.id;
         let workspace = this.linear.items.get(id);
         if ((this.signouts.get(id) || 0) > a.serial || workspace?.signin.signingOut || workspace?.signin.record?.signing_out) { revoke = true; return this.finish(a, 'start-again'); }
+        if (this.closed || this.attempt !== a || a.expires <= this.hub.now()) return this.finish(a, 'start-again');
+        if (!WORKSPACE_ID.test(id)) { revoke = true; return this.finish(a, 'start-again'); }
         if (!workspace && a.workspaceId && a.workspaceId !== id) {
           revoke = true;
           const intended = this.linear.items.get(a.workspaceId);
@@ -114,8 +114,8 @@ class Attempts {
         }
         if (!workspace) { workspace = await this.linear.createWorkspace(id); await workspace.writes.dropLeft(); }
         return workspace.signin.exclusive(() => this.exclusive(async () => {
-          if (this.closed || this.attempt !== a || a.expires <= this.hub.now()) return this.finish(a, 'start-again');
           if ((this.signouts.get(id) || 0) > a.serial || workspace.signin.signingOut || workspace.signin.record?.signing_out) { revoke = true; return this.finish(a, 'start-again'); }
+          if (this.closed || this.attempt !== a || a.expires <= this.hub.now()) return this.finish(a, 'start-again');
           const previous = workspace.signin.record;
           const same = previous && previous.person.id === identity.person.id;
           const wrongWorkspace = a.workspaceId && a.workspaceId !== id;
@@ -126,7 +126,7 @@ class Attempts {
               : { person: name(identity.person), other_person: name(previous.person), workspace: name(identity.workspace) });
           }
           await workspace.writes.exclusive(async () => {
-            await workspace.registration.forSignin({ client_id: a.clientId, addresses: workspace.registration.record?.client_id === a.clientId ? workspace.registration.record.addresses : workspace.registration.addresses, workspace_name: identity.workspace.name }, () => workspace.signin.save({ ...identity, client_id: a.clientId, access_token: pair.access_token, refresh_token: pair.refresh_token, expires_at: this.hub.now() + pair.expires_in * 1000, scope: pair.scope, renewing_since: null, signing_out: false, ended: null, ...(!previous || workspace.writes.unreadable ? { cleaning_owner: true } : {}) }));
+            await workspace.registration.forSignin({ client_id: a.clientId, workspace_name: identity.workspace.name }, () => workspace.signin.save({ ...identity, client_id: a.clientId, access_token: pair.access_token, refresh_token: pair.refresh_token, expires_at: this.hub.now() + pair.expires_in * 1000, scope: pair.scope, renewing_since: null, signing_out: false, ended: null, ...(!previous || workspace.writes.unreadable ? { cleaning_owner: true } : {}) }));
             if (workspace.writes.unreadable) await workspace.writes.clearWaiting();
             else if (!previous) await workspace.writes.drop(e => e.status !== 'settled' && e.owner?.person_id !== identity.person.id);
             if (workspace.signin.record.cleaning_owner) { const { cleaning_owner, ...record } = workspace.signin.record; await workspace.signin.save(record); }
