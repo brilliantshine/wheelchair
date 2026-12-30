@@ -32,7 +32,7 @@ async function fixture(t) {
   const capture = path.join(scratch, 'random'); const preload = path.join(scratch, 'preload.js');
   await fs.writeFile(preload, `const c = require('node:crypto'), f = require('node:fs'); const original = c.randomBytes; c.randomBytes = function(n, ...args) { const result = original.call(this, n, ...args); if (n === 32 && Buffer.isBuffer(result)) f.appendFileSync(${JSON.stringify(capture)}, result.toString('base64url') + String.fromCharCode(10)); return result; };`);
   await fs.mkdir(path.join(state, 'linear'));
-  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
+  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', project: 'project', issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: machine.secret } }));
   const exportThread = require('../app/threads').emptyThread({ project: scratch, machine: 'hub' });
   Object.assign(exportThread, { slug: 'plan', title: 'Invented plan', worktree: scratch, branch: `wc/${exportThread.id}` });

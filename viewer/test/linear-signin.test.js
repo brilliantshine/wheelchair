@@ -45,7 +45,7 @@ async function seedWrites(ctx, entries) {
   const file = path.join(ctx.dir, 'linear', 'writes.json'); await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await fs.writeFile(file, JSON.stringify({ version: 1, entries }), { mode: 0o600 }); await ctx.linear.writes.init();
 }
-const entry = (owner, status = 'waiting') => ({ key: 'key', id: 'invented-id', op: 'createIssue', owner, status, ...(status === 'waiting' ? { issueId: 'invented-id', input: { team_id: 'invented-team', title: 'Invented issue' }, retryAt: 0, backoff: 5000 } : { settledAt: 1800000000000, ok: false, kind: 'invalid' }) });
+const entry = (owner, status = 'waiting') => ({ key: 'key', id: 'invented-id', op: 'createIssue', project: 'project', owner, status, ...(status === 'waiting' ? { issueId: 'invented-id', input: { team_id: 'invented-team', title: 'Invented issue' }, retryAt: 0, backoff: 5000 } : { settledAt: 1800000000000, ok: false, kind: 'invalid' }) });
 
 test('1 registration link lists the parameters and both addresses', async t => {
   const ctx = await setup(t); const url = new URL(ctx.linear.status().registration_url);
@@ -200,13 +200,15 @@ test('17 checks are background, rate limited, and retried after trouble', async 
   assert.equal(ctx.fake.requests('Viewer').length, count + 2);
 });
 
-test('18 sign-out checks the count, revokes once and keeps settled writes', async t => {
+test('18 sign-out checks the count, revokes once and settles waiting writes', async t => {
   const ctx = await setup(t); await connect(ctx); const own = owner(ctx.linear);
   await seedWrites(ctx, [entry(own), { ...entry(own, 'settled'), key: 'settled' }]);
   const before = await saved(ctx, 'signin'); await assert.rejects(ctx.linear.signin.signout(0), e => e.status === 409 && e.waiting === 1);
   assert.equal(await saved(ctx, 'signin'), before); assert.equal(ctx.fake.requests('revoke').length, 0);
   assert.equal(await ctx.linear.signin.signout(1), true); assert.equal(ctx.fake.requests('revoke').length, 1);
-  assert.equal(ctx.linear.status().state, 'signed-out'); await ctx.linear.writes.tick(); assert.equal(JSON.parse(await saved(ctx, 'writes')).entries[0].key, 'settled'); assert(await saved(ctx, 'registration'));
+  assert.equal(ctx.linear.status().state, 'signed-out'); await ctx.linear.writes.tick();
+  const entries = JSON.parse(await saved(ctx, 'writes')).entries;
+  assert.deepEqual(entries.map(e => e.key), ['key', 'settled']); assert.equal(entries[0].kind, 'workspace-changed'); assert.equal(entries[0].status, 'settled'); assert(!Object.hasOwn(entries[0], 'input')); assert(await saved(ctx, 'registration'));
   const other = await setup(t); await connect(other); other.fake.fail('revoke', { status: 503 }); assert.equal(await other.linear.signin.signout(0), false); assert.equal(other.linear.status().state, 'signed-out');
 });
 
@@ -233,7 +235,8 @@ test('20 restart finishes each interrupted sign-out step and preserves settled k
     if (step === 'remove') ctx.linear.signin.remove = async () => { throw new Error('injected stop'); };
     await assert.rejects(ctx.linear.signin.signout(1)); assert.equal(ctx.linear.status().state, 'signed-out');
     await ctx.restart(); assert.equal(ctx.linear.status().state, 'signed-out'); await ctx.linear.tick();
-    assert.deepEqual(JSON.parse(await saved(ctx, 'writes')).entries.map(e => e.key), ['kept']);
+    const entries = JSON.parse(await saved(ctx, 'writes')).entries;
+    assert.deepEqual(entries.map(e => e.key), ['key', 'kept']); assert.equal(entries[0].kind, 'workspace-changed'); assert.equal(entries[0].status, 'settled'); assert(!Object.hasOwn(entries[0], 'input'));
     await assert.rejects(saved(ctx, 'signin'), e => e.code === 'ENOENT');
   }
 });
@@ -296,10 +299,11 @@ test('a successful check does not bypass renewal backoff', async t => {
   assert.equal(ctx.fake.requests('refresh').length, calls); await ctx.linear.tick(); assert.equal(ctx.fake.requests('refresh').length, calls);
 });
 
-test('restart completes sign-out even after waiting writes were already cleared', async t => {
+test('restart completes sign-out after waiting writes were settled', async t => {
   const ctx = await setup(t); await connect(ctx); const own = owner(ctx.linear); await seedWrites(ctx, [entry(own), { ...entry(own, 'settled'), key: 'kept' }]);
   ctx.linear.signin.remove = async () => { throw new Error('injected stop'); }; await assert.rejects(ctx.linear.signin.signout(1)); await ctx.restart(); await ctx.linear.tick();
-  assert.deepEqual(JSON.parse(await saved(ctx, 'writes')).entries.map(e => e.key), ['kept']); await assert.rejects(saved(ctx, 'signin'), e => e.code === 'ENOENT');
+  const entries = JSON.parse(await saved(ctx, 'writes')).entries;
+    assert.deepEqual(entries.map(e => e.key), ['key', 'kept']); assert.equal(entries[0].kind, 'workspace-changed'); assert.equal(entries[0].status, 'settled'); assert(!Object.hasOwn(entries[0], 'input')); await assert.rejects(saved(ctx, 'signin'), e => e.code === 'ENOENT');
 });
 
 test('agent attribution requires a final paragraph and is added only once', () => {
