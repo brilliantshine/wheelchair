@@ -405,7 +405,11 @@ test('large extensionless code is read without exhausting the git buffer', () =>
 test('thread modules select everything selected for the entry page', () => {
   const selected = file => {
     const f = fixture();
-    f.write('test-support/test-map.json', fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    const map = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    f.write('test-support/test-map.json', JSON.stringify(map));
+    for (const rule of map.filter(rule => rule.glob.includes('thread.js'))) {
+      for (const reader of rule.tests.filter(name => name.includes('/'))) f.write(reader, '');
+    }
     f.write(file, 'before'); f.git('add', '.'); f.git('commit', '-qm', 'page');
     f.write(file, 'after');
     return f.pick().suites;
