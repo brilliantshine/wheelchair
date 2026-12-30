@@ -32,6 +32,7 @@
     /\bnpm_[A-Za-z0-9]{20,}\b/g,
     /\bpypi-[A-Za-z0-9_-]{20,}\b/g,
     /\blin_api_[A-Za-z0-9]{20,}\b/g,
+    /\blin_(?:oauth|refresh)_[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
     /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/g,
     // JWTs (header.payload.signature)
     /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}\b/g,
