@@ -380,3 +380,26 @@ test('disconnecting a folder keeps its waiting post and restores its workspace o
     assert.equal((await hub.linear.projectView({ machine: 'hub', path: '/work' })).workspace.id, 'first');
   } finally { hold.release(); }
 });
+
+test('switch settles each departing post once and leaves another project posting', async t => {
+  const { workspaces, service, handles } = await setup(t);
+  const extra = await service.projects.admit({ machine: 'hub', path: '/extra' });
+  await service.projects.move(extra, { from: null, to: 'first', waiting: 0 });
+  const other = await service.forProject({ machine: 'hub', project: '/extra' });
+  const hold = workspaces.first.hold('CreateIssue'), results = [];
+  service.onSettled('drop-', result => results.push(result));
+  try {
+    await handles.first.writes.add(issue('drop-sending'));
+    await until(() => workspaces.first.requests('CreateIssue').length === 1);
+    await handles.first.writes.add(issue('drop-waiting')); await other.writes.add(issue('other'));
+    const project = await service.projects.admit({ machine: 'hub', path: '/first' });
+    await service.projects.move(project, { from: 'first', to: 'second', waiting: 2 });
+    await until(() => results.length === 2);
+    assert.deepEqual(results.map(r => [r.key, r.kind, r.may_exist]).sort(), [
+      ['drop-sending', 'workspace-changed', true], ['drop-waiting', 'workspace-changed', undefined]
+    ]);
+    hold.release(); await until(() => other.writes.get('other')?.status === 'settled');
+    assert.equal(other.writes.get('other').ok, true); assert.equal(results.length, 2);
+    assert.equal(workspaces.first.requests('CreateIssue').length, 2);
+  } finally { hold.release(); }
+});
