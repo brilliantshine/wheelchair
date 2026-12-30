@@ -414,7 +414,7 @@ node test-support/code-checks.js
 | T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | done |
 | T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | done |
 | T11 | Close the gaps the check found in the isolation tests | `viewer/test/linear-{isolation,workspaces,upgrade,signin,hub}.test.js`, `viewer/test/helpers/linear*.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-11 | All Linear Node tests three times; code-checks | done |
-| T12 | Two faults and the wording on the Linear pages | `viewer/pages/{project-linear,linear-common,linear-settings}.*`, `viewer/pages/settings-categories.js`, `viewer/test/{project-linear,linear-settings}.spec.js` | Standard |  | Both browser specs; settings specs; code-checks | pending |
+| T12 | Two faults and the wording on the Linear pages | `viewer/pages/{project-linear,linear-common,linear-settings}.*`, `viewer/pages/settings-categories.js`, `viewer/test/{project-linear,linear-settings}.spec.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-12 | Both browser specs; settings specs; code-checks | in_progress |
 
 ## Log
 
