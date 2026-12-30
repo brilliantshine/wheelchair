@@ -67,14 +67,23 @@ test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
-    test('agent program update switch saves and survives reload', async ({ page }) => {
+    test('agent program update switch saves and survives reload', { tag: '@firefox' }, async ({ page }) => {
       const s = status();
       await stub(page, { harnesses: (r) => json(r, s), install: (r) => json(r, { state: 'idle' }), put: (r) => json(r, {}) });
       await openPage(page, context, '/app/settings#providers');
       const toggle = page.getByRole('switch', { name: 'Keep agent programs updated' });
       await expect(toggle).toHaveAttribute('aria-checked', 'true');
+      // Polled: an install status answer redraws the switch, and a replaced element has no styles.
+      const knob = () => toggle.evaluate((el) => getComputedStyle(el, '::after').left);
+      const track = () => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const often = { intervals: [50] };
+      await expect.poll(knob, often).toBe('19px');
+      let onTrack;
+      await expect.poll(async () => (onTrack = await track()), often).not.toBe('');
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await expect.poll(knob, often).toBe('3px');
+      await expect.poll(async () => ['', onTrack].includes(await track()), often).toBe(false);
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await toggle.click();
