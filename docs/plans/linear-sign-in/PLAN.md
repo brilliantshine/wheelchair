@@ -414,6 +414,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | in_progress |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
 | T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` | `linear-settings.spec.js`, code checks | in_progress |
+| T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | | the five Linear Node suites, `linear-settings.spec.js`, code checks | pending |
 
 ## Log
 
@@ -480,3 +481,5 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T4, linear-settings.spec.js: the return from the browser's page cache is simulated, because the test browser does not keep the page there
 - 2026-12-29 — T8 dispatched
 - 2026-12-29 — T6 dispatched beside T8, which owns only the Linear page files
+- 2026-12-29 — Clarification of section 1 (lead): the prefilled form link leaves out `oauth.client_uri` on purpose. Linear's public docs call it required for a complete setup, but the form itself labels Developer URL "Required for public applications"; this app is private and the user reported that the form saved (Decision 17). The link stays as section 1 lists it, and no extra step is shown
+- 2026-12-29 — T9 waits for T8, since both change the page's browser tests
