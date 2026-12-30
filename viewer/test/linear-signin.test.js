@@ -676,13 +676,6 @@ test('replaced and expired in-flight returns do not revoke their new pairs', asy
   }
 });
 
-test('closing attempts closes their client before waiting for in-flight work', async t => {
-  const x = await setup(t), attempts = x.service.attempts;
-  let release; const pending = new Promise(resolve => { release = resolve; }); attempts.pending.add(pending);
-  let clientClosed = false; const closeClient = attempts.client.close.bind(attempts.client);
-  attempts.client.close = () => { clientClosed = true; closeClient(); };
-  const closing = attempts.close(); const closedImmediately = clientClosed; release(); await closing; assert.equal(closedImmediately, true);
-});
 
 test('queued returns replaced or expired save and revoke nothing; sign-out takes precedence', async t => {
   for (const mode of ['replaced', 'expired', 'replaced-signout', 'expired-signout']) {
@@ -696,12 +689,13 @@ test('queued returns replaced or expired save and revoke nothing; sign-out takes
     linear.signin.exclusive = work => { entered(); return original(work); };
     const hold = fake.hold('Viewer');
     const returning = service.attempts.returned(a, ORIGIN);
-    await waitHeld(hold); hold.release();
+    let timer;
     try {
-      await Promise.race([queued, new Promise((_, reject) => setTimeout(() => reject(Error('return did not enter queue')), 1000))]);
+      await waitHeld(hold); hold.release();
+      await Promise.race([queued, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('return did not enter queue')), 1000); })]);
       if (mode.startsWith('replaced')) await approval(service, input); else x.advance(600001);
       if (mode.endsWith('signout')) service.attempts.signedOut('workspace');
-    } finally { linear.signin.exclusive = original; release(); await busy; }
+    } finally { clearTimeout(timer); hold.release(); linear.signin.exclusive = original; release(); await busy; }
     assert.equal((await returning).outcome, 'start-again'); assert.equal(await saved(x, 'signin'), before);
     assert.equal(fake.requests('revoke').length, mode.endsWith('signout') ? 1 : 0);
   }

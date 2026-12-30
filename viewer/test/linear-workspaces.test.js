@@ -73,7 +73,7 @@ test('sign-out checks the project list and clears its choices', async t => {
   const { seedWorkspace, startService } = require('./helpers/linear-service');
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-signout-'));
   const state = new State(dir, Date.now), machine = { name: 'hub' };
-  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => ['hub', 'local-host'].includes(name) ? machine : null;
   const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
   const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
   await seedWorkspace(hub, target); const service = await startService(hub, fake);
@@ -82,7 +82,7 @@ test('sign-out checks the project list and clears its choices', async t => {
   await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
   const other = await service.projects.admit({ machine: 'hub', path: '/other' });
   await service.projects.move(other, { from: null, to: 'target', waiting: 0 });
-  state.settings = async () => ({ agy_order_split: true, saved_dirs: [{ machine: 'hub', path: '/work', name: 'Named work' }] });
+  state.settings = async () => ({ agy_order_split: true, saved_dirs: [{ machine: 'local-host', path: '/work', name: 'Named work' }] });
   const workspace = service.items.get('target'), before = await fs.readFile(service.projects.file, 'utf8');
   await assert.rejects(workspace.signin.signout({ waiting: 0, projects: [other.key] }), e => e.status === 409 && e.projects[0].key === project.key && e.projects[0].name === 'Named work');
   assert.equal(await fs.readFile(service.projects.file, 'utf8'), before);
@@ -92,28 +92,45 @@ test('sign-out checks the project list and clears its choices', async t => {
 });
 
 test('restart finishes a drop interrupted after a project switch', async t => {
-  const { startFakeLinear } = require('./helpers/linear');
-  const { seedWorkspace, startService } = require('./helpers/linear-service');
-  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-restart-'));
-  const state = new State(dir, Date.now), machine = { name: 'hub' };
-  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
-  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
-  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
-  await seedWorkspace(hub, target); let service = await startService(hub, fake);
-  t.after(async () => { await service.close(); await fake.close(); });
-  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
-  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
-  const workspace = service.items.get('target'); await workspace.signin.end('expired');
-  await workspace.writes.add(project.key, { key: 'waiting', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
-  workspace.writes.drop = async () => { throw new Error('injected stop'); };
-  await service.projects.move(project, { from: 'target', to: null, waiting: 1 });
-  await service.close(); service = await startService(hub, fake);
-  const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
-  assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
-  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
-  const handle = await service.forProject({ machine: 'hub', project: '/work' });
-  assert.equal(handle.writes.get('waiting').kind, 'workspace-changed');
-  assert.equal(fake.requests('CreateIssue').length, 0);
+  for (const destination of [null, 'other']) await t.test(String(destination), async t => {
+    const { startFakeLinear } = require('./helpers/linear');
+    const { seedWorkspace, startService } = require('./helpers/linear-service');
+    const dir = await fs.mkdtemp(path.join(runDir(), 'linear-restart-'));
+    const state = new State(dir, Date.now), machine = { name: 'hub' };
+    state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+    const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+    const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+    const other = fake.workspace({ id: 'other', name: 'Other', clientId: 'client-other', person: { id: 'other', name: 'Other' } });
+    await seedWorkspace(hub, target); await seedWorkspace(hub, other);
+    let service = await startService(hub, fake);
+    t.after(async () => { await service.close(); await fake.close(); });
+    const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+    await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+    const workspace = service.items.get('target'), handle = await service.forProject({ machine: 'hub', project: '/work' });
+    const hold = target.hold('Teams'), busy = Array.from({ length: 4 }, () => handle.teams());
+    const queued = state.queued.bind(state);
+    try {
+      const end = Date.now() + 2000;
+      while (target.requests('Teams').length < 4 && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(target.requests('Teams').length, 4);
+      await workspace.writes.add(project.key, { key: 'waiting', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+      while (!workspace.client.waiters.length && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+      assert(workspace.client.waiters.length);
+      state.queued = (file, work) => file === workspace.writes.file ? Promise.reject(Error('injected save failure')) : queued(file, work);
+      await service.projects.move(project, { from: 'target', to: destination, waiting: 1 });
+      assert.equal(service.projects.current(project.key), destination);
+      await service.close(); state.queued = queued;
+      hold.release(); await Promise.allSettled(busy);
+      service = await startService(hub, fake);
+      const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
+      assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed');
+      assert.equal(target.requests('CreateIssue').length, 0);
+      await service.projects.move(project, { from: destination, to: 'target', waiting: 0 });
+      const back = await service.forProject({ machine: 'hub', project: '/work' });
+      assert.equal(back.writes.get('waiting').kind, 'workspace-changed');
+      assert.equal(target.requests('CreateIssue').length, 0);
+    } finally { state.queued = queued; hold.release(); await Promise.allSettled(busy); }
+  });
 });
 
 test('an unreadable sign-in cannot be chosen while sign-out is finishing', async t => {

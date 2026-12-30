@@ -119,7 +119,11 @@ test('real service resumes upgraded renewal and sign-out, and offers an unused o
       const migrated = service.items.get('workspace-1');
       const end = Date.now() + 2000;
       while ((mode === 'renewal' ? migrated.signin.record?.renewing_since != null : migrated.signedIn()) && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
-      if (mode === 'renewal') assert.equal(migrated.signin.record.renewing_since, null);
+      if (mode === 'renewal') {
+        assert.equal(migrated.signin.record.renewing_since, null);
+        assert.equal(migrated.signin.record.ended, null);
+        assert.notEqual(migrated.signin.record.access_token, JSON.parse(record).access_token);
+      }
       else assert.equal(migrated.signedIn(), false);
       assert(workspace.requests(mode === 'renewal' ? 'refresh' : 'revoke').length >= 2);
       const view = await service.projectView({ machine: 'hub', path: '/work' });
