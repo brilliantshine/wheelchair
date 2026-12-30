@@ -12,27 +12,27 @@ created: 2026-12-29
 
 Ordered by leverage; discussed one at a time.
 
-### Q2: How is the Linear app registration supplied?
-- **Context:** PKCE needs only a public client id. Return addresses are listed on the registration (up to 32), and each install's phone address differs. Linear offers a prefilled creation link (`https://linear.app/settings/api/applications/new`) that takes name, return addresses and private/public distribution. Its docs imply only workspace admins can create a registration. A hub can be headless, so a loopback-only return address would strand it.
-- **Options:** the workspace registers its own through a prefilled link and pastes the client id; one registration shipped with wheelchair (loopback return only).
-- **Recommendation:** the workspace's own, through the prefilled link.
+### Q4: Where is the sign-in kept?
+- **Context:** hub state files are owner-only, but agents run as the same OS user and could open them (`viewer/app/state.js:41`). The private credential service is protected from agents but is Linux-only, needs an administrator install, and forgets keys on restart or after eight hours (`secret-helper/README.md:3`, `docs/guide/private-credentials.md:43`), so a lasting renewing sign-in would mean extending it.
+- **Options:** an owner-only file held by the hub, never handed out by any route, card, log or export; a protected service agents cannot read, Linux first.
+- **Recommendation:** the owner-only file, the same footing as the agent CLIs' own logins.
 
-### Q3: Which address does the browser return to, and how does phone sign-in work?
-- **Context:** the hub listens on 127.0.0.1 and knows its served HTTPS origin only when serving is enabled (`viewer/server.js:1957`). Depends on Q2.
-- **Options:** pending Q2.
-- **Recommendation:** pending Q2.
+### Q5: Agree the mockups
+- **Context:** the Linear section in Settings and the return page, phone and desktop.
+- **Options:** pending the designer.
+- **Recommendation:** pending.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Hub state is owner-only, but agents run as the same OS user and could open the file | Where the sign-in is kept, and what "kept from agents" can honestly promise on Linux, Mac and WSL | no | |
+| 1 | Hub state is owner-only, but agents run as the same OS user and could open the file | Where the sign-in is kept, and what "kept from agents" can honestly promise on Linux, Mac and WSL | yes | promoted: Q4 |
 | 2 | Linear documents a 30-minute window for retrying a refresh with the old token | Renewal must save the replacement safely and retry within that window | no | |
 | 3 | Create inputs for issues, comments, labels and attachments accept a client-supplied UUID v4 (public SDK schema); behaviour on a duplicate id is not documented | How a lost reply is reconciled: resend with the same id, or read by id first | no | |
-| 4 | Linear lists up to 32 absolute http or https return addresses per registration; any-port and exact-match rules are not documented | Treat matching as exact; settle in Q3 | no | |
+| 4 | Linear lists up to 32 absolute http or https return addresses per registration; any-port and exact-match rules are not documented | Treat matching as exact | no | settled: Decision 4 |
 | 5 | The map's list of outside calls is representative, not complete | Only matters if the Spec relies on a shared HTTP client existing; none was found | no | |
 | 6 | Paid workspaces can require admin approval before a member connects an outside app | Settings must explain a refused or pending sign-in | no | |
-| 7 | The browser returns from another site, so the remembered-browser cookie may not be sent on that request | How the return page proves the sign-in was started here | no | |
+| 7 | The browser returns from another site, so the remembered-browser cookie may not be sent on that request | How the return page proves the sign-in was started here | no | settled: the cookie is SameSite=Lax (`viewer/server.js:1304`), so a top-level return carries it; the return also needs a matching single-use state value |
 
 ## Decision Log
 
@@ -40,6 +40,10 @@ Ordered by leverage; discussed one at a time.
 |---|----------|-----------|--------|
 | 1 | Plan thoroughly | Teammates see everything this writes | user |
 | 2 | Posts come from the signed-in user, with a short line saying an agent wrote them; no separate app actor | One sign-in, no workspace admin install, and teammates can still tell who wrote it | user |
+| 3 | Each workspace registers wheelchair once through Linear's prefilled page and the user pastes the client id (not secret) into Settings; no registration ships with wheelchair | The phone address is unique to each install and only its own registration can list it | user |
+| 4 | The prefilled registration lists every address this install answers on (its served HTTPS address when serving is on, and its loopback address); sign-in returns to the one the browser is already using | Works from phone and computer with no further choice | defaulted |
+| 5 | One Linear workspace and person per wheelchair install, held by the hub | Matches one user per install; the package names one workspace | defaulted |
+| 6 | Sign-in asks for `read` and `write` only; `admin` is left to the part that sets up workspaces | Least access that covers issues, people, teams, labels and comments | defaulted |
 
 ## Spec
 
