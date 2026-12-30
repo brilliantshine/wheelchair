@@ -20,10 +20,10 @@ created: 2026-12-30
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | 1 | Linear's private apps can be used only by their own workspace | Each workspace then needs its own registration and client ID; confirm in the Q1 test | no | |
-| 2 | Some per-project settings are keyed by path alone and shared across machines; project leads and boards use machine and path | Which identity the workspace choice uses | no | |
-| 3 | A limit pause, queue, timer check, notice and attempt are each single today | Each must belong to one workspace so a problem in one never stops the others | no | |
-| 4 | Removing a project leaves its path-keyed settings behind | What happens to its workspace choice | no | |
-| 5 | Upgrade can find an interrupted renewal, interrupted sign-out or unreadable file | The move to the new layout must carry all three files together | no | |
+| 2 | Some per-project settings are keyed by path alone and shared across machines; project leads and boards use machine and path | Which identity the workspace choice uses | no | settled: Decision 10 |
+| 3 | A limit pause, queue, timer check, notice and attempt are each single today | Each must belong to one workspace so a problem in one never stops the others | no | settled: Decision 9, Spec sections 1 and 6 |
+| 4 | Removing a project leaves its path-keyed settings behind | What happens to its workspace choice | no | settled: Decision 12 |
+| 5 | Upgrade can find an interrupted renewal, interrupted sign-out or unreadable file | The move to the new layout must carry all three files together | no | settled: Spec section 8 |
 
 ## Decision Log
 
@@ -37,6 +37,11 @@ created: 2026-12-30
 | 6 | When a project changes workspace or stops using Linear, it says how many of that project's posts are waiting; going ahead drops them. Other projects' posts for the same workspace are untouched | Matches sign-out, and nothing reaches a workspace the project has left | user |
 | 7 | A project's issue links are kept but inactive after it leaves a workspace, and work again if it returns. No links exist yet; the board part builds them to this rule | Links are cheap to keep and tedious to rebuild; the user was told and can overrule | defaulted |
 | 8 | The eleven mockups are agreed (question 9dd01455-bec0-6aa2-be76-6a7593041324, group ga-c4445510-48a7-43eb-9699-9968862c7b0e), in this order: cc2db223-7d90-4f43-8d93-7155366cb547 `docs/plans/linear-workspaces/artifacts/mockup-project-choose.html` Project settings — choose a workspace 390x844; 9e2f8d4f-3276-4cde-8208-21a87e96a783 `docs/plans/linear-workspaces/artifacts/mockup-project-empty.html` Project settings — no sign-ins 390x844; 1cbcc1c5-5ecd-4478-a6d5-715e3e053585 `docs/plans/linear-workspaces/artifacts/mockup-project-register-v2.html` Project settings — register and sign in 390x844; 6d31dc54-48d2-4ef7-af87-f4f3d3bff1f5 `docs/plans/linear-workspaces/artifacts/mockup-project-connected-v2.html` Project settings — connected 390x844; 920993c2-8dbb-4512-87dd-41dd152881fd `docs/plans/linear-workspaces/artifacts/mockup-project-ended-v3.html` Project settings — sign-in ended 390x844; dc106ec1-cdf5-4cca-8e43-1f21a33198ee `docs/plans/linear-workspaces/artifacts/mockup-project-change-v2.html` Project settings — change workspace with posts waiting 390x844; ef1a81fe-c4c6-47cd-b6df-61e5e49197ce `docs/plans/linear-workspaces/artifacts/mockup-project-stop-confirm.html` Project settings — stop using Linear 390x844; 30ee8cbb-5c23-44a7-b2ce-33bda8320256 `docs/plans/linear-workspaces/artifacts/mockup-settings-list-v2.html` Settings — workspace list 390x844; e36a8565-1719-41e1-8c00-f36d9df58e56 `docs/plans/linear-workspaces/artifacts/mockup-settings-signout.html` Settings — sign-out confirmation 390x844; 86760b91-e0a7-4fbd-923a-1278c822952c `docs/plans/linear-workspaces/artifacts/mockup-project-connected-desktop-v2.html` Project settings — connected, desktop 1280x800; 40f56d91-a531-4bbe-92e4-99afbcd308c4 `docs/plans/linear-workspaces/artifacts/mockup-settings-list-desktop-v2.html` Settings — workspace list, desktop 1280x800 | They follow the decisions above and keep the agreed look of the Linear section. If the Q1 test contradicts one, only the affected screens are agreed again | user |
+| 9 | Each workspace gets its own complete copy of today's service, and callers name a project rather than a workspace. The alternative was one shared service with a workspace argument everywhere | A problem in one workspace cannot reach another, and no caller can address the wrong company | defaulted |
+| 10 | A project is identified by machine and path, as boards and project leads do | The same folder path on two machines can be two different projects | defaulted |
+| 11 | Signing in to a workspace already held by a different person is refused until the user signs out of it | Otherwise one project could silently change who the others post as | defaulted |
+| 12 | A disconnected project keeps its choice of workspace | Same as its other settings; adding the folder back restores it | defaulted |
+| 13 | Signing out remembers the workspace's client ID and offers it when registering again | Otherwise signing in as the right person means finding the ID again, or asking an admin | defaulted |
 
 ## Spec
 
@@ -55,6 +60,163 @@ created: 2026-12-30
 | `docs/plans/linear-workspaces/artifacts/mockup-settings-signout.html` | Settings — sign-out confirmation | 390x844 |
 | `docs/plans/linear-workspaces/artifacts/mockup-project-connected-desktop-v2.html` | Project settings — connected, desktop | 1280x800 |
 | `docs/plans/linear-workspaces/artifacts/mockup-settings-list-desktop-v2.html` | Settings — workspace list, desktop | 1280x800 |
+
+**This Spec changes the service built in `docs/plans/linear-sign-in/PLAN.md` ("the first plan").** Everything there still holds unless a section below replaces it: PKCE and return handling (its section 2), what is kept out of outputs (3), renewal (4), the write rules (7) and limits (9). Each now applies to one workspace at a time.
+
+### 1. Shape of the service
+
+`viewer/app/linear/`:
+
+- `index.js`, class `Linear`, stays the only entrance (`hub.linear`). It holds the workspaces, the projects' choices and the one open sign-in attempt. It has no Linear traffic of its own except the code exchange.
+- `workspace.js` (new), class `Workspace`: what `Linear` is today for one sign-in. Each has its own `LinearClient`, `LinearReads`, `Registration`, `Signin` and `Writes`, status, check, backoff and tick. Nothing is shared between two workspaces, so a limit, outage, full queue or ended sign-in in one cannot reach another.
+- `projects.js` (new): which workspace each project uses, and its unfinished setup.
+- `attempts.js` (new): the open sign-in attempt, the return and its outcomes, moved out of `signin.js`.
+- `upgrade.js` (new): moves the earlier single sign-in (section 8).
+- `registration.js`, `signin.js`, `client.js`, `reads.js`, `writes.js`, `routes.js` keep their roles. `signin.js` keeps the stored sign-in, renewal and sign-out.
+
+The alternative was to give every module a workspace argument and one shared queue. It was rejected: each limit, queue and timer would need its own lookup, and one missed lookup would mix two companies.
+
+**State**, in `<hub state>/linear/` (folders 0700, files 0600, `atomicWrite` through `state.queued`):
+
+| File | Holds |
+|---|---|
+| `projects.json` | `{version:1, projects:{<projectKey>:{machine, path, workspace_id or null, setup:{client_id} or null}}}` |
+| `workspaces/<workspace id>/registration.json` | `{client_id, addresses, workspace_name}` |
+| `workspaces/<workspace id>/signin.json` | as today |
+| `workspaces/<workspace id>/writes.json` | as today; each entry also has `project` (the projectKey) |
+
+A workspace id becomes a folder name only when it matches `[A-Za-z0-9-]{1,64}`; otherwise the sign-in fails as `start-again`. A workspace is **signed in** when its `signin.json` exists, including ended and signing-out ones. Folders without one hold only a remembered client ID and settled keys.
+
+An unreadable file affects only its own workspace, which reads as `ended`, reason `unreadable`, as today. While `projects.json` is unreadable, every project reads as having no workspace, nothing is sent and no waiting post is dropped; choosing a workspace in a project starts a new file.
+
+### 2. Projects
+
+- A project is `settings.projectKey(await settings.canonicalMachine(hub, machine), path)`: machine and path together, the same identity boards and project leads use (`viewer/app/project-lead.js:16`). The same path on two machines is two projects. A multi-repo project (`multi:<id>`) has its own choice; its member repositories' choices are not consulted.
+- **A project's workspace is its entry in `projects.json` and nothing else decides it.** Choosing, stopping, sign-in completion and sign-out change it under one queue in `projects.js`.
+- **Changing or stopping:** the request carries the number of waiting posts the user was shown for that project. If more wait now, answer 409 with the new count and change nothing. Otherwise save the new choice, then drop that project's waiting posts in the old workspace. The save is the point of no return: the sender skips, and the next tick drops, any waiting post whose project no longer uses that workspace, so a crash between the two steps sends nothing. A post already on its way may still land. Other projects' posts are untouched.
+- Choosing the workspace already in use changes nothing.
+- **Disconnecting a project** keeps its choice, like its other settings (`viewer/app/API.md:70`). It is left out of the lists of projects using a workspace, its waiting posts still go out, and adding the folder back restores it. Deleting a multi-repo project removes its entry, which drops its waiting posts.
+- Nothing here goes into `settings.json`, thread records, handoffs or agent instructions.
+
+### 3. Signing in
+
+A sign-in attempt starts from one of two places:
+
+| Start | Carries | Client ID |
+|---|---|---|
+| **New**: a project's settings | the project, and the count of its posts the user agreed to drop, if it is leaving a workspace | the one typed, saved as the project's `setup` before Linear opens, so a cancelled or pending sign-in does not lose it |
+| **Reconnect**: a project's settings or main Settings, on an ended workspace | the workspace | that workspace's own; when it ended for reason `registration` or has none, the page asks for a new one |
+
+One attempt is open at a time for the whole install; a newer one replaces it. The first plan's return handling, single exchange and re-check before saving are unchanged. After the exchange and the identity read, on the shared queue:
+
+| Linear says the sign-in is for | Result |
+|---|---|
+| A workspace not signed in here | Create it and save. A new sign-in also points the project at it and clears `setup` |
+| A workspace signed in here, same person | Replace its sign-in, keep its posts. A new sign-in also points the project at it |
+| A workspace signed in here as someone else | `different-person`: revoke the new one, save nothing. The notice names both people and says to sign out of that workspace in Settings first |
+| Reconnect, but another workspace came back | `different-workspace`: nothing is attached. If that workspace is signed in here as the same person, keep the new pair for it; otherwise revoke it. The notice names both workspaces |
+
+- Projects sharing a workspace therefore always post as one person, and one project's sign-in can never change who the others post as.
+- If a new sign-in succeeds but more of the project's posts wait than the user agreed to drop, the workspace is saved and the project is not moved: `posts-waiting`, "You're signed in to X. Choose it to switch."
+- `cancelled`, `refused`, `start-again` and `unfinished` keep their meaning and words.
+- **Notices** are kept in memory for the place the attempt started: that project, or that workspace. Each is cleared by the next attempt, choice or success there.
+- **After Linear**, `POST /settings/linear/return` answers `{outcome, next}`, where `next` is a path the hub builds itself: `/wheelchair/app/projects?machine=…&project=…&tab=settings#linear` or `/wheelchair/app/settings#linear`. An unknown attempt goes to main Settings. `linear-return.js` accepts only those two page paths.
+- **Remembered client IDs:** signing out keeps `registration.json`. The register form offers "Used before: <workspace>" for each remembered workspace that is not signed in, which fills the field. Typing a different ID replaces it.
+- A changed served address is tracked per workspace. Its notice and "I added it" show in main Settings under that workspace.
+
+### 4. Signing out
+
+Only in main Settings, for one workspace. The confirmation names the projects using it and its waiting posts, and the request sends back both. If more posts wait, or a project not named now uses it, answer 409 with the new values and change nothing. Otherwise the first plan's section 5 applies to that workspace, with one addition: after waiting writes are cleared and before `signin.json` is deleted, every project using it loses its choice. A restart that finds `signing_out` finishes the rest, including that step. New choices of a workspace that is signing out are refused. Settled keys and the registration stay.
+
+### 5. Interface for later parts
+
+Callers name a project, never a workspace, so a caller cannot reach another project's workspace by mistake.
+
+- `await hub.linear.forProject({machine, project})` returns a handle, or throws `not-connected` when the project has no workspace.
+- The handle has `identity()` → `{workspace, person}`, `status()`, the first plan's reads, `writes.add(...)` and `writes.get(key)`. Before every call it checks that the project still uses that workspace, and throws `workspace-changed` if not.
+- A write's owner is workspace, person and project, so two projects may use the same key.
+- `hub.linear.onSettled(prefix, handler)` covers every workspace, including ones signed in to later. Results also carry `workspace_id`, `machine` and `project`. A result for a project that has since left is still delivered, so the caller can record what exists.
+- `hub.linear.workspaces()` lists signed-in workspaces with person, state and projects, without tokens.
+- `secretsToRedact()` returns the tokens of every workspace and of an exchange in progress.
+- The old install-wide `status()`, `identity()`, reads and `writes` on `hub.linear` are removed. No released code calls them (MAP.md).
+
+Rules for later parts: an issue link stores its workspace id, is inactive while its project uses another workspace, and works again if the project returns (Decision 7). The change check runs per workspace.
+
+### 6. Timer, checks and status
+
+- The hub's Linear tick starts each workspace's own tick unless that workspace's last one is still running, and does not wait for them, so a slow workspace never delays another. `close()` waits for all of them.
+- The open page asks for checks as today: main Settings for every workspace listed, a project's settings for its own. Each workspace keeps its own 30 s spacing.
+- Any change to a workspace, choice, setup or notice bumps the one existing `linear` revision.
+
+### 7. Routes and pages
+
+All under `/wheelchair/api/settings/linear`, with the existing authentication and exact bodies. `project` is `{machine, path}`.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /` | | `{workspaces:[…], registration_url, addresses}` |
+| `GET /project?machine=&path=` | | `{workspace or null, waiting, choices:[…], setup, notice, remembered:[{name, client_id}], registration_url, addresses}` |
+| `PUT /project` | `{project, workspace_id or null, waiting}` | the project answer |
+| `POST /check` | `{workspace_id}` | `{ok:true}` |
+| `POST /sign-in` | `{project, client_id, waiting}` or `{workspace_id, client_id?, project?}` | `{url}` |
+| `POST /return` | `{state, code}` or `{state, error}` | `{outcome, next}` |
+| `POST /addresses` | `{workspace_id}` | `{ok:true}` |
+| `POST /sign-out` | `{workspace_id, waiting, projects:[projectKey]}` | `{revoked}` |
+
+In a reconnect, `project` only says where to return. A workspace entry has `id, name, person{name}, state, reason, notice, since, retry_at, waiting, projects:[{key, name, machine}], address_changed, needs_client_id`. Unknown projects and workspaces answer 404. The project must be one the hub knows (`projectLead.projects`). Responses are built from named fields, never by copying records.
+
+Pages:
+
+- `viewer/pages/project-linear.js` and `.css` (new): the Linear section at the top of a project's Settings tab, mounted and removed with the project tools (`viewer/pages/projects.js:1077`). It refreshes when `checkSettings` (`viewer/pages/projects.js:1238`) sees a new `linear` revision; no second poll. A half-typed client ID, an open confirmation and focus survive a refresh.
+- `linear-settings.js`: becomes the workspace list with Reconnect, Sign out, the address notice, and "No workspaces yet. To sign in, open a project's settings." It offers no new sign-in.
+- Shared words, states and request handling go in `viewer/pages/linear-common.js` (new) rather than being written twice.
+- `projects.js` (1,412 lines) and `routes.js` may not grow: make room by moving code out, not by asking for a larger limit.
+
+Where a state has no mockup (unreachable, notices, the empty list, remembered client IDs, a new client ID on reconnect), use the notice box or a plain line in the same card, with the first plan's words. On the ended screen, "Stopping here doesn't affect other projects." The waiting line is absent at zero and reads "1 post is" for one.
+
+### 8. Upgrade
+
+On start, before anything is sent, `upgrade.js` looks for the first layout's `linear/signin.json`:
+
+1. Create `workspaces/<its workspace id>/`, write `registration.json` there with the sign-in's client ID and the saved addresses, then rename `signin.json` into it. The rename is the commit point: before it a restart repeats the step, after it only cleanup remains.
+2. Delete the old `registration.json` and `writes.json`. No released code adds writes, so none can be waiting.
+
+The sign-in keeps its tokens, `renewing_since`, `signing_out` and `ended`, so an interrupted renewal or sign-out continues. No project is attached to it (Decision 3); it appears in the list as "Not used by any project". If the destination already has a `signin.json`, that one is kept and the old one deleted. A client ID saved without ever signing in is not carried over. An old sign-in whose contents cannot be understood is deleted, and the user signs in again; one that cannot be read for another reason is left for the next start.
+
+### 9. Documents
+
+In the same change: rewrite `docs/guide/linear.md` (sign in from a project, share, change, stop, reconnect, sign out, where it is listed) and its index line; `viewer/app/API.md` Linear section; `viewer/AGENTS.md` rows; `test-support/test-map.json` rows for the new pages. Update guide `Source:` lines that move.
+
+### 10. Owners
+
+- Which workspace a project uses, its setup, leaving a workspace: `projects.js`; callers `index.js`, `attempts.js`, `writes.js` (asks before sending), `routes.js`.
+- The open attempt, return outcomes, notices, `next`: `attempts.js`; callers `routes.js`.
+- One workspace's status, check and tick: `workspace.js`; caller `index.js`.
+- Stored sign-in, renewal, sign-out steps: `signin.js`; caller `workspace.js`.
+- Registration and addresses: `registration.js`; callers `workspace.js`, `routes.js`.
+- Queue, keys, agent line: `writes.js`; callers through the handle.
+- The set of workspaces, `forProject`, `onSettled`, `secretsToRedact`: `index.js`; callers `hub.js`, `routes.js`, `problem-report.js`, later parts.
+- Moving the first layout: `upgrade.js`; caller `index.js` at start.
+- Lock order, everywhere: projects, then sign-in, then writes.
+
+### 11. Validation
+
+The fake (`viewer/test/helpers/linear.js`) gains several workspaces and people, tokens tied to the one they were issued for, and per-workspace limits, holds and failures.
+
+```bash
+npm --prefix viewer test -- test/linear-signin.test.js      # one workspace: stored sign-in, renewal, sign-out
+npm --prefix viewer test -- test/linear-client.test.js
+npm --prefix viewer test -- test/linear-writes.test.js      # plus project in the owner, and dropping one project's posts
+npm --prefix viewer test -- test/linear-workspaces.test.js  # new: sections 2 to 6 and 8
+npm --prefix viewer test -- test/linear-hub.test.js
+npm --prefix viewer test -- test/linear-privacy.test.js     # two workspaces' markers, and the new routes
+npm --prefix viewer test -- test/problem-report.test.js test/app-remove-project.test.js test/multi-repo-projects.test.js
+npm --prefix viewer run test:browser -- test/linear-settings.spec.js   # the list
+npm --prefix viewer run test:browser -- test/project-linear.spec.js    # new: project section, return, live refresh, phone width
+node test-support/code-checks.js
+```
+
+`linear-workspaces.test.js` proves at least: two workspaces read and post at once, each request carrying only its own token; a limit, outage or ended sign-in in one leaves the other sending; a held request in one does not delay the other's tick; a handle refuses after its project switches; a switch drops only that project's posts, also when the hub stops right after the choice is saved; both 409s; every row of the section 3 table; sign-out restarted at each saved step; the upgrade restarted at each step, with an interrupted renewal and an interrupted sign-out.
 
 ## Accepted Risks
 
