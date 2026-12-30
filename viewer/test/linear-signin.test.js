@@ -462,3 +462,43 @@ test('registration link and address acknowledgement survive sign-out', async t =
   const view = await service.projectView({ machine: 'hub', path: '/project' });
   assert(view.remembered.some(r => r.name === 'Workspace' && r.client_id === 'invented-client'));
 });
+
+test('unreadable sign-in preserves another person’s posts if saving fails and drops them after success', async t => {
+  const x = await setup(t), { service, linear, hub } = x;
+  await linear.signin.end('expired');
+  await linear.writes.add(PROJECT, { key: 'prior-person', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  await fs.writeFile(linear.signin.file, '{broken'); await x.restart();
+  const workspace = x.service.items.get('workspace');
+  x.fake.identity({ id: 'new-person', name: 'New Person' }, { id: 'workspace', name: 'Workspace', url_key: 'example' });
+  const original = hub.state.queued.bind(hub.state);
+  hub.state.queued = (file, work) => file === workspace.signin.file ? Promise.reject(new Error('save failed')) : original(file, work);
+  let a = await approval(x.service, { workspace_id: 'workspace' });
+  assert.equal((await x.service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  assert.equal(workspace.writes.waiting(PROJECT), 1);
+  hub.state.queued = original;
+  a = await approval(x.service, { workspace_id: 'workspace' });
+  assert.equal((await x.service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.equal(workspace.writes.waiting(PROJECT), 0);
+  assert.equal(workspace.writes.entries.find(e => e.key === 'prior-person').kind, 'workspace-changed');
+  assert.equal(x.fake.requests('CreateIssue').length, 0);
+  assert.equal(service.closed, true);
+});
+
+test('restart finishes owner cleanup interrupted after saving a replacement sign-in', async t => {
+  const x = await setup(t), { linear, hub } = x;
+  await linear.signin.end('expired');
+  await linear.writes.add(PROJECT, { key: 'old-owner', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  await fs.writeFile(linear.signin.file, '{broken'); await x.restart();
+  let workspace = x.service.items.get('workspace');
+  x.fake.identity({ id: 'new-owner', name: 'New Owner' }, { id: 'workspace', name: 'Workspace', url_key: 'example' });
+  const queued = hub.state.queued.bind(hub.state); let failing = true;
+  hub.state.queued = (file, work) => file === workspace.writes.file && failing ? Promise.reject(new Error('drop failed')) : queued(file, work);
+  const a = await approval(x.service, { workspace_id: 'workspace' });
+  assert.equal((await x.service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  assert.equal(workspace.signin.record.cleaning_owner, true); assert.equal(workspace.signin.working(), false);
+  failing = false; await x.restart(); workspace = x.service.items.get('workspace');
+  if (workspace.ticking) await workspace.ticking; await workspace.tick();
+  assert.equal(workspace.signin.record.cleaning_owner, undefined); assert.equal(workspace.signin.working(), true);
+  assert.equal(workspace.writes.entries.find(e => e.key === 'old-owner').kind, 'workspace-changed');
+  assert.equal(x.fake.requests('CreateIssue').length, 0);
+});

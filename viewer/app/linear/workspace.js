@@ -46,6 +46,9 @@ class Workspace {
   async tick() {
     if (this.closed) return;
     if (this.signin.folderUnreadable) { try { await this.privateFolders(); this.signin.folderUnreadable = false; await this.changed(); } catch {} }
+    if (this.signin.record?.cleaning_owner && !this.signin.signingOut && !this.signin.record.signing_out) {
+      try { await this.signin.exclusive(() => this.signin.finishOwnerCleanup()); } catch {}
+    }
     await this.writes.tick();
     if (this.signin.signingOut || this.signin.record?.signing_out) {
       try { await this.signin.exclusive(() => (this.signin.signingOut || this.signin.record?.signing_out) && this.signin.finishSignout()); } catch {}
