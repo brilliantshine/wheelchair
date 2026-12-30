@@ -340,6 +340,21 @@ node test-support/code-checks.js
 | intent | minor | Signing out of the workspace being left stops the new sign-in from moving the project | upheld | Section 4 step 1 |
 | mechanics | minor | Undelivered result after sign-out and restart; multi-repo id on another machine | check-once-built | Rows 6 and 7 |
 
+### Round 4 — 2026-12-30
+
+**Lanes:** intent; mechanics; cross-family: requested.
+
+**Input:** `e2bc4b5257557c28ad0df8c815f24806d8a0b811`. **State:** reserved.
+
+**Changed since Round 3:** (diff `517cd05a8..e2bc4b525`)
+
+- Section 2: a dropped post is settled at once and its caller told (`workspace-changed`, `may_exist`); no lasting mark and no lookup. The check before a request also asks whether the post is still `sending`.
+- Section 4: signing out of the workspace a project is leaving does not stop its new sign-in from moving it; posts left at sign-out are dropped the same way.
+- Decisions 15 and 16; section 12 cases; Check Once Built rows 6 and 7.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
