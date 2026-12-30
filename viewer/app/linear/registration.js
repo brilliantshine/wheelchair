@@ -48,6 +48,20 @@ class Registration {
     await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(value, null, 2)}\n`));
     this.record = value; this.unreadable = false;
   }
+  async forSignin(value, saveSignin) {
+    let previous;
+    try { previous = await fs.readFile(this.file, 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const record = this.record, unreadable = this.unreadable;
+    await this.store(value);
+    try { await saveSignin(); }
+    catch (error) {
+      await this.hub.state.queued(this.file, () => previous === undefined
+        ? fs.unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; })
+        : atomicWrite(this.file, previous));
+      this.record = record; this.unreadable = unreadable; throw error;
+    }
+  }
   async clearUnreadable() {
     if (!this.unreadable) return;
     await this.hub.state.queued(this.file, () => fs.unlink(this.file).catch(error => { if (error.code !== 'ENOENT') throw error; }));

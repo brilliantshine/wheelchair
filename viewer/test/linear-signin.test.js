@@ -639,3 +639,17 @@ test('reconnect rejection for a connected workspace leaves its files unchanged',
   const after = await Promise.all([fs.readFile(linear.signin.file, 'utf8'), fs.readFile(linear.registration.file, 'utf8'), fs.readFile(service.projects.file, 'utf8')]);
   assert.deepEqual(after, before);
 });
+
+test('a failed sign-in save restores the previous registration', async t => {
+  const x = await setup(t), { service, linear, fake, hub } = x;
+  const app = fake.workspace({ id: 'app-owner', name: 'App Owner', clientId: 'replacement-client', person: { id: 'unused', name: 'Unused' } });
+  const target = fake.workspace({ id: 'workspace', name: 'Workspace', urlKey: 'example', clientId: app.clientId, person: { id: 'person', name: 'Person' } });
+  await linear.signin.end('registration'); const before = await fs.readFile(linear.registration.file, 'utf8');
+  const queued = hub.state.queued.bind(hub.state);
+  hub.state.queued = (file, work) => file === linear.signin.file ? Promise.reject(new Error('save failed')) : queued(file, work);
+  fake.landIn(target); const a = await approval(service, { workspace_id: 'workspace', client_id: app.clientId });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  assert.equal(await fs.readFile(linear.registration.file, 'utf8'), before);
+  assert.equal(linear.registration.record.client_id, 'invented-client');
+  hub.state.queued = queued;
+});
