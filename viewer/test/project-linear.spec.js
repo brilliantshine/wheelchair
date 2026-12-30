@@ -244,6 +244,8 @@ test('changing workspaces reconfirms new waiting posts and fits on a phone', asy
   async function restart(count) { await ctx.server.stop(); await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: entries.slice(0, count), holdUntil: Date.now() + 3600000 })); ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } }); }
   await restart(1); await open(page); await page.getByRole('button', { name: 'Change workspace' }).click();
   await expect(page.locator('#project-linear')).toContainText("1 post is still waiting"); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Sign in to another workspace' }).click(); await expect(page.locator('#project-linear')).toContainText("1 post is still waiting");
+  await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Change workspace' }).click();
   await restart(2); await page.getByRole('button', { name: 'Choose', exact: true }).click();
   await expect(page.locator('#project-linear')).toContainText('This changed while you were looking. Check it and confirm again.'); await expect(page.locator('#project-linear')).toContainText('2 posts are still waiting');
   await page.getByRole('button', { name: 'Choose', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Meadow Works');

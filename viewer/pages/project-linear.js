@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { request, count, notice, state, timer } = window.wcLinearCommon;
+  const { request, count, changeNotice, notice, state, timer } = window.wcLinearCommon;
   let hashScrolled = false;
   function mount(host, project, projectName) {
     let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
@@ -35,7 +35,7 @@
       add(line, name, button('Choose', () => act('/project', 'PUT', { project, from: shownFrom, workspace_id: w.id, waiting: shownWaiting }))); return line;
     }
     function form(box) {
-      add(box, el('h2', 'Set up Linear'), el('p', 'Register wheelchair with your Linear workspace once, then sign in.'));
+      add(box, el('h2', 'Set up Linear'), el('p', 'Register wheelchair with your Linear workspace once, then sign in.'), shownWorkspace && shownWaiting > 0 && el('p', changeNotice(shownWorkspace.name, shownWaiting), 'linear-notice'));
       const steps = el('ol', null, 'linear-steps'), first = el('li'), link = el('a', 'Open the prefilled Linear app form ↗'); link.href = data.registration_url; link.target = '_blank'; link.rel = 'noopener noreferrer'; add(first, link, document.createTextNode(' and save it in Linear.')); add(steps, el('li', 'In Linear, switch to the workspace you want to use.'), first, el('li', 'Copy the client ID from Linear and paste it here.')); add(box, steps, el('p', 'Only a workspace admin can register the app. If you’re not an admin, ask one to save the form and send you the client ID.', 'hint'), el('p', 'Return addresses:', 'hint'));
       const addresses = el('ul', null, 'linear-addresses'); for (const address of data.addresses || []) add(addresses, el('li', address)); add(box, addresses);
       for (const remembered of data.remembered || []) add(box, button(remembered.name === 'From before the update' ? remembered.name : `Used before: ${remembered.name}`, () => { draft = remembered.client_id; draw(); }, 'linear-remembered'));
@@ -58,7 +58,7 @@
         } else if (mode === 'change' || (!w && mode !== 'stop')) {
           add(box, el('h2', w ? 'Change workspace' : 'Choose a workspace'));
           if (w) add(box, el('p', `${projectName} currently uses ${w.name}.`)); else add(box, el('p', "Choose a workspace you're already signed in to."));
-          if (shownWaiting > 0 && w) add(box, el('p', `${count(shownWaiting)} to go to ${w.name}. If you change workspace, ${shownWaiting === 1 ? "it won't" : "they won't"} be sent.`, 'linear-notice'));
+          if (shownWaiting > 0 && w) add(box, el('p', changeNotice(w.name, shownWaiting), 'linear-notice'));
           for (const item of data.choices.filter(item => item.id !== w?.id)) add(box, choice(item));
           if (!data.choices.length && !w) add(box, el('p', 'No workspaces are signed in yet.'));
           const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in to another workspace', () => begin('form'), w ? '' : 'primary'), w && button('Cancel', () => { mode = ''; error = ''; focusKey = 'Change workspace'; draw(); })); add(box, actions);
