@@ -353,6 +353,23 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 | intent | minor | No position when a workspace has no comments | upheld | Section 8: explicit empty position |
 | mechanics | minor | Attempt replaced during an exchange | check-once-built | Row 3 |
 
+### Round 3 — 2026-12-29
+
+**Lanes:** intent; mechanics.
+
+**Input:** `a2ecfce11f40d39ad086c0ffcb44bce16ec6a224`. **State:** reserved.
+
+**Changed since Round 2:** (diff `f1656d158..a2ecfce11`)
+
+- Section 4: a separate check route, on opening and once a minute while open; the tick retries in `trouble`.
+- Section 5: sign-out clears `changes.json` except names; the revoke ignores limit pauses.
+- Section 7: lookups and results cover only the signed-in owner.
+- Section 8: `subscribe` always saves and resolves; `reset` decided from the saved file and its owner; explicit empty positions.
+- Section 10: `check` route; section guard. Validation and Check Once Built row 3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
