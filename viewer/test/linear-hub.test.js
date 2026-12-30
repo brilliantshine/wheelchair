@@ -77,10 +77,14 @@ test('hub timer retries a failed check without an open page', async t => {
 });
 
 test('sign-out route bypasses a rate limit while renewal is due', async t => {
-  const ctx = await setup(t); await connect(ctx); ctx.advance(23 * 3600000 - 30000); ctx.fake.limit({ retryAfter: 60 });
-  await assert.rejects(ctx.hub.linear.reads.viewer(), error => error.kind === 'busy');
+  const ctx = await setup(t); await connect(ctx); ctx.advance(22 * 3600000 - 30000); ctx.fake.limit({ retryAfter: 60 });
+  await route(ctx, 'POST', 'check');
+  await until(() => ctx.hub.linear.status().state === 'trouble');
   ctx.advance(31000);
-  await until(() => ctx.hub.linear.signin.record.renewing_since != null || ctx.hub.linear.status().state === 'trouble');
+  await until(() => ctx.hub.linear.signin.record.renewing_since != null && ctx.hub.linear.signin.renewRetryAt != null);
+  assert.equal(ctx.fake.requests('refresh').length, 0);
+  assert(ctx.hub.linear.client.pausedUntil());
+  assert(ctx.hub.linear.signin.renewRetryAt > 0);
   const before = Date.now(); const result = await route(ctx, 'POST', 'sign-out', { waiting: 0 });
   assert.equal(result.body.revoked, true); assert.equal(ctx.fake.requests('revoke').length, 1); assert(Date.now() - before < 3000);
 });

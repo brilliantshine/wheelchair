@@ -175,7 +175,7 @@ async function requestMachine(hub, entry, payload, timeout, options) {
   return bounded(() => options.requestMachine ? options.requestMachine(entry.name, payload, timeout)
     : requestJson(hub.client.url(entry.machine, '/v1/report-logs'), 'POST', { 'x-wheelchair-machine-secret': entry.secret }, payload, timeout, true), timeout);
 }
-function linearSecrets(hub) { return hub.linear?.secretsToRedact?.() || []; }
+function linearSecrets(hub) { return hub.linear ? hub.linear.secretsToRedact() : []; }
 function removeLinearSecrets(hub, ctx, value, preserveBytes = false) {
   for (const secret of new Set([...ctx.linearAtStart, ...linearSecrets(hub)])) if (typeof secret === 'string' && secret) value = value.split(secret).join(preserveBytes ? '*'.repeat(Buffer.byteLength(secret)) : '[credential removed]');
   return value;
@@ -207,7 +207,7 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
     remember(ctx.known, state.known.get(entry.identity));
   }));
   if (config.beforeFilter) await config.beforeFilter;
-  for (let i = 0; i < clean.length; i++) clean[i] = removeLinearSecrets(hub, ctx, clean[i], true);
+  // Earlier passes cover every text; the known secrets also protect ranges when tokens rotate.
   ctx.known.secrets.push(...linearSecrets(hub));
   for (const key of Object.keys(ctx.known)) if (Array.isArray(ctx.known[key])) ctx.known[key] = [...new Set(ctx.known[key])];
   const result = [];
@@ -219,7 +219,7 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
       for (const [start, end] of ranges[index]) savedRanges.push([offset + start, offset + end]);
       offset += Buffer.byteLength(clean[index]) + 1; // Separator added by join below.
     }
-    result.push(filterText(group.map(index => removeLinearSecrets(hub, ctx, clean[index], true)).join('\n'), ctx.known, savedRanges));
+    result.push(filterText(group.map(index => clean[index]).join('\n'), ctx.known, savedRanges));
     await tick();
   }
   return { texts: result, unchecked: unchecked.sort((a, b) => a - b) };

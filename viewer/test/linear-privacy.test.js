@@ -32,16 +32,16 @@ async function fixture(t) {
   const capture = path.join(scratch, 'random'); const preload = path.join(scratch, 'preload.js');
   await fs.writeFile(preload, `const c = require('node:crypto'), f = require('node:fs'); const original = c.randomBytes; c.randomBytes = function(n, ...args) { const result = original.call(this, n, ...args); if (n === 32 && Buffer.isBuffer(result)) f.appendFileSync(${JSON.stringify(capture)}, result.toString('base64url') + String.fromCharCode(10)); return result; };`);
   await fs.mkdir(path.join(state, 'linear'));
-  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: 'queued', op: 'invented', owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting' }] }));
+  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: machine.secret } }));
   const exportThread = require('../app/threads').emptyThread({ project: scratch, machine: 'hub' });
   Object.assign(exportThread, { slug: 'plan', title: 'Invented plan', worktree: scratch, branch: `wc/${exportThread.id}` });
   await fs.mkdir(path.join(state, 'threads'));
   await fs.writeFile(path.join(state, 'threads', `${exportThread.id}.json`), JSON.stringify(exportThread));
-  const server = await startServer({ stateDir: state, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0', NODE_OPTIONS: `--require=${preload}` } });
-  const ctx = { state, capture, server, machine, fake, calls, logReplies, exportThread, starts: [], setLog(value) { log = value; } }; let output = '';
-  server.child.stdout.on('data', chunk => { output += chunk; }); server.child.stderr.on('data', chunk => { output += chunk; });
-  ctx.output = () => output;
+  fake.fail('CreateComment', { status: 503 });
+  const server = await startServer({ stateDir: state, captureOutput: true, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0', WHEELCHAIR_LINEAR_TICK_MS: '10', NODE_OPTIONS: `--require=${preload}` } });
+  const ctx = { state, capture, server, machine, fake, calls, logReplies, exportThread, starts: [], setLog(value) { log = value; } };
+  ctx.output = server.output;
   t.after(async () => { await server.stop(); await new Promise(resolve => proxy.close(resolve)); await machine.stop(); await fake.close(); });
   return ctx;
 }
@@ -79,7 +79,11 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   assert(markers.every(value => typeof value === 'string' && value.length > 0));
   assert.equal(exchange.code, attempt.code); assert.equal(exchange.code_verifier, attempt.verifier); assert.notEqual(saved.access_token, saved.refresh_token);
   const tokens = [saved.access_token, saved.refresh_token];
-  ctx.setLog(tokens.join(' '));
+  ctx.setLog(`ordinary before ${tokens[0]} ordinary middle ${tokens[1]} ordinary after`);
+  const writesPath = path.join(ctx.state, 'linear/writes.json');
+  await waitForHubEffect(async () => { const entry = JSON.parse(await fs.readFile(writesPath, 'utf8')).entries[0]; return entry.status === 'uncertain' && entry.retryAt > 0; }, 'refused queued write');
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  const savedWrites = await fs.readFile(writesPath, 'utf8'); assert(savedWrites.includes('invented queued text')); absent(savedWrites, markers);
   for (const route of ['/settings/linear', '/settings', '/settings/revision']) assert.equal((await call(route)).status, 200);
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: {} })).status, 200);
   assert.equal((await call('/settings/linear/registration', { method: 'PUT', body: { client_id: 'another-client' } })).status, 409);
@@ -95,7 +99,7 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const chat = await call(`/threads/${made.id}/chat`); assert.equal(chat.status, 200); assert(JSON.stringify(chat.body).includes('Invented chat message'));
   session.transcript = transcript(`chat before ${tokens[0]} chat after`);
   const base = await call('/reports', { method: 'POST', body: { part: 'base', browser_errors: [], browser_errors_dropped: 0, client: { user_agent: '', width: 100, height: 100 } } });
-  assert.equal(base.status, 200); assert(base.body.parts.logs.includes('App log')); assert(ctx.logReplies.length);
+  assert.equal(base.status, 200); assert(base.body.parts.logs.includes('App log')); assert.match(base.body.parts.logs, /ordinary before .* ordinary middle .* ordinary after/); absent(base.body.parts.logs, tokens); assert(ctx.logReplies.length);
   for (const token of tokens) assert(JSON.stringify(ctx.logReplies).includes(token));
   const note = await call('/reports', { method: 'POST', body: { part: 'note', note: `note before ${tokens[1]} note after` } });
   assert.equal(note.status, 200); assert.match(note.body.text, /note before .* note after/); assert(!note.body.text.includes(tokens[1]));
@@ -142,10 +146,9 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   outputs.push(ended);
   assert(markers.every((value, i) => markers.every((other, j) => i === j || value === other || !other.startsWith(value))));
   const diskFiles = await fs.readdir(ctx.state, { recursive: true, withFileTypes: true });
-  const realLogs = [];
-  for (const file of diskFiles.filter(item => item.isFile() && /\.log$/.test(item.name))) realLogs.push(await fs.readFile(path.join(file.parentPath, file.name), 'utf8'));
+  assert.equal(diskFiles.filter(item => item.isFile() && /\.log$/.test(item.name)).length, 0);
   assert.match(ctx.output(), /launch hop=/);
-  ctx.setLog([ctx.output(), ...realLogs].join('\n'));
+  ctx.setLog(ctx.output());
   const actualReport = await call('/reports', { method: 'POST', body: { part: 'base', browser_errors: [], browser_errors_dropped: 0, client: { user_agent: '', width: 100, height: 100 } } });
   assert.equal(actualReport.status, 200); assert(actualReport.body.parts.logs.includes('launch hop='));
   outputs.push(...ctx.starts);

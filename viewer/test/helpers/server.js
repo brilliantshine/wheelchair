@@ -146,7 +146,7 @@ async function stopChild(child, exitPromise, termGraceMs = 1500, killGraceMs = 1
   child.stderr?.destroy();
 }
 
-async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000, nodeArgs = [] } = {}) {
+async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000, nodeArgs = [], captureOutput = false } = {}) {
   const root = cacheRoot || await makeDir();
   // One writer per state directory. Explicit reuse is for sequential restart tests only.
   const chosenStateDir = stateDir || await makeDir('server-state-');
@@ -158,7 +158,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   if (env?.WHEELCHAIR_MODELS === undefined) childEnv.WHEELCHAIR_MODELS = path.join(chosenStateDir, 'models');
   const graphPath = open || path.join(graphDir, 'canonical.json');
   const initialGraph = await fs.readFile(graphPath).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
-  let chosenPort; let child; let exitPromise; let token;
+  let chosenPort; let child; let exitPromise; let token; let output;
   for (let attempt = 0; attempt < 5; attempt++) {
     chosenPort = port === undefined ? await nextPort() : port;
     const args = [...nodeArgs, 'viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
@@ -169,6 +169,11 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    output = '';
+    if (captureOutput) {
+      child.stdout.on('data', chunk => { output += chunk; });
+      child.stderr.on('data', chunk => { output += chunk; });
+    }
     exitPromise = trackChildExit(child);
     trackChild(child);
     try {
@@ -188,7 +193,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   }
   return {
     root, stateDir: chosenStateDir, graphDir, graphPath, port: chosenPort, child, url: `http://127.0.0.1:${chosenPort}/wheelchair`,
-    token,
+    token, output: () => output,
     async reset(options = {}) {
       const headers = { 'x-graph-token': token, origin: `http://127.0.0.1:${chosenPort}` };
       const body = options.stateDir === undefined ? undefined : JSON.stringify({ stateDir: options.stateDir });

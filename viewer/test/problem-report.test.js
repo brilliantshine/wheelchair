@@ -893,10 +893,10 @@ test('Linear secrets are removed before machine filtering, batching and size che
   const { filterTexts } = require('../app/problem-report');
   const hub = fakeHub(); const token = 'inventedLinearAccessValue';
   hub.linear = { secretsToRedact: () => [token] };
-  const seen = [];
-  const input = [...Array(8).fill('x'.repeat(250000)), 'x'.repeat(97000) + token, 'x'.repeat(262145) + token];
-  const result = await filterTexts(hub, input, {}, { hubTokens: ['fixture-token'], requestMachine: async (_, payload) => { seen.push(...payload.texts); return good(payload.texts); } });
-  assert(seen.length > input.length); assert(seen.every(value => !value.includes(token)));
+  const seen = []; let hubBatches = 0;
+  const input = [...Array(9).fill('x'.repeat(250000)), 'x'.repeat(97000) + token, 'x'.repeat(262145) + token];
+  const result = await filterTexts(hub, input, {}, { hubTokens: ['fixture-token'], requestMachine: async (name, payload) => { if (name === 'hub') hubBatches++; seen.push(...payload.texts); return good(payload.texts); } });
+  assert.equal(hubBatches, 2); assert(seen.length > input.length); assert(seen.every(value => !value.includes(token)));
   assert(result.texts.every(value => !value.includes(token))); assert.equal(result.texts.at(-1), '[too long, left out]');
 });
 
