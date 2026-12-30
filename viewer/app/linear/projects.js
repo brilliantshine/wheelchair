@@ -51,13 +51,13 @@ class Projects {
       const change = async () => {
         const count = old?.writes.waiting(key) || 0;
         if (current !== from || count > waiting) { const error = appError(409, 'The project or waiting posts changed'); error.workspace_id = current; error.waiting = count; throw error; }
+        const next = to && this.workspace(to);
+        if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
+        if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (current === to) {
           if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
           return;
         }
-        const next = to && this.workspace(to);
-        if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
-        if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (!this.readable()) await this.save({});
         if (next) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });

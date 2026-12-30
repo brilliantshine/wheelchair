@@ -21,6 +21,10 @@ test('project choices preserve setup, fence stale moves, and forget', async () =
   await choices.saveSetup(project, 'client');
   await choices.move(project, { from: null, to: 'one', waiting: 0 });
   assert.deepEqual(choices.entries[project.key].setup, { client_id: 'client' });
+  workspace.signin.record.signing_out = true;
+  await assert.rejects(choices.move(project, { from: 'one', to: 'one', waiting: 0 }), e => e.status === 409);
+  workspace.signin.record.signing_out = false;
+  await assert.rejects(choices.move(project, { from: 'one', to: 'missing', waiting: 0 }), e => e.status === 404);
   posts.push({ project: project.key }, { project: 'other' });
   const before = await fs.readFile(choices.file, 'utf8');
   await assert.rejects(choices.move(project, { from: null, to: null, waiting: 0 }), e => e.status === 409 && e.workspace_id === 'one' && e.waiting === 1);
