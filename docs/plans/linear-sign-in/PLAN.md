@@ -1,6 +1,6 @@
 ---
 slug: linear-sign-in
-status: ready-for-review
+status: approved
 created: 2026-12-29
 ---
 
@@ -54,6 +54,24 @@ None.
 ## Spec
 
 The service is one folder inside the hub, entered only through `index.js`. The names `hub.linear` and the files below are its whole outside surface; later package parts call it directly.
+
+### How it flows
+
+```mermaid
+flowchart TD
+  A[Paste the client ID in Settings] --> B[Press Sign in]
+  B --> C[Allow wheelchair in Linear]
+  C --> D{Did Linear send you back?}
+  D -- allowed --> E[Save the sign-in, show person and workspace]
+  D -- refused, cancelled or not finished --> F[Say what happened] --> B
+  E --> G[Renew once a day]
+  G -- Linear is down --> H[Keep trying by itself] --> G
+  G -- sign-in ended --> I[Ask you to reconnect] --> B
+  E --> J[Later parts read and write issues and comments]
+  J --> K[Save each write first, then send it]
+  K -- reply lost --> L[Look in Linear before sending again] --> K
+  E --> M[Sign out: tell Linear, drop waiting posts, delete the sign-in]
+```
 
 ### Mockups
 
@@ -191,12 +209,12 @@ Operations: `createIssue`, `updateIssue` (including adding and removing labels),
 
 ### 8. Noticing changes: not in this part
 
-Moved to its own thread (Decision 22). Nothing here polls Linear for changes; the only regular calls are the daily renewal and the connection check while the Linear section is open.
+Moved to its own thread (Decision 22). Nothing here polls Linear for changes.
 
 ### 9. Limits
 
 - `client.js` is the only sender, so one limit covers every caller. At most four calls run at once, each with a 15 s limit and redirects refused.
-- On 429 or `RATELIMITED`, all calls wait for `Retry-After`, else the reset header, else 60 s. A limited write was refused, so it is not `uncertain`.
+- On 429 or `RATELIMITED`, all calls except the sign-out revoke wait for `Retry-After`, else 60 s. That wait is never held inside a state queue, so sign-out can always go ahead. A limited write was refused, so it is not `uncertain`.
 - Queries are fixed documents; every nested list names its own small page size (at most 20), which keeps each query well under 10,000 points.
 
 ### 10. Settings, live refresh, documents
@@ -258,7 +276,7 @@ npm --prefix viewer run test:browser -- test/linear-settings.spec.js   # states,
 node test-support/code-checks.js
 ```
 
-The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including between the sign-out deletes. A real-hub test shows an open Linear section move from connected to ended after the fake revokes access.
+The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including after sign-out clears the waiting writes and before `signin.json` is deleted: cleanup finishes and the settled keys survive. A real-hub test shows an open Linear section move from connected to ended after the fake revokes access.
 
 Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*,settings-categories}*` to the browser spec, plus `app-settings.spec.js` for the categories file.
 
@@ -278,7 +296,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | 3 | Hold one tab's exchange at the fake Linear, start a second attempt through the real hub, then release the first. The first reports `start-again` and saves nothing; the second connects | review-round-2 |
 | 4 | Let the opening check succeed, then revoke at the fake Linear and advance the page clock one minute with the section still open. A second check is sent and the section shows the sign-in ended | review-round-3 |
 | 5 | Make a check fail, close the section, restore the fake Linear and advance the hub clock to the retry. The hub reaches Linear by itself and the status returns to connected | review-round-3 |
-| 6 | Put the real client into a `Retry-After` pause, then sign out. The fake receives one revoke before the pause ends and sign-out finishes in time | review-round-3 |
+| 6 | Put the real client into a `Retry-After` pause with a renewal waiting in it, then sign out. The fake receives one revoke before the pause ends and sign-out finishes in time | review-round-3 |
 
 ## Review Rounds
 
@@ -366,9 +384,9 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 
 ### Round 4 — 2026-12-29
 
-**Lanes:** intent; mechanics.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `e1d25f6ae304ea4757d31121130da88aee92d90b`. **State:** reserved.
+**Input:** `e1d25f6ae304ea4757d31121130da88aee92d90b`. **Outcome:** clean
 
 **Changed since Round 3:** (diff `a2ecfce11..e1d25f6ae`)
 
@@ -379,6 +397,10 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| both | minor | Section 8 summary contradicts the outage retry | upheld | Summary cut; section 4 owns it |
+| intent | minor | "Reset header" no longer named | upheld | Section 9: `Retry-After`, else 60 s |
+| mechanics | minor | A paused renewal could hold the queue sign-out needs | upheld | Section 9: the wait is outside the queues; Check Once Built row 6 |
+| mechanics | minor | Restart test names deletes that no longer exist | upheld | Validation reworded |
 
 ## Implementation Tasks
 
@@ -392,3 +414,5 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
 - Second overlap look on 2026-12-29: nothing new.
 - Split after round 3 (card bf243f25-722e-6057-926b-8d6ff3fafee0). Stub handoff: complete (stub card ab8a41d1-e097-d91a-f336-3029e19e7c0b); the package coordinator was told.
+- Ready check on 2026-12-29: the app and machine service answer, Claude Code 2.1.358 and Codex 0.180.0 are installed, and the Codex preflight passed. Nothing missing.
+- The coordinator proposed making the change check a package part in place of the split stub; that is the user's to decide and does not alter this plan.
