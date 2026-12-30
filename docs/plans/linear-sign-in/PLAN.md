@@ -12,11 +12,6 @@ created: 2026-12-29
 
 Ordered by leverage; discussed one at a time.
 
-### Q5: Agree the mockups
-- **Context:** the Linear section in Settings and the return page, phone and desktop.
-- **Options:** pending the designer.
-- **Recommendation:** pending.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -43,10 +38,24 @@ Ordered by leverage; discussed one at a time.
 | 8 | Every create carries an id wheelchair chose and saved before sending; after a lost reply it looks that id up before sending again | Linear's create inputs accept a UUID v4, and its behaviour on a repeat is undocumented | defaulted |
 | 9 | Writes wait through an outage and belong to the person and workspace they were made for; signing out drops them after the confirmation says how many are waiting, and signing in as someone else never sends them | Nothing is posted under the wrong name | defaulted |
 | 10 | Changes are checked about once a minute, asking only for what changed since the last check, and only when a later part has asked to be told | Well inside 5,000 requests an hour, and idle installs ask nothing | defaulted |
+| 11 | The ten Linear Settings mockups are agreed (question ccb2ab5a-d954-8517-d71f-4466efe5e98a, group ga-ba2b195c-b264-4e74-96f7-0cd148cd678f), in this order: eaabd5f9-f29d-4841-b9d3-01805b3c519c `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-phone.html` Setup · phone 390x844; f6edbdcd-c978-4b24-b462-d30050556cf7 `docs/plans/linear-sign-in/artifacts/mockup-linear-registered-phone-v2.html` Ready to sign in · phone 390x844; 1f6610f9-3665-45bb-add1-854b15dba095 `docs/plans/linear-sign-in/artifacts/mockup-linear-refused-phone-v2.html` Sign-in refused · phone 390x844; e2c5a5e5-2a61-4555-b5cc-72e451f65967 `docs/plans/linear-sign-in/artifacts/mockup-linear-pending-phone-v2.html` Waiting for approval · phone 390x844; 65db3dbe-24bd-4a87-9b45-4fe740a4d96a `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-phone.html` Connected · phone 390x844; d4701509-5ea3-4cf4-9756-3ed5c76369f3 `docs/plans/linear-sign-in/artifacts/mockup-linear-unreachable-phone.html` Linear unreachable · phone 390x844; aaccc5a0-8d72-43e9-b5bd-9b1faabdb745 `docs/plans/linear-sign-in/artifacts/mockup-linear-ended-phone.html` Sign-in ended · phone 390x844; b4a36e0a-3db9-42f9-892e-35cb8662fa73 `docs/plans/linear-sign-in/artifacts/mockup-linear-signout-phone-v2.html` Sign-out confirmation · phone 390x844; e7f00b97-0808-448f-a722-91aa19e1fc70 `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-desktop.html` Setup · desktop 1280x800; dd65089c-f217-4d0b-9517-e61f62a50282 `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-desktop.html` Connected · desktop 1280x800 | They match the rest of Settings and separate a sign-in that ended from Linear being down | user |
 
 ## Spec
 
-Not written yet.
+### Mockups
+
+| Path | Screen / state | Size |
+|---|---|---|
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-phone.html` | Setup · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-registered-phone-v2.html` | Ready to sign in · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-refused-phone-v2.html` | Sign-in refused · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-pending-phone-v2.html` | Waiting for approval · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-phone.html` | Connected · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-unreachable-phone.html` | Linear unreachable · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-ended-phone.html` | Sign-in ended · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-signout-phone-v2.html` | Sign-out confirmation · phone | 390x844 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-setup-desktop.html` | Setup · desktop | 1280x800 |
+| `docs/plans/linear-sign-in/artifacts/mockup-linear-connected-desktop.html` | Connected · desktop | 1280x800 |
 
 ## Accepted Risks
 
