@@ -6,9 +6,9 @@ const { atomicWrite, readJson, appError } = require('../state');
 const validRecord = value => !(!value || typeof value.client_id !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(value.client_id) || value.client_id.startsWith('lin_') || !Array.isArray(value.addresses) || value.addresses.some(a => typeof a !== 'string'));
 
 class Registration {
-  constructor(hub, origins = {}) {
+  constructor(hub, origins = {}, dir = path.join(hub.stateDir, 'linear')) {
     this.hub = hub;
-    this.file = path.join(hub.stateDir, 'linear', 'registration.json');
+    this.file = path.join(dir, 'registration.json');
     this.addresses = [...new Set([origins.served, origins.loopback].filter(Boolean).map(origin => `${origin}/wheelchair/app/linear-return`))];
     this.record = null;
     this.unreadable = false;
