@@ -1,6 +1,6 @@
 ---
 slug: linear-sign-in
-status: planning
+status: ready-for-review
 created: 2026-12-29
 ---
 
@@ -10,12 +10,7 @@ created: 2026-12-29
 
 ## Open Questions
 
-Ordered by leverage; discussed one at a time.
-
-### Q7: Does Linear's registration form accept our prefilled link?
-- **Context:** the docs do not say whether a non-admin can register, whether `http://127.0.0.1:<port>` is accepted as a return address, or how `grant_types` should be given. One look at the real form settles these before building.
-- **Options:** the user opens the prefilled link and says what it shows; find out after building.
-- **Recommendation:** open it now.
+None.
 
 ## Watch List
 
@@ -49,6 +44,7 @@ Ordered by leverage; discussed one at a time.
 | 14 | The agent line reads "Written by an agent in Wheelchair." | Short, and says who and where | defaulted |
 | 15 | The "Waiting for approval" screen keeps its look, but its text is conditional | Wheelchair cannot tell a pending approval from a half-finished sign-in | defaulted |
 | 16 | This part writes only issues (with existing labels) and comments, and reads people, teams, projects, labels and states. Creating labels goes to the project lead part; IDEA.md reworded | The user: "creating labels would be good to have but that might be a project lead thing ... let's go with A". The coordinator was told | idea-change |
+| 17 | The prefilled registration link works as designed: the user opened it on 2026-12-29, the name and both return addresses (served HTTPS and `http://127.0.0.1:7373`) were filled in, and Linear saved it with Public, Client credentials and Webhooks off | Settles the return address and grant type questions on the real form. Developer name was blank, so the link also fills it in | user |
 
 ## Spec
 
@@ -84,7 +80,7 @@ State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWr
 ### 1. Registration
 
 - Return addresses are `<origin>/wheelchair/app/linear-return` for the served HTTPS origin, when serving is on, and `http://127.0.0.1:<port>`. `server.js` passes both origins to `new Hub({...})` on the existing line. It already reads the served origin at start (`viewer/server.js:2135`).
-- The link is `https://linear.app/settings/api/applications/new` with `oauth.client_name=Wheelchair` (Linear refuses names containing "Linear"), `oauth.grant_types=authorization_code`, and `oauth.redirect_uris` repeated once per address. Distribution stays at Linear's default, private.
+- The link is `https://linear.app/settings/api/applications/new` with `oauth.client_name=Wheelchair` (Linear refuses names containing "Linear"), `developer.name=Wheelchair`, `oauth.grant_types=authorization_code`, and `oauth.redirect_uris` repeated once per address. Distribution stays at Linear's default, private.
 - The client ID is trimmed and must match `[A-Za-z0-9_-]{8,128}`. Values starting `lin_` are refused with "That is a key, not a client ID", and are neither stored nor echoed. The first sign-in is the real check.
 - Saving stores the client ID and the addresses listed at that moment.
 - It can be changed whenever there is no working sign-in (signed out, waiting or ended). Otherwise the answer is 409, "Sign out first". Changing it closes open attempts. Changing it keeps waiting writes, which belong to the person and workspace.
@@ -246,6 +242,17 @@ Documents, in the same change: new `docs/guide/linear.md` (set up, sign in, appr
 - Status, tick, close: `index.js`; callers `hub.js`, `routes.js`, later parts.
 - Settings section: `linear-settings.js`. Return page: `linear-return.js`.
 
+### Linear behaviour not confirmed, and what the design does about it
+
+No agent signs in to the real Linear; the user does that after the build.
+
+- Error codes for a refused or pending approval: any `error` other than `access_denied` is `refused`; no return at all is the `waiting` state.
+- Error codes beyond `RATELIMITED`: anything unrecognised becomes `linear-error` with fixed text.
+- What a repeated create id returns: the id is looked up first and again after a refusal.
+- Whether revoking one sign-in ends the person's other Wheelchair sign-ins: a replaced sign-in for the same person is therefore not revoked. A turned-away `different-account` sign-in belongs to someone else, so revoking it cannot end the kept one.
+- Whether a comment moves its issue's `updatedAt`: issues and comments are checked separately.
+- Whether a non-admin can register: Settings tells them to ask an admin for the client ID.
+
 ### Validation
 
 `viewer/test/helpers/linear.js` is a local fake with authorize, token, revoke and GraphQL. It can drop a reply after applying it, delay, limit, rotate tokens and move its clock. Node tests construct the service with a fake address and clock. Full-server tests use `WHEELCHAIR_LINEAR_TEST_URL`, **accepted only for `http://127.0.0.1`**.
@@ -282,6 +289,17 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 ## Review Rounds
 
+### Round 1 — 2026-12-29
+
+**Lanes:** intent; mechanics.
+
+**Input:** the Spec in the commit that adds this entry. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
@@ -291,3 +309,5 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 - Linear facts checked 2026-12-29 (linear.app/developers and the public SDK schema): PKCE exchange and refresh need no client secret; access lasts 24 hours; refresh tokens rotate and last 30 days from issue, with a 30-minute retry window; revoke at `POST https://api.linear.app/oauth/revoke`; OAuth limits are 5,000 requests and 2,000,000 complexity points per hour per user, 10,000 points per query; limited responses are HTTP 429 with code `RATELIMITED` and `Retry-After`; `createAsUser` works only with `actor=app`.
 - Overlap look on 2026-12-29: no running thread touches this work apart from the package coordinator.
+- MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
+- Second overlap look on 2026-12-29: nothing new.
