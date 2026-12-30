@@ -32,6 +32,10 @@ Empty.
 | D10 | A new person in a workspace needs no owner record in the file | It is only possible after a sign-out, and sign-out deletes the file (`attempts.js:119`, `signin.js:118`) | defaulted |
 | D11 | MAP's unchecked Linear schema was read in Linear's published `schema.graphql` on 2026-12-30: `updatedAt` `gte` filters exist on issues and comments; `orderBy: updatedAt` is newest first with `first`; `includeArchived` includes archived but not deleted items; `Issue.trashed` is true or null; `Comment.issueId` can be null; some background changes do not move `updatedAt` | Resolves MAP "Not checked" for the parts the Spec relies on | defaulted |
 | D12 | MAP's unchecked eventual consistency is handled by the 2-minute overlap, with the leftover case accepted | See Accepted Risks | defaulted |
+| D14 | Supersedes D8. Every change is replayed, however many; there is no cap | A `reset` cannot recover comments, and IDEA promises that changes made while away still arrive | review-round-1 |
+| D15 | Each stay of a watcher in a workspace has its own id, and events carry `current()` | A handler still running after a move or sign-out must be able to stop, and must not confirm events of the watcher that replaced it | review-round-1 |
+| D16 | A disconnected project counts as having left | IDEA: no checking when nothing needs it; reconnecting then starts with a `reset` | review-round-1 |
+| D17 | Supersedes D10's reasoning. `changes.clear()` also runs where a sign-in is saved with no previous person on record | An unreadable sign-in file can also be replaced by another person | review-round-1 |
 | D13 | No other live thread overlaps | Looked on 2026-12-30 after the map arrived | defaulted |
 
 ## Spec
@@ -55,12 +59,14 @@ A handler gets one object and may return a promise:
 | `type` | `reset` or `change` |
 | `key` | Stable for this event; a repeat has the same key |
 | `workspace_id`, `machine`, `project`, `name` | Where it belongs |
+| `current()` | False once this project has left the workspace, the watcher was forgotten, the workspace is signing out or signed out, or the hub is closing. It stays false if the project comes back |
 | `kind`, `record` | For `change` only: `issue` or `comment`, and the same record `issue()` or `comment()` returns |
 
 What a watcher can rely on, all documented in `API.md`:
 - **`reset` means: read your starting state now.** It comes first in every workspace, before any change.
 - A `change` means "this item now looks like this". Several edits may arrive as one, and a change may repeat what the starting state already showed.
 - Delivery is at least once. A crash after the handler finishes and before that is saved repeats the event with the same key, so a handler that must not act twice saves the key with its own work.
+- A handler that waits for anything checks `current()` again before it changes anything of its own, and stops when it is false.
 - Every watcher gets every issue and issue comment the signed-in person can see in the workspace, including wheelchair's own posts (`agent_written`). Watchers filter.
 - Archived issues arrive with `archived_at`, trashed ones also with `trashed: true`. Deleted items never arrive; looking one up gives `not-found`.
 - Comments that are not on an issue are never delivered.
@@ -73,29 +79,33 @@ What a watcher can rely on, all documented in `API.md`:
 { "version": 1,
   "positions": { "issue": "<updated_at or null>", "comment": "<updated_at or null>" },
   "seen": { "issue": ["<change key>"], "comment": [] },
-  "watchers": [{ "project": "<project key>", "name": "board", "reset": "<random key or null>", "waiting": ["<change key>"] }],
+  "watchers": [{ "id": "<random id>", "project": "<project key>", "name": "board", "reset": true, "waiting": ["<change key>"] }],
   "changes": { "<change key>": { "kind": "issue", "record": {} } } }
 ```
 
 - `positions` is null until the first position is known. Inside it, null means that kind had no items yet.
+- A watcher's `id` is made when it joins. `reset` is true until its reset is handled; that event's key is `reset:<id>`.
 - A change key is `kind:id:updated_at`. A change is stored once and listed under each watcher still waiting for it; a save drops changes nobody waits for.
 - In-memory state changes only after its save succeeds.
 - A file that cannot be read or has the wrong shape is treated as absent, and the next save replaces it. Its watchers then join again and get a `reset`. It never affects the sign-in, the workspace's status or its waiting posts.
 
 ### 3. Joining and leaving
 
-- **Join.** Each tick, every registered watcher whose project uses this workspace (`projects.uses`) and is not in the file is added with a new random `reset` key and nothing waiting. All joins in a tick are one save.
+- A project is **here** when `projects.uses` says so and `settings.isDisconnected` does not. Each tick loads the settings once for this, and only when a watcher is registered or in the file. If they cannot be loaded, that tick does nothing.
+- **Join.** Each tick, every registered watcher whose project is here and which is not in the file is added with a new `id`, `reset: true` and nothing waiting. All joins in a tick are one save.
 - **A watcher already in the file resumes.** It keeps its waiting changes, and keeps collecting even before `watch` is called again.
-- **Leave.** `Projects.move` and `Projects.forget` call `old.changes.drop(projectKey)` right after `old.writes.drop(...)`, inside the same `try`, so a failure sets `dropPending`. `Linear.dropLeft` also calls `changes.dropLeft()`, which removes watchers whose project no longer uses the workspace. It already runs at startup and before each move, so moving away and back always ends in a `reset`. `dropLeft` does nothing while `projects.json` is unreadable.
+- **Leave.** `Projects.move` and `Projects.forget` call `old.changes.drop(projectKey)` right after `old.writes.drop(...)`, inside the same `try`, so a failure sets `dropPending`. `changes.dropLeft()` removes every watcher whose project is not here. It runs first in every `changes.tick()`, and `Linear.dropLeft` calls it too, which covers startup and a move after a failed drop. So a failed drop repairs itself within a tick, and moving away and back always ends in a `reset`. It does nothing while `projects.json` is unreadable.
 - **Sign-out.** `finishSignout` calls `changes.clear()` after `writes.clearWaiting()` and before `remove()`. It deletes the file, empties memory and raises a generation number that makes a check still in flight discard its results. A failure leaves the sign-out unfinished, and the existing retry repeats it.
+- **A sign-in saved with no previous person on record** (`attempts.js`, the `!previous` case) and `finishOwnerCleanup` also call `changes.clear()`, before `cleaning_owner` is removed. Normally there is nothing to clear.
 - When the last watcher leaves, positions, seen keys and changes are cleared in the same save, and checks stop.
 - An ended sign-in keeps the file. Reconnecting is only possible for the same person, so watchers catch up from the saved positions without a `reset`.
 
 ### 4. Checking
 
-`Workspace.tick` calls `changes.tick()` last, after renewal, **without awaiting it**, so a slow check never delays renewal, posts or sign-out. `changes.tick()` returns at once if one is still running or the workspace is closed. One tick joins watchers, checks if due, then delivers.
+`Workspace.tick` calls `changes.tick()` last, after renewal, **without awaiting it**, so a check waiting on Linear holds no lock that renewal, posts or sign-out need. `changes.tick()` returns at once if one is still running or the workspace is closed. One tick removes watchers that left, adds new ones, starts delivery, checks if due, then starts delivery again.
 
-- A check is due 60 s after the previous one started, by `hub.now()`, and at the first tick after start. It runs only when the file has a watcher, `signin.working()` is true and `projects.readable()` is true. A failed check waits for its next turn; it does not change the workspace's status.
+- A check is due 60 s after the previous one started, by `hub.now()`, and at the first tick after start. It runs only when the file has a watcher, `signin.working()` is true and `projects.readable()` is true. A failed check waits for its next turn; it does not record trouble on the workspace.
+- **A check is an ordinary signed-in request**, one page at a time. As with every other read, a refused token renews the sign-in once and a second refusal ends it, and a limit reply pauses the whole workspace, because Linear counts per person. Waiting posts stay saved and go out after the pause.
 - **First position.** While `positions` is null, read the newest issue and the newest comment (`first: 1`, no filter), then save both positions together. Only then can a `reset` be delivered, so nothing changed after the starting state was read can be missed.
 - **Regular check**, once for issues and once for comments, each with its own save, so a failure in one does not lose the other:
   1. Read every page with `updatedAt >= position - 2 minutes` (no filter for a null position), `orderBy: updatedAt`, archived included.
@@ -104,16 +114,17 @@ What a watcher can rely on, all documented in `API.md`:
 - Positions use Linear's times only, never this computer's clock.
 - An item edited while pages are being read may be skipped by that read. Its new time is later than the newest one returned at the start of the read, so the next check finds it.
 - **A newer change replaces an older waiting one** for the same item and watcher, unless the older one is being handled at that moment.
-- **Too many changes.** A read stops after 20 pages (1,000 items). Then the position moves to the newest time returned and every watcher in the file gets an empty waiting list and a new `reset` key. A single watcher whose waiting list would pass 1,000 gets the same on its own.
-- Before saving results, a check confirms the generation number is unchanged and the file still has watchers; otherwise it discards them.
+- **There is no limit on how much is replayed.** A read that stops partway, by an error, a pause or a restart, begins again from the saved position at the next check.
+- After every page, and again inside the save, a check confirms the generation number is unchanged and the file still has watchers; otherwise it discards them.
 
 ### 5. Delivering
 
-- Only while `signin.working()`, the project still uses the workspace and a handler is registered. This is checked again immediately before each handler call.
+- Only while `signin.working()`, the project is still here and a handler is registered. This is checked again immediately before each handler call.
 - Each watcher has one handler call running at a time; watchers do not wait for each other, and the tick does not wait for handlers. When a call finishes, that watcher's next event starts without waiting for a tick.
 - `reset` first, then changes from oldest to newest `updated_at`.
-- When a handler finishes, one save removes that exact key. If a new `reset` replaced it meanwhile, the new one stays.
-- A failed handler call is retried after 10 s, doubling to 5 minutes, kept in memory. A failed `reset` holds back that watcher's changes; a failed change does not hold back the others.
+- When a handler finishes, its key is removed from the watcher with the same `id`. If that watcher is gone, nothing is saved. The next event does not wait for this save and skips anything already handled; if the save fails, the event is delivered again later. Also, events finished while a save is running share the next one, so a long backlog does not rewrite the file for every change.
+- A failed handler call is retried after 10 s, doubling to 5 minutes, kept in memory. A failed `reset` holds back that watcher's changes; a failed change does not hold back the others. If a newer change for the same item is waiting when a call fails, the older one is dropped, so an old version never arrives after a newer one.
+- A handler left running after its watcher went away does not hold up the watcher that replaced it.
 - Records are cloned for each handler, as `writes.js` does. No event text or handler error is logged.
 
 ### 6. Reads
@@ -126,9 +137,9 @@ In `reads.js`, two new fixed documents, `ChangedIssues` and `ChangedComments`, a
 
 ### 8. Owners
 
-- Positions, seen keys, watchers in a file, checking and delivering: `changes.js`; called by `workspace.js` (tick, close), `projects.js` (drop), `signin.js` (clear), `index.js` (dropLeft, unwatch).
+- Positions, seen keys, watchers in a file, checking and delivering: `changes.js`; called by `workspace.js` (tick, close), `projects.js` (drop), `signin.js` and `attempts.js` (clear), `index.js` (dropLeft, unwatch).
 - Handler registrations and the two public calls: `index.js`; called by later parts.
-- Which workspace a project uses: `projects.js`, unchanged; read by `changes.js`.
+- Which workspace a project uses: `projects.js`; whether it is disconnected: `settings.js`. Both read by `changes.js`.
 - Queries and record shapes: `reads.js`; called by `changes.js`.
 - Pausing after a limit: `client.js`, unchanged.
 
@@ -146,7 +157,7 @@ Any watcher, any page or route, usage-budget tracking, filters on `watch`, and n
 
 Tests use the local fake Linear and an injected clock. No agent signs in to the real Linear.
 
-`viewer/test/helpers/linear.js` gains the two operations: newest-first by `updatedAt`, `first`, archived rows and `trashed`, for each workspace. It reads `first`, `orderBy` and `includeArchived` from the sent document, so leaving one out of the query fails a test.
+`viewer/test/helpers/linear.js` gains the two operations: newest-first by `updatedAt`, `first`, archived rows and `trashed`, for each workspace. Their cursor names the last row read, as Linear describes `after`. It reads `first`, `orderBy` and `includeArchived` from the sent document, so leaving one out of the query fails a test.
 
 New `viewer/test/linear-changes.test.js` covers sections 1 to 5 and 7, including:
 - an edit and a comment each arrive once, after one `reset`; nothing is requested with no watcher
@@ -156,15 +167,22 @@ New `viewer/test/linear-changes.test.js` covers sections 1 to 5 and 7, including
 - move away, move away and back, stop using Linear, forget, sign out with a check held in flight, then sign in as someone else: no old change arrives and a `reset` does
 - an ended sign-in, then reconnect: changes made in between arrive without a `reset`
 - a failing change, a failing `reset`, a handler that never returns, and a handler replaced by a second `watch`
-- an edit made between two pages; more than 1,000 changes; a watcher whose waiting list passes 1,000
-- a held check does not delay renewal, posts or sign-out; close during a check writes nothing afterwards
+- a handler held across a move away and back, and across sign-out: `current()` is false, and its late finish does not remove the same change from the new watcher
+- a newer change arrives while the older one is being handled and that call fails: only the newer one arrives afterwards
+- a failed drop with no further move: checks of the old workspace stop within a tick
+- disconnect a project: no more requests; connect it again: a `reset`
+- `unwatch` with changes waiting, then rebuild on the same folder: no requests until `watch`, which then starts with a `reset` and nothing waiting
+- an edit made between two pages; a backlog of more than 1,000 changes, interrupted partway, then delivered in full with far fewer saves than changes
+- a check held at Linear does not delay renewal, posts or sign-out; a check that gets a refused token renews once and continues; a limited check pauses posts, which go out afterwards; close during a check writes nothing afterwards
 
-Extend `linear-client.test.js` for the new reads and `trashed`, `linear-fake.test.js` for the fake, and `linear-hub.test.js` with one real-hub test that a watcher registered after start gets a `reset` and then a change.
+Extend `linear-client.test.js` for the new reads and `trashed`, `linear-fake.test.js` for the fake, and `linear-hub.test.js` with one real-hub test that a watcher registered after start gets a `reset` and then a change, and one that closes the hub with a check and a handler both held: close finishes, and releasing them leaves `changes.json` untouched.
 
 ```bash
 npm --prefix viewer test -- test/linear-changes.test.js
 npm --prefix viewer test -- test/linear-client.test.js test/linear-fake.test.js test/linear-hub.test.js
 npm --prefix viewer test -- test/linear-isolation.test.js test/linear-signin.test.js test/linear-workspaces.test.js test/linear-writes.test.js test/linear-privacy.test.js test/linear-upgrade.test.js
+npm --prefix viewer test -- test/multi-repo-projects.test.js
+npm --prefix viewer run test:browser -- test/project-linear.spec.js test/linear-settings.spec.js   # they use the shared fake
 node test-support/code-checks.js
 ```
 
@@ -176,7 +194,8 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 |------|--------------|-------|
 | Linear shows a change more than 2 minutes late, so it is missed until the item next changes | Not known to happen; the next edit corrects it. Accepted in the connect part | planning |
 | Linear does not move `updatedAt` for some background changes, so they are not noticed | Linear says these are not meaningful updates | planning |
-| A later version stops using a watcher name without calling `unwatch`, so that workspace keeps being checked | Costs a few requests; the waiting list is capped | planning |
+| A later version stops using a watcher name without calling `unwatch`, so that workspace keeps being checked and its changes pile up | A coding mistake in a later part, visible in review; `API.md` says to call `unwatch` | planning |
+| An item is deleted, or access to it lost, between two pages of a long catch-up, and one other change is skipped | Only if Linear's cursors count rows instead of naming one, and only in that moment | review-round-1 |
 
 ## Check Once Built
 
@@ -187,9 +206,26 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 ### Round 1 — 2026-12-30
 
-**Input:** `e0cfe440062eba2946e43055ac5ce29f39785c1d`. **State:** reserved.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `e0cfe440062eba2946e43055ac5ce29f39785c1d`. **Outcome:** unclean
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | The 1,000-change limit loses comments that `reset` cannot recover | upheld | Limit removed; D14 |
+| mechanics | blocking | The overflow reset repeats forever when the rows are within 2 minutes | upheld | Limit removed; D14 |
+| mechanics | major | A handler still running after a move applies old data or confirms the new watcher's events | upheld | `current()` and watcher ids; D15 |
+| both | major | An older change retried after a newer one | upheld | Section 5: older one dropped |
+| mechanics | major | A row leaving an already-read page shifts another behind the cursor | accepted-risk | Rare path: a deletion between two pages of a catch-up, and only with counting cursors; schema describes `after` as a position after a named result |
+| mechanics | major | Shared sign-in and limit effects of a check are not stated | downgraded | Minor: every existing read behaves this way (`client.js:82`, `client.js:146`). Section 4 now says so; tests added |
+| intent | minor | Disconnected projects keep being checked | upheld | D16 |
+| intent | minor | Another person can replace an unreadable sign-in | upheld | D17 |
+| both | minor | A failed drop waits for another move | upheld | Section 3: `dropLeft` in every tick |
+| mechanics | minor | No `unwatch` restart test | upheld | Validation |
+| mechanics | minor | No real-hub close test with a check and handler held | upheld | Validation |
+| mechanics | minor | Fake-fixture suites missing from Validation | upheld | Validation |
 
 ## Implementation Tasks
 
