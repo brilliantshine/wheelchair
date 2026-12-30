@@ -313,6 +313,23 @@ node test-support/code-checks.js
 | intent | major | A crash between the two deletion steps | accepted-risk | Rare path: two saves a moment apart |
 | mechanics | minor | The remembered ID reaching the form | check-once-built | Row 4 |
 
+### Round 3 — 2026-12-30
+
+**Lanes:** intent; mechanics; cross-family: requested.
+
+**Input:** `517cd05a8d18d41a810f56532c2475e7c47ee537`. **State:** reserved.
+
+**Changed since Round 2:** (diff `655822cae..517cd05a8`)
+
+- Section 2: what is dropped, with the permanent `no_resend` mark; a multi-repo project must be on its own machine.
+- Section 3: sign-out refuses only returns for the same workspace.
+- Section 4 step 1: no longer closes the open attempt.
+- Section 5: results are delivered without a sign-in.
+- Section 12 cases; Accepted Risks row 1; Check Once Built rows 4 and 5.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
