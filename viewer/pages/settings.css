@@ -645,10 +645,10 @@ button.danger { color: var(--bad-text); }
 [data-block="updates"] .row-line .ctl { flex: 0 0 280px; }
 [data-block="updates"] .seg-radio { flex-wrap: nowrap; }
 [data-block="updates"] .seg-radio button { flex: 1 1 0; padding: 4px 5px; white-space: nowrap; }
-.panel [data-block="updates"] button.up-switch { position: relative; display: inline-block; vertical-align: middle; width: 38px; min-height: 22px; height: 22px; padding: 0; border: 0; border-radius: 20px; background: var(--line-2); }
-.panel [data-block="updates"] button.up-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-2); }
-.panel [data-block="updates"] button.up-switch[aria-checked="true"] { background: var(--accent); }
-.panel [data-block="updates"] button.up-switch[aria-checked="true"]::after { left: 19px; background: var(--accent-ink); }
+.panel button.up-switch { position: relative; display: inline-block; vertical-align: middle; width: 38px; min-height: 22px; height: 22px; padding: 0; border: 0; border-radius: 20px; background: var(--line-2); }
+.panel button.up-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-2); }
+.panel button.up-switch[aria-checked="true"] { background: var(--accent); }
+.panel button.up-switch[aria-checked="true"]::after { left: 19px; background: var(--accent-ink); }
 [data-block="updates"] .alert { margin-bottom: 2px; padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); font-size: 13px; overflow-wrap: anywhere; }
 [data-block="updates"] .alert strong { color: var(--warn); }
 [data-block="updates"] .alert p { margin: 3px 0 0; color: var(--ink-2); }
