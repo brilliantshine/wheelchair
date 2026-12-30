@@ -33,7 +33,10 @@ async function fixture(t) {
   const capture = path.join(scratch, 'random'); const preload = path.join(scratch, 'preload.js');
   await fs.writeFile(preload, `const c = require('node:crypto'), f = require('node:fs'); const original = c.randomBytes; c.randomBytes = function(n, ...args) { const result = original.call(this, n, ...args); if (n === 32 && Buffer.isBuffer(result)) f.appendFileSync(${JSON.stringify(capture)}, result.toString('base64url') + String.fromCharCode(10)); return result; };`);
   await fs.mkdir(path.join(state, 'linear'));
-  await fs.writeFile(path.join(state, 'linear/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', project: 'project', issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'person', workspace_id: 'workspace' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
+  await fs.mkdir(path.join(state, 'linear/workspaces/second'), { recursive: true });
+  const secondKey = JSON.stringify(['hub', '/second']);
+  await fs.writeFile(path.join(state, 'linear/projects.json'), JSON.stringify({ version: 1, projects: { [secondKey]: { machine: 'hub', path: '/second', workspace_id: 'second', setup: null } } }));
+  await fs.writeFile(path.join(state, 'linear/workspaces/second/writes.json'), JSON.stringify({ version: 1, entries: [{ key: 'queued', id: '123e4567-e89b-42d3-a456-426614174000', op: 'createComment', project: secondKey, issueId: 'invented-issue', input: { body: 'invented queued text\n\nWritten by an agent in Wheelchair.' }, owner: { person_id: 'other', workspace_id: 'second' }, status: 'waiting', retryAt: 0, backoff: 5000 }] }));
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: machine.secret } }));
   const exportThread = require('../app/threads').emptyThread({ project: scratch, machine: 'hub' });
   Object.assign(exportThread, { slug: 'plan', title: 'Invented plan', worktree: scratch, branch: `wc/${exportThread.id}` });
@@ -50,8 +53,8 @@ function absent(value, markers) {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   for (const marker of markers) assert(!text.includes(marker), 'private marker appeared in an output');
 }
-async function start(ctx, client = 'invented-client', project = '/project') {
-  const response = await api(ctx, '/settings/linear/sign-in', { method: 'POST', body: { project: { machine: 'hub', path: project }, client_id: client, from: null, waiting: 0 } }); assert.equal(response.status, 200);
+async function start(ctx, client = 'invented-client', project = '/project', from = null) {
+  const response = await api(ctx, '/settings/linear/sign-in', { method: 'POST', body: { project: { machine: 'hub', path: project }, client_id: client, from, waiting: from === 'second' ? 1 : 0 } }); assert.equal(response.status, 200);
   const authorization = new URL(response.body.url); const state = authorization.searchParams.get('state');
   assert.equal(authorization.searchParams.getAll('state').length, 1);
   const values = (await fs.readFile(ctx.capture, 'utf8')).trim().split('\n');
@@ -78,12 +81,16 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const markers = [saved.access_token, saved.refresh_token, ...authMarkers];
   assert(markers.every(value => typeof value === 'string' && value.length > 0));
   assert.equal(exchange.code, attempt.code); assert.equal(exchange.code_verifier, attempt.verifier); assert.notEqual(saved.access_token, saved.refresh_token);
-  const second = await start(ctx, 'second-client', '/second');
+  const second = await start(ctx, 'second-client', '/second', 'second');
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: second.state, code: second.code } })).body.outcome, 'connected');
   const secondSaved = JSON.parse(await fs.readFile(path.join(ctx.state, 'linear/workspaces/second/signin.json'), 'utf8'));
   markers.push(second.state, second.code, second.verifier, secondSaved.access_token, secondSaved.refresh_token);
   const tokens = [saved.access_token, saved.refresh_token, secondSaved.access_token, secondSaved.refresh_token];
   ctx.setLog(`ordinary before ${tokens.join(" ordinary middle ")} ordinary after`);
+  const writesPath = path.join(ctx.state, 'linear/workspaces/second/writes.json');
+  await waitForHubEffect(async () => { const entry = JSON.parse(await fs.readFile(writesPath, 'utf8')).entries[0]; return entry.status === 'uncertain' && entry.retryAt > 0; }, 'refused queued write');
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  const savedWrites = await fs.readFile(writesPath, 'utf8'); assert(savedWrites.includes('invented queued text')); absent(savedWrites, markers);
   for (const route of ['/settings/linear', '/settings', '/settings/revision']) assert.equal((await call(route)).status, 200);
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
   assert.equal((await call('/settings/linear/addresses', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);

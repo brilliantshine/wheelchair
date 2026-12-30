@@ -136,7 +136,11 @@ test('workspace and project answers expose exactly the named fields', async t =>
   const row = list.workspaces[0];
   assert.deepEqual(Object.keys(row).sort(), ['address_changed', 'id', 'name', 'needs_client_id', 'notice', 'person', 'projects', 'reason', 'retry_at', 'since', 'state', 'waiting']);
   assert.deepEqual(row.person, { name: 'Person' }); assert.deepEqual(row.projects, [{ key: KEY, name: 'project', machine: 'hub', disconnected: false }]);
+  const item = ctx.hub.linear.items.get('workspace'), originalStatus = item.status.bind(item);
+  item.status = () => ({ ...originalStatus(), private_field: 'private-marker' });
+  ctx.hub.linear.attempts.notices.set(ctx.hub.linear.attempts.projectKey(KEY), { kind: 'cancelled', person: { name: 'Person', private_field: 'private-marker' }, workspace: null, other_person: null, other_workspace: null, private_field: 'private-marker' });
   const view = (await route(ctx, 'GET', 'project?machine=hub&path=%2Fproject')).body;
+  assert(!JSON.stringify(view).includes('private-marker')); assert.deepEqual(view.notice, { kind: 'cancelled', person: { name: 'Person' }, workspace: null, other_person: null, other_workspace: null });
   assert.deepEqual(Object.keys(view).sort(), ['addresses', 'choices', 'notice', 'registration_url', 'remembered', 'setup', 'waiting', 'workspace']);
   assert.deepEqual(view.workspace, row); assert.deepEqual(view.choices, [row]);
   assert.deepEqual((await route(ctx, 'POST', 'check', { workspace_id: 'workspace' })).body, { ok: true });
