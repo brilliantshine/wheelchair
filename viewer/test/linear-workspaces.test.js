@@ -305,3 +305,21 @@ test('switching and stopping drop only the departing project posts', async t => 
   assert.equal(old.writes.entries.find(e => e.project === b.key).kind, 'workspace-changed');
   await assert.rejects(service.forProject({ machine: 'hub', project: '/b' }), e => e.kind === 'not-connected');
 });
+
+test('a second choice after unreadable recovery first drops posts with no choice', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-unreadable-next-choice-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  await seedWorkspace(hub, fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } }));
+  const orphanKey = JSON.stringify(['hub', '/other']);
+  const entry = { key: 'orphan', id: 'id', issueId: 'id', op: 'createIssue', project: orphanKey, owner: { workspace_id: 'target', person_id: 'person' }, status: 'waiting', input: { team_id: 'team', title: 'Title' } };
+  await fs.writeFile(path.join(dir, 'linear', 'workspaces', 'target', 'writes.json'), JSON.stringify({ version: 1, entries: [entry] }));
+  await fs.writeFile(path.join(dir, 'linear', 'projects.json'), '{broken');
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const workspace = service.items.get('target'); if (workspace.ticking) await workspace.ticking;
+  await service.projects.move({ machine: 'hub', path: '/work' }, { from: null, to: 'target', waiting: 0 });
+  await service.projects.move({ machine: 'hub', path: '/other' }, { from: null, to: 'target', waiting: 0 });
+  assert.equal(workspace.writes.entries[0].kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
+});
