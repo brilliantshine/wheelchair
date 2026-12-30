@@ -6,13 +6,13 @@
   const row = id => { if (!rows.has(id)) rows.set(id, { busy: false, confirm: false, error: '', message: '', draft: '', editing: false }); return rows.get(id); };
   async function refresh() {
     const seq = ++sequence;
-    try { const result = await request(); if (seq !== sequence) return false; workspaces = result.workspaces; readError = ''; draw(); return true; }
+    try { const result = await request(); if (seq !== sequence) return false; for (const item of result.workspaces) if (workspaces && !workspaces.some(previous => previous.id === item.id)) row(item.id).message = ''; workspaces = result.workspaces; readError = ''; draw(); return true; }
     catch (error) { if (!workspaces) { readError = error.message; draw(); } return false; }
   }
   function check() { if (location.hash === '#linear' && document.visibilityState === 'visible') for (const w of workspaces || []) request('/check', 'POST', { workspace_id: w.id }).catch(() => {}); }
   function sync() {
     if (location.hash === '#linear') { if (!timer) timer = common.timer(check); }
-    else if (timer) { timer.stop(); timer = null; }
+    else if (timer) { timer.stop(); timer = null; focusKey = null; for (const r of rows.values()) { r.confirm = false; r.error = ''; r.message = ''; r.editing = false; r.draft = ''; } }
   }
   function button(label, fn, r, cls = '', key = label) { return h('button', { type: 'button', text: label, class: cls, disabled: r.busy, 'data-key': key, onclick: fn }); }
   async function action(w, path, body, done) {
@@ -54,6 +54,8 @@
     const target = key && [...host.querySelectorAll('[data-key]')].find(el => el.dataset.key === key && !el.disabled);
     if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); focusKey = null; }
   }
+  document.addEventListener('focusin', event => { if (focusKey && event.target.dataset.key !== focusKey) focusKey = null; });
+  window.addEventListener('pageshow', event => { if (event.persisted) { for (const r of rows.values()) r.busy = false; focusKey = null; draw(); } });
   window.addEventListener('hashchange', sync);
   window.wcLinear = { render(helper) { h = helper; host = h('div', {}); returnNotice = sessionStorage.getItem('wc-linear-return') === 'start-again'; sessionStorage.removeItem('wc-linear-return'); queueMicrotask(async () => { await refresh(); sync(); }); return host; }, refresh };
 })();

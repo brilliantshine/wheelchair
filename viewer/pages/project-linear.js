@@ -2,7 +2,7 @@
 (() => {
   const { request, count, notice, state, timer } = window.wcLinearCommon;
   function mount(host, project, projectName) {
-    let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, scrolled = false;
+    let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, scrolled = false, focusKey = null;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
     const add = (parent, ...children) => parent.append(...children.filter(Boolean));
@@ -22,9 +22,9 @@
       if (!open && clock) { clock.stop(); clock = null; }
     }
     async function act(path, method, body, done) {
-      busy = true; error = ''; ++seq; draw();
+      focusKey = document.activeElement?.dataset.key || null; busy = true; error = ''; ++seq; draw();
       try { const result = await request(path, method, body); if (!alive) return; if (done) done(result); else { data = result; mode = ''; } }
-      catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; error = 'This changed while you were looking. Check it and confirm again.'; } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
+      catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (path === '/project' && mode !== 'stop') mode = 'change'; error = 'This changed while you were looking. Check it and confirm again.'; } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
       busy = false; draw();
     }
     function begin(next) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting; shownWorkspace = data.workspace; mode = next; error = ''; draw(); }
@@ -44,7 +44,7 @@
     }
     function draw() {
       if (!alive || !host.isConnected) return;
-      const active = host.contains(document.activeElement) ? document.activeElement : null, key = active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
+      const active = host.contains(document.activeElement) ? document.activeElement : null, key = focusKey || active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
       const box = el('div', null, 'linear-box'), w = ['change', 'stop', 'form'].includes(mode) ? shownWorkspace : data?.workspace;
       if (!data) add(box, el('p', error || 'Loading Linear settings…'));
       else {
@@ -80,11 +80,14 @@
         if (error) add(box, el('p', error, 'v-error'));
       }
       host.replaceChildren(box);
-      const target = key && [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === key && !node.disabled); if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); }
+      const target = key && [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === key && !node.disabled); if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); focusKey = null; }
       if (!scrolled && open && location.hash === '#linear') { scrolled = true; host.closest('section')?.scrollIntoView(); }
     }
+    const focusChanged = event => { if (focusKey && event.target.dataset.key !== focusKey) focusKey = null; };
+    const pageShown = event => { if (event.persisted) { busy = false; focusKey = null; draw(); } };
+    document.addEventListener('focusin', focusChanged); window.addEventListener('pageshow', pageShown);
     refresh().then(() => { if (open) check(); });
-    return { refresh, setOpen, destroy() { alive = false; ++seq; if (clock) clock.stop(); host.replaceChildren(); } };
+    return { refresh, setOpen, destroy() { alive = false; ++seq; if (clock) clock.stop(); document.removeEventListener('focusin', focusChanged); window.removeEventListener('pageshow', pageShown); host.replaceChildren(); } };
   }
   window.ProjectLinear = { mount };
 })();

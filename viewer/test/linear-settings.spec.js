@@ -162,3 +162,18 @@ test('sign-out names disconnected projects and reconfirms waiting posts', async 
   await expect(row).toContainText('This changed while you were looking. Check it and confirm again.'); await expect(row).toContainText('2 posts are still waiting');
   await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
 });
+
+test.describe('focus after a failed action', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('an action completing later does not steal focus from another control', async ({ page }) => {
+    await connect(page); await settings(page); const row = page.locator('.linear-row');
+    await row.getByRole('button', { name: 'Sign out', exact: true }).click();
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await page.route('**/settings/linear/sign-out', async route => { arrive(); await held; await route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }); });
+    try {
+      await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click(); await arrived;
+      const link = page.getByRole('link', { name: /Settings/ }).first(); await link.focus(); release();
+      await expect(page.getByText('Could not reach the hub.')).toBeVisible(); await expect(link).toBeFocused();
+    } finally { release(); }
+  });
+});
