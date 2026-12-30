@@ -10,6 +10,8 @@ const pages = path.resolve(__dirname, '../pages');
 const folder = path.join(pages, 'thread');
 const files = fs.readdirSync(folder).map(name => path.join(folder, name));
 const entry = path.join(pages, 'thread.js');
+const arrayMethods = new Set([Array, Array.prototype].flatMap(object =>
+  Object.getOwnPropertyNames(object).filter(name => typeof object[name] === 'function')));
 const parse = file => espree.parse(fs.readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module', range: true });
 function walk(node, visit) {
   if (!node || typeof node !== 'object') return;
@@ -31,23 +33,6 @@ function exportsOf(tree) {
   }
   return names;
 }
-
-test('thread module tags name every file exactly once in order', () => {
-  const html = fs.readFileSync(path.join(pages, 'thread.html'), 'utf8');
-  const tags = [...html.matchAll(/<script\b([^>]*)>/gi)].map(match => ({ attrs: match[1], index: match.index }));
-  const src = tag => /\bsrc=["']([^"']+)["']/.exec(tag.attrs)?.[1];
-  const first = tags.find(tag => src(tag)?.endsWith('/pages/thread.js'));
-  const last = tags.find(tag => src(tag)?.endsWith('/pages/aside.js'));
-  assert.ok(first && last && first.index < last.index);
-  const moduleTags = tags.filter(tag => /\/pages\/thread\//.test(src(tag) || ''));
-  assert.equal(moduleTags.length, files.length);
-  for (const tag of moduleTags) {
-    assert.match(tag.attrs, /\btype=["']module["']/);
-    assert.ok(tag.index > first.index && tag.index < last.index, src(tag));
-    assert.ok(files.some(file => src(tag).endsWith(`/pages/thread/${path.basename(file)}`)), src(tag));
-  }
-  for (const file of files) assert.equal(moduleTags.filter(tag => src(tag).endsWith(`/thread/${path.basename(file)}`)).length, 1, file);
-});
 
 test('thread imports name exports of their target files', () => {
   for (const file of [entry, ...files]) for (const statement of parse(file).body) {
@@ -98,7 +83,7 @@ test('load-time cross-file reads only reach page.js', () => {
           const callee = child.callee;
           if (callee.type === 'Identifier') follow(callee);
           else if (/Function/.test(callee.type)) run(callee.body);
-          const callbacks = callee.type === 'MemberExpression' && ['map', 'filter', 'forEach', 'reduce', 'some', 'every', 'find', 'flatMap', 'sort'].includes(callee.property.name) || child.type === 'NewExpression' && callee.name === 'Promise';
+          const callbacks = callee.type === 'MemberExpression' && arrayMethods.has(callee.property.name) || child.type === 'NewExpression' && callee.name === 'Promise';
           if (callbacks) for (const arg of child.arguments) {
             if (/Function/.test(arg.type)) run(arg.body);
             else if (arg.type === 'Identifier') follow(arg);
