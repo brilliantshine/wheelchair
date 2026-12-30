@@ -49,6 +49,7 @@ None.
 | 19 | One sign-in attempt at a time, and "Waiting for approval" is a lasting notice rather than a state | Simpler, and an admin's approval usually takes longer than ten minutes | review-round-1 |
 | 20 | One allowance threshold (checks pause) and one wait on 429; no per-operation limits | Normal checking uses about 120 of 5,000 requests an hour | review-round-1 |
 | 21 | Subscribers resume by saved name, issues and comments keep separate positions, and `reset` is worked out from the saved file | Restarts and sign-outs would otherwise skip teammates' changes silently | review-round-1, review-round-2 |
+| 22 | Noticing changes made in Linear moves to its own thread, "Notice changes made in Linear" (question bf243f25-722e-6057-926b-8d6ff3fafee0, **Split it off**). Decisions 10 and 21 and the checks half of Decision 20 go with it; the last full draft is section 8 of this file at commit 8caa8e479 | It kept drawing findings while the rest settled, and nothing the user sees in this part needs it | idea-change |
 
 ## Spec
 
@@ -75,11 +76,11 @@ These settle the look. Where a state has no mockup of its own (`different-accoun
 
 `viewer/app/linear/`:
 - `index.js`: the only entrance, `hub.linear`; status, timer tick, close.
-- `registration.js`, `signin.js`, `client.js` (HTTP, limits, error kinds), `reads.js`, `writes.js`, `changes.js`, `routes.js`.
+- `registration.js`, `signin.js`, `client.js` (HTTP, limits, error kinds), `reads.js`, `writes.js`, `routes.js`.
 
 Pages: `viewer/pages/linear-settings.js`, `linear-return.html`, `linear-return.js`.
 
-State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWrite` through `state.queued`): `registration.json`, `signin.json`, `writes.json`, `changes.json`. A missing file means empty. An unreadable file never stops the hub from starting: status becomes `ended`, reason `unreadable`, and the file is kept until the user reconnects or signs out.
+State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWrite` through `state.queued`): `registration.json`, `signin.json`, `writes.json`. A missing file means empty. An unreadable file never stops the hub from starting: status becomes `ended`, reason `unreadable`, and the file is kept until the user reconnects or signs out.
 
 ### 1. Registration
 
@@ -111,8 +112,8 @@ State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWr
 | Same return sent twice | The recorded outcome is repeated for 10 minutes; no second exchange |
 | Two tabs | The newer attempt counts; the older tab gets `start-again` |
 | Exchange fails or times out | `start-again`; the code is never retried |
-| Same person and workspace | Sign-in replaced; writes and check position kept |
-| Different person or workspace, nothing waiting | Replaced; the next tick starts change checking afresh (section 8) |
+| Same person and workspace | Sign-in replaced; writes kept |
+| Different person or workspace, nothing waiting | Replaced |
 | Different person or workspace, with writes waiting | `different-account`: the new sign-in is revoked and not saved, the earlier one and its writes are untouched. Settings names both people and workspaces and the count, and says to sign in as the earlier person, or sign out first to drop the writes |
 
 The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different-account` is kept in memory as the status `notice` until the next outcome, attempt, successful sign-in or sign-out, and is shown on the signed-out or ended screen the user returns to. Every outcome sends the return page on to the Linear section in Settings; a return page that cannot reach the hub says so and offers Try again without putting the values back in the address.
@@ -154,7 +155,7 @@ The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different
 2. In one step on the write queue: compare the count with what is waiting now; if more are waiting, answer 409 with the new count and change nothing; otherwise save `signing_out` in `signin.json`. From that save on, `writes.add` throws `signed-out`, the sender starts nothing new, any open attempt is closed, and nothing may use the sign-in except the revoke. A restart that finds `signing_out` finishes the job from step 4.
 3. Give a write already in progress up to 10 s to settle. Wait for a renewal request already sent; drop one that is only waiting.
 4. Revoke at `https://api.linear.app/oauth/revoke`, 5 s limit, one try. It does not wait for a limit pause (section 9).
-5. **Whether or not Linear answered**, clear the waiting writes, then everything in `changes.json` except the subscriber names, and delete `signin.json` last, so the marker survives until everything else is done. Keep the registration and the settled keys.
+5. **Whether or not Linear answered**, clear the waiting writes, and delete `signin.json` last, so the marker survives until everything else is done. Keep the registration and the settled keys.
 6. If revoking failed, say wheelchair no longer has access but Linear could not be told, and that the user can remove Wheelchair in Linear's settings.
 
 A write in progress when sign-out starts may still land.
@@ -165,13 +166,12 @@ A write in progress when sign-out starts may still land.
 - `status()`, `identity()` → `{workspace, person}` or null.
 - Reads: `issue(id)`, `issues({filter, after})`, `comment(id)`, `comments({issueId, after})`, and `people`, `teams`, `projects`, `labels`, `workflowStates`, each `({teamId?, after})`.
 - Writes: `writes.add(...)`, `writes.get(key)`, `writes.onSettled(prefix, handler)`.
-- Changes: `changes.subscribe(name, handler)`, `changes.unsubscribe(name)`.
 
 Lists return `{items, next}`, 50 per page; callers pass `next` back as `after`. Issue filters are a small named set: ids, team, project, assignee, state, updated since. Callers never send GraphQL. Records are plain objects with UUIDs; comments include `parent_id`, `author` and `agent_written`.
 
 Failures throw one class with `kind`: `signed-out`, `ended`, `offline`, `busy` (with `retry_at`), `not-found`, `not-allowed`, `invalid`, `linear-error`.
 
-Later parts add: label and status creation (workspace setup); attachment and file upload operations (handoff files; the schema has `attachmentCreate` and `fileUpload`); reply decisions (comments). Reading comments and posting a threaded reply are included now.
+Later parts add: noticing changes made in Linear (its own thread, section 8); label and status creation (workspace setup); attachment and file upload operations (handoff files; the schema has `attachmentCreate` and `fileUpload`); reply decisions (comments). Reading comments and posting a threaded reply are included now.
 
 ### 7. Writes
 
@@ -189,27 +189,15 @@ Operations: `createIssue`, `updateIssue` (including adding and removing labels),
 - **What the caller learns:** `onSettled` receives `{key, id, ok, record | kind}` at least once, and again after a restart until its handler finishes. The key, owner and id are then kept 30 days to recognise repeats; another person or workspace using the same key gets a new entry. `writes.get` and `onSettled` also cover only the signed-in owner's entries; a result not yet delivered for someone else waits until they sign in again, or is dropped with its key after 30 days.
 - **Agent line:** the text is "Written by an agent in Wheelchair." `writes.js` alone adds it, when the entry is saved, as a final paragraph on comment bodies and on any issue description it sends. If the text already ends with the line, it is not added again. Changes to status, labels or assignee have no text to carry it. The same module sets `agent_written` on reads, so the comment part can ignore wheelchair's own posts even though they share the user's name.
 
-### 8. Checking for changes
+### 8. Noticing changes: not in this part
 
-- Runs every 60 s, only while a handler is registered and the sign-in works. One check asks for issues and one for comments, because it is unconfirmed that a comment moves its issue's `updatedAt`.
-- Query: `updatedAt >= position - 2 min`, `includeArchived: true`, ordered by `updatedAt`, read **oldest first** (`last: 50`, then `before`). The schema documents this order. The position can therefore be saved after every page, and a long gap resumes where it stopped.
-- **Issues and comments each have their own position**, remembered keys and paging. A position is the newest `updatedAt` Linear has returned for that kind, so this computer's clock does not matter. A kind with nothing in it yet is saved as an explicit empty position, and its next check has no `updatedAt` filter.
-- Each change has key `kind:id:updatedAt`. Keys inside the 2-minute overlap are remembered, so equal and slightly late timestamps are neither missed nor repeated.
-- One atomic save per page stores that kind's position, its remembered keys and each subscriber's undelivered changes. Delivery follows, and a change is removed when its handler finishes. A failing handler is retried without holding others up.
-- A crash between a handler finishing and that save repeats one change **with the same key**, so handlers save the key with their own work.
-- **Subscriber names are saved**, handlers are not, so every hub start calls `subscribe` again. `subscribe` saves the name if it is new and resolves at once, signed in or not. A name already saved resumes with its undelivered changes, then everything since the saved positions, and keeps collecting changes before its handler registers.
-- A change means "this item now looks like this"; several edits between checks may arrive as one.
-- Archived and trashed issues arrive with `archived_at` and `trashed`. Deleted comments and permanently deleted issues cannot be seen this way; a caller that cares reads the item and gets `not-found`.
-- **`reset` is the one signal to read your starting state.** `changes.json` records its owner. On each tick while signed in and at least one name is saved, if it has no positions, or its owner is not the signed-in one, a single save clears everything but the names, sets the owner, records the current positions and queues one `reset` for every name. A name added when positions exist is saved with its own `reset` queued. Every `reset` gets a fresh random key, so a repeat of one is recognised and a later one never is. Nothing is delivered while the file's owner is not the signed-in one. Because this is decided from the saved file, a restart at any moment finishes it.
-- `unsubscribe` forgets the name and its undelivered changes. The last one clears the positions and checks stop.
+Moved to its own thread (Decision 22). Nothing here polls Linear for changes; the only regular calls are the daily renewal and the connection check while the Linear section is open.
 
 ### 9. Limits
 
-- `client.js` owns one budget for reads, writes and checks, updated from the `X-RateLimit-Requests-*` and `X-RateLimit-Complexity-*` headers. Until the first reply it assumes 5,000 requests and 2,000,000 points. At most four calls run at once, each with a 15 s limit and redirects refused.
-- When either allowance falls below 20%, checks pause until reset. Writes and reads carry on.
+- `client.js` is the only sender, so one limit covers every caller. At most four calls run at once, each with a 15 s limit and redirects refused.
 - On 429 or `RATELIMITED`, all calls wait for `Retry-After`, else the reset header, else 60 s. A limited write was refused, so it is not `uncertain`.
 - Queries are fixed documents; every nested list names its own small page size (at most 20), which keeps each query well under 10,000 points.
-- Normal checking costs about 120 requests an hour.
 
 ### 10. Settings, live refresh, documents
 
@@ -238,10 +226,9 @@ Documents, in the same change: new `docs/guide/linear.md` (set up, sign in, appr
 
 - Registration, addresses, link: `registration.js`; callers `routes.js`, `signin.js`.
 - Attempts, stored sign-in, renewal, revoke, `secretsToRedact()`: `signin.js`; callers `routes.js`, `client.js`, `writes.js` (owner and sign-out fence), `problem-report.js`.
-- HTTP, limits, error kinds: `client.js`; callers `signin.js`, `reads.js`, `writes.js`, `changes.js`.
-- Queries and record shapes: `reads.js`; callers `index.js`, `writes.js`, `changes.js`.
+- HTTP, limits, error kinds: `client.js`; callers `signin.js`, `reads.js`, `writes.js`.
+- Queries and record shapes: `reads.js`; callers `index.js`, `writes.js`.
 - Queue, ids, lost replies, agent line: `writes.js`; callers through `index.js`.
-- Positions, subscribers, delivery: `changes.js`; callers through `index.js`.
 - Status, tick, close: `index.js`; callers `hub.js`, `routes.js`, later parts.
 - Settings section: `linear-settings.js`. Return page: `linear-return.js`.
 
@@ -253,7 +240,6 @@ No agent signs in to the real Linear; the user does that after the build.
 - Error codes beyond `RATELIMITED`: anything unrecognised becomes `linear-error` with fixed text.
 - What a repeated create id returns: the id is looked up first and again after a refusal.
 - Whether revoking one sign-in ends the person's other Wheelchair sign-ins: a replaced sign-in for the same person is therefore not revoked. A turned-away `different-account` sign-in belongs to someone else, so revoking it cannot end the kept one.
-- Whether a comment moves its issue's `updatedAt`: issues and comments are checked separately.
 - Whether a non-admin can register: Settings tells them to ask an admin for the client ID.
 
 ### Validation
@@ -266,16 +252,15 @@ New files, because the matching suites (`app-settings`, `app-handoff`, `app-arch
 npm --prefix viewer test -- test/linear-signin.test.js    # sections 1, 2, 4, 5
 npm --prefix viewer test -- test/linear-client.test.js    # sections 6, 9
 npm --prefix viewer test -- test/linear-writes.test.js    # section 7
-npm --prefix viewer test -- test/linear-changes.test.js   # section 8
 npm --prefix viewer test -- test/linear-privacy.test.js   # section 3, full server
 npm --prefix viewer test -- test/app-pages.test.js test/problem-report.test.js test/report-filter.test.js   # extended
 npm --prefix viewer run test:browser -- test/linear-settings.spec.js   # states, clean address, live refresh, phone width
 node test-support/code-checks.js
 ```
 
-The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including between the sign-out deletes, after an issue page is saved with older comments unread, with undelivered changes for a saved subscriber, and between a new sign-in being saved and its first change tick. A real-hub test shows an open Linear section move from connected to ended after the fake revokes access.
+The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including between the sign-out deletes. A real-hub test shows an open Linear section move from connected to ended after the fake revokes access.
 
-Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*,settings-categories}*` to the browser spec, plus `app-settings.spec.js` for the categories file.
+Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*,settings-categories}*` to the browser spec, plus `app-settings.spec.js` for the categories file.
 
 ## Accepted Risks
 
@@ -283,14 +268,13 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 |------|--------------|-------|
 | A renewal reply is lost and the computer then sleeps past 30 minutes | Two unlikely things together; the user reconnects | planning |
 | Someone deletes a wheelchair comment before its lost reply is checked, so it is posted again | Needs a lost reply and a deletion within seconds | planning |
-| Linear shows a change more than 2 minutes late, so it is missed until the item next changes | Not known to happen; the next edit corrects it | planning |
 
 ## Check Once Built
 
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | Follow the fake Linear's redirect through a real browser and viewer, on loopback and on a served HTTPS origin. The remembered browser lands in Linear Settings showing the fake identity, the return values are gone from the address, and the fake saw exactly one exchange | review-round-1 |
-| 2 | Start the real hub with a sign-in due for renewal and no Linear page or subscriber. The timer's renewal reaches the fake Linear and a later read uses the newly saved pair. Hold a renewal during shutdown: nothing is written after close returns | review-round-1 |
+| 2 | Start the real hub with a sign-in due for renewal and no Linear page open. The timer's renewal reaches the fake Linear and a later read uses the newly saved pair. Hold a renewal during shutdown: nothing is written after close returns | review-round-1 |
 | 3 | Hold one tab's exchange at the fake Linear, start a second attempt through the real hub, then release the first. The first reports `start-again` and saves nothing; the second connects | review-round-2 |
 | 4 | Let the opening check succeed, then revoke at the fake Linear and advance the page clock one minute with the section still open. A second check is sent and the section shows the sign-in ended | review-round-3 |
 | 5 | Make a check fail, close the section, restore the fake Linear and advance the hub clock to the retry. The hub reaches Linear by itself and the status returns to connected | review-round-3 |
@@ -391,4 +375,4 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 - Overlap look on 2026-12-29: no running thread touches this work apart from the package coordinator.
 - MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
 - Second overlap look on 2026-12-29: nothing new.
-- Pending review decision after round 3: offer to split section 8 (checking for changes) into its own thread. It drew upheld blocking or major findings in rounds 1, 2 and 3, and nothing else drew one in round 3. Asked on question card bf243f25-722e-6057-926b-8d6ff3fafee0.
+- Split after round 3 (card bf243f25-722e-6057-926b-8d6ff3fafee0). Stub handoff: OUTSTANDING. Post the `stub` with that question's saved details (title "Notice changes made in Linear", depends on this thread, group Project tools), then tell the package coordinator that parts 2 and 5 need it.

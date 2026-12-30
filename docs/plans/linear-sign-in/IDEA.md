@@ -22,11 +22,12 @@ Wheelchair has no link to Linear today, so teammates who work there cannot see w
 - When it does break, Settings says so and offers a way to reconnect.
 - Signing out ends wheelchair's access.
 - The sign-in never shows up in chat, logs, agent conversations or handoff files.
-- Wheelchair can create and change issues and comments, can read people, teams and labels, and notices changes made in Linear.
+- Wheelchair can create and change issues and comments, and can read people, teams and labels.
 - After an outage, waiting writes finish and nothing is created or posted twice.
 
 ## Not doing
 
+- Noticing changes made in Linear on a regular check (moved to its own thread, "Notice changes made in Linear").
 - Linking board items to issues, or showing Linear issues on the board.
 - Creating or updating issues for threads.
 - Setting up a workspace, including creating teams or labels, or moving the board over.
@@ -37,6 +38,6 @@ These are the later parts of the package.
 
 ## Constraints
 
-- No public web address is required for wheelchair to notice changes.
-- Checks for changes stay small and within Linear's usage limits.
+- No public web address is required.
+- Requests stay within Linear's usage limits.
 - Later parts of the package share this one Linear service.
