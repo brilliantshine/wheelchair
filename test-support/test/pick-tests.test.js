@@ -401,3 +401,28 @@ test('large extensionless code is read without exhausting the git buffer', () =>
   const f = fixture(); f.write('machine/large', '#!/bin/sh\n' + 'x'.repeat(1024 * 1024 + 1));
   assert.ok(names(f.pick()).includes('code-checks'));
 });
+
+test('thread modules select everything selected for the entry page', () => {
+  const selected = file => {
+    const f = fixture();
+    const map = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    f.write('test-support/test-map.json', JSON.stringify(map));
+    for (const rule of map.filter(rule => rule.glob.includes('thread.js'))) {
+      for (const reader of rule.tests.filter(name => name.includes('/'))) f.write(reader, '');
+    }
+    f.write(file, 'before'); f.git('add', '.'); f.git('commit', '-qm', 'page');
+    f.write(file, 'after');
+    return f.pick().suites;
+  };
+  const entry = selected('viewer/pages/thread.js');
+  const module = selected('viewer/pages/thread/cards.js');
+  for (const expected of entry) {
+    const actual = module.find(suite => suite.suite === expected.suite);
+    assert.ok(actual, expected.suite);
+    for (const reason of expected.reason.split(', map: ').filter(reason => reason.includes('thread.js'))) {
+      assert.ok(actual.reason.includes(reason), reason);
+    }
+    if (expected.files.length === 0) assert.equal(actual.files.length, 0, expected.suite);
+    else if (actual.files.length) for (const file of expected.files) assert.ok(actual.files.includes(file), file);
+  }
+});

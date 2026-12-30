@@ -1,0 +1,22 @@
+{
+  "form": "before-after",
+  "explanation": "What building this changes. The page should look and behave the same. The one cost we measured is a slightly slower open, because your browser downloads 31 files instead of 1. In the trial, the full set of browser tests passed. iPhone Safari hasn't been tested yet, so we'll try its engine during the build.",
+  "before": {
+    "title": "Today",
+    "items": [
+      "One 7,695-line file",
+      "89 values are changed from several parts of the file",
+      "One 836-line function draws every card",
+      "Opens in about 1.43 s on a simulated phone connection, 0.14 s on desktop"
+    ]
+  },
+  "after": {
+    "title": "After the split",
+    "items": [
+      "30 feature files, each under 500 lines, plus a short starter file",
+      "Every value has one owner; 22 can still be changed from elsewhere, but only by asking the owner",
+      "Each kind of card has its own drawing function",
+      "Opens in about 1.46 s on the same phone connection, 0.15 s on desktop"
+    ]
+  }
+}

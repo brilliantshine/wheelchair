@@ -55,7 +55,7 @@ test('ordinary thread polling does not fetch package summaries', async ({ page }
     window.__packageSummaryRequests = 0;
     const original = window.fetch.bind(window);
     window.fetch = (input, init) => {
-      if (String(input).includes('/threads?view=list') && new Error().stack?.includes('/pages/thread.js')) window.__packageSummaryRequests++;
+      if (String(input).includes('/threads?view=list') && /\/pages\/thread(?:\.js|\/)/.test(new Error().stack || '')) window.__packageSummaryRequests++;
       return original(input, init);
     };
   });
