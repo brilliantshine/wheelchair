@@ -857,3 +857,12 @@ test('a failed drop save leaves the queue and disk unchanged', async t => {
   try { await assert.rejects(w.exclusive(() => w.drop(() => true))); } finally { ctx.hub.state.queued = original; }
   assert.deepEqual(await savedWrites(ctx), before); assert.equal(w.get('project', 'save-drop').status, 'waiting');
 });
+
+test('a late success stays dropped while the project remains away', async t => {
+  const ctx = await setup(t), w = ctx.linear.writes, hold = ctx.fake.hold('CreateIssue');
+  await w.add('project', issue('late-away')); await held(hold);
+  w.projects = { uses: () => false, readable: () => true, parts: project => ({ machine: 'hub', project }) };
+  await w.exclusive(() => w.drop(() => true)); hold.release(); await until(() => !w.sending);
+  assert.equal(w.get('project', 'late-away').kind, 'workspace-changed'); await ctx.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
