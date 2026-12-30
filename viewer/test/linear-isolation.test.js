@@ -184,3 +184,24 @@ test('a landed create remains possibly present after delivery, restart, and a re
     assert.equal(first.requests('CreateIssue').length, 1);
   } finally { hold.release(); }
 });
+
+test('an uncertain lookup waiting for a client slot is dropped once without another post', async t => {
+  const ctx = await setup(t), { workspaces, service, handles } = ctx;
+  const workspace = service.items.get('first'), results = [];
+  workspaces.first.dropReplyAfterApplying('CreateIssue');
+  await handles.first.writes.add(issue('uncertain'));
+  await until(() => handles.first.writes.get('uncertain')?.status === 'uncertain');
+  const hold = workspaces.first.hold('Teams'), busy = Array.from({ length: 4 }, () => handles.first.teams());
+  try {
+    await until(() => workspaces.first.requests('Teams').length === 4);
+    ctx.advance(5000); service.tick(); await until(() => workspace.client.waiters.length > 0);
+    service.onSettled('uncertain', result => results.push(result));
+    const project = await service.projects.admit({ machine: 'hub', path: '/first' });
+    await service.projects.move(project, { from: 'first', to: 'second', waiting: 1 });
+    await until(() => results.length === 1);
+    assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
+    hold.release(); await Promise.all(busy); await until(() => !workspace.writes.sending);
+    assert.equal(workspaces.first.requests('CreateIssue').length, 1);
+    assert.equal(results.length, 1);
+  } finally { hold.release(); await Promise.allSettled(busy); }
+});
