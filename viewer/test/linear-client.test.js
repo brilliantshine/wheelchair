@@ -449,3 +449,20 @@ test('fake token and revoke responses follow the service contract', async t => {
   assert.equal((await revoke(pair.access_token)).status, 200);
   assert.equal((await revoke(pair.access_token)).status, 400);
 });
+
+test('check follows token and place waits and refusal releases the place', async () => {
+  let releaseToken, releaseFetch, checks = 0, calls = 0;
+  const token = new Promise(resolve => { releaseToken = resolve; });
+  const held = new Promise(resolve => { releaseFetch = resolve; });
+  const client = new LinearClient({ fetch: async () => { calls++; await held; return new Response(JSON.stringify({ data: {} })); } });
+  client.useSignin({ accessToken: () => token });
+  const queries = Array.from({ length: 4 }, () => client.query('Q', 'query Q { x }'));
+  const refused = client.query('Q', 'query Q { x }', {}, { check: () => { checks++; return false; } });
+  assert.equal(checks, 0); releaseToken('token');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 4); assert.equal(checks, 0);
+  releaseFetch(); await Promise.all(queries);
+  await assert.rejects(refused, e => e.kind === 'workspace-changed' && e.sent === false);
+  assert.equal(checks, 1); assert.equal(calls, 4); assert.equal(client.active, 0);
+  await client.query('Q', 'query Q { x }'); assert.equal(calls, 5);
+});
