@@ -277,3 +277,38 @@ test('real routes reject a foreign machine and delete the multi-repo choice from
   await appRoutes.handle(hub, request, response, new URL('http://localhost/wheelchair/api/multi-repo-projects/group'), false);
   assert.equal(status, 200); assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).projects[key], undefined);
 });
+
+test('early subscriber receives same-key results across projects and workspaces, including after restart', async t => {
+  const { Hub } = require('../app/hub');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-results-hub-'));
+  const fake = await startFakeLinear();
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  const makeHub = async beforeInit => {
+    const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+    const next = new Hub({ stateDir: dir, now: Date.now, codeVersion: 'test', linearTickInterval: 20 });
+    next.linear.baseUrl = fake.url;
+    if (beforeInit) beforeInit(next);
+    try { await next.init(); } finally { if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous; }
+    return next;
+  };
+  const received = []; let hub = await makeHub(h => h.linear.onSettled('same', result => {
+    if (result.project === '/third') throw Error('defer delivery'); received.push(result);
+  }));
+  t.after(async () => { await hub.close(); await fake.close(); });
+  for (const id of ['first', 'second']) {
+    const fakeWorkspace = fake.workspace({ id, name: id, clientId: `client-${id}`, person: { id: `person-${id}`, name: id } });
+    await seedWorkspace(hub, fakeWorkspace); await hub.linear.createWorkspace(id);
+  }
+  for (const [project, workspace] of [['/first', 'first'], ['/second', 'first'], ['/third', 'second']]) {
+    await hub.linear.projects.move({ machine: 'hub', path: project }, { from: null, to: workspace, waiting: 0 });
+    const handle = await hub.linear.forProject({ machine: 'hub', project }); await handle.writes.add(issue('same'));
+  }
+  await until(() => received.length === 2 && hub.linear.items.get('second').writes.get(JSON.stringify(['hub', '/third']), 'same')?.status === 'settled');
+  await hub.close();
+  const later = []; hub = await makeHub(h => h.linear.onSettled('same', result => later.push(result)));
+  await until(() => later.length === 1);
+  assert.deepEqual([...received, ...later].map(r => [r.workspace_id, r.machine, r.project, r.key]).sort(), [
+    ['first', 'hub', '/first', 'same'], ['first', 'hub', '/second', 'same'], ['second', 'hub', '/third', 'same']
+  ]);
+  assert([...received, ...later].every(r => r.ok));
+});
