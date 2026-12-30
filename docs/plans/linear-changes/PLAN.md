@@ -1,6 +1,6 @@
 ---
 slug: linear-changes
-status: ready-for-review
+status: approved
 created: 2026-12-30
 ---
 
@@ -41,6 +41,22 @@ Empty.
 ## Spec
 
 Adds `viewer/app/linear/changes.js`: one `Changes` object per `Workspace`, plus two calls on `hub.linear`. Nothing in the app looks different, and no part of wheelchair watches yet.
+
+For each signed-in workspace, about once a minute while a project there is watching: ask Linear what changed, save it, then hand it to each watcher. A new watcher is first told to read its starting state.
+
+```mermaid
+flowchart TD
+  A[A part of wheelchair watches a project] --> B{Does the project use a signed-in workspace?}
+  B -- not yet --> A
+  B -- yes --> C[Note how far Linear has got, and save it]
+  C --> D[Tell the watcher to read its starting state]
+  D --> E[About once a minute, ask what changed since the saved point]
+  E --> F[Save the new changes and the new point together]
+  F --> G[Hand each change to the watcher, and retry if it fails]
+  G --> E
+  E -- project moves, disconnects or signs out --> H[Drop what was not handed over]
+  H --> B
+```
 
 ### 1. Calls
 
@@ -258,4 +274,6 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-30: review clean after round 2. Ready check: machine service and hub answered, Claude Code 2.1.358 installed, Codex login fresh (26 h).
 
