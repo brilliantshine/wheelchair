@@ -620,3 +620,23 @@ test('lead start adopts a matching receipt branch and rejects absent or foreign 
     assert.equal((await hub.thread(current.id)).branch, branch === 'named' ? receipt.branch : `wc/${current.id}`);
   }
 });
+
+test('deleting a multi-repo project forgets its Linear choice and settles posts before catalog removal', async t => {
+  const f = await fixture(), fake = await require('./helpers/linear').startFakeLinear();
+  t.after(async () => { await f.hub.linear.close(); await fake.close(); f.restore(); });
+  await fs.writeFile(path.join(f.hub.stateDir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  const settings = require('../app/settings');
+  await settings.createMultiRepoProject(f.hub, { id: 'g', name: 'Group', machine: 'hub', primary: 'one', repos });
+  const workspace = { id: 'workspace', name: 'Workspace', urlKey: 'example', clientId: 'invented-client', person: { id: 'person', name: 'Person' }, grant: () => fake.grant() };
+  fake.identity(workspace.person, workspace); await require('./helpers/linear-service').seedWorkspace(f.hub, workspace, {});
+  f.hub.linear.baseUrl = fake.url; await f.hub.linear.init();
+  const item = f.hub.linear.items.get('workspace'), project = { machine: 'hub', path: 'multi:g' }, key = settings.projectKey('hub', 'multi:g');
+  await f.hub.linear.projects.move(project, { from: null, to: 'workspace', waiting: 0 }); await item.signin.end('expired');
+  await item.writes.add(key, { key: 'pending', op: 'createIssue', input: { team_id: 'team', title: 'Pending' } });
+  const drop = item.writes.drop.bind(item.writes); let catalogDuringDrop;
+  item.writes.drop = async (...args) => { catalogDuringDrop = await settings.getMultiRepoProject(f.hub, 'g'); return drop(...args); };
+  assert.equal((await route(f.hub, 'DELETE', 'multi-repo-projects/g')).status, 200);
+  assert.equal(catalogDuringDrop.name, 'Group'); assert.equal(await settings.getMultiRepoProject(f.hub, 'g'), null);
+  assert.equal(f.hub.linear.projects.entries[key], undefined);
+  const post = await item.writes.get(key, 'pending'); assert.equal(post.kind, 'workspace-changed'); assert.equal(post.ok, false);
+});
