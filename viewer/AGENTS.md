@@ -14,10 +14,6 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | File | Role |
 |---|---|
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
-| `app/linear/index.js`, `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear service entrance, registration, sign-in and settings routes. |
-| `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js` | Linear transport and limits, reads, and durable write queue. |
-| `pages/settings-categories.js`, `pages/linear-settings.js`, `pages/linear-settings.css`, `pages/linear-return.html`, `pages/linear-return.js` | Settings categories, Linear settings and sign-in return page. |
-| `test/linear-client.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-settings.spec.js`, `test/helpers/linear.js` | Linear service, hub, privacy and browser tests and fake service. |
 | `app/rounds.js` | Round boundaries, current cards and sessions, earlier rounds and frozen facts. |
 | `app/round-start.js` | Round admission, saved next rounds and lists, activation and finishing. |
 | `app/base-switch.js` | The hub half of switching a running thread to another base: the pending switch, the pull request's base, refusals and saving the new base. |
@@ -167,6 +163,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/compact.js`, `app/chat-sent.js` | Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent input reuse, and indexed transcript receipt reconciliation. |
 | `app/chat-notices.js`, `app/chat-encoding.js` | Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators. |
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
+| `app/linear/index.js`, `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear service entrance, registration, sign-in and settings routes. |
+| `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js` | Linear transport and limits, reads, and durable write queue. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
 | `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
@@ -184,6 +182,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/ready.js` | The Ready check before Start building: each machine reachable, on the hub's commit, and its CLIs logged in. |
 | `index.html` | The graph page, at `/wheelchair/?path=<graph>`; `/wheelchair/` with no path redirects to the app's Threads page. Holds the second copy of the box and group size constants the server's layout reserves room for |
 | `doc.html`, `doc.js` | The plan document page, read from a plan's `docs/plans/<slug>/`; its Markdown renderer is the shared `pages/markdown.js` |
+| `pages/settings-categories.js`, `pages/linear-settings.js`, `pages/linear-settings.css`, `pages/linear-return.html`, `pages/linear-return.js` | Settings categories, Linear settings and sign-in return page. |
 | `pages/picture-viewport.js` | Shared zoom, pan, bounds and external view state (`window.WCPictureViewport.attach`) for picture pages, image popups and mockup views; includes toolbar, wheel, drag, pinch, keyboard input and click suppression for spot comments. |
 | `pages/diagram.js` | Inline artifact and mockup previews, legacy preview loading and spot comments. |
 | `pages/mockup-html.js` | Prepares sandboxed mockup HTML, loads originals and tracks confirmed missing files. |
@@ -245,6 +244,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
+| `test/linear-client.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-settings.spec.js`, `test/helpers/linear.js` | Linear service, hub, privacy and browser tests and fake service. |
 | `test/` | The suites. See below |
 
 ## Thread page modules
