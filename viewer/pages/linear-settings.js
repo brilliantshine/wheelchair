@@ -21,9 +21,10 @@
     catch (error) { r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
     r.busy = false; draw();
   }
-  function projectNames(projects) {
+  function projectNames(projects, conjunction = false) {
     const counts = new Map(); for (const p of projects) counts.set(p.name, (counts.get(p.name) || 0) + 1);
-    return projects.map(p => `${p.name}${counts.get(p.name) > 1 ? ` (${p.machine})` : ''}${p.disconnected ? ' (disconnected)' : ''}`).join(', ');
+    const names = projects.map(p => `${p.name}${counts.get(p.name) > 1 ? ` (${p.machine})` : ''}${p.disconnected ? ' (disconnected)' : ''}`);
+    return conjunction && names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(', ');
   }
   function drawRow(w) {
     const r = row(w.id), connected = w.projects.filter(p => !p.disconnected), text = notice(w.notice);
@@ -37,7 +38,7 @@
       action(w, '/sign-in', { workspace_id: w.id, ...(r.editing ? { client_id: r.draft } : {}) }, result => { location.assign(result.url); });
     };
     parts.push(h('div', { class: 'linear-actions' }, w.state === 'ended' && button('Reconnect', reconnect, r, 'primary', `${w.id}:reconnect`), button('Sign out', () => { r.confirm = true; focusKey = `${w.id}:cancel`; r.waiting = w.waiting; r.projects = w.projects.map(p => p.key); r.projectViews = w.projects; r.error = ''; draw(); }, r, '', `${w.id}:signout`)));
-    if (r.confirm) parts.push(h('div', { class: 'linear-confirm' }, h('h2', { text: `Sign out of ${w.name}?` }), r.projectViews.length > 0 && h('p', { text: `${projectNames(r.projectViews)} will lose their connection to this workspace.` }), r.waiting > 0 && h('p', { class: 'linear-notice', text: `${count(r.waiting)} for ${w.name}. Signing out drops ${r.waiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action(w, '/sign-out', { workspace_id: w.id, waiting: r.waiting, projects: r.projects }, async result => { r.confirm = false; if (!result.revoked) r.message = `Wheelchair no longer has access to ${w.name}, but Linear could not be told. You can remove Wheelchair in Linear’s settings.`; await refresh(); }), r, 'danger', `${w.id}:confirm`), button('Cancel', () => { r.confirm = false; r.error = ''; focusKey = `${w.id}:signout`; draw(); }, r, '', `${w.id}:cancel`))));
+    if (r.confirm) parts.push(h('div', { class: 'linear-confirm' }, h('h2', { text: `Sign out of ${w.name}?` }), r.projectViews.length > 0 && h('p', { text: `${projectNames(r.projectViews, true)} will lose their connection to this workspace.` }), r.waiting > 0 && h('p', { class: 'linear-notice', text: `${count(r.waiting)} for ${w.name}. Signing out drops ${r.waiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action(w, '/sign-out', { workspace_id: w.id, waiting: r.waiting, projects: r.projects }, async result => { r.confirm = false; if (!result.revoked) r.message = `Wheelchair no longer has access to ${w.name}, but Linear could not be told. You can remove Wheelchair in Linear’s settings.`; await refresh(); }), r, 'danger', `${w.id}:confirm`), button('Cancel', () => { r.confirm = false; r.error = ''; focusKey = `${w.id}:signout`; draw(); }, r, '', `${w.id}:cancel`))));
     if (w.address_changed) parts.push(h('p', { class: 'linear-notice', text: `Add this return address in Linear: ${w.address_changed.missing.join(', ')}` }), button('I added it', () => action(w, '/addresses', { workspace_id: w.id }, refresh), r));
     if (r.error) parts.push(h('p', { class: 'v-error', role: 'status', text: r.error }));
     if (r.message) parts.push(h('p', { role: 'status', text: r.message }));
