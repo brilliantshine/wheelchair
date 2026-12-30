@@ -45,6 +45,32 @@ test('failed rename keeps addresses for the next start', async () => {
   await moveFirstLayout(hub); assert.deepEqual(await get(old(hub, 'registration')), registration);
   await moveFirstLayout(hub); assert.deepEqual(await get(dest(hub, 'registration')), { ...registration, workspace_name: 'Example' }); await absent(old(hub, 'registration'));
 });
+test('moved registration uses the sign-in client before rename and preserves a different old ID', async () => {
+  const hub = await setup(); await seed(hub);
+  const other = { ...registration, client_id: 'different-client' };
+  await put(old(hub, 'registration'), other);
+  const queued = hub.state.queued.bind(hub.state); let observed = false;
+  hub.state.queued = async (file, work) => {
+    if (file === old(hub, 'signin')) {
+      assert.deepEqual(await get(dest(hub, 'registration')), { ...registration, workspace_name: 'Example' });
+      assert.deepEqual(await get(old(hub, 'signin')), signin);
+      observed = true;
+    }
+    return queued(file, work);
+  };
+  await moveFirstLayout(hub);
+  assert.equal(observed, true);
+  assert.deepEqual(await get(old(hub, 'registration')), other);
+  assert.deepEqual(await rememberedFromBefore(hub), { client_id: other.client_id });
+});
+test('missing and invalid old registrations move with empty addresses', async () => {
+  for (const value of [null, '{', { client_id: 9, addresses: ['https://example.invalid'] }]) {
+    const hub = await setup(); await put(old(hub, 'signin'), signin);
+    if (value !== null) await put(old(hub, 'registration'), value);
+    await moveFirstLayout(hub);
+    assert.deepEqual(await get(dest(hub, 'registration')), { client_id: signin.client_id, addresses: [], workspace_name: 'Example' });
+  }
+});
 test('4 destination sign-in and registration win', async () => {
   const hub = await setup(); await seed(hub); const existing = { ...signin, scope: 'other' }; const reg = { ...registration, client_id: 'other-client' };
   await put(dest(hub, 'signin'), existing); await put(dest(hub, 'registration'), reg); await moveFirstLayout(hub);
