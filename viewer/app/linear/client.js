@@ -1,0 +1,167 @@
+'use strict';
+
+const MESSAGES = {
+  'signed-out': 'Linear is signed out.', ended: 'The Linear sign-in has ended.',
+  offline: 'Linear is unavailable.', busy: 'Linear is busy.',
+  'not-found': 'The Linear item was not found.', 'not-allowed': 'Linear did not allow this.',
+  invalid: 'The Linear request is invalid.', 'linear-error': 'Linear could not complete the request.'
+};
+
+class LinearError extends Error {
+  constructor(kind, details = {}) {
+    super(MESSAGES[kind] || MESSAGES['linear-error']);
+    this.name = 'LinearError';
+    this.kind = kind;
+    for (const key of ['sent', 'server', 'retry_at', 'oauth', 'unauthorized']) {
+      if (Object.hasOwn(details, key)) this[key] = details[key];
+    }
+  }
+}
+
+function testBaseUrl(env) {
+  try {
+    const value = env.WHEELCHAIR_LINEAR_TEST_URL;
+    if (typeof value !== 'string' || !/^http:\/\/127\.0\.0\.1(?=[:/?#]|$)/.test(value)) return null;
+    const url = new URL(value);
+    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password ? url.origin : null;
+  } catch { return null; }
+}
+
+function graphKind(errors) {
+  const kinds = [];
+  for (const error of errors) for (const value of [error?.extensions?.code, error?.extensions?.type, error?.type]) {
+    const code = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (['AUTHENTICATIONERROR', 'UNAUTHENTICATED', 'AUTHENTICATIONREQUIRED', 'AUTHENTICATION'].includes(code)) kinds.push('auth');
+    else if (code === 'RATELIMITED' || code === 'RATELIMIT') kinds.push('busy');
+    else if (['FORBIDDEN', 'FORBIDDENERROR', 'NOTAUTHORIZED', 'PERMISSIONDENIED'].includes(code)) kinds.push('not-allowed');
+    else if (['INPUTERROR', 'BADUSERINPUT', 'INVALIDINPUT', 'VALIDATIONERROR', 'INVALIDINPUTERROR'].includes(code)) kinds.push('invalid');
+    else if (['NOTFOUND', 'ENTITYNOTFOUND', 'ENTITYNOTFOUNDERROR'].includes(code)) kinds.push('not-found');
+  }
+  return kinds.includes('busy') ? 'busy' : kinds.includes('auth') ? 'auth' : kinds[0] || 'linear-error';
+}
+
+class LinearClient {
+  constructor({ baseUrl = null, now = Date.now, timeoutMs = 15000, fetch = globalThis.fetch } = {}) {
+    this.baseUrl = baseUrl;
+    this.now = now;
+    this.timeoutMs = timeoutMs;
+    this.fetch = fetch;
+    this.active = 0;
+    this.waiters = [];
+    this.controllers = new Set();
+    this.until = 0;
+    this.closed = false;
+    this.signin = null;
+  }
+  useSignin(signin) { this.signin = signin; }
+  pausedUntil() { return this.until > this.now() ? this.until : null; }
+  unavailable() {
+    if (this.closed) return new LinearError('offline', { sent: false });
+    if (this.pausedUntil()) return new LinearError('busy', { retry_at: this.until, sent: false });
+    return null;
+  }
+  async place() {
+    const error = this.unavailable();
+    if (error) throw error;
+    if (this.active < 4) { this.active++; return; }
+    await new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
+  }
+  release() {
+    this.active--;
+    const waiter = this.waiters.shift();
+    if (waiter) { this.active++; waiter.resolve(); }
+  }
+  rejectWaiters(error) {
+    for (const waiter of this.waiters.splice(0)) waiter.reject(error);
+  }
+  pause(header) {
+    const seconds = header !== null && /^\s*\d+(?:\.\d+)?\s*$/.test(header) ? Number(header) * 1000 : NaN;
+    const date = header ? Date.parse(header) : NaN;
+    const until = Number.isFinite(seconds) ? this.now() + seconds : Number.isFinite(date) ? date : this.now() + 60000;
+    this.until = Math.max(this.until, until);
+    const error = new LinearError('busy', { retry_at: this.until, sent: false });
+    this.rejectWaiters(error);
+    return error;
+  }
+  url(path, authorize = false) { return new URL(path, this.baseUrl || (authorize ? 'https://linear.app' : 'https://api.linear.app')).href; }
+  authorizeUrl(params) {
+    const url = new URL(this.url('/oauth/authorize', true));
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    return url.href;
+  }
+  async request(path, options, { revoke = false, graphql = false } = {}) {
+    if (revoke) { if (this.closed) throw new LinearError('offline', { sent: false }); }
+    else await this.place();
+    const controller = new AbortController();
+    this.controllers.add(controller);
+    const timer = setTimeout(() => controller.abort(), revoke ? 5000 : this.timeoutMs);
+    let response;
+    try {
+      response = await this.fetch(this.url(path), { ...options, redirect: 'manual', signal: controller.signal });
+      if (response.status === 429) throw this.pause(response.headers.get('retry-after'));
+      if (response.status >= 500) throw new LinearError('offline', { sent: true, server: true });
+      if (response.status >= 300 && response.status < 400) throw new LinearError('linear-error', { sent: true });
+      const text = await response.text();
+      let body;
+      try { body = JSON.parse(text); } catch {
+        if (revoke && response.ok && !text) return null;
+        throw new LinearError('linear-error', { sent: true, ...(response.status === 401 ? { unauthorized: true } : {}) });
+      }
+      const oauth = ['invalid_grant', 'invalid_client'].includes(body?.error) ? body.error : null;
+      if (response.status === 401 && !oauth) throw new LinearError('linear-error', { sent: true, unauthorized: true });
+      if (graphql && Array.isArray(body?.errors) && body.errors.length) {
+        const kind = graphKind(body.errors);
+        if (kind === 'busy') throw this.pause(response.headers.get('retry-after'));
+        throw new LinearError(kind === 'auth' ? 'linear-error' : kind, { sent: true, ...(kind === 'auth' ? { unauthorized: true } : {}) });
+      }
+      if (!response.ok) throw new LinearError('linear-error', { sent: true, ...(oauth ? { oauth } : {}) });
+      if (graphql && (!body?.data || typeof body.data !== 'object' || Array.isArray(body.data))) throw new LinearError('linear-error', { sent: true });
+      return graphql ? body.data : body;
+    } catch (error) {
+      if (error instanceof LinearError) throw error;
+      const code = error?.cause?.code;
+      const unsent = !response && !controller.signal.aborted && ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code);
+      throw new LinearError('offline', { sent: !unsent });
+    } finally {
+      if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => {});
+      clearTimeout(timer);
+      this.controllers.delete(controller);
+      if (!revoke) this.release();
+    }
+  }
+
+  async queryWith(accessToken, name, document, variables = {}) {
+    return this.request('/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ operationName: name, query: document, variables }) }, { graphql: true });
+  }
+  async query(name, document, variables = {}) {
+    const unavailable = this.unavailable();
+    if (unavailable) throw unavailable;
+    if (!this.signin) throw new LinearError('signed-out');
+    let token = await this.signin.accessToken();
+    try { return await this.queryWith(token, name, document, variables); }
+    catch (error) {
+      if (!(error instanceof LinearError) || !error.unauthorized) throw error;
+      token = await this.signin.rejected(token);
+      try { return await this.queryWith(token, name, document, variables); }
+      catch (retryError) {
+        if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }
+        throw retryError;
+      }
+    }
+  }
+  async token(input) {
+    const body = await this.request('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(input).toString() });
+    if (typeof body?.access_token !== 'string' || typeof body.refresh_token !== 'string' || typeof body.expires_in !== 'number' || typeof body.scope !== 'string') throw new LinearError('linear-error', { sent: true });
+    return { access_token: body.access_token, refresh_token: body.refresh_token, expires_in: body.expires_in, scope: body.scope };
+  }
+  exchangeCode(input) { return this.token({ grant_type: 'authorization_code', ...input }); }
+  refresh(input) { return this.token({ grant_type: 'refresh_token', ...input }); }
+  revoke({ access_token }) { return this.request('/oauth/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: access_token }).toString() }, { revoke: true }); }
+  close() {
+    this.closed = true;
+    this.rejectWaiters(new LinearError('offline', { sent: false }));
+    for (const controller of this.controllers) controller.abort();
+  }
+}
+
+module.exports = { LinearClient, LinearError, testBaseUrl };
