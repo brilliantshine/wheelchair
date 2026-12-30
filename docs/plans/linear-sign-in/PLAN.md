@@ -391,4 +391,4 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 - Overlap look on 2026-12-29: no running thread touches this work apart from the package coordinator.
 - MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
 - Second overlap look on 2026-12-29: nothing new.
-- Pending review decision after round 3: offer to split section 8 (checking for changes) into its own thread. It drew upheld blocking or major findings in rounds 1, 2 and 3, and nothing else drew one in round 3.
+- Pending review decision after round 3: offer to split section 8 (checking for changes) into its own thread. It drew upheld blocking or major findings in rounds 1, 2 and 3, and nothing else drew one in round 3. Asked on question card bf243f25-722e-6057-926b-8d6ff3fafee0.
