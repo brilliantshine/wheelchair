@@ -215,3 +215,34 @@ test.describe('reads across actions', () => {
     } finally { release(); }
   });
 });
+
+test('leaving Linear clears a failed revoke message', async ({ page }) => {
+  await connect(page); await settings(page); fake.fail('revoke', { status: 500 });
+  const row = page.locator('.linear-row'); await row.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByText(/no longer has access to Example Workspace/)).toBeVisible();
+  await page.goto(`${ctx.server.url}/app/settings#you`); await page.goto(`${ctx.server.url}/app/settings#linear`);
+  await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible(); await expect(page.getByText(/no longer has access to Example Workspace/)).toHaveCount(0);
+});
+
+test.describe('overlapping workspace reads', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a later workspace read wins when the earlier answer arrives last', async ({ page }) => {
+    await connect(page); await settings(page);
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; }); let first = true;
+    await page.route('**/wheelchair/api/settings/linear', async route => { const response = await route.fetch(); if (first) { first = false; arrive(); await held; } await route.fulfill({ response }); });
+    try {
+      await page.evaluate(() => { window.linearPending = window.wcLinear.refresh(); }); await arrived;
+      const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).workspaces[0].id);
+      await page.evaluate(async workspace_id => { await fetch('/wheelchair/api/settings/linear/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id, waiting: 0, projects: [JSON.stringify(['hub', '/tmp/harbor'])] }) }); }, id);
+      expect(await page.evaluate(() => window.wcLinear.refresh())).toBe(true); await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
+      release(); expect(await page.evaluate(() => window.linearPending)).toBe(false); await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
+    } finally { release(); }
+  });
+  test('a successful read clears an initial hub error', async ({ page }) => {
+    let fail = true;
+    await page.route('**/wheelchair/api/settings/linear', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }); } return route.continue(); });
+    await settings(page); await expect(page.getByText('Could not reach the hub.')).toBeVisible();
+    expect(await page.evaluate(() => window.wcLinear.refresh())).toBe(true); await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
+    await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
+  });
+});
