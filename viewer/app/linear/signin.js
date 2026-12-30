@@ -17,7 +17,7 @@ class Signin {
   async init() {
     try {
       const r = await readJson(this.file, null);
-      if (r !== null && !validRecord(r)) throw new Error();
+      if (r !== null && (!validRecord(r) || r.workspace.id !== this.workspaceId)) throw new Error();
       this.record = r; this.exists = r !== null;
     } catch { this.unreadable = true; this.exists = true; }
   }

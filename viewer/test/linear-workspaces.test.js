@@ -233,3 +233,13 @@ test('an unreadable workspace does not affect another workspace', async t => {
   assert.equal(list.find(w => w.id === 'bad').reason, 'unreadable'); assert.equal(list.find(w => w.id === 'bad').name, 'bad'); assert.equal(list.find(w => w.id === 'bad').person, null);
   assert.equal(list.find(w => w.id === 'good').state, 'connected'); assert.equal((await service.items.get('good').reads.viewer()).workspace.id, 'good');
 });
+
+test('a sign-in whose workspace id does not match its folder is unreadable', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-mismatched-id-')); const state = new State(dir, Date.now);
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  const record = await seedWorkspace(hub, fake.workspace({ id: 'folder', name: 'Folder', clientId: 'client-test', person: { id: 'person', name: 'Person' } }));
+  record.workspace.id = 'different'; const file = path.join(dir, 'linear', 'workspaces', 'folder', 'signin.json'); const text = JSON.stringify(record); await fs.writeFile(file, text);
+  const service = await startService(hub, fake); t.after(() => service.close());
+  assert.equal(service.items.get('folder').status().reason, 'unreadable'); assert.equal(await fs.readFile(file, 'utf8'), text);
+});
