@@ -406,7 +406,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | `wc-890cef43787e-worker` (gpt-6.1-terra) | `linear-client.test.js`, code checks | in_progress |
+| T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | `wc-890cef43787e-worker-2` (gpt-6.1-terra, effort xhigh) | `linear-client.test.js`, code checks | in_progress |
 | T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | | `linear-signin.test.js`, neighbours, code checks | pending |
 | T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | standard, effort xhigh | | `linear-writes.test.js`, neighbours, code checks | pending |
 | T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | pending |
@@ -426,3 +426,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice (sub-lead): status `notice` is `{kind, person, workspace}` and `address_changed` is `{missing: [...]}`, so `different-account` can name both people and Settings can name the missing address.
 - 2026-12-29 — Choice (sub-lead): during a limit pause nothing is sent and callers get `busy` with `retry_at` at once instead of a held promise; renewal and the write sender wait until then themselves (sections 6 and 9).
 - 2026-12-29 — Choice (sub-lead): the real-hub tests for Check Once Built rows 2, 3, 5 and 6 get their own file, `viewer/test/linear-hub.test.js`.
+- 2026-12-29 — T1 first attempt sent back after a bigger-scout review: lost replies misreported, `invalid_client` lost on a 401, untested reads. Second attempt starts from ed4a4bf09 with a rewritten brief; effort raised to xhigh after one failed try.
