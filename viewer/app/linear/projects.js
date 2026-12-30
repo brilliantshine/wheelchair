@@ -53,7 +53,7 @@ class Projects {
         if (current === to) return;
         const next = to && this.workspace(to);
         if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
-        if (next?.signin.record?.signing_out) throw appError(409, 'Workspace is signing out');
+        if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: this.entries[key]?.setup || null } });
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { /* The next tick completes the drop. */ } }

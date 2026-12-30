@@ -10,7 +10,7 @@ class Signin {
   constructor(hub, client, reads, writes, registration, changed, dir, projects, workspaceId, projectList) {
     Object.assign(this, { hub, client, reads, writes, registration, changed, projects, workspaceId, projectList });
     this.file = path.join(dir, 'signin.json');
-    this.queue = Promise.resolve(); this.record = null; this.unreadable = false; this.exists = false;
+    this.queue = Promise.resolve(); this.record = null; this.unreadable = false; this.exists = false; this.signingOut = false;
     this.since = null; this.retryAt = null; this.backoff = 5000; this.renewBackoff = 5000; this.renewRetryAt = null; this.temporary = new Set(); this.pending = new Set(); this.accessWaiters = new Set(); this.closed = false;
   }
   exclusive(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
@@ -97,6 +97,7 @@ class Signin {
           const error = appError(409, 'The projects or waiting posts changed'); error.waiting = current; error.projects = list; throw error;
         }
         if (this.record && !this.record.signing_out) await this.save({ ...this.record, signing_out: true });
+        this.signingOut = true;
         await this.projects.clearWorkspace(this.workspaceId);
         for (const cancel of this.accessWaiters) cancel();
         await this.changed();
@@ -113,7 +114,7 @@ class Signin {
     if (this.closed) return false;
     await this.writes.exclusive(() => this.writes.clearWaiting());
     await this.registration.clearUnreadable();
-    await this.remove(); this.resetRenewal(); this.resetTrouble(); await this.changed(); return revoked;
+    await this.remove(); this.signingOut = false; this.resetRenewal(); this.resetTrouble(); await this.changed(); return revoked;
   }
   async close() { this.closed = true; this.client.close(); await Promise.allSettled([...this.pending]); await this.queue; }
 }

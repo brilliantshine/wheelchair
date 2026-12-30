@@ -95,3 +95,23 @@ test('restart finishes a drop interrupted after a project switch', async t => {
   const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
   assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
 });
+
+test('an unreadable sign-in cannot be chosen while sign-out is finishing', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-unreadable-signout-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, target); await fs.writeFile(path.join(dir, 'linear', 'workspaces', 'target', 'signin.json'), '{broken');
+  const service = await startService(hub, fake); t.after(async () => { await service.close(); await fake.close(); });
+  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  const workspace = service.items.get('target'), clear = workspace.writes.clearWaiting.bind(workspace.writes);
+  let release, arrived; const gate = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { arrived = resolve; });
+  workspace.writes.clearWaiting = async () => { arrived(); await gate; await clear(); };
+  const signingOut = workspace.signin.signout({ waiting: 0, projects: [project.key] }); await ready;
+  let timer;
+  try { await Promise.race([assert.rejects(service.projects.move(project, { from: null, to: 'target', waiting: 0 }), e => e.status === 409), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('choice did not finish')), 250); })]); }
+  finally { clearTimeout(timer); release(); await signingOut; }
+});
