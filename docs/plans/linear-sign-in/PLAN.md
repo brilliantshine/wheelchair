@@ -1,6 +1,6 @@
 ---
 slug: linear-sign-in
-status: verifying
+status: done
 created: 2026-12-29
 ---
 
@@ -510,3 +510,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-30 — T12 accepted (band: scout): 22 browser tests and code checks pass. The report skipped the break-and-restore check; the failing full run on the old counts shows the same
 - 2026-12-30 — Choice: T12, background-settings-surfaces.spec.js: waits for the Client ID field before checking the Linear section (allowed by the brief)
 - 2026-12-30 — Verification 2 passed 3b6b109ea with no gaps. The full run on it passes: every suite is clean except app-mockup-split.spec.js:573, which fails the same way under load on main's f63585fce (evidence in COMPLETION.md). No rare paths were added during the build
+- For the later "workspaces" part: the first real sign-in should note whether one sign-in covers one Linear workspace and whether two can be held at once. Not known yet; nobody has signed in to the real Linear.
