@@ -343,3 +343,40 @@ test('a result settled during sign-out is delivered after sign-out and hub resta
     assert.deepEqual(await hub.linear.workspaces(), []);
   } finally { hold.release(); }
 });
+
+test('disconnecting a folder keeps its waiting post and restores its workspace on re-add', async t => {
+  const { Hub } = require('../app/hub'); const { Readable } = require('node:stream');
+  const appRoutes = require('../app/routes'); const linearRoutes = require('../app/linear/routes');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-disconnect-hub-'));
+  const fake = await startFakeLinear();
+  const workspace = fake.workspace({ id: 'first', name: 'First', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  await seedWorkspace({ stateDir: dir, now: Date.now }, workspace);
+  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+  const hub = new Hub({ stateDir: dir, now: Date.now, codeVersion: 'test' });
+  try { await hub.init(); } finally { if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous; }
+  t.after(async () => { await hub.close(); await fake.close(); });
+  hub.call = async (_, route, method, body) => {
+    if (route.startsWith('/v1/projects?check=')) return { checked: { ok: true, path: '/work' } };
+    throw Object.assign(Error('not found'), { status: 404 });
+  };
+  const app = async (route, body) => {
+    const request = Readable.from([Buffer.from(JSON.stringify(body))]); request.method = 'POST'; request.headers = {};
+    let status, answer; const response = { writeHead(code) { status = code; }, end(text) { answer = JSON.parse(text); } };
+    await appRoutes.handle(hub, request, response, new URL(`http://localhost/wheelchair/api/${route}`), false);
+    return { status, body: answer };
+  };
+  const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
+  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.hold('CreateIssue');
+  try {
+    await handle.writes.add(issue('waiting')); await until(() => workspace.requests('CreateIssue').length === 1);
+    assert.equal((await app('projects/remove', { machine: 'hub', path: '/work' })).status, 200);
+    const req = Readable.from([]); req.method = 'GET'; req.headers = {}; let view;
+    await linearRoutes.handle(hub, req, {}, new URL('http://localhost/'), ['settings', 'linear'], (_, status, body) => { assert.equal(status, 200); view = body; });
+    assert.equal(view.workspaces[0].projects[0].disconnected, true);
+    hold.release(); await until(() => handle.writes.get('waiting')?.status === 'settled'); assert.equal(handle.writes.get('waiting').ok, true);
+    assert.equal((await app('settings/saved-dirs', { machine: 'hub', path: '/work', name: 'Work' })).status, 201);
+    assert.equal((await hub.linear.projectView({ machine: 'hub', path: '/work' })).workspace.id, 'first');
+  } finally { hold.release(); }
+});
