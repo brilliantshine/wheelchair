@@ -252,3 +252,12 @@ test('workspace lists are sorted, exclude signing-out choices and offer remember
   view = (await route(ctx, 'GET', 'project?machine=hub&path=%2Fproject')).body;
   assert.deepEqual(view.remembered, [{ name: 'Workspace', client_id: 'invented-client' }, { name: 'From before the update', client_id: 'legacy-client' }]);
 });
+
+test('route passes application validation messages without copying them', async t => {
+  const ctx = await setup(t);
+  for (const [client_id, message] of [['lin_invented', 'That is a key, not a client ID'], ['short', 'Enter a valid client ID']]) {
+    await assert.rejects(route(ctx, 'POST', 'sign-in', { project: PROJECT, client_id, from: null, waiting: 0 }), e => e.status === 400 && e.message === message);
+  }
+  await connect(ctx); const item = ctx.hub.linear.items.get('workspace'); await item.signin.end('registration');
+  await assert.rejects(route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace' }), e => e.status === 400 && e.message === 'Enter a client ID first');
+});
