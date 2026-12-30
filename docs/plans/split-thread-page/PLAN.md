@@ -306,7 +306,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T1 | tricky: Split the thread page into focused files with a repeatable script | `docs/plans/split-thread-page/split.js`, `manifest.js`; `viewer/pages/thread.js`, `viewer/pages/thread/**`, `viewer/pages/thread.html`; `eslint.config.js`; `viewer/pages/nav.js`; `viewer/test/app-popup-loader.spec.js` (new) | standard (sonnet, effort high) | wc-8876012e51f6-worker-7 | S10 rows S1-S7 (rerun) and S1, S2; S6 item 10; ten browser specs | done |
 | T2 | tricky: Write the independent proof that code only moved | `docs/plans/split-thread-page/compare.js` | standard (sonnet, effort high) | wc-8876012e51f6-worker-6 | passes on its own full-size sample and catches 12 breakages there | done |
 | T3 | Module test, picker entries and package-fetch test | `viewer/test/thread-modules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `viewer/test/app-packages.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-9 | S10 rows S8 module test, S8 picker | done |
-| T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra, effort high) | wc-8876012e51f6-worker-12 | S10 row S8 router and guide | in_progress |
+| T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra, effort high) | wc-8876012e51f6-worker-12 | S10 row S8 router and guide | done |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | done |
 
@@ -371,3 +371,10 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T3, picker test: seeds the real map's readers and compares map reasons, because the whole-suite fallback would hide a missing match.
 - 2026-12-29 — Choice: T3, package-fetch proof: the broken page asks for summaries after the first poll, because the first poll's stack still names the entry file.
 - 2026-12-29 — T3 accepted (band: scout): module test 3 of 3 and picker test 32 of 32 rerun by the sub-lead; the scout found nothing missing.
+- 2026-12-29 — Choice: T4, `remap-guide.js`: merges the remapped base pages with the current pages three ways, so other guide edits stay and a rerun changes nothing; a conflict stops it.
+- 2026-12-29 — Choice: T4, `remap-guide.js`: the three `nav.js` references moved by S6 item 10 are written in the script by hand, not taken from a line map.
+- 2026-12-29 — Choice: T4, `remap-guide.js`: reads the split's output to tell whether a gap holds only blank lines.
+- 2026-12-29 — Choice: T4, guide: references that were already weak at the base (a lone brace or comment) stay at their moved lines and are listed in the report.
+- 2026-12-29 — Choice: T4, viewer router: the `image-popup` row says `nav.js` waits for the page's scripts before it loads missing helpers.
+- 2026-12-29 — Choice: T4, second attempt: did not restore the older PLAN.md its brief's restore command named, which was right; the sub-lead's brief was wrong there.
+- 2026-12-29 — T4 accepted (band: bigger-scout): second attempt; all 181 old references hold exactly their moved lines; the sub-lead reran the remap twice with no change. Its report mixes output from both attempts in one block; the results were rerun here.
