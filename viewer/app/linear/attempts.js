@@ -70,7 +70,10 @@ class Attempts {
     const previous = this.outcomes.get(key); if (previous && previous.origin === origin) return previous.promise;
     const a = this.attempt;
     if (!a || a.hash !== key || a.origin !== origin || a.expires <= now || a.used) {
-      if (a && a.hash === key && a.origin === origin) { this.notice(a, 'start-again'); await this.linear.changed(); }
+      if (a && a.hash === key && a.origin === origin) {
+        this.notice(a, 'start-again'); await this.linear.changed();
+        return { outcome: 'start-again', next: await this.next(a) };
+      }
       return { outcome: 'start-again', next: MAIN };
     }
     a.used = true;

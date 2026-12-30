@@ -298,7 +298,8 @@ test('cancelled, refused, unknown, expired and replaced attempts keep their noti
   fake.denyNext('other'); a = await approval(service, input);
   assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'refused');
   a = await approval(service, input); x.advance(600001);
-  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'start-again');
+  const expired = await service.attempts.returned(a, ORIGIN);
+  assert.equal(expired.outcome, 'start-again'); assert.match(expired.next, /project=%2Fnew/);
   assert.equal((await service.attempts.returned({ state: 'unknown' }, ORIGIN)).next, '/wheelchair/app/settings#linear');
   const old = await approval(service, input); await approval(service, input);
   assert.equal((await service.attempts.returned(old, ORIGIN)).outcome, 'start-again');
