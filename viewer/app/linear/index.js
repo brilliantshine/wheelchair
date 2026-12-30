@@ -35,7 +35,9 @@ class Linear {
     for (const [key, item] of Object.entries(this.projects.entries)) {
       if (item.workspace_id !== id) continue;
       const group = item.path.startsWith('multi:') ? await settings.getMultiRepoProject(this.hub, item.path.slice(6)) : null;
-      result.push({ key, name: group?.name || path.basename(item.path), machine: item.machine, disconnected: settings.isDisconnected(value, item.machine, item.path) });
+      let name = group?.name || path.basename(item.path);
+      for (const saved of value.saved_dirs) if (saved && typeof saved.path === 'string' && settings.projectKey(await settings.canonicalMachine(this.hub, saved.machine), saved.path) === key) { name = saved.name || name; break; }
+      result.push({ key, name, machine: item.machine, disconnected: settings.isDisconnected(value, item.machine, item.path) });
     }
     return result;
   }
