@@ -72,7 +72,7 @@ class LinearClient {
     if (waiter) { this.active++; waiter.resolve(); }
   }
   rejectWaiters(error) {
-    for (const waiter of this.waiters.splice(0)) waiter.reject(error);
+    for (const waiter of this.waiters.splice(0)) waiter.reject(new LinearError(error.kind, { sent: error.sent, ...(error.retry_at ? { retry_at: error.retry_at } : {}) }));
   }
   pause(header) {
     const seconds = header !== null && /^\s*\d+(?:\.\d+)?\s*$/.test(header) ? Number(header) * 1000 : NaN;
@@ -91,7 +91,11 @@ class LinearClient {
   }
   async request(path, options, { revoke = false, graphql = false } = {}) {
     if (revoke) { if (this.closed) throw new LinearError('offline', { sent: false }); }
-    else await this.place();
+    else {
+      await this.place();
+      const error = this.unavailable();
+      if (error) { this.release(); throw error; }
+    }
     const controller = new AbortController();
     this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), revoke ? 5000 : this.timeoutMs);

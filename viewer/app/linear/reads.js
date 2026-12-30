@@ -46,7 +46,11 @@ function issueFilter(filter = {}) {
 }
 function required(value) { if (value == null) throw new LinearError('linear-error', { sent: true }); return value; }
 function validId(id) { if (typeof id !== 'string' || !id) throw new LinearError('invalid'); }
-function next(connection) { return connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null; }
+function connection(value) {
+  if (!value || !Array.isArray(value.nodes) || value.nodes.some(row => !row || typeof row !== 'object') || !value.pageInfo || typeof value.pageInfo.hasNextPage !== 'boolean' || (value.pageInfo.hasNextPage && typeof value.pageInfo.endCursor !== 'string')) throw new LinearError('linear-error', { sent: true });
+  return value;
+}
+function next(value) { const page = connection(value).pageInfo; return page.hasNextPage ? page.endCursor : null; }
 class LinearReads {
   constructor({ client, isAgentWritten }) { this.client = client; this.isAgentWritten = isAgentWritten; }
   async send(name, variables) {
@@ -55,46 +59,51 @@ class LinearReads {
     for (const root of roots[name] || []) required(data[root]);
     return data;
   }
-  identity(data) { required(data); required(data.viewer); required(data.organization); return { person: { id: data.viewer.id, name: data.viewer.name }, workspace: { id: data.organization.id, name: data.organization.name, url_key: data.organization.urlKey } }; }
+  identity(data) {
+    required(data); const person = required(data.viewer), workspace = required(data.organization);
+    if ([person.id, person.name, workspace.id, workspace.name, workspace.urlKey].some(value => typeof value !== 'string' || !value)) throw new LinearError('linear-error', { sent: true });
+    return { person: { id: person.id, name: person.name }, workspace: { id: workspace.id, name: workspace.name, url_key: workspace.urlKey } };
+  }
   async viewer() { return this.identity(await this.send('Viewer', {})); }
   async viewerWith(token) { return this.identity(await this.client.queryWith(token, 'Viewer', DOCUMENTS.Viewer, {})); }
   async issueRecord(row) {
-    const ids = row.labels.nodes.map(label => label.id);
+    required(row);
+    const ids = connection(row.labels).nodes.map(label => label.id);
     let cursor = next(row.labels);
     while (cursor) {
       const data = await this.send('IssueLabels', { id: row.id, after: cursor });
-      ids.push(...data.issue.labels.nodes.map(label => label.id));
+      ids.push(...connection(data.issue.labels).nodes.map(label => label.id));
       cursor = next(data.issue.labels);
     }
     return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, agent_written: this.isAgentWritten(row.description) };
   }
-  commentRecord(row) { return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
+  commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
   async issues({ filter = {}, after = null } = {}) {
     const data = await this.send('Issues', { filter: issueFilter(filter), after, archived: false });
-    return { items: await Promise.all(data.issues.nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
+    return { items: await Promise.all(connection(data.issues).nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
   }
   async issue(id) {
     validId(id);
     const data = await this.send('Issues', { filter: { id: { in: [id] } }, archived: true });
-    if (!data.issues.nodes.length) throw new LinearError('not-found');
+    if (!connection(data.issues).nodes.length) throw new LinearError('not-found');
     return this.issueRecord(data.issues.nodes[0]);
   }
   async comments({ issueId, after = null } = {}) {
     validId(issueId);
     const data = await this.send('Comments', { filter: { issue: { id: { eq: issueId } } }, after, archived: false });
-    return { items: data.comments.nodes.map(row => this.commentRecord(row)), next: next(data.comments) };
+    return { items: connection(data.comments).nodes.map(row => this.commentRecord(row)), next: next(data.comments) };
   }
   async comment(id) {
     validId(id);
     const data = await this.send('Comments', { filter: { id: { eq: id } }, archived: true });
-    if (!data.comments.nodes.length) throw new LinearError('not-found');
+    if (!connection(data.comments).nodes.length) throw new LinearError('not-found');
     return this.commentRecord(data.comments.nodes[0]);
   }
   async list(name, root, { teamId, after = null } = {}) {
     const filter = !teamId ? undefined : name === 'Teams' ? { id: { eq: teamId } } : name === 'Projects' ? { accessibleTeams: { some: { id: { eq: teamId } } } } : name === 'Labels' ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : { team: { id: { eq: teamId } } };
     const variables = name === 'People' ? { after } : { filter, after };
     const result = (await this.send(name, variables))[root];
-    return { items: result.nodes.map(row => { const { team, ...rest } = row; return team === undefined ? rest : { ...rest, team_id: team?.id || null }; }), next: next(result) };
+    return { items: connection(result).nodes.map(row => { const { team, ...rest } = row; return team === undefined ? rest : { ...rest, team_id: team?.id || null }; }), next: next(result) };
   }
   async people({ teamId, after = null } = {}) {
     if (!teamId) return this.list('People', 'users', { after });
@@ -104,7 +113,7 @@ class LinearReads {
       const data = await this.send('TeamPeople', { id: teamId, after: cursor, first: Math.min(20, 50 - items.length) });
       if (data.team === null) throw new LinearError('not-found');
       const result = required(required(data.team).members);
-      items.push(...result.nodes);
+      items.push(...connection(result).nodes);
       cursor = next(result);
     } while (cursor && items.length < 50);
     return { items, next: cursor };
@@ -117,12 +126,13 @@ class LinearReads {
   async write(method, id, input) {
     const names = { createIssue: ['CreateIssue', 'issueCreate', 'issue'], updateIssue: ['UpdateIssue', 'issueUpdate', 'issue'], createComment: ['CreateComment', 'commentCreate', 'comment'], updateComment: ['UpdateComment', 'commentUpdate', 'comment'] };
     const [name, root, field] = names[method];
+    if (method === 'updateIssue' || method === 'updateComment') validId(id);
     const variables = { input: convert(input, FIELDS[method]) };
     if (id !== null) variables.id = id;
     const payload = (await this.send(name, variables))[root];
     if (!payload?.success || !payload[field]) throw new LinearError('linear-error', { sent: true });
     try { return field === 'issue' ? await this.issueRecord(payload[field]) : this.commentRecord(payload[field]); }
-    catch (error) { if (error instanceof LinearError) error.sent = true; throw error; }
+    catch { throw new LinearError('linear-error', { sent: true }); }
   }
   createIssue(input) { return this.write('createIssue', null, input); }
   updateIssue(id, input) { return this.write('updateIssue', id, input); }

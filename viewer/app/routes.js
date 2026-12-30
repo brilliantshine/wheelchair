@@ -149,8 +149,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
   let restartBody;
-  if (bits[0] === 'settings' && bits[1] === 'theme') return require('./theme.js').handle(hub, request, response, url, bits, send);
-  if (bits[0] === 'settings' && bits[1] === 'background') return require('./background.js').handle(hub, request, response, url, bits, send);
+  const settingsRoutes = { theme: () => require('./theme.js'), background: () => require('./background.js'), linear: () => require('./linear/routes.js') };
+  if (bits[0] === 'settings' && Object.hasOwn(settingsRoutes, bits[1])) return settingsRoutes[bits[1]]().handle(hub, request, response, url, bits, send);
   if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') {
     const snapshot = await hub.threadSnapshot(bits[1]);
     const specialRestart = request.method === 'POST' && bits.length === 3 && bits[2] === 'restart' && special(snapshot);
