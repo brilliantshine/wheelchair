@@ -149,6 +149,12 @@ An earlier full run of the same commit, with the cache on, passed nine suites an
 
 Focused checks on later commits: None. Later commits change only this plan's files.
 
+### After the history rewrite
+
+Before publishing, the user had one private address removed from older versions of `PLAN.md`. That rewrote every commit on the branch, so commit ids written before this point in the plan files no longer exist in it. No file outside the plan folder changed. `269da5574` is now `036f991bb`.
+
+Full run of the rewritten tip `2f22ee9d2eafd10f2a19a1af1f25335a2133ab62`, with the test cache on: all ten suites exit 0. Later commits change only this plan's files; the reuse query lists no focused checks.
+
 ## Known gaps / residual risks
 
 - Nothing here was run against real Linear; every test uses the fake. The user's two-workspace test of 2026-12-30 (Decision 14) covered Linear's own behaviour, not this code.
