@@ -1,6 +1,6 @@
 ---
 slug: linear-workspaces
-status: ready-for-review
+status: approved
 created: 2026-12-30
 ---
 
@@ -62,6 +62,26 @@ None.
 | `docs/plans/linear-workspaces/artifacts/mockup-settings-list-desktop-v2.html` | Settings — workspace list, desktop | 1280x800 |
 
 **This Spec changes the service built in `docs/plans/linear-sign-in/PLAN.md` ("the first plan").** Everything there still holds unless a section below replaces it: PKCE and return handling (its section 2), what is kept out of outputs (3), renewal (4), the write rules (7) and limits (9). Each now applies to one workspace at a time.
+
+### How it fits together
+
+Each project points at one workspace or none. Signing in from a project adds that workspace, or refreshes it if it is already here, and points the project at it. Several projects can point at the same workspace and share its sign-in. Every read and post goes through the project's own choice, checked again just before a post leaves. Changing or stopping only moves the project's pointer and drops its unfinished posts; signing out, in main Settings, removes the workspace for every project using it.
+
+```mermaid
+flowchart TD
+  A[Project settings] --> B{workspace already signed in here?}
+  B -- yes --> C[choose it]
+  B -- no --> D[enter its client ID and approve in Linear]
+  D --> E{who approved?}
+  E -- first person here, or the same one --> F[save the sign-in]
+  E -- someone else --> G[refuse it and change nothing]
+  C --> H[the project uses this workspace]
+  F --> H
+  H --> I[reads and posts go only to this workspace]
+  H --> J[change or stop]
+  J --> K[this project's unfinished posts are dropped; the sign-in stays]
+  L[Sign out in main Settings] --> M[every project using it is disconnected and the sign-in is deleted]
+```
 
 ### 1. Shape of the service
 
@@ -136,7 +156,7 @@ One attempt is open at a time for the whole install; a newer one replaces it. Th
 
 Only in main Settings, for one workspace. The confirmation names every project that would lose its connection, including disconnected ones, marked "(disconnected)", and the waiting posts. The request sends back both. If more posts wait, or a project not named now uses it, answer 409 with the new values and change nothing. Otherwise:
 
-1. In one step: save `signing_out` and clear the choice of every project using the workspace. From here no project can choose it and nothing uses its sign-in except the revoke. If this clears the choice of the project whose new sign-in is open, that attempt now counts as leaving none, so it can still move the project. A project that had already stopped or switched by itself is not affected.
+1. In one step: save `signing_out` and clear the choice of every project using the workspace. From here no project can choose it and nothing uses its sign-in except the revoke. If a project's new sign-in is open, was started to leave this workspace, and the project was still using it, that attempt now counts as leaving none, so it can still move the project. A project that had already stopped or switched by itself is not affected.
 2. Then the first plan's section 5 from its step 3, for this workspace only: let a post in progress settle, revoke, clear the posts still not settled the way section 2 drops them, delete `signin.json` last.
 
 A restart that finds `signing_out` clears any choices left, then finishes step 2. Settled keys and the registration stay.
@@ -244,7 +264,7 @@ npm --prefix viewer run test:browser -- test/project-linear.spec.js    # new: pr
 node test-support/code-checks.js
 ```
 
-`linear-workspaces.test.js` proves at least: two workspaces read and post at once, each request carrying only its own token; a limit, outage or ended sign-in in one leaves the other sending; a held request in one does not delay the other's tick; a handle refuses after its project switches; a switch drops only that project's posts, also when the hub stops right after the choice is saved; a post held in a real client slot, and one held in a renewal, across a switch are never sent; every dropped post gives its caller one `workspace-changed` result, with `may_exist` only if it was `sending` or `uncertain`; a request held at the fake across a switch, or a switch and back, then answered with success or a 401, changes nothing and is not sent again; the same key added after returning gives the settled entry; a comment on an issue whose create was dropped but had landed is sent after returning; a result settled during sign-out is delivered; a stale `from` changes nothing; every 409; a sign-out during an exchange for the same workspace, and for another one, which completes and moves its project even when the workspace signed out is the one it was leaving, but not when the project stopped using Linear before the sign-out; a held revoke in one workspace does not delay a choice or post in another; every row of the section 3 table; sign-out restarted at each saved step; the upgrade restarted at each step, with no old file left behind, with an interrupted renewal, an interrupted sign-out, and a client ID that was never used.
+`linear-workspaces.test.js` proves at least: two workspaces read and post at once, each request carrying only its own token; a limit, outage or ended sign-in in one leaves the other sending; a held request in one does not delay the other's tick; a handle refuses after its project switches; a switch drops only that project's posts, also when the hub stops right after the choice is saved; a post held in a real client slot, and one held in a renewal, across a switch are never sent; every dropped post gives its caller one `workspace-changed` result, with `may_exist` only if it was `sending` or `uncertain`; a request held at the fake across a switch, or a switch and back, then answered with success or a 401, changes nothing and is not sent again; the same key added after returning gives the settled entry; a comment on an issue whose create was dropped but had landed is sent after returning; a result settled during sign-out is delivered; a stale `from` changes nothing; every 409; a sign-out during an exchange for the same workspace, and for another one, which completes and moves its project even when the workspace signed out is the one it was leaving, but not when the project stopped using Linear or switched to another workspace before the sign-out; a held revoke in one workspace does not delay a choice or post in another; every row of the section 3 table; sign-out restarted at each saved step; the upgrade restarted at each step, with no old file left behind, with an interrupted renewal, an interrupted sign-out, and a client ID that was never used.
 
 ## Accepted Risks
 
@@ -265,6 +285,7 @@ node test-support/code-checks.js
 | 6 | Leave a settled result undelivered, finish signing out, and restart the hub. A handler registered then receives it with its workspace, machine and project, and Settings does not list the workspace | review-round-3 |
 | 7 | Choose a workspace through the real project route with an existing multi-repo id and a different known machine. It is refused and nothing is saved | review-round-3 |
 | 8 | Hold an `uncertain` post's lookup in a real client slot, switch the project away, then release it. The caller keeps the one `workspace-changed` result with `may_exist`, and nothing is posted | review-round-4 |
+| 9 | Let an issue create land, switch away before its reply, let the handler take the dropped result, restart, return, and comment on the issue. `get` still shows `may_exist: true` and the comment reaches Linear | review-round-5 |
 
 ## Review Rounds
 
@@ -362,9 +383,9 @@ node test-support/code-checks.js
 
 ### Round 5 — 2026-12-30
 
-**Lanes:** intent; mechanics; cross-family: requested.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `8a98344697fe2fd2a6e5e38fe35719560efc5113`. **State:** reserved.
+**Input:** `8a98344697fe2fd2a6e5e38fe35719560efc5113`. **Outcome:** clean
 
 **Changed since Round 4:** (diff `e2bc4b525..8a9834469`)
 
@@ -374,6 +395,8 @@ node test-support/code-checks.js
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| both | minor | Sign-out of a workspace the project switched to meanwhile could still move it | upheld | Section 4 step 1: only the workspace the attempt was leaving |
+| mechanics | minor | `may_exist` after the result is taken and the hub restarts | check-once-built | Row 9 |
 
 ## Implementation Tasks
 
@@ -388,3 +411,4 @@ node test-support/code-checks.js
 - 2026-12-30: two-workspace test done. Both sign-ins read at once; each renewed without affecting the other; each was revoked without affecting the other. Read again about half a minute after the revoke, both tokens were dead and both renewals were refused (`invalid_grant`). The test service and its folder are removed; the Tailscale address on port 8447 is removed by its own timer by 2027-01-01.
 - 2026-12-30: MAP.md's Not checked items: real Linear behaviour is settled by the test or tolerated in Spec section 9; project-tools providers and archive attachments are not relied on, since no Linear state enters them.
 - 2026-12-30: pending review decision, round 3: dropping a project's posts drew upheld blocking or major findings in rounds 1 to 3, and nothing else did in round 3. Asking the user whether to split off "what happens to posts when a project leaves a workspace" or keep it here with Decision 15's simpler rule. Question card bc1c7144-9139-8c09-4e2a-85c87eb49044 (replaces the withdrawn 4ec7b684-ee94-efeb-7d48-c6177d30033b).
+- 2026-12-30: Ready check passed: hub and machine service answer, claude, codex and gh are installed and signed in, and the Codex preflight passes.
