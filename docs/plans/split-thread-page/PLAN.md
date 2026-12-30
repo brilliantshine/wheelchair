@@ -311,8 +311,8 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra, effort high) | wc-8876012e51f6-worker-12 | S10 row S8 router and guide | done |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | done |
-| T7 | Point the guide's thread.html references at the moved lines (G1) | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js` | standard (gpt-6.1-terra) | - | all eight open on the same text as at the base | pending |
-| T8 | Check the script tags on the live page and follow every array callback (G2, G3) | `viewer/test/thread-modules.test.js`, `viewer/test/app-popup-loader.spec.js` | standard (gpt-6.1-terra) | - | S10 rows S8 module test, S8 script tags | pending |
+| T7 | Point the guide's thread.html references at the moved lines (G1) | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-13 | all eight open on the same text as at the base | in_progress |
+| T8 | Check the script tags on the live page and follow every array callback (G2, G3) | `viewer/test/thread-modules.test.js`, `viewer/test/app-popup-loader.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-14 | S10 rows S8 module test, S8 script tags | in_progress |
 
 ## Log
 
