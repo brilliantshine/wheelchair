@@ -24,9 +24,9 @@
     }
     async function act(path, method, body, done) {
       focusKey = document.activeElement?.dataset.key || null; busy = true; error = ''; ++seq; draw();
-      try { const result = await request(path, method, body); if (!alive) return; if (done) done(result); else { data = result; mode = ''; } if (path === '/sign-in') return; }
+      try { const result = await request(path, method, body); if (!alive) return; ++seq; if (done) done(result); else { data = result; mode = ''; } if (path === '/sign-in') return; }
       catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (path === '/project' && mode !== 'stop') mode = 'change'; error = 'This changed while you were looking. Check it and confirm again.'; } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
-      busy = false; draw();
+      ++seq; busy = false; draw();
     }
     function begin(next) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting; shownWorkspace = data.workspace; mode = next; error = ''; draw(); }
     function choice(w) {
@@ -42,7 +42,7 @@
       const signin = () => act('/sign-in', 'POST', { project, client_id: draft, from: shownFrom, waiting: shownWaiting }, result => location.assign(result.url));
       const label = el('label', 'Client ID'); label.htmlFor = 'project-linear-client'; const input = el('input'); input.id = label.htmlFor; input.dataset.key = 'client'; input.placeholder = 'Paste client ID'; input.autocomplete = 'off'; input.value = draft; input.oninput = () => { draft = input.value; }; input.onkeydown = event => { if (event.key === 'Enter' && !busy) { event.preventDefault(); signin(); } };
       add(box, label, input);
-      const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', signin, 'primary'), button('Cancel', () => { mode = ''; error = ''; focusKey = shownWorkspace ? 'Change workspace' : data.choices.length ? 'Sign in to another workspace' : 'Sign in to a workspace'; draw(); })); add(box, actions, el('p', 'Sign in opens Linear in your browser and brings you back here.', 'hint'));
+      const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', signin, 'primary'), button('Cancel', () => { mode = ''; draft = data.setup?.client_id || ''; error = ''; focusKey = shownWorkspace ? 'Change workspace' : data.choices.length ? 'Sign in to another workspace' : 'Sign in to a workspace'; draw(); })); add(box, actions, el('p', 'Sign in opens Linear in your browser and brings you back here.', 'hint'));
     }
     function draw() {
       if (!alive || !host.isConnected) return;

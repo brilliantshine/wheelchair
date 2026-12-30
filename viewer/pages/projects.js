@@ -1243,7 +1243,7 @@
   async function checkSettings() {
     let rev;
     try { rev = await json('/settings/revision'); } catch { return; }
-    if (rev.linear !== linearRev) { linearRev = rev.linear; mounted?.linear.refresh(); }
+    if (rev.linear !== linearRev) { const current = mounted; if (!current || await current.linear.refresh()) linearRev = rev.linear; }
     if (!settings || rev.settings !== lastSettingsRev) await loadSettings();
   }
 

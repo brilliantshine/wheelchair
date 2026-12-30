@@ -16,9 +16,9 @@
   }
   function button(label, fn, r, cls = '', key = label) { return h('button', { type: 'button', text: label, class: cls, disabled: r.busy, 'data-key': key, onclick: fn }); }
   async function action(w, path, body, done) {
-    const r = row(w.id); focusKey = document.activeElement?.dataset.key || null; r.busy = true; r.error = ''; draw();
-    try { const result = await request(path, 'POST', body); await done(result); if (path === '/sign-in') return; }
-    catch (error) { r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
+    const r = row(w.id); ++sequence; focusKey = document.activeElement?.dataset.key || null; r.busy = true; r.error = ''; draw();
+    try { const result = await request(path, 'POST', body); ++sequence; await done(result); if (path === '/sign-in') return; }
+    catch (error) { ++sequence; r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
     r.busy = false; draw();
   }
   function projectNames(projects, conjunction = false) {

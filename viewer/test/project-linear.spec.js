@@ -314,3 +314,64 @@ test('the Linear hash scrolls once even when another project is opened', async (
   await page.locator('#side-projects .side-row[data-path="/tmp/other"]').click(); await page.getByRole('tab', { name: 'Settings' }).click();
   await expect(page.locator('#project-linear')).toContainText('Sign in to Linear'); expect(await page.evaluate(() => window.linearScrolls)).toBe(1);
 });
+
+test('cancel discards an unsaved client ID draft', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('partly-typed');
+  await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await expect(page.getByLabel('Client ID')).toHaveValue('');
+});
+
+test.describe('reads across a project change', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a stale project read cannot undo a completed stop', async ({ page }) => {
+    await page.clock.install(); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+    await page.getByLabel('Client ID').fill('invented-client'); await page.getByLabel('Client ID').press('Enter'); await expect(page.locator('#project-linear')).toContainText('● Connected');
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await page.route('**/wheelchair/api/settings/linear/project?*', async route => { const response = await route.fetch(); arrive(); await held; await route.fulfill({ response }); });
+    try {
+      await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/other' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
+      await page.clock.runFor(5000); await arrived; await page.getByRole('button', { name: 'Stop using Linear here' }).click();
+      await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+      const response = page.waitForResponse(r => r.url().includes('/linear/project?')); release(); await response;
+      await expect(page.locator('#project-linear')).toContainText('Choose a workspace'); await page.unroute('**/wheelchair/api/settings/linear/project?*');
+      const retry = page.waitForResponse(r => r.url().includes('/linear/project?')); await page.clock.runFor(5000); await retry;
+      await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+    } finally { release(); }
+  });
+});
+
+test.describe('a read begun during a project action', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a late read started during stop cannot overwrite its answer', async ({ page }) => {
+    await page.clock.install(); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+    await page.getByLabel('Client ID').fill('invented-client'); await page.getByLabel('Client ID').press('Enter'); await expect(page.locator('#project-linear')).toContainText('● Connected');
+    let releasePut, arrivePut, releaseRead, arriveRead;
+    const heldPut = new Promise(resolve => { releasePut = resolve; }), putArrived = new Promise(resolve => { arrivePut = resolve; });
+    const heldRead = new Promise(resolve => { releaseRead = resolve; }), readArrived = new Promise(resolve => { arriveRead = resolve; });
+    await page.route('**/wheelchair/api/settings/linear/project', async route => { arrivePut(); await heldPut; await route.continue(); });
+    await page.route('**/wheelchair/api/settings/linear/project?*', async route => { const response = await route.fetch(); arriveRead(); await heldRead; await route.fulfill({ response }); });
+    try {
+      await page.getByRole('button', { name: 'Stop using Linear here' }).click(); await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click(); await putArrived;
+      await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/other' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
+      await page.clock.runFor(5000); await readArrived; releasePut(); await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+      const response = page.waitForResponse(r => r.url().includes('/linear/project?')); releaseRead(); await response; await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+    } finally { releasePut(); releaseRead(); }
+  });
+});
+
+test.describe('revision retry after a failed project action', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('an overtaken revision read is retried after the action fails', async ({ page }) => {
+    await page.clock.install(); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+    await page.getByLabel('Client ID').fill('invented-client'); await page.getByLabel('Client ID').press('Enter'); await expect(page.locator('#project-linear')).toContainText('● Connected');
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await page.route('**/wheelchair/api/settings/linear/project?*', async route => { const response = await route.fetch(); arrive(); await held; await route.fulfill({ response }); });
+    await page.route('**/wheelchair/api/settings/linear/project', route => route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }));
+    try {
+      await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/other' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
+      await page.clock.runFor(5000); await arrived; await page.getByRole('button', { name: 'Stop using Linear here' }).click(); await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click();
+      await expect(page.locator('#project-linear')).toContainText('Could not reach the hub.'); const first = page.waitForResponse(r => r.url().includes('/linear/project?')); release(); await first;
+      await page.unroute('**/wheelchair/api/settings/linear/project?*'); const retry = page.waitForResponse(r => r.url().includes('/linear/project?')); await page.clock.runFor(5000); await retry;
+    } finally { release(); }
+  });
+});

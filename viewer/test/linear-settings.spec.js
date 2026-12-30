@@ -199,3 +199,19 @@ test('reconnect stays disabled until navigation starts', async ({ page }) => {
   fake.fail('authorize', { status: 200, body: { waiting: true } }); await page.getByRole('button', { name: 'Reconnect' }).click();
   await expect(page).toHaveURL(/authorize/); await page.goBack(); expect(await page.evaluate(() => sessionStorage.getItem('linear-reconnect-disabled'))).toBe('true');
 });
+
+test.describe('reads across actions', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a read overtaken by a failed action is discarded and can be retried', async ({ page }) => {
+    await connect(page); await settings(page); const row = page.locator('.linear-row');
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await page.route('**/wheelchair/api/settings/linear', async route => { const response = await route.fetch(); arrive(); await held; await route.fulfill({ response }); });
+    await page.route('**/wheelchair/api/settings/linear/sign-out', route => route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }));
+    try {
+      await page.evaluate(() => { window.linearPending = window.wcLinear.refresh(); }); await arrived;
+      await row.getByRole('button', { name: 'Sign out', exact: true }).click(); await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click();
+      await expect(row).toContainText('Could not reach the hub.'); release(); expect(await page.evaluate(() => window.linearPending)).toBe(false);
+      await page.unroute('**/wheelchair/api/settings/linear'); expect(await page.evaluate(() => window.wcLinear.refresh())).toBe(true);
+    } finally { release(); }
+  });
+});
