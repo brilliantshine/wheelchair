@@ -70,13 +70,13 @@ async function nextRead(page, world) {
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('Updates is the ninth category and its preferences save and survive a reload', async ({ page }) => {
+  test('Updates is the tenth category and its preferences save and survive a reload', async ({ page }) => {
     await stub(page, status());
     await openPage(page, context, '/app/settings');
     const links = page.locator('#sections a');
-    await expect(links).toHaveCount(9);
-    await expect(links.nth(8)).toHaveText('Updates');
-    await links.nth(8).click();
+    await expect(links).toHaveCount(10);
+    await expect(links.nth(9)).toHaveText('Updates');
+    await links.nth(9).click();
     await expect(page.locator('.catview h1')).toHaveText('Updates');
     await expect(page.locator('.catview .lede')).toHaveText('Keep wheelchair up to date on the hub machine.');
 
@@ -330,7 +330,7 @@ test.describe('phone', () => {
     await expect(headline(page)).toHaveText('Update available: v0.4.0');
     await page.screenshot({ path: shot('auto-update-T3-mobile.png') });
     await page.locator('.panel .back').click();
-    await expect(page.locator('.cat-link')).toHaveCount(9);
+    await expect(page.locator('.cat-link')).toHaveCount(10);
     await expect(page.locator('.cat-link[data-category="updates"]')).toContainText('Auto-update, release channel and manual updates');
   });
 });
