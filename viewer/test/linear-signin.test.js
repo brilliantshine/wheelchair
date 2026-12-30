@@ -542,3 +542,30 @@ test('a return while its target is signing out is revoked without saving', async
   assert.equal(result.outcome, 'start-again'); assert.equal(linear.signedIn(), false);
   assert.equal(service.projects.current(JSON.stringify(['hub', '/new'])), null);
 });
+
+test('a newer attempt opens while an earlier return waits for a workspace sign-in queue', async t => {
+  const x = await setup(t), { service, fake, linear } = x;
+  let release, entered; const gate = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { entered = resolve; });
+  const busy = linear.signin.exclusive(async () => { entered(); await gate; }); await ready;
+  const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const first = await approval(service, input), returning = service.attempts.returned(first, ORIGIN);
+  const deadline = Date.now() + 1000; while (fake.requests('Viewer').length < 1 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(fake.requests('Viewer').length, 1);
+  let timer;
+  try {
+    await Promise.race([approval(service, input), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('new attempt blocked')), 1000); })]);
+  } finally { clearTimeout(timer); release(); await busy; }
+  assert.equal((await returning).outcome, 'start-again');
+  assert.equal(service.projects.current(JSON.stringify(['hub', '/new'])), null);
+});
+
+test('a failed setup clear keeps the notice when choosing the same workspace', async t => {
+  const x = await setup(t), { service, hub } = x, project = { machine: 'hub', path: '/project' };
+  const a = await approval(service, { project, client_id: 'invented-client', from: 'workspace', waiting: 0 });
+  await service.attempts.returned({ state: a.state, error: 'access_denied' }, ORIGIN);
+  const original = hub.state.queued.bind(hub.state);
+  hub.state.queued = (file, work) => file === service.projects.file ? Promise.reject(new Error('save failed')) : original(file, work);
+  await assert.rejects(service.projects.move(project, { from: 'workspace', to: 'workspace', waiting: 0, clearSetup: true }));
+  assert.equal(service.attempts.projectNotice(PROJECT).kind, 'cancelled');
+  hub.state.queued = original;
+});

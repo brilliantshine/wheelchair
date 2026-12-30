@@ -59,9 +59,9 @@ class Projects {
         if (to && (!next || !next.signedIn())) throw appError(404, 'Not found');
         if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (current === to) {
-          if (this.onChoice) this.onChoice(key);
           if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
-          else await this.changed();
+          if (this.onChoice) this.onChoice(key);
+          await this.changed();
           return;
         }
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));

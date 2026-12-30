@@ -12,7 +12,7 @@ const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
-    this.dropPending = false; this.changeQueue = Promise.resolve();
+    this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
     this.projects.onChoice = key => this.attempts.clear(this.attempts.projectKey(key)); this.lastSnapshot = null; this.closed = false;
@@ -30,11 +30,15 @@ class Linear {
   }
   async createWorkspace(id) {
     const existing = this.items.get(id); if (existing) return existing;
-    const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl);
-    await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
-    this.items.set(id, workspace); await workspace.init();
-    workspace.signin.onSignout = () => this.attempts.signedOut(id);
-    return workspace;
+    if (this.creating.has(id)) return this.creating.get(id);
+    const creating = (async () => {
+      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl);
+      await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
+      await workspace.init(); workspace.signin.onSignout = () => this.attempts.signedOut(id);
+      this.items.set(id, workspace); return workspace;
+    })();
+    this.creating.set(id, creating);
+    try { return await creating; } finally { this.creating.delete(id); }
   }
   async dropLeft() { for (const workspace of this.items.values()) await workspace.writes.dropLeft(); }
   async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }

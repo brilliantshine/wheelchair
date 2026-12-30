@@ -98,7 +98,7 @@ class Attempts {
       pair = await this.client.exchangeCode({ client_id: a.clientId, code: input.code, redirect_uri: a.redirect, code_verifier: a.verifier });
       this.temporary.add(pair.access_token); this.temporary.add(pair.refresh_token);
       const identity = await this.reads.viewerWith(pair.access_token);
-      const result = await this.exclusive(async () => {
+      const result = await (async () => {
         if (this.closed || this.attempt !== a || a.expires <= this.hub.now() || !WORKSPACE_ID.test(identity.workspace.id)) { revoke = true; return this.finish(a, 'start-again'); }
         const id = identity.workspace.id;
         let workspace = this.linear.items.get(id);
@@ -109,8 +109,8 @@ class Attempts {
           return this.finish(a, 'different-workspace', { workspace: name(intended?.signin.record?.workspace || { name: intended?.registration.record?.workspace_name || a.workspaceId }), other_workspace: name(identity.workspace) });
         }
         if (!workspace) { workspace = await this.linear.createWorkspace(id); await workspace.writes.dropLeft(); }
-        return workspace.signin.exclusive(async () => {
-          if (this.closed || this.attempt !== a || (this.signouts.get(id) || 0) > a.serial || workspace.signin.signingOut || workspace.signin.record?.signing_out) { revoke = true; return this.finish(a, 'start-again'); }
+        return workspace.signin.exclusive(() => this.exclusive(async () => {
+          if (this.closed || this.attempt !== a || a.expires <= this.hub.now() || (this.signouts.get(id) || 0) > a.serial || workspace.signin.signingOut || workspace.signin.record?.signing_out) { revoke = true; return this.finish(a, 'start-again'); }
           const previous = workspace.signin.record;
           const same = previous && previous.person.id === identity.person.id;
           const wrongWorkspace = a.workspaceId && a.workspaceId !== id;
@@ -139,8 +139,8 @@ class Attempts {
             }
           }
           return this.finish(a, 'connected');
-        });
-      });
+        }));
+      })();
       if (revoke) { try { await this.client.revoke(pair); } catch {} }
       return result;
     } catch {
