@@ -12,11 +12,6 @@ created: 2026-12-29
 
 Ordered by leverage; discussed one at a time.
 
-### Q6: Which Linear things does this part write?
-- **Context:** IDEA.md says wheelchair can "read and write issues, people, teams, labels and comments". The draft writes issues (including putting existing labels on them) and comments, and only reads people, teams, projects, labels and states. People cannot sensibly be written; creating teams and labels belongs to the workspace setup part.
-- **Options:** read those, write issues and comments; also create labels here.
-- **Recommendation:** the first; reword IDEA.md.
-
 ### Q7: Does Linear's registration form accept our prefilled link?
 - **Context:** the docs do not say whether a non-admin can register, whether `http://127.0.0.1:<port>` is accepted as a return address, or how `grant_types` should be given. One look at the real form settles these before building.
 - **Options:** the user opens the prefilled link and says what it shows; find out after building.
@@ -53,6 +48,7 @@ Ordered by leverage; discussed one at a time.
 | 13 | Signing in as a different person or workspace while writes wait is turned away with an explanation; signing out first is the way to drop them | Refines Decision 9 without an extra screen or a held second sign-in | defaulted |
 | 14 | The agent line reads "Written by an agent in Wheelchair." | Short, and says who and where | defaulted |
 | 15 | The "Waiting for approval" screen keeps its look, but its text is conditional | Wheelchair cannot tell a pending approval from a half-finished sign-in | defaulted |
+| 16 | This part writes only issues (with existing labels) and comments, and reads people, teams, projects, labels and states. Creating labels goes to the project lead part; IDEA.md reworded | The user: "creating labels would be good to have but that might be a project lead thing ... let's go with A". The coordinator was told | idea-change |
 
 ## Spec
 
