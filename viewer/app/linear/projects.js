@@ -65,8 +65,8 @@ class Projects {
           return;
         }
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
-        if (this.onChoice) this.onChoice(key);
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
+        if (this.onChoice) { this.onChoice(key); await this.changed(); }
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();

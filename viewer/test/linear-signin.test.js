@@ -358,3 +358,59 @@ test('reconnect requires an ended workspace and saves a replacement client only 
   assert.equal(result.outcome, 'connected'); assert.match(result.next, /project=%2Fproject/);
   assert.equal(workspace.status().state, 'connected'); assert.equal((await service.workspaces())[0].notice, null);
 });
+
+test('a held exchange replaced by a new attempt saves nothing and close waits for the exchange', async t => {
+  const x = await setup(t), { service, fake } = x;
+  const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const a = await approval(service, input), hold = fake.hold('token');
+  const returning = service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+  await approval(service, input);
+  hold.release(); assert.equal((await returning).outcome, 'start-again');
+  assert.equal(service.projects.current(JSON.stringify(['hub', '/new'])), null);
+  const b = await approval(service, input), hold2 = fake.hold('token');
+  const returning2 = service.attempts.returned(b, ORIGIN); await waitHeld(hold2);
+  let closed = false; const closing = service.close().then(() => { closed = true; }); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed, false); hold2.release(); await returning2; await closing; assert.equal(closed, true);
+});
+
+test('a changed waiting count yields choose-again and a disconnected project goes to main settings', async t => {
+  const x = await setup(t), { service, fake, linear, hub } = x;
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const project = { machine: 'hub', path: '/project' };
+  await linear.signin.end('expired');
+  let a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  await linear.writes.add(PROJECT, { key: 'new-waiting', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'choose-again');
+  assert.equal(service.projects.current(PROJECT), 'workspace'); assert.equal(service.items.get('new-space').signedIn(), true);
+  a = await approval(service, { project, client_id: 'client-new', from: 'workspace', waiting: 1 });
+  hub.state.settings = async () => ({ agy_order_split: true, disconnected_projects: [project] });
+  const result = await service.attempts.returned(a, ORIGIN);
+  assert.equal(result.outcome, 'connected'); assert.equal(result.next, '/wheelchair/app/settings#linear');
+  assert.equal(service.projects.current(PROJECT), 'workspace');
+});
+
+test('stale choice and waiting count reject a new attempt without changing setup', async t => {
+  const x = await setup(t), { service, linear } = x, project = { machine: 'hub', path: '/project' };
+  await linear.signin.end('expired');
+  await linear.writes.add(PROJECT, { key: 'waiting', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  const before = await fs.readFile(service.projects.file, 'utf8');
+  for (const [from, waiting] of [[null, 1], ['workspace', 0]]) {
+    await assert.rejects(service.attempts.start({ project, client_id: 'invented-client', from, waiting }, ORIGIN), e => e.status === 409 && e.workspace_id === 'workspace' && e.waiting === 1);
+    assert.equal(await fs.readFile(service.projects.file, 'utf8'), before);
+  }
+  await assert.rejects(service.attempts.start({ project, client_id: 'lin_api_secret', from: 'workspace', waiting: 1 }, ORIGIN), e => e.status === 400 && !e.message.includes('secret'));
+  assert.equal(await fs.readFile(service.projects.file, 'utf8'), before);
+});
+
+test('a failed choice save retains its existing project notice', async t => {
+  const x = await setup(t), { service, hub, fake } = x;
+  const project = { machine: 'hub', path: '/new' }, key = JSON.stringify(['hub', '/new']);
+  fake.denyNext('access_denied'); const a = await approval(service, { project, client_id: 'invented-client', from: null, waiting: 0 });
+  await service.attempts.returned(a, ORIGIN); const original = hub.state.queued.bind(hub.state);
+  hub.state.queued = (file, work) => file === service.projects.file ? Promise.reject(new Error('save failed')) : original(file, work);
+  await assert.rejects(service.projects.move(project, { from: null, to: 'workspace', waiting: 0 }));
+  assert.equal(service.attempts.projectNotice(key).kind, 'cancelled');
+  hub.state.queued = original;
+  await service.projects.move(project, { from: null, to: 'workspace', waiting: 0 });
+  assert.equal(service.attempts.projectNotice(key), null);
+});
