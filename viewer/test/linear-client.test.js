@@ -37,7 +37,7 @@ test('maps HTTP and GraphQL errors without exposing tokens', async t => {
   });
 });
 
-test('limits concurrency and revoke bypasses held places', async t => {
+test('limits concurrency and revoke bypasses held places', { timeout: 2000 }, async t => {
   const { fake, client, reads, pair } = await setup(t);
   const hold = fake.hold('Viewer');
   const calls = Array.from({ length: 5 }, () => reads.viewer());
@@ -221,6 +221,8 @@ test('unusable answers, body transport failures, and final authentication remain
     fake.fail('CreateIssue', { body: { data: { issueCreate: payload } } });
     await assert.rejects(reads.createIssue({}), error => error.kind === 'linear-error' && error.sent === true);
   }
+  fake.fail('TeamPeople', { body: { data: {} } });
+  await assert.rejects(reads.people({ teamId: 'team' }), error => error.kind === 'linear-error' && error.sent === true);
   const before = fake.requests('Issues').length + fake.requests('Comments').length;
   for (const action of [() => reads.issue(), () => reads.issue(12), () => reads.comment(), () => reads.comment({}), () => reads.comments()]) await assert.rejects(action(), kind('invalid'));
   assert.equal(fake.requests('Issues').length + fake.requests('Comments').length, before);
@@ -237,7 +239,7 @@ test('unusable answers, body transport failures, and final authentication remain
   await assert.rejects(reads.viewer(), error => error.kind === 'linear-error' && error.unauthorized);
   assert.equal(fake.requests('Viewer').length, count + 2);
   assert.deepEqual(seen, [[token, undefined], ['also-rejected', { final: true }]]);
-  const dropped = new LinearClient({ fetch: async () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('broken')); } }), { status: 200 }) });
+  const dropped = new LinearClient({ fetch: async () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('broken', { cause: { code: 'ECONNREFUSED' } })); } }), { status: 200 }) });
   await assert.rejects(dropped.queryWith('x', 'Viewer', 'query Viewer { viewer { id } }'), error => error.kind === 'offline' && error.sent === true);
   const stalled = new LinearClient({ timeoutMs: 25, fetch: async (_url, { signal }) => new Response(new ReadableStream({ start(controller) { signal.addEventListener('abort', () => controller.error(new Error('aborted'))); } }), { status: 200 }) });
   await assert.rejects(stalled.queryWith('x', 'Viewer', 'query Viewer { viewer { id } }'), error => error.kind === 'offline' && error.sent === true);
@@ -284,4 +286,89 @@ test('null base URL selects real hosts without contacting them and cancels unrea
   await assert.rejects(client.revoke({ access_token: 'x' }), kind('offline'));
   assert.deepEqual(urls, ['https://api.linear.app/graphql', 'https://api.linear.app/oauth/token', 'https://api.linear.app/oauth/revoke']);
   client.close();
+});
+
+test('fake endpoint faults and echoes cover every presented secret', { timeout: 2000 }, async t => {
+  const { fake, client } = await setup(t, { tokenPrefix: 'planted-secret' });
+  fake.echoTokens(true);
+  const assertClean = (error, secrets) => {
+    const text = `${inspect(error, { depth: 10, showHidden: true })} ${error.stack} ${Object.keys(error).map(key => String(error[key])).join(' ')}`;
+    for (const key in error) assert(!String(error[key]).includes('planted-secret'));
+    for (const secret of secrets) assert(!text.includes(secret));
+    return true;
+  };
+  for (const [op, action, secrets] of [
+    ['token', () => client.exchangeCode({ client_id: 'wrong', code: 'planted-secret-code', redirect_uri: 'http://example.invalid', code_verifier: 'planted-secret-verifier' }), ['planted-secret-code', 'planted-secret-verifier']],
+    ['refresh', () => client.refresh({ client_id: 'wrong', refresh_token: 'planted-secret-refresh' }), ['planted-secret-refresh']],
+    ['revoke', () => client.revoke({ access_token: 'planted-secret-revoke' }), ['planted-secret-revoke']],
+    ['Viewer', () => client.queryWith('planted-secret-access', 'Viewer', 'query Viewer { viewer { id } }'), ['planted-secret-access']]
+  ]) {
+    fake.fail(op, { status: 400, body: { error: 'invalid_client' } });
+    await assert.rejects(action(), error => assertClean(error, secrets));
+  }
+  for (const status of [401, 429]) {
+    const marker = `planted-secret-${status}`;
+    fake.fail('Viewer', { status, body: {} });
+    await assert.rejects(client.queryWith(marker, 'Viewer', 'query Viewer { viewer { id } }'), error => assertClean(error, [marker]));
+    client.until = 0;
+  }
+  fake.fail('token', { status: 401, body: { error: 'invalid_client' } });
+  await assert.rejects(client.exchangeCode({ client_id: 'wrong', code: 'x', code_verifier: 'y', redirect_uri: 'http://example.invalid' }), error => error.oauth === 'invalid_client' && !error.unauthorized);
+  const direct = await fetch(`${fake.url}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'planted-secret-header' }, body: new URLSearchParams({ client_id: 'wrong', refresh_token: 'planted-secret-refresh', code: 'planted-secret-code', code_verifier: 'planted-secret-verifier', token: 'planted-secret-token' }) });
+  const body = await direct.text(); const header = direct.headers.get('x-echo');
+  for (const secret of ['planted-secret-header', 'planted-secret-refresh', 'planted-secret-code', 'planted-secret-verifier', 'planted-secret-token']) { assert(body.includes(secret)); assert(header.includes(secret)); }
+  const pair = fake.grant(); fake.dropReplyAfterApplying('refresh');
+  await assert.rejects(client.refresh({ client_id: 'invented-client', refresh_token: pair.refresh_token }), error => error.kind === 'offline' && error.sent);
+  assert((await client.refresh({ client_id: 'invented-client', refresh_token: pair.refresh_token })).access_token);
+  fake.dropReplyAfterApplying('revoke');
+  await assert.rejects(client.revoke({ access_token: pair.access_token }), error => error.kind === 'offline' && error.sent);
+  await assert.rejects(client.queryWith(pair.access_token, 'Viewer', 'query Viewer { viewer { id } }'), error => error.unauthorized);
+  const hold = fake.hold('refresh');
+  const pending = client.refresh({ client_id: 'invented-client', refresh_token: 'invented' });
+  await hold.waitUntilHeld; hold.release(); await assert.rejects(pending, error => error.oauth === 'invalid_grant');
+});
+
+test('all write fields round trip and agent attribution can be false', async t => {
+  const { reads, fake } = await setup(t);
+  const time = '2026-01-01T00:00:00.000Z';
+  const issue = await reads.createIssue({ id: 'i', team_id: 't', title: 'Title', description: 'plain', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], priority: 3 });
+  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, agent_written: false });
+  const changed = await reads.updateIssue('i', { team_id: 't2', title: 'New', description: 'AGENT', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['x'], add_label_ids: ['y'], remove_label_ids: ['x'], priority: 1 });
+  assert.deepEqual(changed, { ...issue, title: 'New', description: 'AGENT', priority: 1, team_id: 't2', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['y'], updated_at: '2026-01-01T00:00:00.001Z', agent_written: true });
+  const comment = await reads.createComment({ id: 'c', issue_id: 'i', parent_id: 'parent', body: 'plain' });
+  assert.deepEqual(comment, { id: 'c', issue_id: 'i', parent_id: 'parent', author: { id: fake.data.comments[0].user.id, name: 'Example Person' }, body: 'plain', created_at: time, updated_at: time, agent_written: false });
+  assert.deepEqual(await reads.updateComment('c', { body: 'AGENT' }), { ...comment, body: 'AGENT', updated_at: '2026-01-01T00:00:00.001Z', agent_written: true });
+  for (const [operation, action] of [['CreateIssue', () => reads.createIssue({ mystery: true })], ['UpdateIssue', () => reads.updateIssue('i', { mystery: true })], ['CreateComment', () => reads.createComment({ mystery: true })], ['UpdateComment', () => reads.updateComment('c', { mystery: true })]]) {
+    const before = fake.requests(operation).length; await assert.rejects(action(), kind('invalid')); assert.equal(fake.requests(operation).length, before);
+  }
+});
+
+test('authorize validates the request and token drop consumes the authorization code', async t => {
+  const { fake, client } = await setup(t);
+  const crypto = require('node:crypto');
+  const verifier = 'invented-verifier';
+  const params = { response_type: 'code', client_id: 'invented-client', redirect_uri: 'http://example.invalid/return', state: 'state', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
+  for (const change of [{ client_id: 'wrong' }, { response_type: 'token' }, { code_challenge_method: 'plain' }]) {
+    const response = await fetch(client.authorizeUrl({ ...params, ...change }), { redirect: 'manual' }); assert.equal(response.status, 400);
+  }
+  const response = await fetch(client.authorizeUrl(params), { redirect: 'manual' });
+  const code = new URL(response.headers.get('location')).searchParams.get('code');
+  const input = { client_id: params.client_id, code, redirect_uri: params.redirect_uri, code_verifier: verifier };
+  fake.dropReplyAfterApplying('token');
+  await assert.rejects(client.exchangeCode(input), error => error.kind === 'offline' && error.sent);
+  await assert.rejects(client.exchangeCode(input), error => error.oauth === 'invalid_grant');
+});
+
+test('token, refresh and revoke holds and failures use their operation names', { timeout: 2000 }, async t => {
+  const { fake, client } = await setup(t);
+  for (const [op, action] of [
+    ['token', () => client.exchangeCode({ client_id: 'wrong', code: 'code', code_verifier: 'verifier', redirect_uri: 'http://example.invalid' })],
+    ['refresh', () => client.refresh({ client_id: 'wrong', refresh_token: 'refresh' })],
+    ['revoke', () => client.revoke({ access_token: 'token' })]
+  ]) {
+    const hold = fake.hold(op); fake.fail(op, { status: 403, body: {} });
+    const pending = action(); pending.catch(() => {});
+    await hold.waitUntilHeld; assert.equal(fake.requests(op).length, 1); hold.release();
+    await assert.rejects(pending, kind('linear-error'));
+  }
 });

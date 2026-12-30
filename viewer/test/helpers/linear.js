@@ -44,7 +44,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   function grant(family = token()) {
     const access = token(), refresh = token();
     tokens.set(access, { expires: clock() + 86400000, valid: true, family });
-    refreshes.set(refresh, { validUntil: Infinity, valid: true, family });
+    refreshes.set(refresh, { validUntil: clock() + 30 * 86400000, valid: true, family });
     return { access_token: access, refresh_token: refresh, expires_in: 86400, scope: 'read,write' };
   }
   const page = (rows, after, size = 50) => {
@@ -103,7 +103,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     let raw = '';
     for await (const chunk of req) raw += chunk;
     let payload = {};
-    if (url.pathname === '/graphql') { try { payload = JSON.parse(raw); } catch { respond(res, 400, {}); return; } }
+    if (url.pathname === '/graphql') { try { payload = JSON.parse(raw); } catch { const secret = req.headers.authorization || ''; respond(res, 400, echo ? { echo: secret } : {}, echo ? { 'x-echo': secret } : {}); return; } }
     else payload = Object.fromEntries(new URLSearchParams(raw));
     const endpoint = url.pathname.split('/').pop();
     const op = endpoint === 'token' && payload.grant_type === 'refresh_token' ? 'refresh' : endpoint === 'graphql' ? payload.operationName : endpoint;

@@ -105,7 +105,7 @@ class LinearClient {
       let body;
       try { body = JSON.parse(text); } catch {
         if (revoke && response.ok && !text) return null;
-        throw new LinearError('linear-error', { sent: true });
+        throw new LinearError('linear-error', { sent: true, ...(response.status === 401 ? { unauthorized: true } : {}) });
       }
       const oauth = ['invalid_grant', 'invalid_client'].includes(body?.error) ? body.error : null;
       if (response.status === 401 && !oauth) throw new LinearError('linear-error', { sent: true, unauthorized: true });
@@ -120,7 +120,7 @@ class LinearClient {
     } catch (error) {
       if (error instanceof LinearError) throw error;
       const code = error?.cause?.code;
-      const unsent = !controller.signal.aborted && ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code);
+      const unsent = !response && !controller.signal.aborted && ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code);
       throw new LinearError('offline', { sent: !unsent });
     } finally {
       if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => {});
