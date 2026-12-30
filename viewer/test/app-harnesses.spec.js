@@ -76,12 +76,13 @@ test.describe('phone', () => {
       // Polled: an install status answer redraws the switch, and a replaced element has no styles.
       const knob = () => toggle.evaluate((el) => getComputedStyle(el, '::after').left);
       const track = () => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
-      await expect.poll(knob).toBe('19px');
+      const often = { intervals: [50] };
+      await expect.poll(knob, often).toBe('19px');
       let onTrack;
-      await expect.poll(async () => (onTrack = await track())).not.toBe('');
+      await expect.poll(async () => (onTrack = await track()), often).not.toBe('');
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
-      await expect.poll(knob).toBe('3px');
+      await expect.poll(knob, often).toBe('3px');
       await expect(toggle).not.toHaveCSS('background-color', onTrack);
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
