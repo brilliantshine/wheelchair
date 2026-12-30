@@ -23,7 +23,7 @@
       'choose-again': `You're signed in to ${workspace}. Choose it to switch.`,
     })[n.kind] || '';
   }
-  const state = w => ({ connected: '● Connected', trouble: '● Linear is unreachable', ended: '● Sign-in ended', signing_out: 'Signing out…' })[w.state] || w.state;
+  const state = w => ({ connected: '● Connected', trouble: '● Linear is unreachable', ended: '● Sign-in ended', 'signing-out': 'Signing out…' })[w.state] || w.state;
   function timer(check) { check(); return window.wcPoller(() => { if (document.visibilityState === 'visible') check(); }, 60000); }
   window.wcLinearCommon = { request, count, notice, state, timer };
 })();
