@@ -245,7 +245,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I change the writing style and appearance?](settings.md#can-i-change-the-writing-style-and-appearance)
 - [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off) Includes confirming stop in Agents before re-enabling.
 - [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
-- [How do I connect Linear?](linear.md#how-do-i-connect-linear) Setup, sign-in, reconnecting and local storage.
+- [How do I connect Linear?](linear.md#how-do-i-connect-linear) Project setup, shared workspaces, reconnecting and signing out.
 
 ## How do I approach…
 
