@@ -74,3 +74,24 @@ test('sign-out checks the project list and clears its choices', async t => {
   assert.equal(service.projects.current(project.key), null); assert.equal(workspace.signedIn(), false);
   assert.equal((await service.workspaces()).length, 0); assert.equal(workspace.registration.record.client_id, 'client-target');
 });
+
+test('restart finishes a drop interrupted after a project switch', async t => {
+  const { startFakeLinear } = require('./helpers/linear');
+  const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-restart-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear();
+  const target = fake.workspace({ id: 'target', name: 'Target', clientId: 'client-target', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, target); let service = await startService(hub, fake);
+  t.after(async () => { await service.close(); await fake.close(); });
+  const project = await service.projects.admit({ machine: 'hub', path: '/work' });
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  const workspace = service.items.get('target'); await workspace.signin.end('expired');
+  await workspace.writes.add(project.key, { key: 'waiting', op: 'createIssue', input: { team_id: 'team', title: 'Title' } });
+  workspace.writes.drop = async () => { throw new Error('injected stop'); };
+  await service.projects.move(project, { from: 'target', to: null, waiting: 1 });
+  await service.close(); service = await startService(hub, fake);
+  const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
+  assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
+});
