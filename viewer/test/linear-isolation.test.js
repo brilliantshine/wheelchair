@@ -409,3 +409,17 @@ test('switch settles each departing post once and leaves another project posting
     assert.equal(workspaces.first.requests('CreateIssue').length, 2);
   } finally { hold.release(); }
 });
+
+test('an unused old registration survives signing in to a different workspace', async t => {
+  const { fake, workspaces, service } = await setup(t);
+  const file = path.join(service.hub.stateDir, 'linear', 'registration.json');
+  await fs.writeFile(file, JSON.stringify({ client_id: 'unused-client', addresses: [] }));
+  const origin = 'http://127.0.0.1:4567';
+  const url = await service.attempts.start({ project: { machine: 'hub', path: '/extra' }, client_id: workspaces.first.clientId, from: null, waiting: 0 }, origin);
+  const approval = await fetch(url, { redirect: 'manual' }), redirect = new URL(approval.headers.get('location'));
+  const result = await service.attempts.returned({ state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') }, origin);
+  assert.equal(result.outcome, 'connected');
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).client_id, 'unused-client');
+  assert.deepEqual((await service.projectView({ machine: 'hub', path: '/extra' })).remembered.find(r => r.name === 'From before the update'), { name: 'From before the update', client_id: 'unused-client' });
+  assert.equal(fake.allRequests().filter(r => r.op === 'token').length, 1);
+});
