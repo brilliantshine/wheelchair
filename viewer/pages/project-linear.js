@@ -1,8 +1,9 @@
 'use strict';
 (() => {
   const { request, count, notice, state, timer } = window.wcLinearCommon;
+  let hashScrolled = false;
   function mount(host, project, projectName) {
-    let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, scrolled = false, focusKey = null;
+    let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
     const add = (parent, ...children) => parent.append(...children.filter(Boolean));
@@ -23,7 +24,7 @@
     }
     async function act(path, method, body, done) {
       focusKey = document.activeElement?.dataset.key || null; busy = true; error = ''; ++seq; draw();
-      try { const result = await request(path, method, body); if (!alive) return; if (done) done(result); else { data = result; mode = ''; } }
+      try { const result = await request(path, method, body); if (!alive) return; if (done) done(result); else { data = result; mode = ''; } if (path === '/sign-in') return; }
       catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (path === '/project' && mode !== 'stop') mode = 'change'; error = 'This changed while you were looking. Check it and confirm again.'; } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
       busy = false; draw();
     }
@@ -82,7 +83,7 @@
       }
       host.replaceChildren(box);
       const target = key && [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === key && !node.disabled); if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); focusKey = null; }
-      if (!scrolled && open && location.hash === '#linear') { scrolled = true; host.closest('section')?.scrollIntoView(); }
+      if (!hashScrolled && open && location.hash === '#linear') { hashScrolled = true; host.closest('section')?.scrollIntoView(); }
     }
     const focusChanged = event => { if (focusKey && event.target.dataset.key !== focusKey) focusKey = null; };
     const pageShown = event => { if (event.persisted) { busy = false; focusKey = null; draw(); } };

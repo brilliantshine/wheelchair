@@ -297,3 +297,18 @@ test('cancelling a stop confirmation restores its opener focus', async ({ page }
   const opener = page.getByRole('button', { name: 'Stop using Linear here' }); await opener.click();
   await page.getByRole('button', { name: 'Cancel' }).click(); await expect(opener).toBeFocused();
 });
+
+test('a sign-in stays disabled until navigation starts', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('invented-client');
+  await page.evaluate(() => window.addEventListener('pagehide', () => { sessionStorage.setItem('linear-disabled', String(document.querySelector('[data-key="Sign in"]').disabled)); }, { once: true }));
+  fake.fail('authorize', { status: 200, body: { waiting: true } }); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/authorize/); await page.goBack(); expect(await page.evaluate(() => sessionStorage.getItem('linear-disabled'))).toBe('true');
+});
+
+test('the Linear hash scrolls once even when another project is opened', async ({ page }) => {
+  await thread(ctx, { project: '/tmp/other' });
+  await page.addInitScript(() => { const original = Element.prototype.scrollIntoView; window.linearScrolls = 0; Element.prototype.scrollIntoView = function (...args) { if (this.id === 'linear') window.linearScrolls++; return original.apply(this, args); }; });
+  await open(page); await expect.poll(() => page.evaluate(() => window.linearScrolls), { intervals: [50] }).toBe(1);
+  await page.locator('#side-projects .side-row[data-path="/tmp/other"]').click(); await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#project-linear')).toContainText('Sign in to Linear'); expect(await page.evaluate(() => window.linearScrolls)).toBe(1);
+});

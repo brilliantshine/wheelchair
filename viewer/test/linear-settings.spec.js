@@ -189,3 +189,13 @@ test.describe('return destination', () => {
     }
   });
 });
+
+test('reconnect stays disabled until navigation starts', async ({ page }) => {
+  await connect(page); await settings(page); fake.revokeAll();
+  await page.evaluate(async () => { const list = await (await fetch('/wheelchair/api/settings/linear')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: list.workspaces[0].id }) }); });
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).workspaces[0].state), { intervals: [50] }).toBe('ended');
+  await page.evaluate(() => window.wcLinear.refresh()); await page.getByRole('button', { name: 'Reconnect' }).waitFor();
+  await page.evaluate(() => window.addEventListener('pagehide', () => { sessionStorage.setItem('linear-reconnect-disabled', String(document.querySelector('[data-key$=":reconnect"]').disabled)); }, { once: true }));
+  fake.fail('authorize', { status: 200, body: { waiting: true } }); await page.getByRole('button', { name: 'Reconnect' }).click();
+  await expect(page).toHaveURL(/authorize/); await page.goBack(); expect(await page.evaluate(() => sessionStorage.getItem('linear-reconnect-disabled'))).toBe('true');
+});
