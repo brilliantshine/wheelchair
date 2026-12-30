@@ -15,7 +15,9 @@ test('project choices preserve setup, fence stale moves, and forget', async () =
   const hub = { stateDir: dir, state, removingProjects: new Set() };
   const posts = [], writes = { exclusive: fn => fn(), waiting: key => posts.filter(p => p.project === key && !p.dropped).length, drop: async match => { posts.filter(match).forEach(p => { p.dropped = true; }); } };
   const workspace = { writes, signedIn: () => true, signin: { record: {} } };
+  const root = path.join(dir, 'linear'); await fs.mkdir(root, { mode: 0o755 }); await fs.chmod(root, 0o755);
   const choices = new Projects(hub, id => id === 'one' ? workspace : null); await choices.init();
+  assert.equal((await fs.stat(root)).mode & 0o777, 0o700);
   const project = await choices.admit({ machine: 'local', path: '/folder/' });
   assert.equal(project.machine, 'hub');
   await choices.saveSetup(project, 'client');

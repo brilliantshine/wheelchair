@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const settings = require('../settings');
 const { appError, atomicWrite, normalizeProjectPath, readJson } = require('../state');
 
@@ -11,6 +12,7 @@ class Projects {
   }
   async init() {
     try {
+      try { await fs.chmod(path.dirname(this.file), 0o700); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const value = await readJson(this.file, null);
       if (value !== null && (!value || value.version !== 1 || !value.projects || typeof value.projects !== 'object' || Array.isArray(value.projects) || Object.entries(value.projects).some(([key, item]) => !item || typeof item.machine !== 'string' || typeof item.path !== 'string' || settings.projectKey(item.machine, item.path) !== key || !(item.workspace_id === null || typeof item.workspace_id === 'string') || !(item.setup === null || item.setup && typeof item.setup.client_id === 'string')))) throw new Error('Invalid projects');
       this.entries = value?.projects || {};
@@ -37,6 +39,8 @@ class Projects {
   }
   async admit(project) { const parts = await this.key(project); await settings.projectAdmission(this.hub, parts.machine, parts.path); return parts; }
   async save(entries) {
+    await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    await fs.chmod(path.dirname(this.file), 0o700);
     await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify({ version: 1, projects: entries }, null, 2)}\n`));
     this.entries = entries; this.unreadable = false; await this.changed();
   }
