@@ -154,7 +154,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['pho
         await expect(page.locator('.pt-shared .pt-addkey')).toBeVisible();
         await expect(page.locator('.pt-shared > p.hint[role="status"]')).toHaveCSS('display', 'none');
       }
-      if (key === 'linear') await expect(page.getByLabel('Client ID')).toBeVisible();
+      if (key === 'linear') await expect(page.getByRole('heading', { name: 'Signed-in workspaces' })).toBeVisible();
       // The update status loads without a .waiting marker; its subtitle shows once it has answered.
       if (key === 'updates') await expect(page.locator('[data-block="updates"] .status-sub').first()).toBeVisible();
       await checkPanels(page, key);
