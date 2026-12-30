@@ -21,7 +21,7 @@ async function setup(t) {
     workspaces[id] = fake.workspace({ id, name: id, clientId: `client-${id}`, person: { id: `person-${id}`, name: id } });
     credentials[id] = await seedWorkspace(hub, workspaces[id]);
   }
-  const service = await startService(hub, fake);
+  const service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
   t.after(async () => { await service.close(); await fake.close(); });
   const handles = {};
   for (const id of ['first', 'second']) {
@@ -222,4 +222,28 @@ test('a held revoke in one workspace leaves another free to choose, post, and st
     await Promise.race([service.projects.move(second, { from: 'second', to: null, waiting: 0 }), new Promise((_, reject) => { const timer = setTimeout(() => reject(Error('stop blocked')), 2000); timer.unref(); })]);
     assert.equal(service.projects.current(second.key), null);
   } finally { hold.release(); await signingOut; }
+});
+
+test('sign-out during an exchange fences its own workspace and preserves unrelated attempts', async t => {
+  const origin = 'http://127.0.0.1:4567';
+  for (const variant of ['same', 'leaving', 'stopped', 'switched']) await t.test(variant, async t => {
+    const { fake, workspaces, service } = await setup(t);
+    const project = await service.projects.admit({ machine: 'hub', path: '/first' });
+    const target = variant === 'same' ? workspaces.first : workspaces.second;
+    const url = await service.attempts.start({ project: { machine: 'hub', path: '/first' }, client_id: target.clientId, from: 'first', waiting: 0 }, origin);
+    const approval = await fetch(url, { redirect: 'manual' }), redirect = new URL(approval.headers.get('location'));
+    const hold = target.hold('token');
+    const pending = service.attempts.returned({ state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') }, origin);
+    try {
+      await until(() => target.requests('token').length === 1);
+      if (variant === 'stopped') await service.projects.move(project, { from: 'first', to: null, waiting: 0 });
+      if (variant === 'switched') await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+      await service.items.get('first').signin.signout({ waiting: 0, projects: variant === 'same' || variant === 'leaving' ? [project.key] : [] });
+      hold.release(); const result = await pending;
+      assert.equal(result.outcome, variant === 'same' ? 'start-again' : variant === 'leaving' ? 'connected' : 'choose-again');
+      assert.equal(service.projects.current(project.key), variant === 'leaving' || variant === 'switched' ? 'second' : null);
+      assert.equal(service.items.get('first').signedIn(), false);
+      if (variant === 'same') assert.equal(workspaces.first.requests('revoke').length, 2);
+    } finally { hold.release(); await pending; }
+  });
 });
