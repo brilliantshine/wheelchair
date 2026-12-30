@@ -15,11 +15,6 @@ created: 2026-12-30
 - **Options:** a temporary private test page that holds two sign-ins; design for either result and test after the build.
 - **Recommendation:** the test page. It reports person and workspace for each, whether the first still works after the second, whether each renews on its own, and whether ending one leaves the other.
 
-### Q4: What happens to waiting posts and issue links when a project changes workspace?
-- **Context:** Posts normally wait seconds, longer only when Linear is down or the sign-in ended. Issue links arrive in a later part; this part sets the rule. The same rule covers a project that stops using Linear.
-- **Options:** drop them after a warning with the count; send them to the old workspace anyway; refuse to switch while posts wait. Links are kept and inactive in every option.
-- **Recommendation:** drop after a warning, which matches sign-out and keeps "a project only ever writes its own workspace" true.
-
 ### Q5: Agree the mockups
 
 ## Watch List
@@ -41,6 +36,8 @@ created: 2026-12-30
 | 3 | An existing sign-in is kept and listed, and no project is attached to it automatically | Nothing uses it yet, and guessing could point a project at the wrong company | defaulted |
 | 4 | Main Settings keeps a Linear page listing every signed-in workspace, its person, its state and the projects using it, with Reconnect and Sign out. New sign-ins start from a project | Signing out can affect several projects, so it belongs where they all show | user |
 | 5 | A project can stop using a workspace without signing out, and the sign-in stays even when no project uses it. Signing out happens only in main Settings and names every project it disconnects | Nothing is disconnected by surprise, and returning takes one press | user |
+| 6 | When a project changes workspace or stops using Linear, it says how many of that project's posts are waiting; going ahead drops them. Other projects' posts for the same workspace are untouched | Matches sign-out, and nothing reaches a workspace the project has left | user |
+| 7 | A project's issue links are kept but inactive after it leaves a workspace, and work again if it returns. No links exist yet; the board part builds them to this rule | Links are cheap to keep and tedious to rebuild; the user was told and can overrule | defaulted |
 
 ## Spec
 
