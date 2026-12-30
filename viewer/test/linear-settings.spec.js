@@ -462,3 +462,30 @@ test.describe('leaving and returning', () => {
     await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
   });
 });
+
+test('revoke message clears after an outside sign-in and on leaving', async ({ page, context }) => {
+  await open(page); await register(page);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Example Person')).toBeVisible();
+  const failRevoke = async () => {
+    fake.fail('revoke', { status: 500 });
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText(/Wheelchair no longer has access/)).toBeVisible();
+  };
+  await failRevoke();
+  const second = await context.newPage();
+  try {
+    await second.goto(`${server.url}/app/settings#linear`);
+    await second.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(second.getByText('Example Person')).toBeVisible();
+    await page.evaluate(() => window.wcLinear.refresh());
+    await expect(page.getByText('Example Person')).toBeVisible();
+    await expect(page.getByText(/Wheelchair no longer has access/)).toHaveCount(0);
+  } finally { await second.close(); }
+  await failRevoke();
+  await page.locator('#sections a[data-section="threads"]').evaluate(node => node.click());
+  await page.locator('#sections a[data-section="linear"]').evaluate(node => node.click());
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByText(/Wheelchair no longer has access/)).toHaveCount(0);
+});
