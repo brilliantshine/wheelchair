@@ -73,17 +73,16 @@ test.describe('phone', () => {
       await openPage(page, context, '/app/settings#providers');
       const toggle = page.getByRole('switch', { name: 'Keep agent programs updated' });
       await expect(toggle).toHaveAttribute('aria-checked', 'true');
-      const look = () => toggle.evaluate((el) => {
-        const knob = getComputedStyle(el, '::after');
-        return { track: getComputedStyle(el).backgroundColor, knob: knob.content === 'none' ? null : knob.left };
-      });
-      const on = await look();
-      expect(on.knob).toBe('19px');
+      await expect(rows(page)).toHaveCount(5);
+      // Polled: a finished status read redraws the switch, and a replaced element has no styles.
+      const knob = () => toggle.evaluate((el) => getComputedStyle(el, '::after').left);
+      const track = () => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+      await expect.poll(knob).toBe('19px');
+      const onTrack = await track();
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
-      const off = await look();
-      expect(off.knob).toBe('3px');
-      expect(off.track).not.toBe(on.track);
+      await expect.poll(knob).toBe('3px');
+      await expect(toggle).not.toHaveCSS('background-color', onTrack);
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await toggle.click();
