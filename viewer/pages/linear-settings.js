@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const common = window.wcLinearCommon, { request, signoutNotice, notice, state } = common;
+  const common = window.wcLinearCommon, { request, conflictMessage, signoutNotice, notice, state } = common;
   let host, h, workspaces = null, timer = null, sequence = 0, returnNotice = false, readError = '', focusKey = null;
   const rows = new Map();
   const row = id => { if (!rows.has(id)) rows.set(id, { busy: false, confirm: false, error: '', message: '', draft: '', editing: false }); return rows.get(id); };
@@ -18,7 +18,7 @@
   async function action(w, path, body, done) {
     const r = row(w.id); ++sequence; focusKey = document.activeElement?.dataset.key || null; r.busy = true; r.error = ''; draw();
     try { const result = await request(path, 'POST', body); ++sequence; await done(result); if (path === '/sign-in') return; }
-    catch (error) { ++sequence; r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current && current.state !== 'ended') r.editing = false; if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
+    catch (error) { ++sequence; r.error = error.status === 409 ? conflictMessage(error) : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current && current.state !== 'ended') r.editing = false; if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
     r.busy = false; draw();
   }
   function projectNames(projects, conjunction = false) {

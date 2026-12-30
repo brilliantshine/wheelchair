@@ -14,9 +14,9 @@ You can see a project's **Work**, **Board**, and **Settings** tabs. **Work** sho
 
 Stages with more threads than fit in the preview — 3 in **Done** and **Merged**, and 4 in the other stages — show a preview and a **Show all N** button. Selecting **Show all N** expands the full list for that stage with **Show fewer** buttons at the top and bottom. The page remembers each project’s expansion choices, including **All projects**, until you leave.
 
-**Settings** holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It holds [**Starting branch**](#how-do-i-choose-the-branch-new-threads-start-from). It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices, and **Repo law file**.
+**Settings** holds [**Linear**](linear.md), Tools and Verification default, the default checking level for new threads, which you can override per thread. It holds [**Starting branch**](#how-do-i-choose-the-branch-new-threads-start-from). It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices, and **Repo law file**.
 
-Source: `viewer/pages/projects.html:49`, `viewer/pages/projects.html:50`, `viewer/pages/projects.html:51`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88-91`, `viewer/pages/projects.html:94-95`, `viewer/pages/projects.html:106-107`, `viewer/pages/projects.html:139`, `viewer/pages/projects.html:149`, `viewer/pages/projects.html:150`, `viewer/pages/projects.html:151`, `viewer/pages/projects.html:133`, `viewer/pages/projects.html:162`, `viewer/pages/projects.js:8-18`, `viewer/pages/projects.js:20-21`, `viewer/pages/projects.js:71-79`, `viewer/pages/projects.js:409-417`, `viewer/pages/projects.js:421-425`, `viewer/pages/projects.js:446`, `viewer/pages/projects.js:449`, `viewer/pages/projects.js:461`, `viewer/pages/projects.js:1357-1367`, `viewer/pages/views.css:60`, `viewer/pages/views.css:69`, `viewer/pages/views.css:72`, `viewer/pages/views.css:243`, `viewer/pages/views.css:250-251`, `viewer/pages/projects.html:126-130`
+Source: `viewer/pages/projects.html:110-113`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:55`, `viewer/pages/projects.html:56`, `viewer/pages/projects.html:92`, `viewer/pages/projects.html:93-96`, `viewer/pages/projects.html:99-100`, `viewer/pages/projects.html:116-117`, `viewer/pages/projects.html:149`, `viewer/pages/projects.html:159`, `viewer/pages/projects.html:160`, `viewer/pages/projects.html:161`, `viewer/pages/projects.html:143`, `viewer/pages/projects.html:172`, `viewer/pages/projects.js:8-18`, `viewer/pages/projects.js:20-21`, `viewer/pages/projects.js:71-79`, `viewer/pages/projects.js:410-418`, `viewer/pages/projects.js:422-426`, `viewer/pages/projects.js:447`, `viewer/pages/projects.js:450`, `viewer/pages/projects.js:462`, `viewer/pages/project-overflow.js:13-23`, `viewer/pages/views.css:60`, `viewer/pages/views.css:69`, `viewer/pages/views.css:72`, `viewer/pages/views.css:243`, `viewer/pages/views.css:250-251`, `viewer/pages/projects.html:136-140`
 
 ### How do I choose the branch new threads start from?
 
@@ -26,13 +26,13 @@ The setting affects only threads started afterwards. Running threads stay as the
 
 Project tools, shared tools and a project lead's own copy keep using the repository's default branch.
 
-Source: `viewer/pages/projects.html:126-130`, `viewer/pages/projects.js:894-949`, `viewer/app/routes.js:690-701`, `viewer/app/settings.js:84-89`, `viewer/app/threads.js:237-238`, `machine/lib/project-tools.js:66`, `machine/lib/project-tools.js:205`, `protocol/tools.md:101`
+Source: `viewer/pages/projects.html:136-140`, `viewer/pages/projects.js:895-950`, `viewer/app/routes.js:690-701`, `viewer/app/settings.js:84-89`, `viewer/app/threads.js:237-238`, `machine/lib/project-tools.js:66`, `machine/lib/project-tools.js:205`, `protocol/tools.md:101`
 
 ### Can I hide the Projects sidebar on desktop?
 
 Yes. On screens 900px and wider, hover over the divider beside the **Projects and machines** sidebar to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide the sidebar so the main view expands into the freed space. Once hidden, hover at the left outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show the sidebar again. Each browser remembers this choice independently from Threads and Agents, while narrower screens ignore it and keep the existing stacked and phone layouts.
 
-Source: `viewer/pages/projects.html:23-26`, `viewer/pages/projects.js:1397-1403`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:236-243`
+Source: `viewer/pages/projects.html:28-31`, `viewer/pages/projects.js:1356-1362`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:236-243`
 
 ### How do I use a different file as a project's repo law?
 
@@ -40,7 +40,7 @@ Under **Projects → Settings → Repo law file**, enter a relative file path in
 
 When a custom file is set, agents use only that file, with no fallback to `CONTRIBUTING.md`, and flag it if it is missing. Changes apply to new sessions and notify active threads automatically. In a multi-repo project, configure each member repository individually; its setting is shared with its standalone project settings.
 
-Source: `viewer/pages/projects.html:134`, `viewer/pages/projects.js:791`, `viewer/pages/projects.js:798`, `viewer/pages/projects.js:807`, `viewer/pages/projects.js:819`, `viewer/pages/projects.js:820`, `viewer/pages/projects.js:846`, `viewer/app/settings.js:79`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:72-74`
+Source: `viewer/pages/projects.html:144`, `viewer/pages/projects.js:792`, `viewer/pages/projects.js:799`, `viewer/pages/projects.js:808`, `viewer/pages/projects.js:820`, `viewer/pages/projects.js:821`, `viewer/pages/projects.js:847`, `viewer/app/settings.js:79`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:72-74`
 
 ### How do I search and manage the Projects Board?
 
@@ -94,7 +94,7 @@ Source: `machine/lib/project-mcp.js:9`, `machine/lib/native/lead.js:377-392`, `c
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys). For an owner-approved HTTPS operation that needs a production credential, use [private key entry](private-credentials.md#how-do-i-enter-a-private-api-key).
 
-Source: `viewer/pages/projects.html:57`, `viewer/pages/project-tools.js:1226`, `viewer/pages/settings.js:3655`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:62`, `viewer/pages/project-tools.js:1226`, `viewer/pages/settings.js:3655`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 
