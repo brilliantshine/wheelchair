@@ -271,3 +271,24 @@ test('startup upgrades the old layout before a post can be sent', async t => {
   assert.equal(workspace.signedIn(), true); assert.equal(workspace.writes.entries.length, 0); assert.equal(fake.requests('CreateIssue').length, 0);
   await assert.rejects(fs.stat(path.join(root, 'writes.json')), e => e.code === 'ENOENT');
 });
+
+test('switching and stopping drop only the departing project posts', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-switch-posts-')); const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  for (const id of ['first', 'second']) await seedWorkspace(hub, fake.workspace({ id, name: id, clientId: 'client-test', person: { id: 'person', name: 'Person' } }));
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const a = await service.projects.admit({ machine: 'hub', path: '/a' }), b = await service.projects.admit({ machine: 'hub', path: '/b' });
+  await service.projects.move(a, { from: null, to: 'first', waiting: 0 }); await service.projects.move(b, { from: null, to: 'first', waiting: 0 });
+  const old = service.items.get('first'); await old.signin.end('expired');
+  const one = await service.forProject({ machine: 'hub', project: '/a' }), two = await service.forProject({ machine: 'hub', project: '/b' });
+  const request = { key: 'same', op: 'createIssue', input: { team_id: 'team', title: 'Title' } };
+  assert.notEqual((await one.writes.add(request)).id, (await two.writes.add(request)).id);
+  await service.projects.move(a, { from: 'first', to: 'second', waiting: 1 });
+  assert.equal(old.writes.entries.find(e => e.project === a.key).kind, 'workspace-changed');
+  assert.equal(two.status().waiting, 1); assert.throws(() => one.status(), e => e.kind === 'workspace-changed');
+  await service.projects.move(b, { from: 'first', to: null, waiting: 1 });
+  assert.equal(old.writes.entries.find(e => e.project === b.key).kind, 'workspace-changed');
+  await assert.rejects(service.forProject({ machine: 'hub', project: '/b' }), e => e.kind === 'not-connected');
+});
