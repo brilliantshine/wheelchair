@@ -412,7 +412,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-6` (gpt-6.1-terra) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | pending |
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
-| T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | pending |
+| T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
 
 ## Log
 
@@ -463,3 +463,6 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T3, writes.js: the saved rate-limit pause holds reads as well as posts after a restart
 - 2026-12-29 — Choice: T3, writes.js: older settled entries are trimmed on load and saved at the next tick
 - 2026-12-29 — Choice: T3, signin.js: a sign-out interrupts a post waiting for a token instead of waiting for it
+- 2026-12-29 — T7 accepted (band: scout): 704 pass twice, code checks pass
+- 2026-12-29 — Choice: T7, helpers/server.js: a test server keeps its output from the start only when a test asks for it
+- 2026-12-29 — Choice: T7, linear-privacy.test.js: a real waiting comment refused with 503 on a 10 ms hub tick, and a check that the hub writes no .log files
