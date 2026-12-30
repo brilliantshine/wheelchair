@@ -416,6 +416,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` (gpt-6.1-terra) | `linear-settings.spec.js`, code checks | done |
 | T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | in_progress |
 | T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | in_progress |
+| T11 | Any successful answer from Linear clears the trouble state; fill test gaps | `viewer/app/linear/index.js`, `viewer/test/{linear-hub,linear-writes}.test.js` | standard | `wc-890cef43787e-worker-17` | `linear-hub.test.js`, `linear-writes.test.js`, neighbours, code checks | in_progress |
 
 ## Log
 
@@ -492,3 +493,6 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T8, linear-settings.js: a refusal from the hub without a reason reads 'Could not complete the request.'
 - 2026-12-29 — Choice: T8, linear-settings.spec.js: short-lived states are tested with invented status answers and held local requests
 - 2026-12-29 — T9 and T10 dispatched side by side: tests only, and documents only
+- 2026-12-29 — Reading the build against the Spec line by line found one rule not built (section 4, any successful answer clears trouble) and some untested rules: T11
+- 2026-12-29 — Choice (sub-lead): an older tab whose sign-in was replaced answers `start-again`, but Settings keeps showing the notice of the newer attempt, which is still open
+- 2026-12-29 — Choice (sub-lead): the 24-hour limit in section 7 also covers a post that Linear keeps refusing to look up or send for other answered reasons, not only 5xx, so nothing retries forever
