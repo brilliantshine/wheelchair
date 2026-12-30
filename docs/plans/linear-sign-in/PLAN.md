@@ -417,7 +417,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | done |
 | T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | done |
 | T11 | Any successful answer from Linear clears the trouble state; fill test gaps | `viewer/app/linear/index.js`, `viewer/test/{linear-hub,linear-writes}.test.js` | standard | `wc-890cef43787e-worker-17` | `linear-hub.test.js`, `linear-writes.test.js`, neighbours, code checks | done |
-| T12 | Two older Settings browser tests must know the Linear category (remediation 1) | `viewer/test/app-updates.spec.js`, `viewer/test/background-settings-surfaces.spec.js` | light | | the two browser specs, code checks | in_progress |
+| T12 | Two older Settings browser tests must know the Linear category (remediation 1) | `viewer/test/app-updates.spec.js`, `viewer/test/background-settings-surfaces.spec.js` | light | `wc-890cef43787e-worker-18` (gpt-6-luna) | the two browser specs, code checks | in_progress |
 
 ## Log
 
