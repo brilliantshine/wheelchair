@@ -11,7 +11,7 @@ const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
-    this.dropPending = false;
+    this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.lastSnapshot = null; this.closed = false;
   }
@@ -58,10 +58,13 @@ class Linear {
     return { workspace: choices.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup || null, remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
   }
   async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable }); }
-  async changed() {
-    const snapshot = await this.snapshot();
-    if (this.lastSnapshot !== null && snapshot !== this.lastSnapshot) this.hub.bumpSettingsRevision('linear');
-    this.lastSnapshot = snapshot;
+  changed() {
+    const result = this.changeQueue.then(async () => {
+      const snapshot = await this.snapshot();
+      if (this.lastSnapshot !== null && snapshot !== this.lastSnapshot) this.hub.bumpSettingsRevision('linear');
+      this.lastSnapshot = snapshot;
+    });
+    this.changeQueue = result.catch(() => {}); return result;
   }
   async forProject({ machine, project }) {
     const item = await this.projects.key({ machine, path: project }), id = this.projects.current(item.key), workspace = this.items.get(id);

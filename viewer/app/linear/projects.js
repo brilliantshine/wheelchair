@@ -86,7 +86,7 @@ class Projects {
     return this.exclusive(async () => {
       if (!this.readable() || !this.entries[key]) return;
       const current = this.current(key), old = current && this.workspace(current);
-      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) await old.writes.drop(e => e.project === key); };
+      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } } };
       return old ? old.writes.exclusive(remove) : remove();
     });
   }
