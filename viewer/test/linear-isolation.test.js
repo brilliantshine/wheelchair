@@ -127,10 +127,15 @@ test('late success or 401 after a switch cannot revive a post, including after r
         await until(() => results.length === 1);
         assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
         if (back) await service.projects.move(project, { from: 'second', to: 'first', waiting: 0 });
+        const file = path.join(service.hub.stateDir, 'linear', 'workspaces', 'first', 'writes.json');
+        await until(async () => JSON.parse(await fs.readFile(file, 'utf8')).entries.find(e => e.key === 'late')?.delivered);
+        const saved = JSON.parse(await fs.readFile(file, 'utf8')).entries.find(e => e.key === 'late');
         if (response === '401') workspaces.first.fail('CreateIssue', { status: 401 });
         hold.release(); await until(() => !service.items.get('first').writes.sending);
         service.tick(); await Promise.all([...service.items.values()].map(w => w.ticking));
         assert.equal(workspaces.first.requests('CreateIssue').length, 1); assert.equal(results.length, 1);
+        assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).entries.find(e => e.key === 'late'), saved);
+        assert.equal(service.items.get('first').status().state, 'connected');
         if (back) {
           const again = await service.forProject({ machine: 'hub', project: '/first' });
           assert.equal(again.writes.get('late').kind, 'workspace-changed');
@@ -196,6 +201,8 @@ test('a landed create remains possibly present after delivery, restart, and a re
     await chooseThroughRoute(hub, '/work', 'first', 'second', 1);
     await until(() => results.length === 1); assert.equal(results[0].kind, 'workspace-changed'); assert.equal(results[0].may_exist, true);
     hold.release(); await until(() => !hub.linear.items.get('first').writes.sending);
+    const writesFile = path.join(dir, 'linear', 'workspaces', 'first', 'writes.json');
+    await until(async () => JSON.parse(await fs.readFile(writesFile, 'utf8')).entries.find(e => e.key === 'create')?.delivered === true);
     await hub.close(); hub = await makeHub();
     await chooseThroughRoute(hub, '/work', 'second', 'first', 0);
     handle = await hub.linear.forProject({ machine: 'hub', project: '/work' });
@@ -249,7 +256,11 @@ test('a held revoke in one workspace leaves another free to choose, post, and st
 test('sign-out during an exchange fences its own workspace and preserves unrelated attempts', async t => {
   const origin = 'http://127.0.0.1:4567';
   for (const variant of ['same', 'leaving', 'stopped', 'switched']) await t.test(variant, async t => {
-    const { workspaces, service } = await setup(t);
+    const { fake, workspaces, service } = await setup(t);
+    if (variant === 'switched') {
+      const third = fake.workspace({ id: 'third', name: 'third', clientId: 'client-third', person: { id: 'person-third', name: 'third' } });
+      await seedWorkspace(service.hub, third); await service.createWorkspace('third');
+    }
     const project = await service.projects.admit({ machine: 'hub', path: '/first' });
     const target = variant === 'same' ? workspaces.first : workspaces.second;
     const url = await service.attempts.start({ project: { machine: 'hub', path: '/first' }, client_id: target.clientId, from: 'first', waiting: 0 }, origin);
@@ -259,11 +270,11 @@ test('sign-out during an exchange fences its own workspace and preserves unrelat
     try {
       await until(() => target.requests('token').length === 1);
       if (variant === 'stopped') await service.projects.move(project, { from: 'first', to: null, waiting: 0 });
-      if (variant === 'switched') await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+      if (variant === 'switched') await service.projects.move(project, { from: 'first', to: 'third', waiting: 0 });
       await service.items.get('first').signin.signout({ waiting: 0, projects: variant === 'same' || variant === 'leaving' ? [project.key] : [] });
       hold.release(); const result = await pending;
       assert.equal(result.outcome, variant === 'same' ? 'start-again' : variant === 'leaving' ? 'connected' : 'choose-again');
-      assert.equal(service.projects.current(project.key), variant === 'leaving' || variant === 'switched' ? 'second' : null);
+      assert.equal(service.projects.current(project.key), variant === 'leaving' ? 'second' : variant === 'switched' ? 'third' : null);
       assert.equal(service.items.get('first').signedIn(), false);
       if (variant === 'same') assert.equal(workspaces.first.requests('revoke').length, 2);
     } finally { hold.release(); await pending; }
@@ -362,7 +373,9 @@ test('a result settled during sign-out is delivered after sign-out and hub resta
     const results = []; hub.linear.onSettled('delayed-result', result => results.push(result));
     await until(() => results.length === 1);
     assert.equal(results[0].ok, true); assert.equal(results[0].workspace_id, 'first'); assert.equal(results[0].machine, 'hub'); assert.equal(results[0].project, '/work');
-    assert.deepEqual(await hub.linear.workspaces(), []);
+    const req = require('node:stream').Readable.from([]); req.method = 'GET'; req.headers = {}; let view;
+    await require('../app/linear/routes').handle(hub, req, {}, new URL('http://localhost/'), ['settings', 'linear'], (_, status, body) => { assert.equal(status, 200); view = body; });
+    assert.deepEqual(view.workspaces, []);
   } finally { hold.release(); }
 });
 
