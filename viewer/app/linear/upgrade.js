@@ -26,10 +26,15 @@ async function forgetUsedRegistration(hub) {
     const file = path.join(linearDir(hub), 'registration.json');
     const old = await readRecord(file, validRegistration);
     if (!old.value) return;
+    const pending = await readRecord(path.join(linearDir(hub), 'signin.json'), validSignin);
     const root = path.join(linearDir(hub), 'workspaces');
     const entries = await fs.readdir(root, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory() || !WORKSPACE_ID.test(entry.name)) continue;
+      if (pending.value?.workspace.id === entry.name) {
+        try { await fs.lstat(path.join(root, entry.name, 'signin.json')); }
+        catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      }
       const current = await readRecord(path.join(root, entry.name, 'registration.json'), validRegistration);
       if (current.value?.client_id === old.value.client_id) { await remove(hub, file); return; }
     }

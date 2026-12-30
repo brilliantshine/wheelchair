@@ -39,6 +39,12 @@ test('3 restart completes each interrupted stage', async () => {
     for (const name of ['signin', 'registration', 'writes']) await absent(old(hub, name));
   }
 });
+test('failed rename keeps addresses for the next start', async () => {
+  const hub = await setup(); await seed(hub); const queued = hub.state.queued.bind(hub.state); let fail = true;
+  hub.state.queued = (file, work) => { if (file === old(hub, 'signin') && fail) { fail = false; throw new Error('injected failure'); } return queued(file, work); };
+  await moveFirstLayout(hub); assert.deepEqual(await get(old(hub, 'registration')), registration);
+  await moveFirstLayout(hub); assert.deepEqual(await get(dest(hub, 'registration')), { ...registration, workspace_name: 'Example' }); await absent(old(hub, 'registration'));
+});
 test('4 destination sign-in and registration win', async () => {
   const hub = await setup(); await seed(hub); const existing = { ...signin, scope: 'other' }; const reg = { ...registration, client_id: 'other-client' };
   await put(dest(hub, 'signin'), existing); await put(dest(hub, 'registration'), reg); await moveFirstLayout(hub);
