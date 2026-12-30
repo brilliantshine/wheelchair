@@ -42,6 +42,7 @@ None.
 | 14 | Tested by the user with two real workspaces on 2026-12-30: each workspace needs its own registration, and two sign-ins work side by side, renew separately and end separately | Settles the constraint in IDEA.md; the Log has the details | user |
 | 15 | Dropping a project's posts ends them at once and tells the caller, noting when one may already be in Linear, instead of following it up | Following up needed a lasting mark, lookups and special cases for returning and signing out, and each drew findings in reviews 1 to 3 | review-round-3 |
 | 16 | What happens to a project's posts when it leaves a workspace stays in this plan, with Decision 15's simpler rule (split question bc1c7144-9139-8c09-4e2a-85c87eb49044, round 3) | The user chose "Keep it here" | user |
+| 17 | When Linear returns to a sign-in the hub no longer knows (it restarted, or a newer sign-in replaced it), main Settings → Linear shows one fixed line once. The return page passes only the outcome on, in the browser; nothing is saved on the hub and no text comes from the address | The user would otherwise land in Settings, not signed in, with no reason given | defaulted |
 
 ## Spec
 
