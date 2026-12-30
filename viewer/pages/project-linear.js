@@ -1,0 +1,82 @@
+'use strict';
+(() => {
+  const { request, count, notice, state, timer } = window.wcLinearCommon;
+  function mount(host, project) {
+    let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, scrolled = false;
+    const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+    const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
+    const add = (parent, ...children) => parent.append(...children.filter(Boolean));
+    async function refresh() {
+      const current = ++seq;
+      try {
+        const next = await request('/project?' + new URLSearchParams(project));
+        if (!alive || current !== seq) return false;
+        if (!data && next.setup) draft = next.setup.client_id;
+        data = next; draw(); return true;
+      } catch (e) { if (alive && current === seq && !data) { error = e.message; draw(); } return false; }
+    }
+    function check() { if (alive && open && document.visibilityState === 'visible' && data?.workspace) request('/check', 'POST', { workspace_id: data.workspace.id }).catch(() => {}); }
+    function setOpen(value) {
+      open = value;
+      if (open && !clock) clock = timer(check);
+      if (!open && clock) { clock.stop(); clock = null; }
+    }
+    async function act(path, method, body, done) {
+      busy = true; error = ''; ++seq; draw();
+      try { const result = await request(path, method, body); if (!alive) return; if (done) done(result); else { data = result; mode = ''; } }
+      catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; error = 'This changed while you were looking. Check it and confirm again.'; } else error = e.message; }
+      busy = false; draw();
+    }
+    function begin(next) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting; mode = next; error = ''; draw(); }
+    function choice(w) {
+      const line = el('div', null, 'linear-row linear-choice'), name = el('div');
+      add(name, el('strong', w.name), el('div', `${w.person?.name || 'Sign-in unreadable'} · ${state(w).replace('● ', '')}`, 'hint'));
+      add(line, name, button('Choose', () => act('/project', 'PUT', { project, from: shownFrom, workspace_id: w.id, waiting: shownWaiting }))); return line;
+    }
+    function form(box) {
+      add(box, el('h2', 'Sign in to a workspace'), el('p', 'Register wheelchair with your Linear workspace once, then sign in.'));
+      const steps = el('ol', null, 'linear-steps'), first = el('li'), link = el('a', 'Open the prefilled Linear app form ↗'); link.href = data.registration_url; link.target = '_blank'; link.rel = 'noopener noreferrer'; add(first, link, document.createTextNode(' and save it in Linear.')); add(steps, first, el('li', 'Copy the client ID from Linear and paste it here.')); add(box, steps, el('p', 'Only a workspace admin can register the app. If you’re not an admin, ask one to save the form and send you the client ID.', 'hint'), el('p', 'Return addresses:', 'hint'));
+      const addresses = el('ul', null, 'linear-addresses'); for (const address of data.addresses || []) add(addresses, el('li', address)); add(box, addresses);
+      for (const remembered of data.remembered || []) add(box, button(remembered.name === 'From before the update' ? remembered.name : `Used before: ${remembered.name}`, () => { draft = remembered.client_id; draw(); }, 'linear-remembered'));
+      const label = el('label', 'Client ID'); label.htmlFor = 'project-linear-client'; const input = el('input'); input.id = label.htmlFor; input.dataset.key = 'client'; input.placeholder = 'Paste client ID'; input.autocomplete = 'off'; input.value = draft; input.oninput = () => { draft = input.value; };
+      add(box, label, input);
+      const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', () => act('/sign-in', 'POST', { project, client_id: draft, from: shownFrom, waiting: shownWaiting }, result => location.assign(result.url)), 'primary'), button('Cancel', () => { mode = ''; error = ''; draw(); })); add(box, actions);
+    }
+    function draw() {
+      if (!alive || !host.isConnected) return;
+      const active = host.contains(document.activeElement) ? document.activeElement : null, key = active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
+      const box = el('div', null, 'linear-box'), w = data?.workspace;
+      if (!data) add(box, el('p', error || 'Loading Linear settings…'));
+      else {
+        const note = notice(data.notice, true) || notice(w?.notice); if (note) add(box, el('p', note, 'linear-notice'));
+        if (mode === 'form') form(box);
+        else if (mode === 'change' || (!w && mode !== 'stop')) {
+          add(box, el('h2', w ? 'Change workspace' : 'Choose a workspace'));
+          if (w) add(box, el('p', `This project currently uses ${w.name}.`));
+          if (shownWaiting > 0 && w) add(box, el('p', `${count(shownWaiting)} to go to ${w.name}. If you change workspace, ${shownWaiting === 1 ? "it won't" : "they won't"} be sent.`, 'linear-notice'));
+          for (const item of data.choices.filter(item => item.id !== w?.id)) add(box, choice(item));
+          if (!data.choices.length && !w) add(box, el('p', 'No workspaces are signed in yet.'));
+          const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in to another workspace', () => begin('form')), w && button('Cancel', () => { mode = ''; error = ''; draw(); })); add(box, actions);
+        } else if (w) {
+          add(box, el('h2', w.name), el('p', w.person?.name || 'Sign-in unreadable'), el('p', state(w), `linear-status${w.state === 'connected' ? '' : ' warn'}`));
+          if (w.state === 'trouble') add(box, el('p', 'Nothing you need to do. wheelchair will keep trying.'));
+          if (w.state === 'ended') add(box, el('p', 'Reconnect to let wheelchair use Linear again.'), el('p', 'Stopping here doesn’t affect other projects.'));
+          if (w.state !== 'signing-out') {
+            if (mode === 'reconnect') { const label = el('label', 'Client ID'); label.htmlFor = 'project-linear-client'; const input = el('input'); input.id = label.htmlFor; input.dataset.key = 'client'; input.value = draft; input.oninput = () => { draft = input.value; }; add(box, label, input); }
+            const actions = el('div', null, 'linear-actions');
+            if (w.state === 'ended') add(actions, button('Reconnect', () => { if (w.needs_client_id && mode !== 'reconnect') { mode = 'reconnect'; draw(); return; } act('/sign-in', 'POST', { workspace_id: w.id, project, ...(w.needs_client_id ? { client_id: draft } : {}) }, result => location.assign(result.url)); }, 'primary'));
+            add(actions, button('Change workspace', () => begin('change')), button('Stop using Linear', () => begin('stop'))); add(box, actions);
+          }
+          if (mode === 'stop') { const confirm = el('div', null, 'linear-confirm'); add(confirm, el('h2', 'Stop using Linear here?'), el('p', 'This project will stop using this workspace. Other projects are not affected.'), shownWaiting > 0 && el('p', `${count(shownWaiting)} to go to ${w.name}. If you stop, ${shownWaiting === 1 ? "it won't" : "they won't"} be sent.`, 'linear-notice')); const actions = el('div', null, 'linear-actions'); add(actions, button('Stop using Linear', () => act('/project', 'PUT', { project, from: shownFrom, workspace_id: null, waiting: shownWaiting }), 'danger'), button('Cancel', () => { mode = ''; error = ''; draw(); })); add(confirm, actions); add(box, confirm); }
+        }
+        if (error) add(box, el('p', error, 'v-error'));
+      }
+      host.replaceChildren(box);
+      const target = key && [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === key && !node.disabled); if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); }
+      if (!scrolled && open && location.hash === '#linear') { scrolled = true; host.closest('section')?.scrollIntoView(); }
+    }
+    refresh().then(() => { if (open) check(); });
+    return { refresh, setOpen, destroy() { alive = false; ++seq; if (clock) clock.stop(); host.replaceChildren(); } };
+  }
+  window.ProjectLinear = { mount };
+})();

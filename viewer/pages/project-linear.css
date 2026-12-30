@@ -1,0 +1,4 @@
+.linear-choice { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.linear-choice strong { display: block; color: var(--ink); }
+.linear-choice button { flex: none; }
+.linear-remembered { margin: 4px 6px 4px 0; }

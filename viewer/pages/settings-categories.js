@@ -9,7 +9,7 @@ window.WC_SETTINGS_CATEGORIES = [
     { key: 'threads', title: 'Threads', line: 'Display, merging and folders', lede: 'Display, merging and folders for your threads.', note: true, blocks: ['thread-view', 'lead-names'] },
     { key: 'behavior', title: 'Agent behavior', line: 'Behavior templates and lessons learned', lede: 'How agents work, and what they have learned.', blocks: ['templates'] },
     { key: 'shared-tools', title: 'Shared tools', line: 'The project that holds tools for all your projects', lede: 'Choose the project that holds tools shared across your projects.', blocks: ['shared-tools'] },
-    { key: 'linear', title: 'Linear', line: 'Connect your Linear workspace', lede: 'Connect wheelchair to your Linear workspace.', blocks: ['linear'] },
+    { key: 'linear', title: 'Linear', line: 'Connect your Linear workspace', lede: 'Manage your signed-in Linear workspaces.', blocks: ['linear'] },
     { key: 'updates', title: 'Updates', line: 'Auto-update, release channel and manual updates', lede: 'Keep wheelchair up to date on the hub machine.', note: true, blocks: ['updates'] },
   ];
   // Old addresses open the category that now holds what they named.

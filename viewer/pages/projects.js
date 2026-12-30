@@ -78,6 +78,7 @@
     else set.delete(stage);
   }
   let busy = false;         // a Project tools save is in flight: no project switching
+  let linearRev = null;
   let mounted = null;       // { key, handle }
   let movedNotice = !selection && params.get('from') === 'tools';
   // The inline "Remove project" confirmation, and the key of the removal now in flight.
@@ -109,7 +110,7 @@
       query.set('tab', tab);
     }
     const text = query.toString();
-    history.replaceState(history.state, '', location.pathname + (text ? `?${text}` : ''));
+    history.replaceState(history.state, '', location.pathname + (text ? `?${text}` : '') + location.hash);
     const nextProject = selection ? keyOf(selection.machine, selection.path) : '';
     if (lastNotifiedProject !== nextProject) {
       repoLawDrafts.clear();
@@ -464,7 +465,7 @@
       }
     });
     $('empty').hidden = !scopeReady || hasAny;
-    updateOverflowControls();
+    window.updateProjectOverflowControls();
 
     if (stagesRebuilt && focusBefore) {
       if ($('stages-wrap').hidden) {
@@ -1072,14 +1073,18 @@
       mounted = null;
       busy = false;
       old.handle?.destroy?.();
+      old.linear?.destroy();
       old.host.remove();
     }
+    if (mounted) mounted.linear.setOpen(tab === 'settings');
     if (mounted || !selection || tab !== 'settings' || aliasPending || !window.ProjectTools) return;
     // Which repo a group's tools live in is not known before the settings are.
     if (MR.isKey(selection.path) && !group) return;
     const host = el('div');
     const mount = { key, host, handle: null };
     mounted = mount;
+    mount.linear = window.ProjectLinear.mount($('project-linear'), { machine: selection.machine, path: selection.path });
+    mount.linear.setOpen(true);
     $('project-tools').append(host);
     mount.handle = window.ProjectTools.render(host, {
       machine: selection.machine,
@@ -1238,6 +1243,7 @@
   async function checkSettings() {
     let rev;
     try { rev = await json('/settings/revision'); } catch { return; }
+    if (rev.linear !== linearRev) { linearRev = rev.linear; mounted?.linear.refresh(); }
     if (!settings || rev.settings !== lastSettingsRev) await loadSettings();
   }
 
@@ -1345,53 +1351,6 @@
     $('group-delete').focus();
   });
   $('group-go').addEventListener('click', deleteGroup);
-  function updateOverflowControls() {
-    const wrap = $('stages-wrap');
-    const scrollEl = $('stages-scroll');
-    const bar = $('stages-overflow');
-    const prevBtn = $('stages-prev');
-    const nextBtn = $('stages-next');
-    const fadeLeft = $('stages-fade-left');
-    const fadeRight = $('stages-fade-right');
-    const active = document.activeElement;
-    const wide = window.matchMedia('(min-width: 900px)').matches;
-    const visible = !wrap.hidden && wide;
-    const maxScroll = visible ? Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth) : 0;
-    const hasOverflow = visible && maxScroll > 1;
-    bar.hidden = !hasOverflow;
-    const atStart = !hasOverflow || scrollEl.scrollLeft <= 1;
-    const atEnd = !hasOverflow || scrollEl.scrollLeft >= maxScroll - 1;
-    prevBtn.disabled = atStart;
-    nextBtn.disabled = atEnd;
-    fadeLeft.hidden = atStart;
-    fadeRight.hidden = atEnd;
-    if (active === prevBtn || active === nextBtn) {
-      if (wrap.hidden) $('features-heading')?.focus();
-      else if (active.disabled || bar.hidden) {
-        const other = active === prevBtn ? nextBtn : prevBtn;
-        if (!bar.hidden && !other.disabled) other.focus();
-        else scrollEl.focus();
-      }
-    }
-  }
-
-  function scrollStagesBy(direction) {
-    const scrollEl = $('stages-scroll');
-    const step = Math.max(220, Math.round(scrollEl.clientWidth * 0.65));
-    scrollEl.scrollLeft += direction * step;
-    updateOverflowControls();
-  }
-
-  $('stages-prev').addEventListener('click', () => scrollStagesBy(-1));
-  $('stages-next').addEventListener('click', () => scrollStagesBy(1));
-  $('stages-scroll').addEventListener('scroll', updateOverflowControls, { passive: true });
-  window.addEventListener('resize', updateOverflowControls);
-  if (typeof ResizeObserver === 'function') {
-    const ro = new ResizeObserver(updateOverflowControls);
-    ro.observe($('stages-scroll'));
-    ro.observe($('groups'));
-  }
-
   $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
 
   window.WCEdgeTabs.bind({
