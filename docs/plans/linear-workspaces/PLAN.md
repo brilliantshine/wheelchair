@@ -412,7 +412,7 @@ node test-support/code-checks.js
 | T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | done |
 | T8 | tricky: signing in to a workspace: the open attempt, its outcomes and notices | new `viewer/app/linear/attempts.js`, seams in the other service files, `viewer/test/linear-{signin,workspaces}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-6 | linear-signin and linear-workspaces tests; code-checks | done |
 | T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | done |
-| T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard |  | Linear and project removal Node tests; code-checks | pending |
+| T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | in_progress |
 
 ## Log
 
