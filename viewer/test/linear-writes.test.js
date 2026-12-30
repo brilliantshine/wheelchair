@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { State } = require('../app/state');
 const { Linear } = require('../app/linear');
+const { LinearError } = require('../app/linear/client');
 const { startFakeLinear } = require('./helpers/linear');
 const { runDir } = require('../../test-support/run-dir');
 const { AGENT_LINE } = require('../app/linear/writes');
@@ -30,6 +31,8 @@ async function until(check) {
 }
 async function held(hold) { await Promise.race([hold.waitUntilHeld, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('request was not held')), 2000); timer.unref(); })]); }
 async function settled(ctx, key) { return until(() => { const result = ctx.linear.writes.get(key); return result?.status === 'settled' && result; }); }
+async function savedWrites(ctx) { return JSON.parse(await fs.readFile(path.join(ctx.dir, 'linear', 'writes.json'), 'utf8')); }
+const queuedEntry = (ctx, key) => ctx.linear.writes.entries.find(entry => entry.key === key);
 const issue = (key, input = {}) => ({ key, op: 'createIssue', input: { team_id: 'team', title: 'Title', ...input } });
 const comment = (key, issueId, input = {}) => ({ key, op: 'createComment', issueId, input: { body: 'Comment', ...input } });
 const line = text => `${text}\n\n${AGENT_LINE}`;
@@ -47,10 +50,18 @@ test('1 all operations add the agent line once and preserve omitted description'
   await writes.add({ key: 'edit', op: 'updateComment', issueId: first.id, input: { comment_id: reply.id, body: 'Edited' } });
   assert.equal((await settled(ctx, 'edit')).record.body, line('Edited'));
   const noText = await writes.add(issue('no-text')); assert.equal((await settled(ctx, 'no-text')).record.description, null); assert(noText.id);
-  for (const [key, description] of [['empty', ''], ['null', null]]) {
+  for (const [key, description] of [['empty', ''], ['null', null], ['whitespace', ' \t\n']]) {
     await writes.add({ key, op: 'updateIssue', issueId: first.id, input: { description } });
     assert.equal((await settled(ctx, key)).record.description, description);
+    await writes.add(issue(`create-${key}`, { description }));
+    assert.equal((await settled(ctx, `create-${key}`)).record.description, description);
   }
+  const before = await savedWrites(ctx);
+  for (const body of ['', ' \t\n']) {
+    await assert.rejects(writes.add(comment('blank', first.id, { body })), e => e instanceof LinearError && e.kind === 'invalid');
+    await assert.rejects(writes.add({ key: 'blank-edit', op: 'updateComment', issueId: first.id, input: { comment_id: reply.id, body } }), e => e instanceof LinearError && e.kind === 'invalid');
+  }
+  assert.deepEqual(await savedWrites(ctx), before);
 });
 
 test('2 same key is shared across concurrent calls, settlement and restart, expires after 30 days', async t => {
@@ -59,6 +70,7 @@ test('2 same key is shared across concurrent calls, settlement and restart, expi
   assert.deepEqual(one, two); await held(hold); hold.release(); await settled(ctx, 'same');
   assert.deepEqual(await ctx.linear.writes.add(issue('same')), one);
   await ctx.restart(); assert.deepEqual(await ctx.linear.writes.add(issue('same')), one);
+  assert.deepEqual(await ctx.linear.writes.add({ key: 'same', op: 'changed', input: null }), one);
   ctx.advance(30 * 86400000); const next = await ctx.linear.writes.add(issue('same')); assert.notEqual(next.id, one.id);
 });
 
@@ -150,8 +162,17 @@ test('17 close aborts a held request and no file is written after return', async
 });
 
 test('18 a failed save rejects add and sends nothing', async t => {
-  const ctx = await setup(t); ctx.hub.state.queued = async () => { throw new Error('injected save failure'); };
-  await assert.rejects(ctx.linear.writes.add(issue('failed'))); assert.equal(ctx.fake.requests('CreateIssue').length, 0); assert.equal(ctx.linear.writes.get('failed'), null);
+  const ctx = await setup(t); ctx.hub.state.queued = async () => { throw new Error('injected save failure at /private/example'); };
+  await assert.rejects(ctx.linear.writes.add(issue('failed')), error => {
+    assert(error instanceof LinearError);
+    assert.equal(error.kind, 'linear-error');
+    assert.equal(error.sent, false);
+    assert.equal(error.message, 'Linear could not complete the request.');
+    assert.equal(error.cause, undefined);
+    return true;
+  });
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0); assert.equal(ctx.linear.writes.get('failed'), null);
+  assert.deepEqual(ctx.linear.writes.entries, []);
 });
 
 test('14 sign-out during token acquisition cannot deadlock or send after the fence', async t => {
@@ -167,14 +188,19 @@ test('14 sign-out during token acquisition cannot deadlock or send after the fen
   assert.equal(ctx.fake.requests('CreateIssue').length, 0); assert.equal(ctx.linear.writes.get('race'), null);
 });
 
-test('11 repeated 5xx settles after a day only if other calls succeed', async t => {
+test('11 repeated 5xx requires a successful call since the failure window began, including after restart', async t => {
   const ctx = await setup(t, 0); ctx.fake.fail('CreateIssue', { status: 503, times: 20 });
   await ctx.linear.writes.add(issue('failing')); await until(() => ctx.linear.writes.get('failing')?.status === 'uncertain');
-  await ctx.linear.reads.teams(); await ctx.restart(); ctx.fake.fail('Issues', { status: 503 }); ctx.advance(86405000); await ctx.tick();
+  ctx.advance(5000); await ctx.linear.reads.teams(); await ctx.restart();
+  ctx.fake.fail('Issues', { status: 503, times: 2 }); ctx.advance(86400000); await ctx.tick();
+  await until(() => ctx.fake.requests('Issues').length === 1 && !ctx.linear.writes.sending);
+  assert.equal(ctx.linear.writes.get('failing').status, 'uncertain');
+  await ctx.linear.reads.teams(); ctx.advance(10000); await ctx.tick();
   assert.equal((await settled(ctx, 'failing')).kind, 'linear-error');
   ctx.fake.fail('CreateIssue', { status: 503, times: 20 }); ctx.fake.fail('Issues', { status: 503, times: 20 });
   await ctx.linear.writes.add(issue('outage')); await until(() => ctx.linear.writes.get('outage')?.status === 'uncertain');
-  ctx.advance(86400000); await ctx.tick(); await until(() => ctx.fake.requests('Issues').length >= 2);
+  const lookups = ctx.fake.requests('Issues').length;
+  ctx.advance(86400000); await ctx.tick(); await until(() => ctx.fake.requests('Issues').length > lookups && !ctx.linear.writes.sending);
   assert.equal(ctx.linear.writes.get('outage').status, 'uncertain');
 });
 
@@ -185,12 +211,6 @@ test('15 other owners cannot see, deliver, or send earlier entries', async t => 
   ctx.linear.writes.onSettled('original', () => { delivered++; }); await ctx.tick();
   assert.equal(ctx.linear.writes.get('original'), null); assert.equal(delivered, 0);
   const second = await ctx.linear.writes.add(issue('original')); assert.notEqual(second.id, original); await settled(ctx, 'original');
-});
-
-test('7 restart from sending reconciles the item without repeating it', async t => {
-  const ctx = await setup(t); const hold = ctx.fake.hold('CreateIssue'); const added = await ctx.linear.writes.add(issue('restart')); await held(hold);
-  await ctx.restart(); hold.release(); await ctx.tick();
-  const result = await settled(ctx, 'restart'); assert.equal(result.id, added.id); assert.equal(result.ok, true); assert.equal(ctx.fake.data.issues.length, 1);
 });
 
 test('14 sign-out rejects added-after-count and keeps settled keys', async t => {
@@ -233,7 +253,6 @@ test('14 sign-out does not deadlock if an in-flight write needs renewal', async 
 });
 
 test('4 and 5 lost before applying retries the original ids and refusal looks again', async t => {
-  const { LinearError } = require('../app/linear/client');
   const ctx = await setup(t), reads = ctx.linear.reads;
   const original = reads.createIssue.bind(reads); let once = true;
   reads.createIssue = async input => { if (once) { once = false; throw new LinearError('offline', { sent: true }); } return original(input); };
@@ -271,7 +290,6 @@ test('4 and 5 lost before applying retries the original ids and refusal looks ag
 });
 
 test('6 update resends unchanged targets and compares removed and set labels', async t => {
-  const { LinearError } = require('../app/linear/client');
   const ctx = await setup(t); const created = await ctx.linear.writes.add(issue('labels', { label_ids: ['a', 'b'] })); await settled(ctx, 'labels');
   const reads = ctx.linear.reads, original = reads.updateIssue.bind(reads); let first = true;
   reads.updateIssue = async (...args) => { if (first) { first = false; throw new LinearError('offline', { sent: true }); } return original(...args); };
@@ -279,8 +297,10 @@ test('6 update resends unchanged targets and compares removed and set labels', a
   await until(() => ctx.linear.writes.get('retry-update')?.status === 'uncertain'); ctx.advance(5000); await ctx.tick();
   assert.deepEqual((await settled(ctx, 'retry-update')).record.label_ids.sort(), ['b', 'c']);
   ctx.fake.dropReplyAfterApplying('UpdateIssue');
-  await ctx.linear.writes.add({ key: 'set-labels', op: 'updateIssue', issueId: created.id, input: { label_ids: ['c', 'z'] } });
-  await until(() => ctx.linear.writes.get('set-labels')?.status === 'uncertain'); ctx.advance(5000); await ctx.tick();
+  await ctx.linear.writes.add({ key: 'set-labels', op: 'updateIssue', issueId: created.id, input: { label_ids: ['c', 'c', 'z'] } });
+  await until(() => ctx.linear.writes.get('set-labels')?.status === 'uncertain');
+  ctx.fake.data.issues[0].labelIds = ['z', 'c'];
+  ctx.advance(5000); await ctx.tick();
   assert.equal((await settled(ctx, 'set-labels')).ok, true); assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
   ctx.fake.dropReplyAfterApplying('UpdateIssue');
   await ctx.linear.writes.add({ key: 'changed-labels', op: 'updateIssue', issueId: created.id, input: { remove_label_ids: ['c'], add_label_ids: ['x'] } });
@@ -309,27 +329,8 @@ test('4 archived creates are found when the reply is lost', async t => {
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
 });
 
-test('7 waiting, sending after applying, uncertain and undelivered survive restart', async t => {
-  const ctx = await setup(t); const pair = { access_token: ctx.linear.signin.record.access_token, refresh_token: ctx.linear.signin.record.refresh_token };
-  await ctx.linear.signin.exclusive(() => ctx.linear.signin.end('expired')); const waiting = await ctx.linear.writes.add(issue('waiting'));
-  await ctx.restart(); await ctx.linear.signin.save({ ...ctx.linear.signin.record, ...pair, expires_at: ctx.hub.now() + 86400000, ended: null });
-  await ctx.tick(); assert.equal((await settled(ctx, 'waiting')).id, waiting.id);
-  for (const state of ['sending', 'uncertain']) {
-    ctx.fake.dropReplyAfterApplying('CreateIssue'); const item = await ctx.linear.writes.add(issue(state));
-    await until(() => ctx.linear.writes.get(state)?.status === 'uncertain');
-    if (state === 'sending') await ctx.linear.writes.exclusive(async () => {
-      const entries = ctx.linear.writes.entries.map(e => e.key === state ? { ...e, status: 'sending' } : e); await ctx.linear.writes.save(entries);
-    });
-    await ctx.restart(); ctx.advance(5000); await ctx.tick(); assert.equal((await settled(ctx, state)).id, item.id);
-    assert.equal(ctx.fake.data.issues.filter(row => row.id === item.id).length, 1);
-  }
-  await ctx.restart(); let result;
-  ctx.linear.writes.onSettled('waiting', event => { result = event; }); await until(() => result);
-  assert.equal(result.id, waiting.id); assert.equal(result.ok, true);
-});
-
 test('10 offline uses saved exponential backoff and holds all issues across restart', async t => {
-  const { LinearError } = require('../app/linear/client'); const ctx = await setup(t);
+  const ctx = await setup(t);
   ctx.linear.reads.createIssue = async () => { throw new LinearError('offline', { sent: false }); };
   await ctx.linear.writes.add(issue('offline')); await until(() => ctx.linear.writes.entries[0].retryAt > 0);
   let entry = ctx.linear.writes.entries[0]; assert.equal(entry.retryAt - ctx.hub.now(), 5000);
@@ -389,4 +390,284 @@ test('17 close fences new posts immediately while shutdown waits', async t => {
   try { await assert.rejects(ctx.linear.writes.add(issue('late-close')), e => e.kind === 'signed-out'); }
   finally { release(); await closing; }
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('4 a refused reconciliation lookup cannot settle a lost create or spin after a refused resend', async t => {
+  const ctx = await setup(t);
+  ctx.fake.dropReplyAfterApplying('CreateIssue');
+  const item = await ctx.linear.writes.add(issue('lost-refused'));
+  await until(() => queuedEntry(ctx, item.key)?.status === 'uncertain');
+  ctx.fake.fail('Issues', { code: 'FORBIDDEN' });
+  ctx.advance(5000); await ctx.tick();
+  await until(() => !ctx.linear.writes.sending);
+  assert.equal(ctx.linear.writes.get(item.key).status, 'uncertain');
+  assert.equal(queuedEntry(ctx, item.key).retryAt, ctx.hub.now() + 10000);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+
+  const resend = ctx.fake.hold('CreateIssue');
+  try {
+    ctx.fake.fail('Issues', { code: 'ENTITY_NOT_FOUND' });
+    ctx.advance(10000); await ctx.tick(); await held(resend);
+    ctx.fake.fail('Issues', { code: 'INVALID_INPUT' });
+  } finally { resend.release(); }
+  await until(() => !ctx.linear.writes.sending);
+  assert.equal(queuedEntry(ctx, item.key).status, 'uncertain');
+  assert.equal(queuedEntry(ctx, item.key).retryAt, ctx.hub.now() + 20000);
+  assert.equal(ctx.fake.requests('Issues').length, 3);
+  ctx.advance(20000); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).ok, true);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+test('11 an unanswered attempt resets the day of answered failures', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('CreateIssue', { status: 503 });
+  const item = await ctx.linear.writes.add(issue('day-reset'));
+  await until(() => queuedEntry(ctx, item.key)?.status === 'uncertain');
+  ctx.advance(5000); await ctx.linear.teams();
+  const original = ctx.linear.reads.issue.bind(ctx.linear.reads);
+  ctx.linear.reads.issue = async () => { throw new LinearError('offline', { sent: false }); };
+  await ctx.tick(); await until(() => !ctx.linear.writes.sending);
+  assert.equal(queuedEntry(ctx, item.key).serverSince, undefined);
+  ctx.advance(86400000); await ctx.linear.teams();
+  ctx.linear.reads.issue = original; ctx.fake.fail('Issues', { code: 'FORBIDDEN' });
+  await ctx.tick(); await until(() => !ctx.linear.writes.sending);
+  assert.equal(queuedEntry(ctx, item.key).serverSince, ctx.hub.now());
+  assert.equal(ctx.linear.writes.get(item.key).status, 'uncertain');
+  ctx.advance(86400000); await ctx.linear.teams(); ctx.fake.fail('Issues', { code: 'INVALID_INPUT' });
+  await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).kind, 'linear-error');
+});
+
+test('11 successful self-lookups neither prove other calls work nor reset the failure window', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('CreateIssue', { status: 503, times: 5 });
+  const item = await ctx.linear.writes.add(issue('own-lookup'));
+  await until(() => queuedEntry(ctx, item.key)?.status === 'uncertain');
+  ctx.advance(86400000); await ctx.tick(); await until(() => !ctx.linear.writes.sending);
+  assert.equal(ctx.linear.writes.get(item.key).status, 'uncertain');
+  assert.equal(ctx.fake.requests('Issues').length, 1);
+  ctx.advance(5000); await ctx.linear.teams(); ctx.advance(5000); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).kind, 'linear-error');
+});
+
+test('11 answered failures before a mutation are retried and can exhaust the failure window', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('refresh', { status: 503 });
+  await assert.rejects(ctx.linear.signin.renew(true), e => e instanceof LinearError && e.sent === false && e.answered === true);
+  ctx.fake.fail('Issues', { code: 'FORBIDDEN', times: 2 });
+  const item = await ctx.linear.writes.add({ key: 'preflight', op: 'updateIssue', issueId: 'target', input: { title: 'Edit' } });
+  await until(() => queuedEntry(ctx, item.key)?.retryAt > ctx.hub.now());
+  assert.equal(ctx.linear.writes.get(item.key).status, 'waiting');
+  ctx.advance(86400000); await ctx.linear.teams(); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).kind, 'linear-error');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('11 successful signed-in reads finish while the write queue is held', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('CreateIssue', { status: 503 });
+  await ctx.linear.writes.add(issue('broken'));
+  await until(() => !ctx.linear.writes.sending);
+  let release;
+  const heldQueue = ctx.linear.writes.exclusive(() => new Promise(resolve => { release = resolve; }));
+  await until(() => release);
+  let completed = false;
+  const read = ctx.linear.teams().then(() => { completed = true; });
+  try {
+    await until(() => completed);
+    assert.equal(ctx.linear.client.lastSuccessAt, ctx.hub.now());
+    assert(!Object.hasOwn(await savedWrites(ctx), 'successCount'));
+  } finally { release(); await heldQueue; await read; }
+  await ctx.restart();
+  assert.equal(ctx.linear.client.lastSuccessAt, null);
+});
+
+test('9 a failed comment create settles edits and nested replies in the same pass', async t => {
+  const ctx = await setup(t);
+  const parent = await ctx.linear.writes.add(issue('issue')); await settled(ctx, parent.key);
+  const hold = ctx.fake.hold('CreateComment');
+  const unrelated = ctx.fake.hold('CreateIssue');
+  const child = await ctx.linear.writes.add(comment('comment', parent.id));
+  try {
+    await held(hold);
+    ctx.fake.fail('CreateComment', { code: 'FORBIDDEN' });
+    await ctx.linear.writes.add({ key: 'edit-child', op: 'updateComment', issueId: parent.id, input: { comment_id: child.id, body: 'Edit' } });
+    await ctx.linear.writes.add(issue('unrelated'));
+    let replyTo = child.id;
+    for (const key of ['reply', 'nested', 'deep', 'last']) {
+      replyTo = (await ctx.linear.writes.add(comment(key, parent.id, { parent_id: replyTo }))).id;
+    }
+    hold.release();
+    await held(unrelated);
+    assert.equal(ctx.linear.writes.get(child.key).kind, 'not-allowed');
+    for (const key of ['edit-child', 'reply', 'nested', 'deep', 'last']) assert.equal(ctx.linear.writes.get(key).kind, 'parent-failed', key);
+  } finally { hold.release(); unrelated.release(); }
+  assert.equal(ctx.fake.requests('Comments').length, 0);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});
+
+test('16 settlement drops input and delivery saves only the receipt in memory and on disk', async t => {
+  const ctx = await setup(t);
+  const added = await ctx.linear.writes.add(issue('receipt', { description: 'Issue content' }));
+  await settled(ctx, added.key);
+  assert(!Object.hasOwn(queuedEntry(ctx, added.key), 'input'));
+  assert(!Object.hasOwn((await savedWrites(ctx)).entries[0], 'input'));
+  let received;
+  ctx.linear.writes.onSettled(added.key, event => { received = event; });
+  await until(() => queuedEntry(ctx, added.key).delivered);
+  assert.equal(received.record.description, line('Issue content'));
+  const receipt = (await savedWrites(ctx)).entries[0];
+  assert.deepEqual(receipt, queuedEntry(ctx, added.key));
+  assert.deepEqual(Object.keys(receipt).sort(), ['delivered', 'id', 'key', 'ok', 'op', 'owner', 'settledAt', 'status']);
+  assert.deepEqual(ctx.linear.writes.get(added.key), { ...added, status: 'settled', ok: true, record: null });
+  await ctx.restart();
+  assert.deepEqual(await ctx.linear.writes.add(issue(added.key)), added);
+  assert.equal(ctx.linear.writes.get(added.key).record, null);
+});
+
+test('10 a successful read resets the saved shared offline backoff', async t => {
+  const ctx = await setup(t);
+  ctx.linear.reads.createIssue = async () => { throw new LinearError('offline', { sent: false }); };
+  await ctx.linear.writes.add(issue('waiting'));
+  await until(() => ctx.linear.writes.holdBackoff === 10000);
+  assert.equal((await savedWrites(ctx)).holdBackoff, 10000);
+  await ctx.linear.teams();
+  await until(() => ctx.linear.writes.holdBackoff === 5000);
+  assert.equal((await savedWrites(ctx)).holdBackoff, 5000);
+  await ctx.restart();
+  assert.equal(ctx.linear.writes.holdBackoff, 5000);
+});
+
+test('7 restart after saving sending but before issuing the request', async t => {
+  const ctx = await setup(t);
+  const create = ctx.linear.reads.createIssue.bind(ctx.linear.reads);
+  let enter, release;
+  const entered = new Promise(resolve => { enter = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  ctx.linear.reads.createIssue = async input => { enter(); await gate; return create(input); };
+  const item = await ctx.linear.writes.add(issue('before-request'));
+  try {
+    await held({ waitUntilHeld: entered });
+    assert.equal((await savedWrites(ctx)).entries[0].status, 'sending');
+    assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  } finally {
+    const restarting = ctx.restart();
+    release();
+    await restarting;
+  }
+  await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).id, item.id);
+  assert.equal(ctx.fake.requests('Issues').length, 1);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+function failSaveFor(ctx, shouldFail) {
+  const writes = ctx.linear.writes;
+  const save = writes.save.bind(writes);
+  writes.save = (entries, ...args) => {
+    if (shouldFail(entries?.[0], writes.entries[0])) throw new Error('save failed');
+    return save(entries, ...args);
+  };
+}
+
+test('7 restart with sending saved after the post applied and the settlement save failed', async t => {
+  const ctx = await setup(t);
+  failSaveFor(ctx, entry => entry?.status === 'settled');
+  const item = await ctx.linear.writes.add(issue('applied'));
+  await until(() => !ctx.linear.writes.sending && ctx.fake.data.issues.length === 1);
+  assert.equal((await savedWrites(ctx)).entries[0].status, 'sending');
+  await ctx.restart(); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).id, item.id);
+  assert.equal(ctx.fake.requests('Issues').length, 1);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+test('7 restart with uncertainty saved after the reply was lost', async t => {
+  const ctx = await setup(t);
+  ctx.fake.dropReplyAfterApplying('CreateIssue');
+  const item = await ctx.linear.writes.add(issue('uncertain'));
+  await until(() => queuedEntry(ctx, item.key)?.status === 'uncertain');
+  assert.equal((await savedWrites(ctx)).entries[0].status, 'uncertain');
+  await ctx.restart(); await ctx.tick();
+  assert.equal(ctx.fake.requests('Issues').length, 0);
+  ctx.advance(5000); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).id, item.id);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+test('7 restart after reconciliation saved a resend but before the resend could start', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('CreateIssue', { status: 503 });
+  failSaveFor(ctx, (next, previous) => next?.status === 'sending' && previous?.resent);
+  const item = await ctx.linear.writes.add(issue('resend'));
+  await until(() => queuedEntry(ctx, item.key)?.status === 'uncertain');
+  ctx.advance(5000); await ctx.tick(); await until(() => !ctx.linear.writes.sending);
+  const saved = (await savedWrites(ctx)).entries[0];
+  assert.equal(saved.status, 'waiting'); assert.equal(saved.resent, true);
+  assert.equal(ctx.fake.requests('Issues').length, 1);
+  assert.equal(ctx.fake.data.issues.length, 0);
+  await ctx.restart(); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).id, item.id);
+  assert.equal(ctx.fake.requests('Issues').length, 1);
+  assert.deepEqual(ctx.fake.requests('CreateIssue').map(call => call.body.variables.input.id), [item.id, item.id]);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+test('7 restart with a waiting post, then with its result settled but undelivered', async t => {
+  const ctx = await setup(t);
+  const pair = ctx.fake.grant();
+  await ctx.linear.signin.exclusive(() => ctx.linear.signin.end('expired'));
+  const item = await ctx.linear.writes.add(issue('waiting-result'));
+  assert.equal((await savedWrites(ctx)).entries[0].status, 'waiting');
+  await ctx.restart();
+  await ctx.linear.signin.save({ ...ctx.linear.signin.record, ...pair, expires_at: ctx.hub.now() + 86400000, ended: null });
+  await ctx.tick(); await settled(ctx, item.key);
+  const saved = (await savedWrites(ctx)).entries[0];
+  assert.equal(saved.status, 'settled'); assert.equal(saved.delivered, undefined);
+  await ctx.restart();
+  let result;
+  ctx.linear.writes.onSettled(item.key, event => { result = event; }); await until(() => result);
+  assert.equal(result.id, item.id); assert.equal(result.ok, true); assert.equal(result.record.id, item.id);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.deepEqual(ctx.fake.data.issues.map(row => row.id), [item.id]);
+});
+
+test('10 a 429 pauses reads and all queued posts across a restart without a lookup', async t => {
+  const ctx = await setup(t);
+  ctx.fake.limit({ retryAfter: 20 });
+  await ctx.linear.writes.add(issue('limited'));
+  await until(() => queuedEntry(ctx, 'limited')?.retryAt > ctx.hub.now());
+  await ctx.linear.writes.add(issue('behind-limit'));
+  await ctx.restart();
+  assert.equal(ctx.linear.writes.get('limited').status, 'waiting');
+  await assert.rejects(ctx.linear.teams(), e => e.kind === 'busy' && e.retry_at === ctx.hub.now() + 20000);
+  ctx.advance(19999); await ctx.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.equal(ctx.fake.requests('Teams').length, 0);
+  ctx.advance(1); await ctx.tick();
+  assert.equal((await settled(ctx, 'limited')).ok, true);
+  assert.equal((await settled(ctx, 'behind-limit')).ok, true);
+  assert.equal(ctx.fake.requests('Issues').length, 0);
+  assert.equal(ctx.fake.data.issues.length, 2);
+});
+
+test('10 an immediate Retry-After cannot cause a tight retry loop', async t => {
+  const ctx = await setup(t);
+  ctx.fake.limit({ retryAfter: 0, times: 2 });
+  const item = await ctx.linear.writes.add(issue('limited-now'));
+  await until(() => !ctx.linear.writes.sending);
+  assert.equal(ctx.linear.writes.get(item.key).status, 'waiting');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  const firstRetry = queuedEntry(ctx, item.key).retryAt;
+  assert(firstRetry > ctx.hub.now());
+  ctx.advance(firstRetry - ctx.hub.now()); await ctx.tick(); await until(() => !ctx.linear.writes.sending);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+  ctx.advance(queuedEntry(ctx, item.key).retryAt - ctx.hub.now()); await ctx.tick();
+  assert.equal((await settled(ctx, item.key)).id, item.id);
+  assert.equal(ctx.fake.requests('Issues').length, 0);
 });

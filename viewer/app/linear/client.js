@@ -12,7 +12,7 @@ class LinearError extends Error {
     super(MESSAGES[kind] || MESSAGES['linear-error']);
     this.name = 'LinearError';
     this.kind = kind;
-    for (const key of ['sent', 'server', 'retry_at', 'oauth', 'unauthorized']) {
+    for (const key of ['sent', 'server', 'answered', 'retry_at', 'oauth', 'unauthorized']) {
       if (Object.hasOwn(details, key)) this[key] = details[key];
     }
   }
@@ -41,11 +41,13 @@ function graphKind(errors) {
 }
 
 class LinearClient {
-  constructor({ baseUrl = null, now = Date.now, timeoutMs = 15000, fetch = globalThis.fetch } = {}) {
+  constructor({ baseUrl = null, now = Date.now, timeoutMs = 15000, fetch = globalThis.fetch, onSuccess = () => {} } = {}) {
     this.baseUrl = baseUrl;
     this.now = now;
     this.timeoutMs = timeoutMs;
     this.fetch = fetch;
+    this.onSuccess = onSuccess;
+    this.lastSuccessAt = null;
     this.active = 0;
     this.waiters = [];
     this.controllers = new Set();
@@ -55,6 +57,7 @@ class LinearClient {
   }
   useSignin(signin) { this.signin = signin; }
   pausedUntil() { return this.until > this.now() ? this.until : null; }
+  restorePause(until) { this.until = Math.max(this.until, until); }
   unavailable() {
     if (this.closed) return new LinearError('offline', { sent: false });
     if (this.pausedUntil()) return new LinearError('busy', { retry_at: this.until, sent: false });
@@ -78,7 +81,7 @@ class LinearClient {
     const seconds = header !== null && /^\s*\d+(?:\.\d+)?\s*$/.test(header) ? Number(header) * 1000 : NaN;
     const date = header ? Date.parse(header) : NaN;
     const until = Number.isFinite(seconds) ? this.now() + seconds : Number.isFinite(date) ? date : this.now() + 60000;
-    this.until = Math.max(this.until, until);
+    this.restorePause(until);
     const error = new LinearError('busy', { retry_at: this.until, sent: false });
     this.rejectWaiters(error);
     return error;
@@ -142,16 +145,20 @@ class LinearClient {
     if (unavailable) throw unavailable;
     if (!this.signin) throw new LinearError('signed-out');
     let token = await this.signin.accessToken();
-    try { return await this.queryWith(token, name, document, variables); }
+    let result;
+    try { result = await this.queryWith(token, name, document, variables); }
     catch (error) {
       if (!(error instanceof LinearError) || !error.unauthorized) throw error;
       token = await this.signin.rejected(token);
-      try { return await this.queryWith(token, name, document, variables); }
+      try { result = await this.queryWith(token, name, document, variables); }
       catch (retryError) {
         if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }
         throw retryError;
       }
     }
+    this.lastSuccessAt = this.now();
+    this.onSuccess();
+    return result;
   }
   async token(input) {
     const body = await this.request('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(input).toString() });
@@ -159,7 +166,11 @@ class LinearClient {
     return { access_token: body.access_token, refresh_token: body.refresh_token, expires_in: body.expires_in, scope: body.scope };
   }
   exchangeCode(input) { return this.token({ grant_type: 'authorization_code', ...input }); }
-  refresh(input) { return this.token({ grant_type: 'refresh_token', ...input }); }
+  async refresh(input) {
+    const result = await this.token({ grant_type: 'refresh_token', ...input });
+    this.onSuccess();
+    return result;
+  }
   revoke({ access_token }) { return this.request('/oauth/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: access_token }).toString() }, { revoke: true }); }
   close() {
     this.closed = true;

@@ -139,11 +139,18 @@ class Signin {
         if (error.oauth === 'invalid_grant' || error.oauth === 'invalid_client') { await this.end(error.oauth === 'invalid_grant' ? 'expired' : 'registration'); throw new LinearError('ended'); }
         this.since ??= this.hub.now(); this.renewRetryAt = Math.max(this.hub.now() + this.renewBackoff, error?.retry_at || 0); this.retryAt = this.renewRetryAt; this.renewBackoff = Math.min(this.renewBackoff * 2, 300000); await this.changed();
         if (!force && this.record.expires_at > this.hub.now()) return this.record.access_token;
-        throw new LinearError(error.kind === 'busy' ? 'busy' : 'offline', { retry_at: this.retryAt });
+        const answered = Boolean(error.server || (error.kind === 'linear-error' && error.sent));
+        throw new LinearError(error.kind === 'busy' ? 'busy' : 'offline', { retry_at: this.retryAt, answered });
       }
     }).catch(error => { throw this.tokenError(error); });
   }
-  tokenError(error) { return new LinearError(error instanceof LinearError ? error.kind : 'linear-error', { sent: false, ...(error instanceof LinearError && error.retry_at ? { retry_at: error.retry_at } : {}) }); }
+  tokenError(error) {
+    if (!(error instanceof LinearError)) return new LinearError('linear-error', { sent: false });
+    const details = { sent: false };
+    if (error.retry_at) details.retry_at = error.retry_at;
+    if (Object.hasOwn(error, 'answered')) details.answered = error.answered;
+    return new LinearError(error.kind, details);
+  }
   async fenced(work) {
     if (!this.working()) throw new LinearError(this.storageUnreadable() || this.record?.ended ? 'ended' : 'signed-out', { sent: false });
     let cancel;
