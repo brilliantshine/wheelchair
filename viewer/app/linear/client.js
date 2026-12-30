@@ -5,6 +5,7 @@ const MESSAGES = {
   offline: 'Linear is unavailable.', busy: 'Linear is busy.',
   'not-found': 'The Linear item was not found.', 'not-allowed': 'Linear did not allow this.',
   'workspace-changed': 'The project’s Linear workspace has changed.',
+  'not-connected': 'This project has no Linear workspace.',
   invalid: 'The Linear request is invalid.', 'linear-error': 'Linear could not complete the request.'
 };
 

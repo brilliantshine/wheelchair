@@ -51,7 +51,7 @@ test('workspace handles follow choices and isolated tokens are redacted', async 
   const one = await seedWorkspace(hub, first), two = await seedWorkspace(hub, second);
   const service = await startService(hub, fake); t.after(async () => { await service.close(); await fake.close(); });
   const project = await service.projects.admit({ machine: 'hub', path: '/work' });
-  await assert.rejects(service.forProject({ machine: 'hub', project: '/work' }), e => e.kind === 'not-connected');
+  await assert.rejects(service.forProject({ machine: 'hub', project: '/work' }), e => e.kind === 'not-connected' && e.message === 'This project has no Linear workspace.');
   await service.projects.move(project, { from: null, to: 'first', waiting: 0 });
   const handle = await service.forProject({ machine: 'hub', project: '/work' }); assert.equal(handle.identity().person.name, 'Person One');
   await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
