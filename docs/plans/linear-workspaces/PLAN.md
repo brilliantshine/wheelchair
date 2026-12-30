@@ -413,7 +413,7 @@ node test-support/code-checks.js
 | T8 | tricky: signing in to a workspace: the open attempt, its outcomes and notices | new `viewer/app/linear/attempts.js`, seams in the other service files, `viewer/test/linear-{signin,workspaces}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-6 | linear-signin and linear-workspaces tests; code-checks | done |
 | T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | done |
 | T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | done |
-| T11 | Close the gaps the check found in the isolation tests | `viewer/test/linear-{isolation,workspaces,upgrade,signin,hub}.test.js`, `viewer/test/helpers/linear*.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-11 | All Linear Node tests three times; code-checks | in_progress |
+| T11 | Close the gaps the check found in the isolation tests | `viewer/test/linear-{isolation,workspaces,upgrade,signin,hub}.test.js`, `viewer/test/helpers/linear*.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-11 | All Linear Node tests three times; code-checks | done |
 
 ## Log
 
@@ -461,3 +461,6 @@ node test-support/code-checks.js
 - 2026-12-30 — T4 accepted (band: bigger-scout): 169 tests in its suites pass, re-run by the sub-lead at 33ab8b7a7, no service change. The scout found seven cases only partly proven, Check Once Built row 1 among them; T11 closes them.
 - 2026-12-30 — Choice: T4, tests: one new file `linear-isolation.test.js`; late answers and exchange races are subtests; interrupted records in the upgrade test come from real interrupted service runs.
 - 2026-12-30 — Choice: T4, `helpers/linear.js`: the fake can hold a reply after the change has landed.
+- 2026-12-30 — T11 accepted (band: scout; the sub-lead read the diff and broke the code itself): 239 Linear Node tests pass on the merged build. The worker stopped before its own break-it checks, so the sub-lead ran the main three in a scratch copy: ticks run one after another, leftover posts not dropped at start, and a disconnected project losing its workspace; each made its test fail.
+- 2026-12-30 — T11: left as it is: some `waitHeld` calls in `linear-signin.test.js` sit just before their `try`. Each has its own deadline, so a regression still fails.
+- 2026-12-30 — Choice: T11, tests: four held reads fill the client's slots to keep a post unsent.
