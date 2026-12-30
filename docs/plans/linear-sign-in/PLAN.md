@@ -408,7 +408,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | `wc-890cef43787e-worker-2` (gpt-6.1-terra, effort xhigh) | `linear-client.test.js`, code checks | done |
 | T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | `wc-890cef43787e-worker-4` (gpt-6.1-terra) | `linear-signin.test.js`, neighbours, code checks | done |
-| T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | heavy (escalated from standard, effort xhigh) | `wc-890cef43787e-worker-10` (gpt-6.2-sol) | `linear-writes.test.js`, neighbours, code checks | in_progress |
+| T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | heavy (escalated from standard, effort xhigh) | `wc-890cef43787e-worker-10` (gpt-6.2-sol) | `linear-writes.test.js`, neighbours, code checks | done |
 | T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-6` (gpt-6.1-terra) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | pending |
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
@@ -456,3 +456,10 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T5, linear-hub.test.js: real Hub, real routes and an injected clock instead of a second server
 - 2026-12-29 — Choice: T5, linear-privacy.test.js: one server behind a recording proxy, random values captured by a preload, a separate quiet thread for the export, a refused launch to make the hub print a line
 - 2026-12-29 — Choice: T5, helpers/linear.js: fixed-width serials so no fake token is a prefix of another
+- 2026-12-29 — T3 accepted (band: self): 116 pass three times, code checks pass; read in full
+- 2026-12-29 — Choice: T3, writes.js: a rate limit whose retry time has already passed uses the ordinary retry delay
+- 2026-12-29 — Choice: T3, writes.js: a post's own lookup does not count as proof that other calls to Linear work
+- 2026-12-29 — Choice: T3, writes.js: after a result is delivered only the receipt is kept, so get returns no record for it
+- 2026-12-29 — Choice: T3, writes.js: the saved rate-limit pause holds reads as well as posts after a restart
+- 2026-12-29 — Choice: T3, writes.js: older settled entries are trimmed on load and saved at the next tick
+- 2026-12-29 — Choice: T3, signin.js: a sign-out interrupts a post waiting for a token instead of waiting for it
