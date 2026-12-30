@@ -7,6 +7,7 @@ const { LinearError } = require('./client');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const ownerOf = record => record ? { workspace_id: record.workspace.id, person_id: record.person.id } : null;
 const validIdentity = item => item && typeof item.id === 'string' && typeof item.name === 'string';
+const validRecord = r => !(!r || !validIdentity(r.person) || !validIdentity(r.workspace) || typeof r.workspace.url_key !== 'string' || typeof r.client_id !== 'string' || typeof r.scope !== 'string' || (r.ended && (!['expired', 'revoked', 'registration'].includes(r.ended.reason) || !Number.isFinite(r.ended.at))) || (!r.ended && (typeof r.access_token !== 'string' || !r.access_token || typeof r.refresh_token !== 'string' || !r.refresh_token || !Number.isFinite(r.expires_at))));
 class Signin {
   constructor(hub, client, reads, writes, registration, changed) {
     Object.assign(this, { hub, client, reads, writes, registration, changed });
@@ -18,7 +19,7 @@ class Signin {
   async init() {
     try {
       const r = await readJson(this.file, null);
-      if (r !== null && (!r || !validIdentity(r.person) || !validIdentity(r.workspace) || typeof r.workspace.url_key !== 'string' || typeof r.client_id !== 'string' || typeof r.scope !== 'string' || (r.ended && (!['expired', 'revoked', 'registration'].includes(r.ended.reason) || !Number.isFinite(r.ended.at))) || (!r.ended && (typeof r.access_token !== 'string' || !r.access_token || typeof r.refresh_token !== 'string' || !r.refresh_token || !Number.isFinite(r.expires_at))))) throw new Error();
+      if (r !== null && !validRecord(r)) throw new Error();
       this.record = r;
     } catch { this.unreadable = true; }
   }
@@ -189,4 +190,4 @@ class Signin {
   }
   async close() { this.closed = true; this.invalidate(); this.client.close(); await Promise.allSettled([...this.pending]); await this.queue; }
 }
-module.exports = { Signin };
+module.exports = { Signin, validRecord };
