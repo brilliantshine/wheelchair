@@ -1,6 +1,7 @@
 ---
 slug: linear-changes
 status: draft
+mode: thorough
 created: 2026-12-30
 ---
 
