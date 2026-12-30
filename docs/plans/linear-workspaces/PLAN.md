@@ -408,7 +408,7 @@ node test-support/code-checks.js
 | T4 | Tests for two workspaces side by side, switching, sign-out and upgrade, with Check Once Built rows 1, 2, 5 to 9 | `viewer/test/linear-workspaces*.test.js`, `viewer/test/linear-hub.test.js`, `viewer/test/multi-repo-projects.test.js`, `viewer/test/app-remove-project.test.js` | Standard | | Spec Node commands; code-checks | pending |
 | T5 | Linear section in project settings, workspace list in main Settings, return page, with Check Once Built rows 3, 4 and the page half of 5 | `viewer/pages/{project-linear,linear-common,linear-settings,linear-return}.*`, `viewer/pages/{projects,settings,settings-categories}.*`, `viewer/test/{linear-settings,project-linear}.spec.js` | Standard | | Both browser specs; projects specs; code-checks | pending |
 | T6 | Guide, API document, routers, test map and moved Source lines | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | Standard | | Source line check; test-support tests; code-checks | pending |
-| T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard | | linear-upgrade and linear-signin tests; code-checks | pending |
+| T7 | Move the earlier single sign-in into the new layout | new `viewer/app/linear/upgrade.js`, `viewer/test/linear-upgrade.test.js`, small seams in `signin.js` and `workspace.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-3 | linear-upgrade and linear-signin tests; code-checks | in_progress |
 
 ## Log
 
