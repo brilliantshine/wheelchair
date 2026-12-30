@@ -8,7 +8,7 @@ const eslintScope = require('eslint-scope');
 
 const pages = path.resolve(__dirname, '../pages');
 const folder = path.join(pages, 'thread');
-const files = fs.readdirSync(folder).filter(name => name.endsWith('.js')).map(name => path.join(folder, name));
+const files = fs.readdirSync(folder).map(name => path.join(folder, name));
 const entry = path.join(pages, 'thread.js');
 const parse = file => espree.parse(fs.readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module', range: true });
 function walk(node, visit) {
@@ -44,7 +44,7 @@ test('thread module tags name every file exactly once in order', () => {
   for (const tag of moduleTags) {
     assert.match(tag.attrs, /\btype=["']module["']/);
     assert.ok(tag.index > first.index && tag.index < last.index, src(tag));
-    assert.ok(files.includes(path.join(folder, src(tag).split('/').pop())), src(tag));
+    assert.ok(files.some(file => src(tag).endsWith(`/pages/thread/${path.basename(file)}`)), src(tag));
   }
   for (const file of files) assert.equal(moduleTags.filter(tag => src(tag).endsWith(`/thread/${path.basename(file)}`)).length, 1, file);
 });
@@ -76,8 +76,16 @@ test('load-time cross-file reads only reach page.js', () => {
     for (const node of tree.body) {
       const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node;
       if (declaration?.type === 'FunctionDeclaration') declarations.set(declaration.id.name, declaration);
+      if (declaration?.type === 'VariableDeclaration') for (const item of declaration.declarations) {
+        if (item.id.type === 'Identifier' && /Function/.test(item.init?.type || '')) declarations.set(item.id.name, item.init);
+      }
     }
     const visited = new Set();
+    function follow(id) {
+      const variable = refs.get(id.range[0]);
+      const declaration = variable?.scope === moduleScope && declarations.get(variable.name);
+      if (declaration && !visited.has(declaration)) { visited.add(declaration); run(declaration.body); }
+    }
     function run(node) {
       walk(node, child => {
         if (/Function/.test(child.type)) return false;
@@ -88,13 +96,13 @@ test('load-time cross-file reads only reach page.js', () => {
         }
         if (child.type === 'CallExpression' || child.type === 'NewExpression') {
           const callee = child.callee;
-          if (callee.type === 'Identifier') {
-            const variable = refs.get(callee.range[0]);
-            const declaration = variable?.scope === moduleScope && declarations.get(variable.name);
-            if (declaration && !visited.has(declaration)) { visited.add(declaration); run(declaration.body); }
-          } else if (/Function/.test(callee.type)) run(callee.body);
+          if (callee.type === 'Identifier') follow(callee);
+          else if (/Function/.test(callee.type)) run(callee.body);
           const callbacks = callee.type === 'MemberExpression' && ['map', 'filter', 'forEach', 'reduce', 'some', 'every', 'find', 'flatMap', 'sort'].includes(callee.property.name) || child.type === 'NewExpression' && callee.name === 'Promise';
-          if (callbacks) for (const arg of child.arguments) if (/Function/.test(arg.type)) run(arg.body);
+          if (callbacks) for (const arg of child.arguments) {
+            if (/Function/.test(arg.type)) run(arg.body);
+            else if (arg.type === 'Identifier') follow(arg);
+          }
         }
       });
     }
