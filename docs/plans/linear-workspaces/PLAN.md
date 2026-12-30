@@ -476,3 +476,4 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T6, `linear-common.js`: the "Sign-in has not ended" refusal is recognised by its fixed text, since the route has no separate code for it.
 - 2026-12-30 — Choice: T6, `test-map.json`: `project-overflow.js` maps to the whole viewer suites, as `projects.js` falls back to.
 - 2026-12-30 — All tasks done. The nine Check Once Built rows pass on `00a9a2811`; evidence in COMPLETION.md. Verification starts.
+- 2026-12-30 — Verification 1 passed on `269da5574` with no gaps and no rare paths. The uncached full run of that commit passes: its five failures are also on main. Details in COMPLETION.md.

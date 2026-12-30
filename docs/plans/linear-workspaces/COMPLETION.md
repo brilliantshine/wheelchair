@@ -2,7 +2,10 @@
 slug: linear-workspaces
 date: 2026-12-30
 implemented-by: standard and standard/high workers (gpt-6.1-terra); sub-lead claude
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra
 ---
 
 # Completion Report — Linear sign-in per project
@@ -116,7 +119,35 @@ All rows passed on `00a9a2811` in the runs above.
 
 ### Full run and later checks
 
-Not run yet. It follows a passing verification.
+Full run of `269da5574ca8c259efc6f1824ce3a17f25d706b8`, with the test cache off (`WHEELCHAIR_NO_CACHE=1`), so every suite really ran:
+
+```text
+commit 269da5574ca8c259efc6f1824ce3a17f25d706b8
+suite viewer-browser exit 1 seconds 944
+suite viewer-node exit 0 seconds 497
+suite machine exit 1 seconds 513
+suite test-support exit 1 seconds 60
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 2
+suite secret-helper exit 0 seconds 11
+suite code-checks exit 0 seconds 28
+```
+
+Its five failures are outside Linear. Each was reproduced in a separate clone of the comparison commit `b577a37f645132c019ac5d74e81276fc0acbb0d7`, with the same test and error. The first four needed load: many copies at once.
+
+| Suite | Test | Error, here and on main |
+|---|---|---|
+| machine | `screen.test.js:266` focus failure after a new window opens still returns a successful run | `call not logged: ... 'windowfocus'` |
+| machine | `service.test.js:517` an unconfirmed first message never sends what someone typed while it was pending | actual `starting`, expected `ready` |
+| viewer-browser | `app-mockup-split.spec.js:588` legacy image card pictures open the pair and its actions stay separate | `browserContext.waitForEvent: Test timeout of 30000ms exceeded` |
+| viewer-browser | `app-needs.spec.js:332` updating a blocked AI waits, fails, and succeeds through the hub | `expect(locator).toContainText(expected) failed`, same received text |
+| test-support | `test-cache.test.js:423` cached-run supports external repos | `0 !== 1`; fails whenever `WHEELCHAIR_NO_CACHE=1` is set, passes without it |
+
+An earlier full run of the same commit, with the cache on, passed nine suites and failed `viewer-node` on one of the 36 tests in `app-planning-remote-single.test.js`. The log did not keep that test's name or error, so the cause is not known. The file then passed alone, in four parallel runs here and four on the comparison commit, and in the uncached run above.
+
+Focused checks on later commits: None. Later commits change only this plan's files.
 
 ## Known gaps / residual risks
 
@@ -126,6 +157,8 @@ Not run yet. It follows a passing verification.
 - The comparison checkpoints of T3 and T11 were refused because those workers sent more than one result. Neither had screenshots.
 - The plan's two Accepted Risks stand.
 
+- One failure in the first full run was never identified (see Full run). The file has no Linear code in it.
+
 ## Remediation rounds
 
-None.
+None. Verification 1 passed with no gaps.
