@@ -407,10 +407,10 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | `wc-890cef43787e-worker-2` (gpt-6.1-terra, effort xhigh) | `linear-client.test.js`, code checks | done |
-| T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | `wc-890cef43787e-worker-4` (gpt-6.1-terra) | `linear-signin.test.js`, neighbours, code checks | in_progress |
-| T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | standard, effort xhigh | | `linear-writes.test.js`, neighbours, code checks | pending |
-| T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | pending |
-| T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | pending |
+| T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | `wc-890cef43787e-worker-4` (gpt-6.1-terra) | `linear-signin.test.js`, neighbours, code checks | done |
+| T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | standard, effort xhigh | `wc-890cef43787e-worker-5` (gpt-6.1-terra) | `linear-writes.test.js`, neighbours, code checks | in_progress |
+| T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-6` (gpt-6.1-terra) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | in_progress |
+| T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-7` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | in_progress |
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
 
 ## Log
@@ -435,3 +435,10 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T1, test helper: the fake exposes `url`, `data` and `grant()`, models separate sign-ins as token families, counts renewals under `token` too, and returns only the fields a document selects.
 - 2026-12-29 — Choice: T1, linear-client.test.js: related numbered checks share tests.
 - 2026-12-29 — T2 first attempt read in full (band: self, tricky). It reported blocked on one assertion outside its boundary. Sent back with eight items, chiefly: an unreadable file left no way to reconnect, start-up waited on the network, and errors lacked the flag the write queue needs. Second attempt starts from c3daac21d, same tier and effort.
+- 2026-12-29 — T2 accepted (band: self): 149 tests in its suite and neighbours, and code checks, re-run by the sub-lead. The frozen files did not grow. The lead allowed the revision-domain assertions in `app-settings.test.js` to include linear.
+- 2026-12-29 — Choice: T2, signin.js: at most 32 recorded sign-in outcomes are remembered for repeats.
+- 2026-12-29 — Choice: T2, signin.js: an unreadable waiting-writes file is dropped on a successful reconnect, since nobody can tell whose posts it held.
+- 2026-12-29 — Choice: T2, signin.js: changing the client ID while a file is unreadable ends the old sign-in, so it cannot come back to life by itself.
+- 2026-12-29 — Choice: T2, signin.js: renewal retries and connection checks back off separately.
+- 2026-12-29 — Choice: T2, index.js: a Linear folder whose permissions cannot be repaired reads as unreadable and is tried again on the timer.
+- 2026-12-29 — Choice: T2, writes.js: the agent line counts only when it is the whole last paragraph.
