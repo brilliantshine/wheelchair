@@ -11,7 +11,7 @@ class Linear {
   constructor(hub, origins) {
     this.hub = hub;
     this.writes = new Writes(hub); this.registration = new Registration(hub, origins);
-    this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now, onSuccess: () => this.writes.resetOfflineBackoff() });
+    this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, () => this.changed());
     this.client.useSignin(this.signin);
@@ -35,7 +35,7 @@ class Linear {
   async check() {
     if (this.closed || !this.signin.working() || this.checkPromise || this.lastCheck !== null && this.hub.now() - this.lastCheck < this.checkGap) return this.status();
     this.lastCheck = this.hub.now();
-    const promise = this.reads.viewer().then(async () => { this.signin.resetTrouble(); await this.changed(); }).catch(async error => { if (this.signin.working()) { this.signin.trouble(error); await this.changed(); } }).finally(() => { if (this.checkPromise === promise) this.checkPromise = null; });
+    const promise = this.reads.viewer().catch(async error => { if (this.signin.working()) { this.signin.trouble(error); await this.changed(); } }).finally(() => { if (this.checkPromise === promise) this.checkPromise = null; });
     this.checkPromise = promise; return this.status();
   }
   async tick() {
