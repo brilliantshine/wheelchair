@@ -88,3 +88,14 @@ test('sign-out route bypasses a rate limit while renewal is due', async t => {
   const before = Date.now(); const result = await route(ctx, 'POST', 'sign-out', { waiting: 0 });
   assert.equal(result.body.revoked, true); assert.equal(ctx.fake.requests('revoke').length, 1); assert(Date.now() - before < 3000);
 });
+
+test('a successful read clears trouble once without another check', async t => {
+  const ctx = await setup(t); await connect(ctx); ctx.fake.fail('Viewer', { status: 503 });
+  await route(ctx, 'POST', 'check'); await until(() => ctx.hub.linear.status().state === 'trouble');
+  const checks = ctx.fake.requests('Viewer').length, revision = ctx.hub.settingsRevs.linear;
+  assert(ctx.hub.linear.status().retry_at > ctx.hub.now());
+  await ctx.hub.linear.teams();
+  assert.equal(ctx.hub.linear.status().state, 'connected');
+  assert.equal(ctx.hub.settingsRevs.linear, revision + 1);
+  assert.equal(ctx.fake.requests('Viewer').length, checks);
+});
