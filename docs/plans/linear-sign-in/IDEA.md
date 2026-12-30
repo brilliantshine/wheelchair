@@ -1,0 +1,41 @@
+---
+slug: linear-sign-in
+status: draft
+created: 2026-12-29
+---
+
+# Sign in to Linear from Settings
+
+## What we're building
+
+A Linear section in wheelchair's Settings where the user signs in through the browser, sees whether they are connected and as whom, reconnects, and signs out. Behind it is one shared way for wheelchair to read and write Linear issues, which the later parts of the Linear package use.
+
+## Why — the problem
+
+Wheelchair has no link to Linear today, so teammates who work there cannot see what wheelchair is doing, and the user has to keep the two in step by hand. The board, thread updates, comment replies and handovers planned next all need a safe sign-in and a dependable connection first.
+
+## What good looks like
+
+- The user signs in from Settings and sees which Linear person and workspace they are connected as.
+- The connection stays working without signing in again during regular use.
+- When it does break, Settings says so and offers a way to reconnect.
+- Signing out ends wheelchair's access.
+- The sign-in never shows up in chat, logs, agent conversations or handoff files.
+- Wheelchair can read and write issues, people, teams, labels and comments, and notices changes made in Linear.
+- After an outage, waiting writes finish and nothing is created or posted twice.
+
+## Not doing
+
+- Linking board items to issues, or showing Linear issues on the board.
+- Creating or updating issues for threads.
+- Setting up a workspace or moving the board over.
+- Answering Linear comments.
+- Attaching handoff files to issues.
+
+These are the later parts of the package.
+
+## Constraints
+
+- No public web address is required for wheelchair to notice changes.
+- Checks for changes stay small and within Linear's usage limits.
+- Later parts of the package share this one Linear service.
