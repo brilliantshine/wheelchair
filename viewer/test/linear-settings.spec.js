@@ -239,10 +239,10 @@ test.describe('overlapping workspace reads', () => {
     } finally { release(); }
   });
   test('a successful read clears an initial hub error', async ({ page }) => {
-    let fail = true;
-    await page.route('**/wheelchair/api/settings/linear', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }); } return route.continue(); });
-    await settings(page); await expect(page.getByText('Could not reach the hub.')).toBeVisible();
-    expect(await page.evaluate(() => window.wcLinear.refresh())).toBe(true); await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
+    await page.clock.install(); let fail = true;
+    await page.route('**/wheelchair/api/settings/linear', route => fail ? route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }) : route.continue());
+    await settings(page); await expect(page.getByText('Could not reach the hub.')).toBeVisible(); fail = false;
+    await page.clock.runFor(60000); await expect(page.getByText('Could not reach the hub.')).toHaveCount(0);
     await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
   });
 });
