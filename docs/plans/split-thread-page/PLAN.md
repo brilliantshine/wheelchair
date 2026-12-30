@@ -205,10 +205,10 @@ It must fail for each of these made on purpose: two start calls swapped; a start
 
 - `viewer/test/app-packages.spec.js:58`: also match `/pages/thread/`. It expects zero matches, so left alone it would pass without checking anything. Prove it by making the page request package summaries on purpose: the test must fail.
 - `test-support/test-map.json:27` and the entry with `viewer/pages/{thread.js,thread.css,picture.js}` near `:147`: also match `viewer/pages/thread/**`. Keep both additive. Add no narrow non-additive entry: it would stop the picker from running both whole viewer suites for these files, which it does for `thread.js` today.
-- New `viewer/test/thread-modules.test.js` (Node, reads source only): every file in the folder has exactly one tag in `thread.html`, after `thread.js` and before `aside.js`; every import names a real export; load rule 2 of S4 holds. These are the mistakes lint cannot see.
+- New `viewer/test/thread-modules.test.js` (Node, reads source only): every import names a real export; load rule 2 of S4 holds, counting the callback of any array method as run at once. A new test in `viewer/test/app-popup-loader.spec.js` reads the live page's script elements: every file in the folder has exactly one, after `thread.js` and before `aside.js`. These are the mistakes lint cannot see.
 - `viewer/AGENTS.md:191,206,208`: one row per file with its job and **every changing value it owns** (each `let`, and each object, map or set that is changed after creation; page elements are left out), taken from the manifest; the setter table; the load rules; how to add a file (tag, router row); and that shared objects (`sigs`, `cardErrors`, `pressing`, `copy`) can still be changed in place by any file.
 - Comments naming moved code: `viewer/app/peers.js:37`, `viewer/pages/mockup-popup.js:4`, `viewer/pages/thread.css:33,80`, `viewer/pages/aside.js:128`, `viewer/pages/settings.js:892`.
-- `docs/guide/`: 181 references to `thread.js` in 12 pages, remapped by a script that works from where each old line went, not from matching text. It uses the line map from `split.js` and refuses a reference it cannot place. A reference spanning code that now lives in two files (such as `asides-diagrams-mockups.md:73`) becomes one reference per file. Then each is opened.
+- `docs/guide/`: the eight references to `thread.html` move with the lines below the new tags. The 181 references to `thread.js` in 12 pages are remapped by a script that works from where each old line went, not from matching text. It uses the line map from `split.js` and refuses a reference it cannot place. A reference spanning code that now lives in two files (such as `asides-diagrams-mockups.md:73`) becomes one reference per file. Then each is opened.
 - No change to `code-checks.js`, `cached-run.js`, `dep-tracer.js`, `server.js`, or the sample paths in `voice.test.js`, `report-filter.test.js`, `test-cache.test.js` and `app-thread-helpers.spec.js`.
 
 ### S9. Tasks
@@ -228,7 +228,8 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 |---|---|
 | S1-S7 | `node docs/plans/split-thread-page/compare.js --base 5083936be` passes, and fails for every breakage in S7. `split.js` rerun changes nothing |
 | S1, S2 | `node test-support/code-checks.js --require-all`. No new file is over 500 lines; the only functions over 200 own lines are ones moved whole. In a scratch copy, a misspelled name, an unused import and a write to an imported name each fail lint |
-| S8 module test | `npm --prefix viewer test -- test/thread-modules.test.js`; it fails for a missing tag, a wrong import name and a load-time read of another file |
+| S8 module test | `npm --prefix viewer test -- test/thread-modules.test.js`; it fails for a wrong import name and a load-time read of another file, also inside an array method's callback |
+| S8 script tags | `npm --prefix viewer run test:browser -- app-popup-loader.spec.js`; the new test fails for a tag that is missing, commented out, doubled or after `aside.js` |
 | S8 picker | `node --test test-support/test/pick-tests.test.js`, with a new case: a change only to `viewer/pages/thread/cards.js` picks everything a change only to `viewer/pages/thread.js` picks |
 | Chat updates, scrolling | Browser specs `app-chat-stability`, `app-thread-search`, `app-threads` |
 | Drafts, sending | `app-drafts`, `app-message-start`, `app-send-now`, `app-take-back`, `app-project-lead` |
@@ -250,6 +251,7 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | An app update that lands while a thread page is loading can mix old and new files; a reload fixes it | Rare path: needs an update inside a sub-second window. The page's other 30 or so scripts already have this risk | planning |
+| `split.js` and `compare.js` accept a side effect hidden inside a first value | Rare path: main would have to change `thread.js` before this merges and also put an effect inside a first value; the scripts are not used after that. If main does change `thread.js`, the first values in that diff are read by hand | verification-1 |
 
 ## Check Once Built
 
@@ -309,6 +311,8 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra, effort high) | wc-8876012e51f6-worker-12 | S10 row S8 router and guide | done |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | done |
+| T7 | Point the guide's thread.html references at the moved lines (G1) | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js` | standard (gpt-6.1-terra) | - | all eight open on the same text as at the base | pending |
+| T8 | Check the script tags on the live page and follow every array callback (G2, G3) | `viewer/test/thread-modules.test.js`, `viewer/test/app-popup-loader.spec.js` | standard (gpt-6.1-terra) | - | S10 rows S8 module test, S8 script tags | pending |
 
 ## Log
 
@@ -379,3 +383,5 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T4, second attempt: did not restore the older PLAN.md its brief's restore command named, which was right; the sub-lead's brief was wrong there.
 - 2026-12-29 — T4 accepted (band: bigger-scout): second attempt; all 181 old references hold exactly their moved lines; the sub-lead reran the remap twice with no change. Its report mixes output from both attempts in one block; the results were rerun here.
 - 2026-12-29: Every suite the picker names passes on f8cd8461c. One viewer server test file failed once while other checks were running, then passed alone three times and in the suite rerun. Verification attempt 1 starts, one verifier on Claude and one on GPT.
+- 2026-12-29: Verification attempt 1 on 49d9aa679 failed with four gaps (REMEDIATION-1.md). The lead decided: fix G1, G2 and G3; accept G4 as a rare path.
+- 2026-12-29: S8 and S10 amended, as the lead allowed: the viewer declares no HTML parser, so the script tag check moves from the Node test to a browser test that reads the live page. It goes into `app-popup-loader.spec.js`, which already covers how a thread page loads its scripts and has a server to share.
