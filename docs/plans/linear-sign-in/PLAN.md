@@ -152,7 +152,7 @@ The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different
 
 1. Settings shows the waiting count, and the request sends it back.
 2. In one step on the write queue: compare the count with what is waiting now; if more are waiting, answer 409 with the new count and change nothing; otherwise save `signing_out` in `signin.json`. From that save on, `writes.add` throws `signed-out`, the sender starts nothing new, any open attempt is closed, and nothing may use the sign-in except the revoke. A restart that finds `signing_out` finishes the job from step 4.
-3. Give a write already in progress up to 10 s to settle. Wait for any renewal.
+3. Give a write already in progress up to 10 s to settle. Wait for a renewal request already sent; drop one that is only waiting.
 4. Revoke at `https://api.linear.app/oauth/revoke`, 5 s limit, one try. It does not wait for a limit pause (section 9).
 5. **Whether or not Linear answered**, clear the waiting writes, then everything in `changes.json` except the subscriber names, and delete `signin.json` last, so the marker survives until everything else is done. Keep the registration and the settled keys.
 6. If revoking failed, say wheelchair no longer has access but Linear could not be told, and that the user can remove Wheelchair in Linear's settings.
@@ -200,7 +200,7 @@ Operations: `createIssue`, `updateIssue` (including adding and removing labels),
 - **Subscriber names are saved**, handlers are not, so every hub start calls `subscribe` again. `subscribe` saves the name if it is new and resolves at once, signed in or not. A name already saved resumes with its undelivered changes, then everything since the saved positions, and keeps collecting changes before its handler registers.
 - A change means "this item now looks like this"; several edits between checks may arrive as one.
 - Archived and trashed issues arrive with `archived_at` and `trashed`. Deleted comments and permanently deleted issues cannot be seen this way; a caller that cares reads the item and gets `not-found`.
-- **`reset` is the one signal to read your starting state.** `changes.json` records its owner. On each tick while signed in, if it has no positions, or its owner is not the signed-in one, a single save clears everything but the names, sets the owner, records the current positions and queues one `reset` for every name. A name added when positions exist is saved with its own `reset` queued. Because this is decided from the saved file, a restart at any moment finishes it.
+- **`reset` is the one signal to read your starting state.** `changes.json` records its owner. On each tick while signed in and at least one name is saved, if it has no positions, or its owner is not the signed-in one, a single save clears everything but the names, sets the owner, records the current positions and queues one `reset` for every name. A name added when positions exist is saved with its own `reset` queued. Every `reset` gets a fresh random key, so a repeat of one is recognised and a later one never is. Nothing is delivered while the file's owner is not the signed-in one. Because this is decided from the saved file, a restart at any moment finishes it.
 - `unsubscribe` forgets the name and its undelivered changes. The last one clears the positions and checks stop.
 
 ### 9. Limits
@@ -292,6 +292,9 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 | 1 | Follow the fake Linear's redirect through a real browser and viewer, on loopback and on a served HTTPS origin. The remembered browser lands in Linear Settings showing the fake identity, the return values are gone from the address, and the fake saw exactly one exchange | review-round-1 |
 | 2 | Start the real hub with a sign-in due for renewal and no Linear page or subscriber. The timer's renewal reaches the fake Linear and a later read uses the newly saved pair. Hold a renewal during shutdown: nothing is written after close returns | review-round-1 |
 | 3 | Hold one tab's exchange at the fake Linear, start a second attempt through the real hub, then release the first. The first reports `start-again` and saves nothing; the second connects | review-round-2 |
+| 4 | Let the opening check succeed, then revoke at the fake Linear and advance the page clock one minute with the section still open. A second check is sent and the section shows the sign-in ended | review-round-3 |
+| 5 | Make a check fail, close the section, restore the fake Linear and advance the hub clock to the retry. The hub reaches Linear by itself and the status returns to connected | review-round-3 |
+| 6 | Put the real client into a `Retry-After` pause, then sign out. The fake receives one revoke before the pause ends and sign-out finishes in time | review-round-3 |
 
 ## Review Rounds
 
@@ -355,9 +358,9 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 ### Round 3 — 2026-12-29
 
-**Lanes:** intent; mechanics.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `a2ecfce11f40d39ad086c0ffcb44bce16ec6a224`. **State:** reserved.
+**Input:** `a2ecfce11f40d39ad086c0ffcb44bce16ec6a224`. **Outcome:** unclean
 
 **Changed since Round 2:** (diff `f1656d158..a2ecfce11`)
 
@@ -369,6 +372,13 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | A repeated `reset` key can hide a later reset | upheld | Section 8: fresh key each time |
+| mechanics | major | Old workspace's queued changes can be delivered before the first tick | downgraded | Minor: needs a stuck delivery and a workspace switch within one 10 s tick, and the `reset` that follows reloads everything. Fixed anyway in one sentence, section 8 |
+| intent | minor | `reset` step runs with no subscribers | upheld | Section 8: only with a saved name |
+| intent | minor | Sign-out can wait on a paused renewal | upheld | Section 5 step 3 |
+| mechanics | minor | Second check while the section stays open | check-once-built | Row 4 |
+| mechanics | minor | Recovery without the page open | check-once-built | Row 5 |
+| mechanics | minor | Sign-out during a limit pause | check-once-built | Row 6 |
 
 ## Implementation Tasks
 
@@ -381,3 +391,4 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 - Overlap look on 2026-12-29: no running thread touches this work apart from the package coordinator.
 - MAP.md's Not checked items: Linear's contracts are settled by the docs, the schema and Decision 17 or tolerated as the Spec lists; platform sleep is handled by comparing clock times; the outside-call inventory is not relied on.
 - Second overlap look on 2026-12-29: nothing new.
+- Pending review decision after round 3: offer to split section 8 (checking for changes) into its own thread. It drew upheld blocking or major findings in rounds 1, 2 and 3, and nothing else drew one in round 3.
