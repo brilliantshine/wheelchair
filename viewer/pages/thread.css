@@ -30,7 +30,7 @@
 .branch-label { font-size: 12px; color: var(--dim); margin-bottom: 4px; }
 .branch-row.in-trouble .branch-trigger { border-color: var(--bad); }
 /* "The lead has stopped" sticks under the thread header like the pins, so the Restart button
-   stays in sight however far the chat is scrolled (--dead-h is set by thread.js). */
+   stays in sight however far the chat is scrolled (--dead-h is set by thread/layout.js). */
 #dead { position: sticky; top: calc(var(--nav-h) + var(--head-h, 0px) + max(0px, var(--delegation-h, 0px)) - 1px); z-index: 8; margin: 0;
   border-radius: 0; border-width: 0 0 1px; background: var(--band); display: flex; align-items: center;
   flex-wrap: wrap; gap: 8px 12px; padding: 8px max(24px, calc((100% - 820px) / 2)); }
@@ -77,7 +77,7 @@
 #dead .dead-error { flex-basis: 100%; color: var(--bad-text); }
 
 /* ---- pinned: offer, idea, progress ---- */
-/* Sticks under the thread header (--head-h is set by thread.js); a tall pin scrolls inside
+/* Sticks under the thread header (--head-h is set by thread/layout.js); a tall pin scrolls inside
    the strip rather than covering the chat, and the bar folds the strip to one line. */
 #pinned { position: sticky; top: calc(var(--nav-h) + var(--head-h, 0px) + max(0px, var(--delegation-h, 0px)) + max(0px, var(--dead-h, 0px) - 1px) - 1px); z-index: 7;
   background: var(--band); border-bottom: 1px solid var(--line); }

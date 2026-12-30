@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // The viewer inside the Mockups popup: one original mockup at its declared size in the shared zoom and pan viewport,
-  // with the "Comment on a spot" composer under it. thread.js owns the popup around it (head, history, screens, Files);
+  // with the "Comment on a spot" composer under it. thread/mockup-overlay.js owns the popup around it (head, history, screens, Files);
   // this module owns what is drawn in the canvas and every listener that belongs to it. Each `show()` builds a fresh
   // viewport for that one original and `destroy()`s the last, so nothing of a previous screen can answer a later one.
   const el = (tag, cls, text) => {

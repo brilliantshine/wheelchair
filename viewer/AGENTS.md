@@ -188,12 +188,12 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/mockup-views.js` | Popup view and interaction choices, built picture selection and split lifecycle. |
 | `pages/mockup-views.css` | Styles for popup views, controls and comparisons, plus chat card preview backgrounds and edges. |
 | `pages/mockup-split.js` | Linked Built vs mockup viewports and built picture loading. |
-| `pages/mockup-popup.js` | One sandboxed original (`window.WCMockupPopup.create`), its comment, stale-load guard, re-check, unavailable state and download actions; the views owner mounts it and `thread.js` owns the dialog. |
+| `pages/mockup-popup.js` | One sandboxed original (`window.WCMockupPopup.create`), its comment, stale-load guard, re-check, unavailable state and download actions; the views owner mounts it and `thread/mockup-overlay.js` owns the dialog. |
 | `test/app-mockup-html.spec.js`, `test/mockup-layout.test.js` | Mockup HTML preparation and pure canvas layout tests. |
 | `test/app-mockup-board.spec.js`, `test/app-mockup-views.spec.js` | Canvas and popup view behavior tests. |
 | `test/app-mockup-split.spec.js`, `test/app-mockup-opening.spec.js` | Linked comparison and popup opening tests. |
 | `test/helpers/mockup-popup.js` | Shared mockup popup browser fixture. |
-| `pages/image-popup.js`, `pages/image-popup.css` | The image popup (`window.WCImagePopup.attach`): attached and sent images in threads, Files, comparisons and the conversation pop-up open over the page in the shared viewport; Back closes it. `thread.html` loads it; `nav.js` loads it with the conversation pop-up elsewhere |
+| `pages/image-popup.js`, `pages/image-popup.css` | The image popup (`window.WCImagePopup.attach`): attached and sent images in threads, Files, comparisons and the conversation pop-up open over the page in the shared viewport; Back closes it. `thread.html` loads it; `nav.js` waits for the page scripts, then loads missing helpers with the conversation pop-up elsewhere |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
 | `pages/project-board.js` | Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and thread links. |
@@ -203,14 +203,74 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/md.js` | Markdown renderer for chat and agent reports, and visible-text extraction shared with search. |
 | `pages/archive-floor.js` | Local confirmed Archive receipt state shared by the thread page and thread list to fence stale reads of the same incarnation. |
 | `pages/assistant-popup.js`, `assistant-popup.css` | The conversation pop-up: desktop floating button, mobile launcher mounted in the shared nav, sheet / side panel, chat items and cards for the assistant and, on a project thread's page or when a project is selected on the Projects page, that project's lead (a switch when both are offered; opening the lead side creates its record), unread dot per conversation (`wc-seen:<thread id>`, also written by the thread page); `nav.js` decides what a page offers from `GET /assistant` and `GET /project-lead` and never offers the conversation whose own thread page it is |
-| `pages/voice.js`, `voice.css` | Browser speech recognition and synthesis behind swappable engines, `window.WCVoice`, composer mic and Mic on strip, the spoken-replies switch `thread.js` puts in the ⋯ menu, speech queue and Stop speaking, push-to-talk shortcut, card speech classification, and browser-local `voice-*` settings; loaded by `thread.html` and `settings.html`, and lazily by `nav.js` for the pop-up |
+| `pages/voice.js`, `voice.css` | Browser speech recognition and synthesis behind swappable engines, `window.WCVoice`, composer mic and Mic on strip, the spoken-replies switch `thread/head.js` puts in the ⋯ menu, speech queue and Stop speaking, push-to-talk shortcut, card speech classification, and browser-local `voice-*` settings; loaded by `thread.html` and `settings.html`, and lazily by `nav.js` for the pop-up |
 | `pages/project-lead-memory.js`, `pages/project-lead-memory.css` | Project memory review and correction on the full conversation, including search, repoll, and the revision used by an open editor. |
-| `pages/` | The app's pages (threads, thread, doc, projects, agents, settings, terminal); `thread.js`, `thread.html` and `thread.css` own the responsive thread history search openers and panel, its request state and compact-row navigation; `thread.js` and `thread.css` also own the mockup surfaces: designer reply groups, the exact approval group on a question card, the Mockups popup frame (Open full size opens it; `mockup-views.js`, `mockup-board.js`, `mockup-split.js` and `mockup-popup.js` own its views) and the legacy gallery row, and `picture.js` still serves direct picture URLs and returns to a reply row or the popup; `projects.html`/`projects.js` implement Projects in place of the former `features.html`/`features.js` and load `new.js` for the shared multi-repo project create/edit sheet. Pages are served at `/wheelchair/app/<page>` behind the remember cookie; `/wheelchair/app/features` redirects to `/wheelchair/app/projects`; page polls go through `window.wcPoller` (defined in `nav.js`), which pauses while the tab is hidden; their scripts and styles are public assets under `/wheelchair/assets/pages/`. `agents.html`/`agents.js` show the lead sidebar, agent tree, side panel and bottom terminal panel. `term-view.js` is the terminal view (xterm, View only / Typing switch, mouse-report filter, scrollback history) that both the Agents panel and `terminal.html`/`terminal.js` mount. `threads.js` groups by machine plus normalized folder path (trailing slashes stripped) and pins the assistant's row and each project lead's row; `thread.js` shows the assistant and project leads as plain conversation threads (`special`). `doc` opens a thread's MAP/IDEA/PLAN in the app (`doc.html`/`doc.js`/`doc.css`), and `markdown.js` is the Markdown renderer it shares with `doc.js` above, taking a link resolver and drawing ```` ```mermaid ```` blocks in the theme's colors |
+| `pages/` | The app's pages (threads, thread, doc, projects, agents, settings, terminal); `thread/navigation.js`, `thread.html` and `thread.css` own the responsive thread history search openers and panel, its request state and compact-row navigation; `thread/mockups.js`, `thread/gallery.js`, `thread/mockup-overlay.js` and `thread.css` also own the mockup surfaces: designer reply groups, the exact approval group on a question card, the Mockups popup frame (Open full size opens it; `mockup-views.js`, `mockup-board.js`, `mockup-split.js` and `mockup-popup.js` own its views) and the legacy gallery row, and `picture.js` still serves direct picture URLs and returns to a reply row or the popup; `projects.html`/`projects.js` implement Projects in place of the former `features.html`/`features.js` and load `new.js` for the shared multi-repo project create/edit sheet. Pages are served at `/wheelchair/app/<page>` behind the remember cookie; `/wheelchair/app/features` redirects to `/wheelchair/app/projects`; page polls go through `window.wcPoller` (defined in `nav.js`), which pauses while the tab is hidden; their scripts and styles are public assets under `/wheelchair/assets/pages/`. `agents.html`/`agents.js` show the lead sidebar, agent tree, side panel and bottom terminal panel. `term-view.js` is the terminal view (xterm, View only / Typing switch, mouse-report filter, scrollback history) that both the Agents panel and `terminal.html`/`terminal.js` mount. `threads.js` groups by machine plus normalized folder path (trailing slashes stripped) and pins the assistant's row and each project lead's row; `thread/thread-data.js` identifies assistant and project leads as plain conversation threads (`special`). `doc` opens a thread's MAP/IDEA/PLAN in the app (`doc.html`/`doc.js`/`doc.css`), and `markdown.js` is the Markdown renderer it shares with `doc.js` above, taking a link resolver and drawing ```` ```mermaid ```` blocks in the theme's colors |
+| `pages/thread.js` | Thread page entry: imports and starts the feature modules in order. |
+| `pages/thread/page.js` | Ids, elements, requests, small builders; imports nothing. No changing values. |
+| `pages/thread/thread-data.js` | What the loaded thread says. Changing values: `data`, `sigs`. |
+| `pages/thread/chat-view.js` | Which part of the chat is loaded. Changing values: `compactView`, `compactLatest`, `compactBehind`, `viewEpoch`, `navigationToken`, `olderRequest`, `timelineVersion`, `olderError`, `sourceNotices`, `sourceNoticeRevealed`, `sourceNoticeLimit`, `sourceNoticeRevision`, `sourceNoticeNext`, `sourceNoticeRequest`, `sourceNoticeVersion`, `noticeOpening`. |
+| `pages/thread/navigation.js` | Search, jumping to an entry. Changing values: `searchGeneration`, `searchAction`, `searchSnapshot`, `initialHash`. |
+| `pages/thread/layout.js` | Scroll place, sticky heights, jump buttons, side columns. Changing values: `decisionId`, `cachedThread`, `isPersonalAssistant`, `listCollapsed`, `applySideCollapsed`. |
+| `pages/thread/composer.js` | Message box, files, sending. Changing values: `uploading`, `plUploadingId`, `plFailedIds`, `attachments`. |
+| `pages/thread/drafts.js` | Paused and shared drafts. Changing values: `composerWarnEl`, `composerPaused`, `pausedSafeDraft`, `pausedLiveDraft`, `draftReady`, `plStore`, `plUnsub`, `plSnap`, `plBaseText`, `plInitPromise`, `plFlushPromise`, `plFlushNeeded`, `plSignalPromise`, `plSignalNeeded`, `plReconcilePromise`, `plReconcileNeeded`, `composerConflictEl`. |
+| `pages/thread/messages.js` | Pending, send now, take back. Changing values: `pending`, `startError`, `takingBack`, `restoredTakeBacks`, `pendingRecoveries`, `sendingNow`, `matchedLegacyRows`. |
+| `pages/thread/waiting-bubbles.js` | Messages not yet delivered, the delivery note, Retry and Resume chat. Changing values: `deliveryRetrying`, `resumingChat`, `queuedNoteSig`. |
+| `pages/thread/head-menu.js` | Menu, Stop, verification, group. Changing values: `groupSaving`, `groupSeq`, `groupError`, `verifySaving`, `verifySeq`, `verifyError`, `menuOpen`, `stoppingTurn`, `stopError`, `headDirty`, `pointerDownInHead`, `pressedMenuAction`, `verifyRefocus`. |
+| `pages/thread/head.js` | Header, handoff card. Changing values: `handoffState`, `handoffKey`. |
+| `pages/thread/archive.js` | Archive confirmations and requests. Changing values: `archiveAsk`, `exportAsk`, `archiveRequest`, `archiveSending`, `archiveEpoch`, `archiveFocusHead`, `mergedArchiveAsk`. |
+| `pages/thread/follows.js` | Followed threads, schedules, delegation bar. Changing values: `follows`, `followsLoaded`, `followsLoading`, `followsError`, `followsOpen`, `followsLoadedThread`, `followListSig`, `followStopping`, `followsSeq`, `schedules`, `delegationEpoch`, `delegationStopping`, `delegationStopError`. |
+| `pages/thread/files.js` | Files panel, file links, Your copy. Changing values: `copy`. |
+| `pages/thread/stub.js` | Saved idea and failed start forms. Changing values: `stubEditing`, `stubSaving`, `stubEditError`, `stubEditGen`, `stubBase`, `stubDraft`, `stubConflict`, `stubRecovery`, `stubFields`, `baseCard`, `baseRetrying`, `baseRetryError`. |
+| `pages/thread/lead-status.js` | Lead waiting or gone, helper strip. Changing values: `accountNames`, `leadStep`, `helpers`, `helpersSig`, `helpersFetching`, `helpersSeq`, `helpersOpen`. |
+| `pages/thread/chat.js` | Drawing chat rows. Changing values: `seenCutoffKey`, `seenCutoff`, `humanDetails`, `itemSigs`, `chatRenderSeq`. |
+| `pages/thread/voice-replies.js` | Voice playback and submission. Changing values: `voiceDrawnKeys`, `voiceHighWater`. |
+| `pages/thread/private-entry.js` | Private credential entry. Changing values: `privateSecretSending`, `privateSecretCopied`, `privateSecretForms`, `dismissedExposedWarnings`, `privateEntryStorageRev`, `privateEntryExpiryTick`, `privateEntryExpiryTimer`. |
+| `pages/thread/card-actions.js` | Pressing and answering cards. Changing values: `cardErrors`, `pressing`, `copied`, `declining`, `commandAsk`, `commandSending`, `commandRefreshSeq`, `commandRefreshTokens`, `answerFocus`, `answerDrafts`, `answerCaret`. |
+| `pages/thread/cards.js` | Picks the drawing function; pictures, files, small cards. Changing values: `formCache`, `groupNames`, `groupNamesRead`. |
+| `pages/thread/cards-plan.js` | Plan and approval cards. Changing values: `ideaOpen`, `deferredOpen`, `followUpOpen`. |
+| `pages/thread/cards-progress.js` | Round and progress cards. Changing values: `roundFolds`, `progressOpen`, `chatProgressOpen`, `gapProgressOpen`, `chatGapProgressOpen`, `pinnedGapDetails`, `chatGapDetails`. |
+| `pages/thread/cards-finish.js` | Completion and check cards. Changing values: `nextAsk`. |
+| `pages/thread/cards-requests.js` | Permission and command cards. No changing values. |
+| `pages/thread/pins.js` | Pinned strip, package data. Changing values: `packageSummaries`, `packageSummariesLoaded`, `packageSummariesLoading`, `packageStages`, `pinsFolded`. |
+| `pages/thread/gallery.js` | Gallery row, comparison groups. Changing values: `gallerySelection`. |
+| `pages/thread/mockups.js` | Versions, groups, replies, approvals. Changing values: `groupPicks`. |
+| `pages/thread/mockup-overlay.js` | Mockups popup. Changing values: `overlay`, `draftScreens`. |
+| `pages/thread/refresh.js` | Fetching and drawing the page, and the agent permission prompt. Changing values: `chatEtags`, `pollInFlight`, `reviewing`, `deciding`, `reviewKey`, `reviewHelper`. |
 | `vendor/` | Vendored browser libraries for the app pages (xterm.js; Mermaid, loaded by `pages/markdown.js` only when a document has a diagram), public assets under `/wheelchair/assets/vendor/`; a request with `?v=` is cacheable, so change the version in the page's URL when replacing a file. The app's fonts are not here: `/wheelchair/assets/fonts/<name>.woff2` serves four allowlisted files from `node_modules/@fontsource` (`FONT_FILES` in `server.js`) |
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
 | `test/` | The suites. See below |
+
+## Thread page modules
+
+Each changing value above is assigned only by its owner. Callers import it; these setters assign and return the new value for writes from other files. Shared objects such as `sigs`, `cardErrors`, `pressing` and `copy` can still be changed in place by any file.
+
+| Setter (owner) | Callers |
+|---|---|
+| setData (thread-data) | installView, acceptArchive, fetchChat |
+| setCompactView, setCompactBehind (chat-view) | fetchChat |
+| setCompactLatest (chat-view) | acceptArchive, fetchChat x2 |
+| setNavigationToken (chat-view) | focusChatTarget, startChatFocus, fetchChat x2, startJumps |
+| setNoticeOpening (chat-view) | render, fetchChat |
+| setInitialHash (navigation) | fetchChat |
+| setGallerySelection (gallery) | focusChatTarget x4 |
+| setPending (messages) | renderChat, fetchChat |
+| setStartError (messages) | renderDead |
+| setIsPersonalAssistant, setDecisionId (layout) | render |
+| setArchiveAsk (archive) | setMenuOpen, renderHead x2 |
+| setExportAsk (archive) | setMenuOpen, renderHead x3 |
+| setArchiveFocusHead (archive), setFollowsLoadedThread (follows) | renderHead |
+| writeMenuOpen (head-menu); `setMenuOpen` already exists | acceptArchive |
+| setHeadDirty (head-menu) | renderHead x2, render |
+| setHandoffState, setHandoffKey (head) | fetchChat x3 each |
+| setAttachments (composer) | applyPlSnapshot |
+| setAnswerFocus (card-actions) | drawMerged |
+
+At load, each file only declares functions and initializes values in their old source order within that file. A file may read another file's value or call its function during loading only from `page.js`, which imports nothing. All effects belong in exported start functions called once from `thread.js` in their existing order.
+
+To add a file, add its module tag in `thread.html`, import it where needed, and add its router row above.
 
 ## Boundaries
 

@@ -889,7 +889,7 @@
   }
 
   // Enter to send in a thread's message box. Saved in this browser only, so a phone and a
-  // computer can differ; unset, it is on unless the device is touch-first (thread.js reads it).
+  // computer can differ; unset, it is on unless the device is touch-first (thread/composer.js reads it).
   function enterSendsNow() {
     let v = null; try { v = localStorage.getItem('enter-sends'); } catch (e) { /* default below */ }
     if (v === '1' || v === '0') return v === '1';

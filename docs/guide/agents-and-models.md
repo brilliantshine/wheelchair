@@ -56,7 +56,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1953-1957`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:828-842`, `viewer/app/live-restart.js:928-947`, `viewer/app/API.md:57`, `viewer/app/API.md:326`
+Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:356-374`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1953-1957`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:828-842`, `viewer/app/live-restart.js:928-947`, `viewer/app/API.md:57`, `viewer/app/API.md:326`
 
 ### Which AI providers can I use?
 
@@ -119,7 +119,7 @@ Typing pauses queued chat. If Wheelchair has already pasted an unedited message 
 Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
 
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `connectors/codex/machine.js:707-710`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:1851`, `viewer/pages/thread.js:5759`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:389-401`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3437-3450`
+Source: `connectors/codex/machine.js:707-710`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread/head.js:148`, `viewer/pages/thread/head.js:151`, `viewer/pages/thread/cards-progress.js:131`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:389-401`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:33-46`
 
 ### How do I read an agent's report?
 
@@ -159,4 +159,4 @@ Wheelchair may choose another available AI and show a note explaining which one 
 
 The thread’s helper strip counts agents that cannot start separately. A waiting restart also shows its reason on **Agents**.
 
-Source: `viewer/app/start-problems.js:55-66`, `viewer/app/start-problems.js:103-122`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread.js:7546-7557`, `viewer/pages/agents.js:592-600`
+Source: `viewer/app/start-problems.js:55-66`, `viewer/app/start-problems.js:103-122`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread/lead-status.js:120-131`, `viewer/pages/agents.js:592-600`

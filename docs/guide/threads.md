@@ -14,7 +14,7 @@ Source: `viewer/pages/voice.js:293-305`, `viewer/pages/voice.js:800-806`, `viewe
 
 Open the thread's **⋯** menu and turn on **Spoken replies**. It is off by default and saved for this browser. New lead replies are read in short form; code, paths, lists, links and tables are skipped, and when anything was skipped or cut Wheelchair adds **More on screen.** Use **Stop speaking** to stop. If your browser blocks speech until you tap, **Tap to turn on spoken replies** appears above the message box; tap it and the waiting reply plays.
 
-Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:13-92`, `viewer/pages/voice.js:607-617`, `viewer/pages/voice.js:1316-1324`, `viewer/pages/voice.js:1381-1403`, `viewer/pages/voice.js:1560-1568`, `viewer/pages/thread.js:1887-1888`, `viewer/pages/thread.js:3343-3358`, `viewer/pages/assistant-popup.js:975-988`
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:13-92`, `viewer/pages/voice.js:607-617`, `viewer/pages/voice.js:1316-1324`, `viewer/pages/voice.js:1381-1403`, `viewer/pages/voice.js:1560-1568`, `viewer/pages/thread/head.js:187-188`, `viewer/pages/thread/voice-replies.js:7-22`, `viewer/pages/assistant-popup.js:975-988`
 
 ### What is a thread?
 
@@ -54,7 +54,7 @@ Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions/start.js:382-396`,
 
 The thread header shows **on <branch>** when the thread's branch is not the repository's own default. A thread on the default shows nothing extra. You can also ask the lead.
 
-Source: `viewer/pages/thread.js:1768-1770`, `viewer/app/sessions/start-checks.js:25-26`, `viewer/app/sessions/start-checks.js:38-39`, `protocol/app/lead.md:12`
+Source: `viewer/pages/thread/head.js:68-70`, `viewer/app/sessions/start-checks.js:25-26`, `viewer/app/sessions/start-checks.js:38-39`, `protocol/app/lead.md:12`
 
 ### Which branch do saved ideas and follow-ups use?
 
@@ -95,7 +95,7 @@ Open the thread header’s **⋯** menu and choose **Report a problem**. For an 
 
 Passwords, keys, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
 
-Source: `viewer/pages/thread.js:1885`, `viewer/pages/settings.js:3984`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:244`
+Source: `viewer/pages/thread/head.js:185`, `viewer/pages/settings.js:3984`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:244`
 
 ### Can my lead run the full test suite or open a pull request?
 
@@ -113,25 +113,25 @@ Check the working indicator or expand the agent list in the thread. The Agents p
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.
 
-Source: `viewer/app/chat-comparisons.js:40-60`, `viewer/pages/thread.js:4700-4720`
+Source: `viewer/app/chat-comparisons.js:40-60`, `viewer/pages/thread/gallery.js:142-162`
 
 ### How do I read older messages in a long thread?
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:92`, `viewer/pages/thread.js:267`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:106`
+Source: `viewer/pages/thread.html:92`, `viewer/pages/thread/chat-view.js:121`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:106`
 
 ### How do I search a thread's history?
 
 On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In the Assistant’s or project lead’s own thread, tap the magnifying glass in the header instead. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
 
-Source: `viewer/pages/thread.html:85-91`, `viewer/pages/thread.js:110-112`, `viewer/pages/thread.js:117-161`, `viewer/pages/thread.js:1797-1809`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
+Source: `viewer/pages/thread.html:85-91`, `viewer/pages/thread/navigation.js:26-216`, `viewer/pages/thread/navigation.js:28-72`, `viewer/pages/thread/head.js:97-109`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
 ### What happens when I type a long message?
 
 The message box grows upward as you type. On desktop, a regular thread's box grows to seven lines and then scrolls inside; on a phone, and in the Assistant and project lead's own threads, it stops a little sooner. If you are at the latest message, it stays in view above the box. The box shrinks back once you send or clear the message.
 
-Source: `viewer/pages/thread.js:74-87`, `viewer/pages/thread.css:270-271`
+Source: `viewer/pages/thread/layout.js:8`, `viewer/pages/thread/composer.js:47-59`, `viewer/pages/thread.css:270-271`
 
 ### How can I see what the thread’s helpers are doing?
 
@@ -143,7 +143,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.js:7546-7568`, `viewer/pages/thread.js:7569-7573`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:121-156`, `viewer/app/sessions/event-turns.js:149-153`, `viewer/app/sessions/event-turns.js:205-244`
+Source: `viewer/pages/thread/lead-status.js:120-142`, `viewer/pages/thread/lead-status.js:143-147`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:121-156`, `viewer/app/sessions/event-turns.js:149-153`, `viewer/app/sessions/event-turns.js:205-244`
 
 ## How do I try a thread in my own copy?
 
@@ -163,7 +163,7 @@ To restore backed-up files at your computer, use the shown ref in place of `<ref
 
 Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
 
-Source: `viewer/pages/thread.js:1984`, `viewer/pages/thread.js:1991`, `viewer/pages/thread.js:2005`, `viewer/pages/thread.js:2021`, `viewer/pages/thread.js:2108`, `viewer/pages/thread.js:2109`, `viewer/pages/thread.js:2110`, `viewer/pages/thread.js:2112`, `viewer/pages/thread.js:2113`, `viewer/pages/thread.js:2119`, `viewer/pages/thread.js:2120`, `viewer/pages/thread.js:2124`, `viewer/pages/thread.js:2133`, `viewer/pages/thread.js:2139`, `viewer/pages/thread.js:2140`, `viewer/pages/thread.js:2142`, `viewer/pages/thread.js:2147`, `viewer/app/routes.js:1414`, `viewer/app/routes.js:1438`, `machine/lib/try.js:373`, `machine/lib/try.js:379`, `machine/lib/try.js:389`, `machine/lib/try.js:407`, `machine/lib/try.js:409`, `machine/lib/try.js:431`, `machine/lib/try.js:453`, `machine/lib/try.js:481`, `machine/lib/try.js:487`, `machine/lib/try.js:560`, `machine/lib/try.js:570`, `machine/lib/try.js:574`, `machine/lib/try.js:549`, `machine/lib/try.js:571`, `machine/lib/try.js:629`, `machine/lib/try.js:632`, `machine/lib/try.js:652`, `machine/lib/try.js:256`
+Source: `viewer/pages/thread/page.js:80`, `viewer/pages/thread/files.js:24`, `viewer/pages/thread/files.js:38`, `viewer/pages/thread/files.js:54`, `viewer/pages/thread/files.js:135`, `viewer/pages/thread/files.js:136`, `viewer/pages/thread/files.js:137`, `viewer/pages/thread/files.js:139`, `viewer/pages/thread/files.js:140`, `viewer/pages/thread/files.js:146`, `viewer/pages/thread/files.js:147`, `viewer/pages/thread/files.js:151`, `viewer/pages/thread/files.js:160`, `viewer/pages/thread/files.js:166`, `viewer/pages/thread/files.js:167`, `viewer/pages/thread/files.js:169`, `viewer/pages/thread/files.js:174`, `viewer/app/routes.js:1414`, `viewer/app/routes.js:1438`, `machine/lib/try.js:373`, `machine/lib/try.js:379`, `machine/lib/try.js:389`, `machine/lib/try.js:407`, `machine/lib/try.js:409`, `machine/lib/try.js:431`, `machine/lib/try.js:453`, `machine/lib/try.js:481`, `machine/lib/try.js:487`, `machine/lib/try.js:560`, `machine/lib/try.js:570`, `machine/lib/try.js:574`, `machine/lib/try.js:549`, `machine/lib/try.js:571`, `machine/lib/try.js:629`, `machine/lib/try.js:632`, `machine/lib/try.js:652`, `machine/lib/try.js:256`
 
 ### What does Send now do?
 
@@ -173,13 +173,13 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread.js:1311-1317`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:65-77`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3439-3452`, `machine/lib/lead-input.js:388-400`
+Source: `viewer/pages/thread/head-menu.js:25-31`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:65-77`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:35-48`, `machine/lib/lead-input.js:388-400`
 
 ### What does the queue delivery status mean?
 
 The queue note shows **N queued**. When **Retry delivery** is available, select it to ask Wheelchair to recheck the current delivery. Eligible queued messages can also be taken back; a message whose delivery is uncertain stays marked **may already be sent** until it is settled.
 
-Source: `viewer/pages/thread.js:7662-7667`, `viewer/pages/thread.js:3463-3465`, `viewer/app/sessions/queue.js:186-197`
+Source: `viewer/pages/thread/waiting-bubbles.js:200-205`, `viewer/pages/thread/waiting-bubbles.js:59-61`, `viewer/app/sessions/queue.js:186-197`
 
 ### Can I take back a queued message?
 
@@ -189,7 +189,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3439-3452`, `viewer/app/sessions/queue.js:211-236`, `viewer/app/sessions/queue.js:246-250`, `viewer/pages/thread.js:3636`, `viewer/pages/thread.js:3639-3641`, `viewer/pages/thread.js:3646`, `viewer/pages/thread.js:3648`, `viewer/pages/thread.js:7011-7023`, `viewer/pages/thread.js:7208-7222`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread.js:3719`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread.js:3443`, `viewer/pages/assistant-popup.js:944`
+Source: `viewer/pages/thread/waiting-bubbles.js:35-48`, `viewer/app/sessions/queue.js:211-236`, `viewer/app/sessions/queue.js:246-250`, `viewer/pages/thread/messages.js:188`, `viewer/pages/thread/messages.js:191-193`, `viewer/pages/thread/messages.js:198`, `viewer/pages/thread/messages.js:200`, `viewer/pages/thread/refresh.js:198-338`, `viewer/pages/thread/composer.js:172-186`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread/messages.js:270`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread/waiting-bubbles.js:39`, `viewer/pages/assistant-popup.js:944`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -267,7 +267,7 @@ The **Group** picker sits near the top of the **⋯** menu for open, non-special
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:1811-1838`, `viewer/pages/thread.js:1381`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:50`, `viewer/pages/thread.html:125`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:977`, `viewer/pages/thread.js:988`, `viewer/pages/thread.js:997`, `viewer/pages/thread.js:998`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread.js:1445-1461`, `viewer/pages/thread.js:1783-1795`, `viewer/pages/thread.js:1841-1913`, `viewer/pages/thread.js:2046-2063`, `viewer/pages/thread.js:2348-2365`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2258`, `viewer/pages/projects.html:57`, `viewer/pages/projects.html:49`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:113`, `viewer/pages/projects.js:294`
+Source: `viewer/pages/thread/head.js:111-138`, `viewer/pages/thread/head-menu.js:93`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:50`, `viewer/pages/thread.html:125`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread/layout.js:126`, `viewer/pages/thread/layout.js:135`, `viewer/pages/thread/layout.js:144`, `viewer/pages/thread/layout.js:145`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread/head-menu.js:137-171`, `viewer/pages/thread/head.js:83-95`, `viewer/pages/thread/head.js:141-213`, `viewer/pages/thread/files.js:79-96`, `viewer/pages/thread/files.js:374-391`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread/files.js:284`, `viewer/pages/projects.html:57`, `viewer/pages/projects.html:49`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:113`, `viewer/pages/projects.js:294`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -291,7 +291,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:173`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:544`, `viewer/pages/thread.js:7425`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:544`, `viewer/pages/thread/layout.js:114`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -315,7 +315,7 @@ Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full docum
 
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread.js:2231`, `viewer/pages/thread.js:2268-2313`, `viewer/pages/thread.js:1134`, `viewer/pages/thread.js:1791-1792`, `viewer/pages/thread.js:2370`, `viewer/pages/thread.html:154-166`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
+Source: `viewer/pages/thread/files.js:257`, `viewer/pages/thread/files.js:294-339`, `viewer/pages/thread/files.js:10`, `viewer/pages/thread/head.js:91-92`, `viewer/pages/thread/files.js:424`, `viewer/pages/thread.html:154-166`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
 
 ### How do diagrams show in documents?
 
@@ -343,7 +343,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2771`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1867`, `viewer/pages/thread.js:2416`, `viewer/pages/thread.js:1479`, `viewer/pages/thread.js:3462`
+Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1867`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
 
 ### Can I keep going in the same thread after a merge?
 
@@ -351,7 +351,7 @@ Yes. On the merged card, press **Keep going here** and describe the work. You ca
 
 Each round has its own branch, and its own plan when the work needs one. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
 
-Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread.js:1775`, `viewer/pages/thread.js:6497`, `viewer/pages/threads.js:133`
+Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread/head.js:75`, `viewer/pages/thread/pins.js:67`, `viewer/pages/threads.js:133`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -384,7 +384,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:607`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions/delivery-gates.js:56-78`, `viewer/app/sessions/queue-retries.js:41-71`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2771`
+Source: `connectors/codex/machine.js:607`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions/delivery-gates.js:56-78`, `viewer/app/sessions/queue-retries.js:41-71`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread/lead-status.js:24`
 
 ### What if the new lead cannot finish starting?
 
@@ -418,4 +418,4 @@ Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub
 
 Your first message stays saved in the thread. The thread shows why it is waiting and says your message will be sent when a lead starts. Follow the card’s instructions, then press **Try again**. If the lead failed to start, use **Restart lead** after fixing the problem. You can keep writing while the lead is waiting.
 
-Source: `viewer/pages/thread.js:6641`, `viewer/pages/thread.js:2779-2781`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:876-885`
+Source: `viewer/pages/thread/lead-status.js:98`, `viewer/pages/thread/lead-status.js:32-34`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:876-885`
