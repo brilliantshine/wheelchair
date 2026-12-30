@@ -22,7 +22,7 @@ Source: `viewer/pages/project-linear.js:59-68`, `viewer/pages/project-linear.js:
 
 Choose **Reconnect** in the project's settings or under **Settings → Linear**. If needed, the page asks for a client ID. If another person signs in to a workspace already signed in here, Wheelchair refuses the new sign-in and tells you to sign out of that workspace first. If reconnecting returns to another workspace, the notice names both. If **Linear is unreachable**, Wheelchair keeps trying. For a changed return address, add the shown address in Linear, then choose **I added it** under **Settings → Linear**.
 
-Source: `viewer/pages/project-linear.js:73-78`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:22-23`, `viewer/app/linear/attempts.js:119-126`
+Source: `viewer/pages/project-linear.js:73-78`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:24-25`, `viewer/app/linear/attempts.js:119-126`
 
 ### What happens when I sign out?
 
