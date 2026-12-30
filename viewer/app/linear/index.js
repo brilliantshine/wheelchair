@@ -44,7 +44,7 @@ class Linear {
     for (const [id, workspace] of this.items) {
       if (!workspace.signedIn()) continue;
       const record = workspace.signin.record, status = workspace.status();
-      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, ...status, projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
+      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, ...status, notice: null, projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));
   }

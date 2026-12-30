@@ -5,11 +5,19 @@ const { atomicWrite, readJson, appError } = require('../state');
 
 const validRecord = value => !(!value || typeof value.client_id !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(value.client_id) || value.client_id.startsWith('lin_') || !Array.isArray(value.addresses) || value.addresses.some(a => typeof a !== 'string'));
 
+function addressesFor(origins = {}) { return [...new Set([origins.served, origins.loopback].filter(Boolean).map(origin => `${origin}/wheelchair/app/linear-return`) )]; }
+function registrationLink(addresses) {
+  const url = new URL('https://linear.app/settings/api/applications/new');
+  for (const [key, value] of [['oauth.client_name', 'Wheelchair'], ['developer.name', 'Wheelchair'], ['oauth.grant_types', 'authorization_code']]) url.searchParams.set(key, value);
+  for (const address of addresses) url.searchParams.append('oauth.redirect_uris', address);
+  return url.href;
+}
+
 class Registration {
   constructor(hub, origins = {}, dir = path.join(hub.stateDir, 'linear')) {
     this.hub = hub;
     this.file = path.join(dir, 'registration.json');
-    this.addresses = [...new Set([origins.served, origins.loopback].filter(Boolean).map(origin => `${origin}/wheelchair/app/linear-return`))];
+    this.addresses = addressesFor(origins);
     this.record = null;
     this.unreadable = false;
   }
@@ -20,12 +28,7 @@ class Registration {
       this.record = value;
     } catch { this.unreadable = true; }
   }
-  link() {
-    const url = new URL('https://linear.app/settings/api/applications/new');
-    for (const [key, value] of [['oauth.client_name', 'Wheelchair'], ['developer.name', 'Wheelchair'], ['oauth.grant_types', 'authorization_code']]) url.searchParams.set(key, value);
-    for (const address of this.addresses) url.searchParams.append('oauth.redirect_uris', address);
-    return url.href;
-  }
+  link() { return registrationLink(this.addresses); }
   async save(input) {
     const id = typeof input === 'string' ? input.trim() : '';
     if (id.startsWith('lin_')) throw appError(400, 'That is a key, not a client ID');
@@ -50,4 +53,4 @@ class Registration {
     return this.record && missing.length ? { missing } : null;
   }
 }
-module.exports = { Registration, validRecord };
+module.exports = { Registration, validRecord, addressesFor, registrationLink };
