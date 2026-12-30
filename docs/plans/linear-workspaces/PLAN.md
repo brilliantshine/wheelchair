@@ -70,3 +70,4 @@ created: 2026-12-30
 
 - 2026-12-30: overlap look found no running thread on this work apart from the package coordinator. The unopened "Notice changes made in Linear" builds on this part.
 - 2026-12-30: Linear's app manifest docs say apps are private by default and only the current workspace can use them.
+- 2026-12-30: the user chose the test page for Q1. It runs as the user service `linear-two-test` from `~/.cache/linear-two-test/page.js` on loopback port 18447, holds sign-ins in memory, and writes findings without names or tokens to `results.json` beside it. Its address is `https://<private address>:8447/<KEY>/`; the key is in `systemctl --user show linear-two-test -p Environment`. The Tailscale address needs a root command, asked on a sudo card, and is removed by a timer after two days. When the test is over, stop the service and delete the folder.
