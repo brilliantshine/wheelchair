@@ -9,11 +9,13 @@ const { Signin } = require('./signin');
 const FIELDS = ['state', 'reason', 'notice', 'since', 'retry_at', 'person', 'workspace', 'waiting_writes', 'client_id', 'registration_url', 'addresses', 'address_changed'];
 class Linear {
   constructor(hub, origins) {
-    this.hub = hub; this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now });
+    this.hub = hub;
     this.writes = new Writes(hub); this.registration = new Registration(hub, origins);
+    this.client = new LinearClient({ baseUrl: testBaseUrl(process.env), now: hub.now, onSuccess: () => this.writes.resetOfflineBackoff() });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, () => this.changed());
-    this.client.useSignin(this.signin); this.lastSnapshot = null; this.lastCheck = null; this.checkPromise = null; this.closed = false;
+    this.client.useSignin(this.signin);
+    this.writes.attach(this.signin, this.reads, this.client, () => this.changed()); this.lastSnapshot = null; this.lastCheck = null; this.checkPromise = null; this.closed = false;
     const gap = Number(process.env.WHEELCHAIR_LINEAR_CHECK_GAP_MS ?? 30000); this.checkGap = Number.isFinite(gap) && gap >= 0 ? gap : 30000;
     for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) this[name] = (...args) => this.reads[name](...args);
   }
@@ -46,10 +48,11 @@ class Linear {
       try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
       return;
     }
+    await this.writes.tick();
     if (!this.signin.working()) return;
     try { await this.signin.renew(); } catch {}
     if (this.signin.since !== null && this.signin.retryAt <= this.hub.now() && !this.checkPromise) { this.lastCheck = null; await this.check(); }
   }
-  async close() { this.closed = true; await this.signin.close(); if (this.checkPromise) await this.checkPromise; }
+  async close() { this.closed = true; const closingWrites = this.writes.close(); await this.signin.close(); await closingWrites; if (this.checkPromise) await this.checkPromise; }
 }
 module.exports = { Linear, FIELDS };
