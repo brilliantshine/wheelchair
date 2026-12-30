@@ -128,3 +128,15 @@ test('the picture page is served behind the remember cookie with its assets', as
     }
   });
 });
+
+test('the Linear return page is protected and its script is served', async () => {
+  await withServer({}, async (ctx) => {
+    assert.equal((await fetch(`${ctx.url}/app/linear-return`)).status, 401);
+    const signin = await fetch(`${ctx.url}/app/linear-return?token=${ctx.token}`, { redirect: 'manual' });
+    const cookie = signin.headers.get('set-cookie').split(';')[0];
+    const page = await fetch(`${ctx.url}/app/linear-return`, { headers: { cookie } });
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /linear-return\.js/);
+    assert.equal((await fetch(`${ctx.url}/assets/pages/linear-return.js`)).status, 200);
+  });
+});
