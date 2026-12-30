@@ -221,3 +221,15 @@ test('a held revoke does not delay another workspace and close waits for ticks',
   let closed = false; const closing = service.close().then(() => { closed = true; }); await new Promise(resolve => setImmediate(resolve));
   try { assert.equal(closed, false); } finally { release(); await closing; } assert.equal(closed, true);
 });
+
+test('an unreadable workspace does not affect another workspace', async t => {
+  const { startFakeLinear } = require('./helpers/linear'); const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-isolated-files-')); const state = new State(dir, Date.now);
+  const hub = { stateDir: dir, state, now: Date.now, bumpSettingsRevision() {} }, fake = await startFakeLinear(); t.after(() => fake.close());
+  for (const id of ['bad', 'good']) await seedWorkspace(hub, fake.workspace({ id, name: id, clientId: 'client-test', person: { id: 'person', name: 'Person' } }));
+  await fs.writeFile(path.join(dir, 'linear', 'workspaces', 'bad', 'signin.json'), '{broken');
+  const service = await startService(hub, fake); t.after(() => service.close());
+  const list = await service.workspaces();
+  assert.equal(list.find(w => w.id === 'bad').reason, 'unreadable'); assert.equal(list.find(w => w.id === 'bad').name, 'bad'); assert.equal(list.find(w => w.id === 'bad').person, null);
+  assert.equal(list.find(w => w.id === 'good').state, 'connected'); assert.equal((await service.items.get('good').reads.viewer()).workspace.id, 'good');
+});
