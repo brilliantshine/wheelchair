@@ -414,3 +414,51 @@ test('a failed choice save retains its existing project notice', async t => {
   await service.projects.move(project, { from: null, to: 'workspace', waiting: 0 });
   assert.equal(service.attempts.projectNotice(key), null);
 });
+
+test('reconnect to a different workspace saves only an existing same-person sign-in', async t => {
+  const x = await setup(t), { service, fake, hub } = x;
+  const other = fake.workspace({ id: 'other-space', name: 'Other Space', clientId: 'other-client', person: { id: 'other', name: 'Other' } });
+  await seedWorkspace(hub, other, { served: SERVED, loopback: ORIGIN }); await service.createWorkspace(other.id);
+  const original = service.items.get('other-space').signin.record.access_token;
+  await service.items.get('workspace').signin.end('expired');
+  other.signInAs({ id: 'third', name: 'Third' }); fake.landIn(other); let a = await approval(service, { workspace_id: 'workspace' });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'different-workspace');
+  assert.equal(service.items.get('other-space').signin.record.access_token, original);
+  assert.equal(fake.requests('revoke').length, 1);
+  assert.deepEqual((await service.workspaces()).find(w => w.id === 'workspace').notice.other_workspace, { name: 'Other Space' });
+  other.signInAs({ id: 'other', name: 'Other' }); fake.landIn(other);
+  a = await approval(service, { workspace_id: 'workspace' });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'different-workspace');
+  assert.notEqual(service.items.get('other-space').signin.record.access_token, original);
+  assert.equal(fake.requests('revoke').length, 1);
+});
+
+test('a refused pair revoke holds no workspace and exchanged credentials remain redacted', async t => {
+  const x = await setup(t), { service, fake } = x;
+  fake.identity({ id: 'other', name: 'Other' }, { id: 'workspace', name: 'Workspace', url_key: 'example' });
+  const input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+  const a = await approval(service, input), identityHold = fake.hold('Viewer');
+  const returning = service.attempts.returned(a, ORIGIN); await waitHeld(identityHold);
+  assert.equal(service.attempts.secrets().length, 2);
+  assert(service.attempts.secrets().every(secret => service.secretsToRedact().includes(secret)));
+  const revokeHold = fake.hold('revoke'); identityHold.release(); await waitHeld(revokeHold);
+  const workspace = service.items.get('workspace');
+  let timer;
+  try { await Promise.race([workspace.signin.exclusive(async () => {}), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('workspace held')), 1000); })]); }
+  finally { clearTimeout(timer); revokeHold.release(); }
+  assert.equal((await returning).outcome, 'different-person');
+});
+
+test('registration link and address acknowledgement survive sign-out', async t => {
+  const x = await setup(t), { service, linear } = x;
+  const link = new URL(service.registration.link());
+  assert.equal(link.searchParams.get('oauth.client_name'), 'Wheelchair');
+  assert.equal(link.searchParams.get('developer.name'), 'Wheelchair');
+  assert.equal(link.searchParams.get('oauth.grant_types'), 'authorization_code');
+  assert.deepEqual(link.searchParams.getAll('oauth.redirect_uris'), [`${SERVED}/wheelchair/app/linear-return`, `${ORIGIN}/wheelchair/app/linear-return`]);
+  linear.registration.record.addresses = []; assert.equal(linear.registration.changed().missing.length, 2);
+  await linear.registration.added(); assert.equal(linear.registration.changed(), null);
+  await linear.signin.signout({ waiting: 0, projects: [PROJECT] });
+  const view = await service.projectView({ machine: 'hub', path: '/project' });
+  assert(view.remembered.some(r => r.name === 'Workspace' && r.client_id === 'invented-client'));
+});
