@@ -38,7 +38,7 @@ test('sign-out asks again when the project list changes', async ({ page }) => {
   expect(result).toBe(200);
   await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click();
   await expect(row).toContainText('This changed while you were looking. Check it and confirm again.');
-  await expect(row).toContainText('atlas'); expect(fake.requests('revoke')).toHaveLength(0);
+  await expect(row.locator('.linear-confirm')).toContainText('atlas'); expect(fake.requests('revoke')).toHaveLength(0);
   await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
 });

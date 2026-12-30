@@ -34,7 +34,7 @@ test('projects can share a workspace and sign in to another', async ({ page }) =
   await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#project-linear')).toContainText('Example Workspace');
   await open(page, second); await page.locator('#project-linear').getByRole('button', { name: 'Choose' }).click();
-  await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); await expect(page.locator('#project-linear')).toContainText('Example Workspace');
   expect(fake.requests('token')).toHaveLength(1);
   await open(page, third); fake.approveIn(other);
   await page.getByRole('button', { name: 'Sign in to another workspace' }).click();
@@ -92,6 +92,7 @@ test('both pages check their workspaces and leaving project Settings stops its c
   const projectChecks = [], listChecks = [];
   page.on('request', req => { if (req.url().endsWith('/linear/check')) projectChecks.push(req.postDataJSON().workspace_id); });
   second.on('request', req => { if (req.url().endsWith('/linear/check')) listChecks.push(req.postDataJSON().workspace_id); });
+  await page.reload(); await expect.poll(() => projectChecks.length, { intervals: [50] }).toBeGreaterThan(0); projectChecks.length = 0;
   first.revokeAll(); await page.clock.runFor(60000);
   await expect.poll(() => projectChecks.length, { intervals: [50] }).toBeGreaterThan(0);
   await expect.poll(() => new Set(listChecks).size, { intervals: [50] }).toBe(2);
