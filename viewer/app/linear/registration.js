@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { atomicWrite, readJson, appError } = require('../state');
 
 class Registration {
@@ -36,6 +37,11 @@ class Registration {
   async store(value) {
     await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(value, null, 2)}\n`));
     this.record = value; this.unreadable = false;
+  }
+  async clearUnreadable() {
+    if (!this.unreadable) return;
+    await this.hub.state.queued(this.file, () => fs.unlink(this.file).catch(error => { if (error.code !== 'ENOENT') throw error; }));
+    this.record = null; this.unreadable = false;
   }
   changed() {
     const missing = this.addresses.filter(address => !this.record?.addresses.includes(address));

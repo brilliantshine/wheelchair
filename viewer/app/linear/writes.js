@@ -15,6 +15,7 @@ class Writes {
   }
   exclusive(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
   waiting(owner) { return this.entries.filter(e => e.status !== 'settled' && (!owner || e.owner.person_id === owner.person_id && e.owner.workspace_id === owner.workspace_id)).length; }
+  belongsTo(owner) { return this.entries.every(e => e.status === 'settled' || e.owner.person_id === owner.person_id && e.owner.workspace_id === owner.workspace_id); }
   async idle(ms) { if (this.sending) await Promise.race([this.sending.catch(() => {}), new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); })]); }
   async clearWaiting() {
     if (this.unreadable) { await this.hub.state.queued(this.file, () => require('node:fs/promises').unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; })); this.unreadable = false; return; }

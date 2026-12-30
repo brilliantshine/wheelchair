@@ -33,9 +33,8 @@ async function dispatch(hub, request, response, url, bits, send) {
   try { const revoked = await linear.signin.signout(input.waiting); return send(response, 200, { status: linear.status(), revoked }); }
   catch (error) { if (error.status === 409 && Number.isSafeInteger(error.waiting)) return send(response, 409, { error: 'conflict', detail: error.message, waiting: error.waiting }); throw error; }
 }
-const SAFE_ERRORS = new Set(['Request body too large', 'Invalid request', 'Not found', 'Method not allowed', 'That is a key, not a client ID', 'Enter a valid client ID', 'Enter a client ID first', 'Sign out first', 'The return address is unavailable']);
 async function handle(...args) {
   try { return await dispatch(...args); }
-  catch (error) { if (SAFE_ERRORS.has(error.message) && Number.isInteger(error.status)) throw error; throw appError(500, 'Linear could not complete the request.'); }
+  catch (error) { if (Number.isInteger(error.status)) throw error; throw appError(500, 'Linear could not complete the request.'); }
 }
 module.exports = { handle };

@@ -18,11 +18,11 @@ class Linear {
     for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) this[name] = (...args) => this.reads[name](...args);
   }
   async init() {
-    await fs.chmod(path.join(this.hub.stateDir, 'linear'), 0o700).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await fs.chmod(path.join(this.hub.stateDir, 'linear'), 0o700).catch(error => { if (error.code !== 'ENOENT') this.signin.folderUnreadable = true; });
     await this.registration.init(); await this.writes.init(); await this.signin.init(); this.lastSnapshot = JSON.stringify(this.status()); }
   status() {
     const s = this.signin, r = s.record, reg = this.registration;
-    const unreadable = s.unreadable || reg.unreadable || this.writes.unreadable;
+    const unreadable = s.storageUnreadable();
     const state = unreadable ? 'ended' : r?.ended ? 'ended' : s.working() ? (s.since !== null ? 'trouble' : 'connected') : reg.record ? 'signed-out' : 'setup';
     const values = { state, reason: unreadable ? 'unreadable' : r?.ended?.reason || null, notice: s.notice, since: s.since, retry_at: s.retryAt, person: r ? { name: r.person.name } : null, workspace: r ? { name: r.workspace.name } : null, waiting_writes: this.writes.waiting(), client_id: reg.record?.client_id || null, registration_url: reg.link(), addresses: reg.addresses, address_changed: reg.changed() };
     return Object.fromEntries(FIELDS.map(name => [name, values[name]]));
@@ -38,7 +38,14 @@ class Linear {
   }
   async tick() {
     if (this.closed) return;
+    if (this.signin.folderUnreadable) {
+      try { await fs.chmod(path.join(this.hub.stateDir, 'linear'), 0o700); this.signin.folderUnreadable = false; await this.changed(); } catch {}
+    }
     if (this.signin.attempt?.expires <= this.hub.now()) this.signin.invalidate();
+    if (this.signin.record?.signing_out) {
+      try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
+      return;
+    }
     if (!this.signin.working()) return;
     try { await this.signin.renew(); } catch {}
     if (this.signin.since !== null && this.signin.retryAt <= this.hub.now() && !this.checkPromise) { this.lastCheck = null; await this.check(); }

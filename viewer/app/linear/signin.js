@@ -6,7 +6,6 @@ const { atomicWrite, readJson, appError } = require('../state');
 const { LinearError } = require('./client');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const ownerOf = record => record ? { workspace_id: record.workspace.id, person_id: record.person.id } : null;
-const sameOwner = (a, b) => a && b && a.workspace_id === b.workspace_id && a.person_id === b.person_id;
 const validIdentity = item => item && typeof item.id === 'string' && typeof item.name === 'string';
 class Signin {
   constructor(hub, client, reads, writes, registration, changed) {
@@ -22,7 +21,6 @@ class Signin {
       if (r !== null && (!r || !validIdentity(r.person) || !validIdentity(r.workspace) || typeof r.workspace.url_key !== 'string' || typeof r.client_id !== 'string' || typeof r.scope !== 'string' || (r.ended && (!['expired', 'revoked', 'registration'].includes(r.ended.reason) || !Number.isFinite(r.ended.at))) || (!r.ended && (typeof r.access_token !== 'string' || !r.access_token || typeof r.refresh_token !== 'string' || !r.refresh_token || !Number.isFinite(r.expires_at))))) throw new Error();
       this.record = r;
     } catch { this.unreadable = true; }
-    if (this.record?.signing_out) await this.exclusive(() => this.finishSignout());
   }
   async save(record) {
     await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(record, null, 2)}\n`));
@@ -35,13 +33,17 @@ class Signin {
   owner() { return ownerOf(this.record); }
   identity() { return this.record ? { workspace: { ...this.record.workspace }, person: { ...this.record.person } } : null; }
   secrets() { return [...new Set([this.record?.access_token, this.record?.refresh_token, ...this.temporary].filter(Boolean))]; }
-  working() { return this.record && !this.record.ended && !this.record.signing_out; }
+  storageUnreadable() { return Boolean(this.folderUnreadable || this.unreadable || this.registration.unreadable || this.writes.unreadable); }
+  working() { return Boolean(!this.storageUnreadable() && this.record && !this.record.ended && !this.record.signing_out); }
   invalidate() { this.attempt = null; }
   async register(body) {
     return this.exclusive(async () => {
       if (body.client_id !== undefined) {
         if (this.working()) throw appError(409, 'Sign out first');
-        await this.registration.save(body.client_id); this.invalidate();
+        const endOld = this.storageUnreadable() && this.record && !this.record.ended && !this.record.signing_out;
+        await this.registration.save(body.client_id);
+        if (endOld) await this.end('registration');
+        this.invalidate();
       } else await this.registration.added();
       await this.changed();
     });
@@ -93,7 +95,7 @@ class Signin {
       const outcome = await this.exclusive(async () => {
         if (this.closed || this.attempt !== attempt || attempt.expires <= this.hub.now()) return 'start-again';
         return this.writes.exclusive(async () => {
-          if (this.writes.waiting() && !sameOwner(this.owner(), { workspace_id: identity.workspace.id, person_id: identity.person.id })) {
+          if (!this.writes.belongsTo({ workspace_id: identity.workspace.id, person_id: identity.person.id })) {
             this.invalidate(); this.outcome('different-account', identity); await this.changed();
             return 'different-account';
           }
@@ -139,11 +141,12 @@ class Signin {
         if (!force && this.record.expires_at > this.hub.now()) return this.record.access_token;
         throw new LinearError(error.kind === 'busy' ? 'busy' : 'offline', { retry_at: this.retryAt });
       }
-    });
+    }).catch(error => { throw this.tokenError(error); });
   }
+  tokenError(error) { return new LinearError(error instanceof LinearError ? error.kind : 'linear-error', { sent: false, ...(error instanceof LinearError && error.retry_at ? { retry_at: error.retry_at } : {}) }); }
   async accessToken() { return this.renew(); }
   async rejected(token, { final = false } = {}) {
-    if (final) return this.exclusive(async () => { if (this.working() && this.record.access_token !== token) return this.record.access_token; if (this.record?.access_token === token) await this.end('revoked'); throw new LinearError('ended'); });
+    if (final) return this.exclusive(async () => { if (this.working() && this.record.access_token !== token) return this.record.access_token; if (this.working() && this.record.access_token === token) await this.end('revoked'); throw new LinearError('ended'); }).catch(error => { throw this.tokenError(error); });
     return this.renew(true, token);
   }
   async signout(waiting) {
@@ -159,9 +162,12 @@ class Signin {
   }
   async finishSignout() {
     await this.writes.idle(10000);
+    if (this.closed) return false;
     let revoked = true;
     if (this.record?.access_token) { try { await this.client.revoke({ access_token: this.record.access_token }); } catch { revoked = false; } }
+    if (this.closed) return false;
     await this.writes.exclusive(() => this.writes.clearWaiting());
+    await this.registration.clearUnreadable();
     await this.remove(); this.resetRenewal(); this.resetTrouble(); this.invalidate(); this.notice = null; await this.changed(); return revoked;
   }
   async close() { this.closed = true; this.invalidate(); this.client.close(); await Promise.allSettled([...this.pending]); await this.queue; }
