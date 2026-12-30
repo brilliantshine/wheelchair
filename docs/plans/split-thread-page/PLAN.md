@@ -311,8 +311,8 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 | T4 | Point the guide, router and comments at the new files | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js`, `viewer/AGENTS.md`, the five comment files in S8 | standard (gpt-6.1-terra, effort high) | wc-8876012e51f6-worker-12 | S10 row S8 router and guide | done |
 | T5 | Write and prove the scripts for Check Once Built C1, C2 and C3 | `docs/plans/split-thread-page/checks/**` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-8 | each passes on the old code; the sub-lead runs them on the split | done |
 | T6 | Make every S7 breakage on the real split and require the comparison to catch it | `docs/plans/split-thread-page/breakages.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-11 | all S7 breakages caught on the merged split | done |
-| T7 | Point the guide's thread.html references at the moved lines (G1) | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-13 | all eight open on the same text as at the base | in_progress |
-| T8 | Check the script tags on the live page and follow every array callback (G2, G3) | `viewer/test/thread-modules.test.js`, `viewer/test/app-popup-loader.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-14 | S10 rows S8 module test, S8 script tags | in_progress |
+| T7 | Point the guide's thread.html references at the moved lines (G1) | `docs/guide/`, `docs/plans/split-thread-page/remap-guide.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-13 | all eight open on the same text as at the base | done |
+| T8 | Check the script tags on the live page and follow every array callback (G2, G3) | `viewer/test/thread-modules.test.js`, `viewer/test/app-popup-loader.spec.js` | standard (gpt-6.1-terra) | wc-8876012e51f6-worker-14 | S10 rows S8 module test, S8 script tags | done |
 
 ## Log
 
@@ -385,3 +385,9 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29: Every suite the picker names passes on f8cd8461c. One viewer server test file failed once while other checks were running, then passed alone three times and in the suite rerun. Verification attempt 1 starts, one verifier on Claude and one on GPT.
 - 2026-12-29: Verification attempt 1 on 49d9aa679 failed with four gaps (REMEDIATION-1.md). The lead decided: fix G1, G2 and G3; accept G4 as a rare path.
 - 2026-12-29: S8 and S10 amended, as the lead allowed: the viewer declares no HTML parser, so the script tag check moves from the Node test to a browser test that reads the live page. It goes into `app-popup-loader.spec.js`, which already covers how a thread page loads its scripts and has a server to share.
+- 2026-12-29 — Choice: T7, `remap-guide.js`: finds the changed place by the one `thread.js` tag, which must sit on the same line in both pages, and also accepts a shorter new tag block.
+- 2026-12-29 — Choice: T7, guide: the three `nav.js` references stay as written by hand. They look different from the base only because this branch added lines inside those ranges; the sub-lead opened them and they still cover the same code.
+- 2026-12-29 — T7 accepted (band: scout): the sub-lead's own check finds the same text at all eight references as at the base, and two reruns change nothing.
+- 2026-12-29 — Choice: T8, `app-popup-loader.spec.js`: compares script addresses without any query string, and does not check the type of the `thread.js` tag itself, since the page does not start if that is wrong.
+- 2026-12-29 — Choice: T8, `thread-modules.test.js`: a method counts as an array method by its name alone, whatever object it is called on, so it can only be too strict.
+- 2026-12-29 — T8 accepted (band: scout): module test 2 of 2 and the browser spec 10 of 10 (five repeats) rerun by the sub-lead; the worker's report shows every asked breakage failing.

@@ -1,8 +1,14 @@
 ---
 slug: split-thread-page
 date: 2026-12-29
-implemented-by: standard (sonnet effort high: T1, T2; gpt-6.1-terra: T3, T4, T5, T6; gpt-6.1-terra also started T1 and T2)
-verified-by: []
+implemented-by: standard (sonnet effort high: T1, T2; gpt-6.1-terra: T3 to T8; gpt-6.1-terra also started T1 and T2)
+verified-by:
+  - round: 1
+    lane: claude opus
+    checks: both lanes (FAIL)
+  - round: 1
+    lane: gpt-6.2-sol
+    checks: both lanes (FAIL)
 ---
 
 # Completion Report — Split the thread page script into smaller files
@@ -15,7 +21,7 @@ Comparison commit: `5083936befc89a19a4137e219c7745f2e13da4cb`. Build tip the che
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 entry file, module tags, lint line | this run | `viewer/pages/thread.js:1`, `viewer/pages/thread.html` (31 module tags before `aside.js`), `eslint.config.js:11` | `compare.js` checks 3 and 7; module test; code checks |
+| S1 entry file, module tags, lint line | this run | `viewer/pages/thread.js:1`, `viewer/pages/thread.html` (31 module tags before `aside.js`), `eslint.config.js:11` | `compare.js` checks 3 and 7; script tag test; code checks |
 | S2 30 files and every name in its place | this run | `viewer/pages/thread/*.js` (82 to 450 lines), `manifest.js` | `compare.js` check 1: 652 old statements matched as 636; `split.js` refuses an unassigned or doubly assigned name |
 | S3 22 setters, 46 writes | this run | setters in their owner files, e.g. `setData` in `thread/thread-data.js`; table at `viewer/AGENTS.md:250` | `compare.js` check 4 |
 | S4 load rules and 25 start calls | this run | `viewer/pages/thread.js:33-57` | `compare.js` checks 2 and 6; `viewer/test/thread-modules.test.js` |
@@ -26,14 +32,16 @@ Comparison commit: `5083936befc89a19a4137e219c7745f2e13da4cb`. Build tip the che
 | S7 `compare.js`, by an author who did not see the split script | this run | `docs/plans/split-thread-page/compare.js` | `breakages.js`: 24 deliberate breakages, all caught |
 | S8 package-fetch test | this run | `viewer/test/app-packages.spec.js:58` | broken page fails with the new match and passes with the old one (`reports/T3.md`) |
 | S8 picker entries | this run | `test-support/test-map.json:27`, `:147` | new case in `test-support/test/pick-tests.test.js`; it fails with the map change undone |
-| S8 module test | this run | `viewer/test/thread-modules.test.js` | fails for each of its three mistakes (`reports/T3.md`) |
+| S8 module test | this run | `viewer/test/thread-modules.test.js` | fails for a wrong import name and a load-time read of another file, also inside an array callback (`reports/T3.md`, `reports/T8.md`) |
+| S8 script tags | this run | `viewer/test/app-popup-loader.spec.js:46` | fails for a tag that is missing, commented out, doubled, after `aside.js`, or for a file with no tag (`reports/T8.md`) |
 | S8 router | this run | `viewer/AGENTS.md:209-273` | 30 files, 30 rows, 167 changing values, each once under its owner (`reports/T4.md`) |
 | S8 comments naming moved code | this run | `viewer/app/peers.js:37`, `viewer/pages/mockup-popup.js:4`, `viewer/pages/thread.css:33`, `:80`, `viewer/pages/aside.js:128`, `viewer/pages/settings.js:892` | read against the owners |
-| S8 guide references | this run | `docs/guide/` (12 pages), `docs/plans/split-thread-page/remap-guide.js` | all 181 old references hold exactly their moved lines; rerun changes nothing |
+| S8 guide references | this run | `docs/guide/` (12 pages), `docs/plans/split-thread-page/remap-guide.js` | all 181 old `thread.js` references hold exactly their moved lines, and the eight `thread.html` references show the same text as at the base; rerun changes nothing |
 
 ## Deviations from plan
 
 - `nav.js` and its test were added to the Spec during the build (D12, S6 item 10), on the lead's decision.
+- The script tag check moved from the Node test to a browser test after verification attempt 1, because the viewer declares no HTML parser (S8 and S10 amended).
 - T5 (scripts for C1 to C3) and T6 (`breakages.js`) were added to the task table.
 - `renderHead` stays at 202 own lines and `drawPrivateSecret` at 135, as D8 says.
 - The module test uses `eslint-scope`, which comes with the pinned `eslint` and is not declared by itself in `viewer/package.json`.
@@ -60,7 +68,7 @@ warning: viewer/pages/nav.js:1 function anonymous has 155 own lines (previously 
 warning: viewer/pages/thread/cards-requests.js:163 function drawPrivateSecret has 135 own lines (new function; aim for 100)
 warning: viewer/pages/thread/composer.js:228 function addEventListener has 110 own lines (new function; aim for 100)
 code checks: passed
-$ npm --prefix viewer test -- test/thread-modules.test.js              # 3 pass, 0 fail
+$ npm --prefix viewer test -- test/thread-modules.test.js              # 3 pass, 0 fail (2 tests since T8)
 $ node --test test-support/test/pick-tests.test.js                     # 32 pass, 0 fail
 $ node docs/plans/split-thread-page/remap-guide.js --base 5083936be    # twice; git status clean after each
 ```
@@ -104,4 +112,15 @@ Focused checks on later commits: None.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Attempt 1 checked `49d9aa679`; both verifiers reported FAIL. Gaps and tasks: `REMEDIATION-1.md`.
+
+| Gap | Outcome | Evidence |
+|---|---|---|
+| G1 guide references to `thread.html` 30 lines out | fixed (T7) | `docs/guide/threads.md:122`, `:128`, `:270`, `:282`, `:318`: comparing each old range at the base with its new range gives the same text for all eight; it failed for all eight before the fix. `remap-guide.js` works the shift out from the two pages; two reruns change nothing |
+| G2 regex reading of `thread.html`, commented-out tag counted | fixed (T8) | `viewer/test/app-popup-loader.spec.js:46` reads the live page: 10 of 10 with five repeats; five deliberate breakages fail |
+| G3 load-time read inside a `findIndex` callback missed | fixed (T8) | `viewer/test/thread-modules.test.js:13` takes the method names from JavaScript; reads inside `findIndex` and `Array.from` callbacks fail the test |
+| G4 split scripts accept an effect inside a first value | accepted as a rare path (lead) | PLAN.md, Accepted Risks |
+
+Lanes: T7 and T8, standard (gpt-6.1-terra).
