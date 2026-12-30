@@ -110,6 +110,10 @@ test('restart finishes a drop interrupted after a project switch', async t => {
   await service.close(); service = await startService(hub, fake);
   const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
   assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  const handle = await service.forProject({ machine: 'hub', project: '/work' });
+  assert.equal(handle.writes.get('waiting').kind, 'workspace-changed');
+  assert.equal(fake.requests('CreateIssue').length, 0);
 });
 
 test('an unreadable sign-in cannot be chosen while sign-out is finishing', async t => {
