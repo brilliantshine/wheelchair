@@ -1,6 +1,6 @@
 ---
 slug: split-thread-page
-status: implementing
+status: verifying
 created: 2026-12-29
 ---
 
@@ -378,3 +378,4 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T4, viewer router: the `image-popup` row says `nav.js` waits for the page's scripts before it loads missing helpers.
 - 2026-12-29 — Choice: T4, second attempt: did not restore the older PLAN.md its brief's restore command named, which was right; the sub-lead's brief was wrong there.
 - 2026-12-29 — T4 accepted (band: bigger-scout): second attempt; all 181 old references hold exactly their moved lines; the sub-lead reran the remap twice with no change. Its report mixes output from both attempts in one block; the results were rerun here.
+- 2026-12-29: Every suite the picker names passes on f8cd8461c. One viewer server test file failed once while other checks were running, then passed alone three times and in the suite rerun. Verification attempt 1 starts, one verifier on Claude and one on GPT.
