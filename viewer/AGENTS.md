@@ -14,6 +14,10 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | File | Role |
 |---|---|
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
+| `app/linear/index.js`, `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear service entrance, registration, sign-in and settings routes. |
+| `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js` | Linear transport and limits, reads, and durable write queue. |
+| `pages/settings-categories.js`, `pages/linear-settings.js`, `pages/linear-settings.css`, `pages/linear-return.html`, `pages/linear-return.js` | Settings categories, Linear settings and sign-in return page. |
+| `test/linear-client.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-settings.spec.js`, `test/helpers/linear.js` | Linear service, hub, privacy and browser tests and fake service. |
 | `app/rounds.js` | Round boundaries, current cards and sessions, earlier rounds and frozen facts. |
 | `app/round-start.js` | Round admission, saved next rounds and lists, activation and finishing. |
 | `app/base-switch.js` | The hub half of switching a running thread to another base: the pending switch, the pull request's base, refusals and saving the new base. |

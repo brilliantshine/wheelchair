@@ -8,7 +8,7 @@ By default, agents run without terminals in every project, including new ones, o
 
 To use terminals, choose the machine in **Settings → AI providers** and turn off **Run agents without terminals**. New threads on that machine use terminals. A running lead and its helpers keep their current way of running; helpers started by that lead follow it. The thread changes when the lead restarts, including a restart after a crash or an account handoff. Turning the switch back on works the same way. The switch is per machine; an unreachable machine cannot be changed, and an older machine must be updated first.
 
-Source: `machine/lib/native/selection.js:11-14`, `machine/lib/native/selection.js:336-340`, `machine/lib/native/selection.js:443-454`, `viewer/pages/settings.js:3484-3505`, `viewer/app/start-problems.js:33-35`, `viewer/app/succession.js:1113`
+Source: `machine/lib/native/selection.js:11-14`, `machine/lib/native/selection.js:336-340`, `machine/lib/native/selection.js:443-454`, `viewer/pages/settings.js:3473-3494`, `viewer/app/start-problems.js:33-35`, `viewer/app/succession.js:1113`
 
 ### Can agents use the AI's own helpers and skills?
 
@@ -44,7 +44,7 @@ Source: `machine/lib/native/shell.js:52-62`, `machine/lib/native/shell.js:73`, `
 
 The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups when the AI has a built-in helper, and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `protocol/app/lead.md:477`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `protocol/app/lead.md:477`, `viewer/pages/settings.js:1126`, `viewer/pages/settings.js:1127`
 
 ### How do I restart a live lead?
 
@@ -62,7 +62,7 @@ Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `vie
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides Gemini and supported third-party Claude and GPT models through one sign-in. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:9`, `connectors/codex/manifest.js:9`, `connectors/kimi/manifest.js:8`, `connectors/pi/manifest.js:8`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3448`, `connectors/agy/manifest.js:7`, `connectors/agy/manifest.js:8`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:9`, `connectors/codex/manifest.js:9`, `connectors/kimi/manifest.js:8`, `connectors/pi/manifest.js:8`, `viewer/pages/settings-categories.js:5`, `viewer/pages/settings.js:3437`, `connectors/agy/manifest.js:7`, `connectors/agy/manifest.js:8`, `viewer/app/providers.js:4`
 
 ### How does Antigravity use models and quotas?
 
@@ -72,7 +72,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:369-383`, `viewer/app/usage.js:958-1002`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:369-383`, `viewer/app/usage.js:958-1002`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2822-2838`
 
 ### What happens when an account reaches its usage limit?
 
@@ -98,13 +98,13 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions/event-limits.js:58-62`
+Source: `viewer/pages/settings.js:2536`, `viewer/pages/settings.js:2542`, `viewer/pages/settings.js:2829`, `viewer/pages/settings.js:2874`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions/event-limits.js:58-62`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider, except when an account handoff moves the lead to another provider because no account for the current one has room (see the handoff answer above).
 
-Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/app/balancer.js:196`, `viewer/app/balancer.js:248`, `viewer/app/balancer.js:325-333`, `viewer/pages/settings.js:1429`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:325-333`, `viewer/app/succession-policy.js:111`
+Source: `viewer/pages/settings.js:14`, `viewer/pages/settings.js:15`, `viewer/pages/settings.js:16`, `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1382`, `viewer/pages/settings.js:1407`, `viewer/app/balancer.js:196`, `viewer/app/balancer.js:248`, `viewer/app/balancer.js:325-333`, `viewer/pages/settings.js:1418`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:325-333`, `viewer/app/succession-policy.js:111`
 
 ### Where can I see agents and their terminals?
 
@@ -151,7 +151,7 @@ Source: `viewer/app/agents.js:186`, `viewer/pages/agents.js:6`, `viewer/pages/ag
 
 Wheelchair keeps the agent programs it installed current, along with Codex installed with its own installer, checking once a day when their agents are idle. This does not switch your model. In **Settings → Models**, choose Claude's **Latest <family>** or enter its exact name in **Other**. For GPT, Kimi and OpenRouter, choose a listed model or enter one in **Other**. Antigravity can use only models its catalog lists; updating its program alone does not add a model to that catalog.
 
-Source: `viewer/app/harness-update.js:110-124`, `viewer/pages/settings.js:574-578`, `viewer/pages/settings.js:705-723`, `connectors/claude/manifest.js:43`, `viewer/app/agy-catalog.js:44-95`
+Source: `viewer/app/harness-update.js:110-124`, `viewer/pages/settings.js:563-567`, `viewer/pages/settings.js:694-712`, `connectors/claude/manifest.js:43`, `viewer/app/agy-catalog.js:44-95`
 
 ### What if an AI cannot start an agent?
 
