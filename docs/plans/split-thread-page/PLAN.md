@@ -393,3 +393,4 @@ The rows for chat, drafts, cards, popups and phone show which browser specs cove
 - 2026-12-29 — Choice: T8, `thread-modules.test.js`: a method counts as an array method by its name alone, whatever object it is called on, so it can only be too strict.
 - 2026-12-29 — T8 accepted (band: scout): module test 2 of 2 and the browser spec 10 of 10 (five repeats) rerun by the sub-lead; the worker's report shows every asked breakage failing.
 - 2026-12-29: Verification attempt 2 on 7f9bc384e: Claude passes it. GPT reports one gap, the rest of G3, which the lead accepted as a rare path. No gap is left, so the full run starts on that commit.
+- 2026-12-29: The full run passes on 7f9bc384e. Build finished; the result goes to the lead.

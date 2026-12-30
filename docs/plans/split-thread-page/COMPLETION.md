@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt-6.2-sol
     checks: both lanes (FAIL)
+  - round: 2
+    lane: claude opus
+    checks: both lanes (PASS)
+  - round: 2
+    lane: gpt-6.2-sol
+    checks: both lanes (FAIL, its one gap accepted as a rare path)
 ---
 
 # Completion Report — Split the thread page script into smaller files
@@ -98,9 +104,26 @@ Run at `281d98c5d`. Since then the served page files differ only in comments (`a
 
 ### Full run and later checks
 
-- Full run: not run yet; the sub-lead runs it after the verifiers pass.
+- Full run, `bash test-support/full-run.sh`, in a disposable clone at the commit it names:
 
-Focused checks on later commits: None.
+```text
+commit 7f9bc384e8c108a2f22fb286782ee7030eceb4ea
+suite viewer-browser exit 0 seconds 1
+suite viewer-node exit 0 seconds 13
+suite machine exit 0 seconds 0
+suite test-support exit 0 seconds 52
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 26
+```
+
+  The runner reuses passing results by file content. Here every browser result came from that cache, as did 217 of 218 viewer Node files, 142 of 143 machine files and 10 of 12 test-support files. The browser results were earned earlier in this build: the browser suite ran 84 of its 89 files at `f8cd8461c`.
+- Failures: none.
+
+Focused checks on later commits: None. Commits after `7f9bc384e` change only this plan's files.
 
 ## Known gaps / residual risks
 
@@ -124,3 +147,9 @@ Attempt 1 checked `49d9aa679`; both verifiers reported FAIL. Gaps and tasks: `RE
 | G4 split scripts accept an effect inside a first value | accepted as a rare path (lead) | PLAN.md, Accepted Risks |
 
 Lanes: T7 and T8, standard (gpt-6.1-terra).
+
+### Attempt 2
+
+Checked `7f9bc384e`. The Claude verifier reported PASS. The GPT verifier reported FAIL with one gap: the module test misses a load-time read inside an array callback when the method name is in brackets or the read is a default parameter (`viewer/test/thread-modules.test.js:86-89`). The lead accepted it as a rare path (PLAN.md, Accepted Risks, verification-2). No code changed after this attempt.
+
+Both repeated C1 and C3. C1: 25.9 ms and 27.6 ms more than the base. C3: pass. WebKit still could not start (C2).
