@@ -235,10 +235,14 @@ test('unusable answers, body transport failures, and final authentication remain
   client.until = 0;
   const token = 'rejected-token'; const seen = [];
   client.useSignin({ accessToken: async () => token, rejected: async (value, options) => { seen.push([value, options]); return 'also-rejected'; } });
+  fake.fail('Viewer', { body: { errors: [{ extensions: { code: 'INPUT_ERROR' } }, { extensions: { type: 'authentication error' } }] } });
   const count = fake.requests('Viewer').length;
   await assert.rejects(reads.viewer(), error => error.kind === 'linear-error' && error.unauthorized);
   assert.equal(fake.requests('Viewer').length, count + 2);
   assert.deepEqual(seen, [[token, undefined], ['also-rejected', { final: true }]]);
+  const malformed = new LinearClient({ fetch: async () => new Response('not-json', { status: 200 }) });
+  await assert.rejects(malformed.queryWith('x', 'Viewer', ''), error => error.kind === 'linear-error' && error.sent === true);
+  malformed.close();
   const dropped = new LinearClient({ fetch: async () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('broken', { cause: { code: 'ECONNREFUSED' } })); } }), { status: 200 }) });
   await assert.rejects(dropped.queryWith('x', 'Viewer', 'query Viewer { viewer { id } }'), error => error.kind === 'offline' && error.sent === true);
   const stalled = new LinearClient({ timeoutMs: 25, fetch: async (_url, { signal }) => new Response(new ReadableStream({ start(controller) { signal.addEventListener('abort', () => controller.error(new Error('aborted'))); } }), { status: 200 }) });
@@ -317,6 +321,11 @@ test('fake endpoint faults and echoes cover every presented secret', { timeout: 
   const direct = await fetch(`${fake.url}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'planted-secret-header' }, body: new URLSearchParams({ client_id: 'wrong', refresh_token: 'planted-secret-refresh', code: 'planted-secret-code', code_verifier: 'planted-secret-verifier', token: 'planted-secret-token' }) });
   const body = await direct.text(); const header = direct.headers.get('x-echo');
   for (const secret of ['planted-secret-header', 'planted-secret-refresh', 'planted-secret-code', 'planted-secret-verifier', 'planted-secret-token']) { assert(body.includes(secret)); assert(header.includes(secret)); }
+  for (const status of [401, 429]) {
+    fake.fail('Viewer', { status, body: {} });
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: 'planted-secret-direct', 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'Viewer', query: 'query Viewer { viewer { id } }' }) });
+    assert((await response.text()).includes('planted-secret-direct')); assert(response.headers.get('x-echo').includes('planted-secret-direct'));
+  }
   const pair = fake.grant(); fake.dropReplyAfterApplying('refresh');
   await assert.rejects(client.refresh({ client_id: 'invented-client', refresh_token: pair.refresh_token }), error => error.kind === 'offline' && error.sent);
   assert((await client.refresh({ client_id: 'invented-client', refresh_token: pair.refresh_token })).access_token);

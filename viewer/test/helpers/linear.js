@@ -108,6 +108,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const endpoint = url.pathname.split('/').pop();
     const op = endpoint === 'token' && payload.grant_type === 'refresh_token' ? 'refresh' : endpoint === 'graphql' ? payload.operationName : endpoint;
     const secrets = [req.headers.authorization, payload.refresh_token, payload.code, payload.code_verifier, payload.token].filter(Boolean).join(' ');
+    res.linearSecrets = secrets;
     const answer = (status, body, headers = {}) => respond(res, status, echo && (status >= 400 || body?.errors || body?.error) ? { ...body, echo: secrets } : body, { ...headers, ...(echo && (status >= 400 || body?.errors || body?.error) ? { 'x-echo': secrets } : {}) });
     const drop = () => { if (!(drops.get(op) > 0)) return false; drops.set(op, drops.get(op) - 1); res.destroy(); return true; };
     if (!calls.has(op)) calls.set(op, []);
@@ -161,7 +162,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     if (drop()) return;
     answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selection(payload.query || '')) });
   }
-  const server = http.createServer((req, res) => { handle(req, res).catch(() => { if (!res.destroyed) respond(res, 500, {}); }); });
+  const server = http.createServer((req, res) => { handle(req, res).catch(() => { if (!res.destroyed) { const secret = res.linearSecrets || req.headers.authorization || ''; respond(res, 500, echo ? { echo: secret } : {}, echo ? { 'x-echo': secret } : {}); } }); });
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {
