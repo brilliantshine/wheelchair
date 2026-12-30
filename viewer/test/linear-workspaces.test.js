@@ -1,0 +1,33 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { State } = require('../app/state');
+const { Projects } = require('../app/linear/projects');
+const { runDir } = require('../../test-support/run-dir');
+
+test('project choices preserve setup, fence stale moves, and forget', async () => {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-projects-'));
+  const state = new State(dir, Date.now), local = { name: 'local' }, remote = { name: 'remote' };
+  state.machines = async () => ({ local, remote });
+  state.resolveMachine = async (_, name) => name === 'hub' || name === 'local' ? local : name === 'remote' ? remote : null;
+  const hub = { stateDir: dir, state, removingProjects: new Set() };
+  const posts = [], writes = { exclusive: fn => fn(), waiting: key => posts.filter(p => p.project === key && !p.dropped).length, drop: async match => { posts.filter(match).forEach(p => { p.dropped = true; }); } };
+  const workspace = { writes, signedIn: () => true, signin: { record: {} } };
+  const choices = new Projects(hub, id => id === 'one' ? workspace : null); await choices.init();
+  const project = await choices.admit({ machine: 'local', path: '/folder/' });
+  assert.equal(project.machine, 'hub');
+  await choices.saveSetup(project, 'client');
+  await choices.move(project, { from: null, to: 'one', waiting: 0 });
+  assert.deepEqual(choices.entries[project.key].setup, { client_id: 'client' });
+  posts.push({ project: project.key }, { project: 'other' });
+  const before = await fs.readFile(choices.file, 'utf8');
+  await assert.rejects(choices.move(project, { from: null, to: null, waiting: 0 }), e => e.status === 409 && e.workspace_id === 'one' && e.waiting === 1);
+  assert.equal(await fs.readFile(choices.file, 'utf8'), before);
+  await choices.move(project, { from: 'one', to: null, waiting: 1 });
+  assert.equal(posts[0].dropped, true); assert.equal(posts[1].dropped, undefined);
+  hub.removingProjects.add(project.key); await choices.forget(project);
+  assert.equal(choices.entries[project.key], undefined);
+  assert.deepEqual(choices.parts(project.key), { machine: 'hub', project: '/folder' });
+});
