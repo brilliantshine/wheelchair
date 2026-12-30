@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gemini-4-neon
     checks: gpt-6.1-terra, gpt-6.2-sol
+  - round: 2
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
 ---
 
 # Completion Report — Sign in to Linear from Settings
@@ -242,7 +245,36 @@ Size limits: `viewer/server.js`, `viewer/app/routes.js` and `viewer/pages/settin
 ### Full run and later checks
 
 - First full run, on `90873401db44d129af3eb5692f5dcb7fe4dccfb4`: failed; see Remediation 1.
-- Passing full run: not yet; it follows the second verification.
+- Passing full run, on `3b6b109ea7eee2b908b8e4db7220265e5d88041c`, the commit verification 2 passed:
+
+```text
+commit 3b6b109ea7eee2b908b8e4db7220265e5d88041c
+suite viewer-browser exit 1 seconds 110
+suite viewer-node exit 0 seconds 52
+suite machine exit 0 seconds 60
+suite test-support exit 0 seconds 61
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+suite code-checks exit 0 seconds 26
+```
+
+  The one failure, `viewer-browser`, is `viewer/test/app-mockup-split.spec.js:573` ("modified and middle comparison picture presses reach their picture pages", `browserContext.waitForEvent: Test timeout of 30000ms exceeded`). It is also on main:
+
+```text
+viewer/test/app-mockup-split.spec.js, on the comparison commit f63585fceff42cbc8bdc005a70a43f35cd5438aa
+Run: WHEELCHAIR_FULL_RUN=1 npm --prefix viewer run test:browser -- test/app-mockup-split.spec.js -g "modified and middle comparison|legacy image card pictures open" --repeat-each=30
+with 32 busy loops on 16 cores.
+main:   15 failed, 45 passed. :573 failed 6 times, :588 failed 9 times
+branch:  7 failed, 53 passed. :573 failed 3 times, :588 failed 4 times
+Errors on both: "browserContext.waitForEvent: Test timeout of 30000ms exceeded." and "page.waitForURL: Test timeout of 30000ms exceeded."
+```
+
+  The main copy was a plain export of that commit in a scratch folder. The branch did not change this test or the pages it opens.
+
+Focused checks on later commits: None. Later commits change plan files only.
 
 ## Known gaps / residual risks
 
@@ -274,3 +306,5 @@ suite code-checks exit 0 seconds 27
 
 - One real gap, `settings-count`: `T/app-updates.spec.js` and `T/background-settings-surfaces.spec.js` expected nine Settings categories. Fixed by T12 (gpt-6-luna): both know the tenth, and the panel, opaque-content and sideways-scroll checks now cover the Linear section on desktop and phone. Re-run by the sub-lead: 22 passed; code checks passed.
 - Six files failed only under the full run's load and passed alone on the same commit; the list is in `REMEDIATION-1.md`.
+
+Verification 2 (gemini-4-neon) passed `3b6b109ea7eee2b908b8e4db7220265e5d88041c` with no gaps, and the full run on that commit is above. Five of the six files that had failed under load passed in it; the sixth is the one also failing on main.
