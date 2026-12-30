@@ -49,6 +49,7 @@ const OWNERS = {
   threads: [LEAD, section('lead-names')],
   behavior: [LEAD],
   'shared-tools': [LEAD],
+  linear: [LEAD],
   updates: [LEAD],
 };
 // What used to be boxed by itself and now sits in its group's panel.
@@ -61,6 +62,7 @@ const NESTED = {
   threads: ['.cat-head', `${LEAD} .models > section`],
   behavior: ['.cat-head', '.tpl-list', '.tpl-edit'],
   'shared-tools': ['.cat-head', '.pt.pt-shared', '.pt-shared .pt-picker', '.pt-shared .pt-keys'],
+  linear: ['.cat-head'],
   updates: ['.cat-head', `${LEAD} .models > section`],
 };
 // A one-line heading and the panel it belongs to.
@@ -153,6 +155,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['pho
         await expect(page.locator('.pt-shared > p.hint[role="status"]')).toHaveCSS('display', 'none');
       }
       // The update status loads without a .waiting marker; its subtitle shows once it has answered.
+      if (key === 'linear') await expect(page.getByLabel('Client ID')).toBeVisible();
       if (key === 'updates') await expect(page.locator('[data-block="updates"] .status-sub').first()).toBeVisible();
       await checkPanels(page, key);
       if (key === 'behavior') {
