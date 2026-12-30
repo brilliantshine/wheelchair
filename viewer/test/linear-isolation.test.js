@@ -312,3 +312,34 @@ test('early subscriber receives same-key results across projects and workspaces,
   ]);
   assert([...received, ...later].every(r => r.ok));
 });
+
+test('a result settled during sign-out is delivered after sign-out and hub restart', async t => {
+  const { Hub } = require('../app/hub');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-signout-result-'));
+  const fake = await startFakeLinear();
+  const workspace = fake.workspace({ id: 'first', name: 'First', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  await seedWorkspace({ stateDir: dir, now: Date.now }, workspace);
+  const makeHub = async () => {
+    const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+    const next = new Hub({ stateDir: dir, now: Date.now, codeVersion: 'test' });
+    try { await next.init(); } finally { if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous; }
+    return next;
+  };
+  let hub = await makeHub(); t.after(async () => { await hub.close(); await fake.close(); });
+  const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
+  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.holdAfterApplying('CreateIssue');
+  try {
+    await handle.writes.add(issue('delayed-result')); await until(() => workspace.data.issues.length === 1);
+    const signingOut = hub.linear.items.get('first').signin.signout({ waiting: 1, projects: [project.key] });
+    await until(() => hub.linear.items.get('first').signin.signingOut);
+    hold.release(); await signingOut;
+    assert.deepEqual(await hub.linear.workspaces(), []);
+    await hub.close(); hub = await makeHub();
+    const results = []; hub.linear.onSettled('delayed-result', result => results.push(result));
+    await until(() => results.length === 1);
+    assert.equal(results[0].ok, true); assert.equal(results[0].workspace_id, 'first'); assert.equal(results[0].project, '/work');
+    assert.deepEqual(await hub.linear.workspaces(), []);
+  } finally { hold.release(); }
+});
