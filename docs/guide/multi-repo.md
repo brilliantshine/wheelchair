@@ -26,7 +26,7 @@ Each repository has its own choice. New thread shows one **Start from** list per
 
 If a branch is missing when the thread starts, the message names the repository. A running thread moves one repository at a time: tell the lead which repository and branch. Merged repositories keep their branch. A new round can name a different branch for any repository.
 
-Source: `viewer/pages/new.js:399-415`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:894-924`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
+Source: `viewer/pages/new.js:399-415`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:895-925`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
 
 ### Can I export a multi-repo thread?
 
