@@ -375,3 +375,43 @@ test.describe('revision retry after a failed project action', () => {
     } finally { release(); }
   });
 });
+
+
+test('choosing immediately after stopping uses the displayed project state', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop using Linear here' }).click(); await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose' }).click(); await expect(page.locator('#project-linear')).toContainText('● Connected');
+  await expect(page.locator('#project-linear')).not.toContainText('This changed while you were looking');
+});
+
+test('a stop confirmed after another tab stopped shows the current choices', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop using Linear here' }).click();
+  const status = await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); return (await fetch('/wheelchair/api/settings/linear/project', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/harbor' }, from: data.workspace.id, workspace_id: null, waiting: data.waiting }) })).status; });
+  expect(status).toBe(200); await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('This changed while you were looking'); await expect(page.getByRole('button', { name: 'Choose' })).toBeVisible();
+});
+
+test.describe('initial project read recovery', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('retries a failed initial read on the existing check', async ({ page }) => {
+    await page.clock.install(); let fail = true;
+    await page.route('**/wheelchair/api/settings/linear/project?*', route => fail ? route.fulfill({ status: 503, json: { detail: 'Could not reach the hub.' } }) : route.continue());
+    await open(page); await expect(page.locator('#project-linear')).toContainText('Could not reach the hub.'); fail = false;
+    await page.clock.runFor(60000); await expect(page.getByRole('button', { name: 'Sign in to a workspace' })).toBeVisible();
+    await expect(page.locator('#project-linear')).not.toContainText('Could not reach the hub.');
+  });
+});
+
+test('reconnect after another tab reconnects shows the current workspace', async ({ page, context }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); fake.revokeAll(); await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace.state), { intervals: [50] }).toBe('ended');
+  await page.reload(); await expect(page.getByRole('button', { name: 'Reconnect' })).toBeVisible();
+  const second = await context.newPage(); await open(second); await second.getByRole('button', { name: 'Reconnect' }).click(); await expect(second.locator('#project-linear')).toContainText('● Connected');
+  await page.getByRole('button', { name: 'Reconnect' }).click(); await expect(page.locator('#project-linear')).toContainText('This changed while you were looking');
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); await expect(page.getByLabel('Client ID')).toHaveCount(0); await second.close();
+});

@@ -9,7 +9,7 @@
     try { const result = await request(); if (seq !== sequence) return false; for (const item of result.workspaces) if (workspaces && !workspaces.some(previous => previous.id === item.id)) row(item.id).message = ''; workspaces = result.workspaces; readError = ''; draw(); return true; }
     catch (error) { if (!workspaces) { readError = error.message; draw(); } return false; }
   }
-  function check() { if (location.hash === '#linear' && document.visibilityState === 'visible') for (const w of workspaces || []) request('/check', 'POST', { workspace_id: w.id }).catch(() => {}); }
+  function check() { if (location.hash !== '#linear' || document.visibilityState !== 'visible') return; if (!workspaces) { if (readError) refresh(); return; } for (const w of workspaces) request('/check', 'POST', { workspace_id: w.id }).catch(() => {}); }
   function sync() {
     if (location.hash === '#linear') { if (!timer) timer = common.timer(check); }
     else if (timer) { timer.stop(); timer = null; focusKey = null; for (const r of rows.values()) { r.confirm = false; r.error = ''; r.message = ''; r.editing = false; r.draft = ''; } }
@@ -18,7 +18,7 @@
   async function action(w, path, body, done) {
     const r = row(w.id); ++sequence; focusKey = document.activeElement?.dataset.key || null; r.busy = true; r.error = ''; draw();
     try { const result = await request(path, 'POST', body); ++sequence; await done(result); if (path === '/sign-in') return; }
-    catch (error) { ++sequence; r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
+    catch (error) { ++sequence; r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current && current.state !== 'ended') r.editing = false; if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
     r.busy = false; draw();
   }
   function projectNames(projects, conjunction = false) {
@@ -30,7 +30,7 @@
     const r = row(w.id), connected = w.projects.filter(p => !p.disconnected), text = notice(w.notice);
     const parts = [h('strong', { text: w.name }), h('div', { text: w.person?.name || 'Sign-in unreadable' }), h('div', { class: `linear-status${w.state === 'connected' ? '' : ' warn'}`, text: state(w) }), h('div', { class: 'hint', text: connected.length ? `Projects: ${projectNames(connected)}` : 'Not used by any project' })];
     if (text) parts.push(h('p', { class: 'linear-notice', role: 'status', text }));
-    if (w.state === 'trouble') parts.push(h('p', { text: 'Nothing you need to do. wheelchair will keep trying.' }));
+    if (w.state === 'trouble') parts.push(h('p', { text: 'Nothing you need to do. Wheelchair will keep trying.' }));
     if (w.state === 'signing-out') return h('div', { class: 'linear-row' }, ...parts);
     if (r.editing) parts.push(h('label', { for: `client-${w.id}`, text: 'Client ID' }), h('input', { id: `client-${w.id}`, 'data-key': `${w.id}:client`, value: r.draft, oninput: event => { r.draft = event.target.value; } }));
     const reconnect = () => {
