@@ -1,6 +1,6 @@
 ---
 slug: linear-workspaces
-status: implementing
+status: verifying
 created: 2026-12-30
 ---
 
@@ -475,3 +475,4 @@ node test-support/code-checks.js
 - 2026-12-30 — T6 accepted (band: bigger-scout): 50 Linear browser tests, 192 test-support tests and code-checks pass in the worker's run. The scout checked the documents against the code; the sub-lead corrected one stale `Source:` line, a missing mention in `threads.md`, two guide sentences and four unclear points in `API.md`.
 - 2026-12-30 — Choice: T6, `linear-common.js`: the "Sign-in has not ended" refusal is recognised by its fixed text, since the route has no separate code for it.
 - 2026-12-30 — Choice: T6, `test-map.json`: `project-overflow.js` maps to the whole viewer suites, as `projects.js` falls back to.
+- 2026-12-30 — All tasks done. The nine Check Once Built rows pass on `00a9a2811`; evidence in COMPLETION.md. Verification starts.
