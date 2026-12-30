@@ -2,12 +2,13 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const repo = path.resolve(__dirname, '../../..');
 const index = process.argv.indexOf('--base');
 const base = index < 0 ? null : process.argv[index + 1];
 if (!base) throw new Error('Pass --base <commit>');
-const temp = fs.mkdtempSync(path.join(process.env.TMPDIR, 'remap-guide-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'remap-guide-'));
 const mapFile = path.join(temp, 'lines.json');
 execFileSync(process.execPath, [path.join(__dirname, 'split.js'), '--base', base, '--out', temp, '--line-map', mapFile], { cwd: repo, stdio: 'inherit' });
 const map = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
@@ -29,9 +30,16 @@ for (const file of files) {
       }
     }
     if (!groups.size) throw new Error(`${file}: cannot place ${match[0]}`);
-    const replacement = [...groups].map(([name, lines]) => {
-      const lo = Math.min(...lines), hi = Math.max(...lines);
-      return `\`${name}:${lo}${hi === lo ? '' : `-${hi}`}\``;
+    const replacement = [...groups].flatMap(([name, lines]) => {
+      const source = fs.readFileSync(path.join(temp, name), 'utf8').split('\n');
+      const sorted = [...new Set(lines)].sort((a, b) => a - b);
+      const runs = [];
+      for (const line of sorted) {
+        const last = runs[runs.length - 1];
+        if (last && source.slice(last[1], line - 1).every(text => !text.trim())) last[1] = line;
+        else runs.push([line, line]);
+      }
+      return runs.map(([lo, hi]) => `\`${name}:${lo}${hi === lo ? '' : `-${hi}`}\``);
     }).join(', ');
     changes.push([match[0], replacement]);
   }
