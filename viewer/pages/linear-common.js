@@ -11,6 +11,7 @@
   }
   const count = n => `${n} ${n === 1 ? 'post is' : 'posts are'} still waiting`;
   const changeNotice = (name, n) => `${count(n)} to go to ${name}. If you change workspace, ${n === 1 ? "it won't" : "they won't"} be sent.`;
+  const signoutNotice = (name, n) => `${n} ${n === 1 ? 'post is' : 'posts are'} waiting for ${name}. Signing out drops ${n === 1 ? 'it' : 'them'}.`;
   function notice(n, fresh = false) {
     if (!n) return '';
     const person = n.person?.name || 'Another person', workspace = n.workspace?.name || 'this workspace';
@@ -26,5 +27,5 @@
   }
   const state = w => ({ connected: '● Connected', trouble: '● Linear is unreachable', ended: '● Sign-in ended', 'signing-out': 'Signing out…' })[w.state] || w.state;
   function timer(check) { check(); return window.wcPoller(() => { if (document.visibilityState === 'visible') check(); }, 60000); }
-  window.wcLinearCommon = { request, count, changeNotice, notice, state, timer };
+  window.wcLinearCommon = { request, count, changeNotice, signoutNotice, notice, state, timer };
 })();

@@ -157,9 +157,9 @@ test('sign-out names disconnected projects and reconfirms waiting posts', async 
   }
   await restart(1); await page.reload(); const row = page.locator('.linear-row');
   await expect(row).toContainText('Projects: harbor'); await row.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(row).toContainText('harbor (hub) (disconnected)'); await expect(row).toContainText('1 post is still waiting');
+  await expect(row).toContainText('harbor (hub) (disconnected)'); await expect(row).toContainText('1 post is waiting');
   await restart(2); await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click();
-  await expect(row).toContainText('This changed while you were looking. Check it and confirm again.'); await expect(row).toContainText('2 posts are still waiting');
+  await expect(row).toContainText('This changed while you were looking. Check it and confirm again.'); await expect(row).toContainText('2 posts are waiting');
   await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByText('No workspaces yet.', { exact: false })).toBeVisible();
 });
 

@@ -23,3 +23,6 @@
 .linear-row > strong { display: block; color: var(--ink); }
 .linear-row .linear-actions { margin-top: 9px; }
 .linear-confirm { border-top: 1px solid var(--line); padding-top: 14px; }
+
+.linear-box .hint { color: var(--dim); font-size: 12px; line-height: 1.5; }
+.linear-row .linear-status { margin: 8px 0; }
