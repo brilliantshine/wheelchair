@@ -303,6 +303,7 @@ test('real routes reject a foreign machine and delete the multi-repo choice from
   const accepted = Readable.from([Buffer.from(JSON.stringify(input))]); accepted.method = 'PUT'; accepted.headers = {};
   let status; await linearRoutes.handle(hub, accepted, {}, new URL('http://localhost/'), ['settings', 'linear', 'project'], (_, code) => { status = code; });
   assert.equal(status, 200);
+  assert.equal((await hub.linear.projectList('first'))[0].name, 'Group');
   const file = path.join(dir, 'linear', 'projects.json'), key = JSON.stringify(['hub', 'multi:group']);
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).projects[key].workspace_id, 'first');
   const request = Readable.from([]); request.method = 'DELETE'; request.headers = {};

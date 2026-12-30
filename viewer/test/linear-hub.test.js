@@ -346,11 +346,13 @@ test('each unreadable workspace file supports reconnect and sign-out through rou
 
 test('route answers include saved setup, real workspace notice and return destination', async t => {
   const ctx = await setup(t); await connect(ctx);
-  const item = ctx.hub.linear.items.get('workspace'); await item.signin.end('expired');
+  const item = ctx.hub.linear.items.get('workspace'); ctx.fake.revokeAll();
+  await item.check(); await until(() => item.status().state === 'ended');
+  ctx.fake.denyNext('access_denied');
   const start = await route(ctx, 'POST', 'sign-in', { workspace_id: 'workspace', project: PROJECT });
   assert.deepEqual(Object.keys(start.body), ['url']);
   const url = new URL((await fetch(start.body.url, { redirect: 'manual' })).headers.get('location'));
-  const result = await route(ctx, 'POST', 'return', { state: url.searchParams.get('state'), error: 'access_denied' });
+  const result = await route(ctx, 'POST', 'return', { state: url.searchParams.get('state'), error: url.searchParams.get('error') });
   assert.deepEqual(result.body, { outcome: 'cancelled', next: '/wheelchair/app/projects?machine=hub&project=%2Fproject&tab=settings#linear' });
   const row = (await route(ctx, 'GET', '')).body.workspaces[0];
   assert.deepEqual(row.notice, { kind: 'cancelled', person: null, workspace: null, other_person: null, other_workspace: null });
