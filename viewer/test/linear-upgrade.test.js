@@ -91,3 +91,39 @@ test('6 invalid sign-ins are deleted and unreadable ones kept', async t => {
 test('7 absent first layout creates nothing', async () => {
   const hub = await setup(); await moveFirstLayout(hub); await absent(path.join(hub.stateDir, 'linear')); assert.equal(await rememberedFromBefore(hub), null);
 });
+
+test('real service resumes upgraded renewal and sign-out, and offers an unused old client ID', async t => {
+  const { startFakeLinear } = require('./helpers/linear');
+  const { seedWorkspace, startService } = require('./helpers/linear-service');
+  for (const mode of ['renewal', 'sign-out']) await t.test(mode, async t => {
+    let time = Date.now(); const now = () => time, fake = await startFakeLinear({ now });
+    const workspace = fake.workspace({ id: 'workspace-1', name: 'Example', clientId: 'client-example', person: { id: 'person', name: 'Person' } });
+    const source = await fs.mkdtemp(path.join(runDir(), 'upgrade-source-'));
+    const sourceHub = { stateDir: source, now, state: new State(source, now), bumpSettingsRevision() {} };
+    await seedWorkspace(sourceHub, workspace);
+    let service = await startService(sourceHub, fake); const item = service.items.get('workspace-1');
+    const hold = workspace.hold(mode === 'renewal' ? 'refresh' : 'revoke');
+    let operation;
+    try {
+      if (mode === 'renewal') { time += 23 * 3600000; operation = item.signin.renew(); }
+      else operation = item.signin.signout({ waiting: 0, projects: [] });
+      const deadline = Date.now() + 2000;
+      while (!workspace.requests(mode === 'renewal' ? 'refresh' : 'revoke').length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(workspace.requests(mode === 'renewal' ? 'refresh' : 'revoke').length, 1);
+      const record = await fs.readFile(path.join(source, 'linear', 'workspaces', 'workspace-1', 'signin.json'), 'utf8');
+      hold.release(); await operation; await service.close();
+      const hub = await setup(); hub.now = now; hub.bumpSettingsRevision = () => {};
+      const machine = { name: 'hub' }; hub.state.machines = async () => ({ hub: machine }); hub.state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+      await put(old(hub, 'signin'), record); await put(old(hub, 'registration'), { client_id: 'unused-client', addresses: [] });
+      service = await startService(hub, fake); t.after(async () => { await service.close(); await fake.close(); });
+      const migrated = service.items.get('workspace-1');
+      const end = Date.now() + 2000;
+      while ((mode === 'renewal' ? migrated.signin.record?.renewing_since != null : migrated.signedIn()) && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+      if (mode === 'renewal') assert.equal(migrated.signin.record.renewing_since, null);
+      else assert.equal(migrated.signedIn(), false);
+      assert(workspace.requests(mode === 'renewal' ? 'refresh' : 'revoke').length >= 2);
+      const view = await service.projectView({ machine: 'hub', path: '/work' });
+      assert.deepEqual(view.remembered.find(row => row.name === 'From before the update'), { name: 'From before the update', client_id: 'unused-client' });
+    } finally { hold.release(); await Promise.allSettled([operation]); await service.close(); await fake.close(); }
+  });
+});
