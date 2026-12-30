@@ -28,4 +28,4 @@ Source: `viewer/app/linear/registration.js:9-10`, `viewer/app/linear/registratio
 
 Not yet. This connection provides the groundwork for later features; it does not show Linear issues or notice changes in Linear.
 
-Source: `viewer/server.js:1753`, `viewer/pages/linear-settings.js:65-79`, `viewer/app/linear/index.js:20`
+Source: `viewer/app/linear/routes.js:10-34`, `viewer/pages/linear-settings.js:65-79`, `viewer/app/linear/index.js:41-55`

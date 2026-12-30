@@ -414,9 +414,9 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | done |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
 | T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` (gpt-6.1-terra) | `linear-settings.spec.js`, code checks | done |
-| T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | in_progress |
-| T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | in_progress |
-| T11 | Any successful answer from Linear clears the trouble state; fill test gaps | `viewer/app/linear/index.js`, `viewer/test/{linear-hub,linear-writes}.test.js` | standard | `wc-890cef43787e-worker-17` | `linear-hub.test.js`, `linear-writes.test.js`, neighbours, code checks | in_progress |
+| T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | done |
+| T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | done |
+| T11 | Any successful answer from Linear clears the trouble state; fill test gaps | `viewer/app/linear/index.js`, `viewer/test/{linear-hub,linear-writes}.test.js` | standard | `wc-890cef43787e-worker-17` | `linear-hub.test.js`, `linear-writes.test.js`, neighbours, code checks | done |
 
 ## Log
 
@@ -496,3 +496,10 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Reading the build against the Spec line by line found one rule not built (section 4, any successful answer clears trouble) and some untested rules: T11
 - 2026-12-29 — Choice (sub-lead): an older tab whose sign-in was replaced answers `start-again`, but Settings keeps showing the notice of the newer attempt, which is still open
 - 2026-12-29 — Choice (sub-lead): the 24-hour limit in section 7 also covers a post that Linear keeps refusing to look up or send for other answered reasons, not only 5xx, so nothing retries forever
+- 2026-12-29 — T9 accepted (band: scout): 123 Linear Node tests and 74 browser runs (37 twice) pass, code checks pass; one browser test failed once in the worker's run, cause found and fixed by the sub-lead (see below)
+- 2026-12-29 — Choice: T9, test fake: a missing token answers 401 and an unknown or revoked one 400; settled test entries use a fixed invented time
+- 2026-12-29 — T10 accepted (band: scout): documents only; the sub-lead corrected one API.md sentence (409 applies to changing the client ID, not to addresses_added) and the source lines of the guide's "not yet" entry
+- 2026-12-29 — Choice: T10, guide: the report said none; the source lines of the "not yet" entry were its own pick
+- 2026-12-29 — T11 accepted (band: scout): 128 Linear Node tests and code checks pass
+- 2026-12-29 — Choice: T11, index.js: any signed-in answer clears trouble, including one that arrives late from an earlier sign-in, since it still shows Linear can be reached; a pending renewal keeps its own retry time
+- 2026-12-29 — Fix (sub-lead): linear-settings.spec.js 'open section checks again' spent its fake five seconds before the hub had recorded the ended sign-in; it now waits for the hub's state first

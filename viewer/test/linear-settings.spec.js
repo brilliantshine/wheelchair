@@ -91,6 +91,7 @@ test('open section checks again after a minute and shows a revoked sign-in', asy
   fake.revokeAll();
   await page.clock.runFor(60000);
   await expect.poll(() => fake.requests('Viewer').length, { intervals: [50] }).toBeGreaterThan(initial);
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).state), { intervals: [50] }).toBe('ended');
   await page.clock.runFor(5000);
   await expect(page.getByText('● Sign-in ended')).toBeVisible();
 });
