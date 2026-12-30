@@ -671,3 +671,40 @@ test('10 an immediate Retry-After cannot cause a tight retry loop', async t => {
   assert.equal((await settled(ctx, item.key)).id, item.id);
   assert.equal(ctx.fake.requests('Issues').length, 0);
 });
+
+test('undelivered results wait until their owner returns', async t => {
+  const ctx = await setup(t), original = structuredClone(ctx.linear.signin.record);
+  const first = await ctx.linear.writes.add(issue('owner-result')); await settled(ctx, first.key);
+  const expired = await ctx.linear.writes.add(issue('owner-expired')); await settled(ctx, expired.key);
+  await ctx.linear.signin.save({ ...original, person: { id: 'other', name: 'Other' } });
+  const received = [];
+  ctx.linear.writes.onSettled('owner-result', result => received.push(result));
+  ctx.linear.writes.onSettled('owner-expired', result => received.push(result));
+  await ctx.tick(); assert.deepEqual(received, []);
+  await ctx.linear.signin.save(original); await ctx.tick();
+  await until(() => received.length === 2);
+  assert.deepEqual(received.map(result => result.id).sort(), [first.id, expired.id].sort());
+});
+
+test('an undelivered result is discarded at 30 days while another owner is signed in', async t => {
+  const ctx = await setup(t), original = structuredClone(ctx.linear.signin.record);
+  const item = await ctx.linear.writes.add(issue('expires-undelivered')); await settled(ctx, item.key);
+  await ctx.linear.signin.save({ ...original, person: { id: 'other', name: 'Other' } });
+  const received = []; ctx.linear.writes.onSettled(item.key, result => received.push(result));
+  await ctx.tick(); assert.deepEqual(received, []);
+  ctx.advance(30 * 86400000); await ctx.tick();
+  await ctx.linear.signin.save(original); await ctx.tick();
+  assert.deepEqual(received, []); assert.equal(ctx.linear.writes.get(item.key), null);
+  assert.equal(queuedEntry(ctx, item.key), undefined);
+});
+
+test('one failing post doubles its retry delay up to five minutes', async t => {
+  const ctx = await setup(t);
+  ctx.linear.reads.createIssue = async () => { throw new LinearError('linear-error', { sent: false, answered: true }); };
+  const item = await ctx.linear.writes.add(issue('retry-cap'));
+  for (const delay of [5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000]) {
+    await until(() => !ctx.linear.writes.sending && queuedEntry(ctx, item.key)?.retryAt > ctx.hub.now());
+    assert.equal(queuedEntry(ctx, item.key).retryAt - ctx.hub.now(), delay);
+    ctx.advance(delay); await ctx.tick();
+  }
+});
