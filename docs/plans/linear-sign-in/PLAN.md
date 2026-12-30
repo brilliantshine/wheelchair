@@ -45,10 +45,10 @@ None.
 | 15 | The "Waiting for approval" screen keeps its look, but its text is conditional | Wheelchair cannot tell a pending approval from a half-finished sign-in | defaulted |
 | 16 | This part writes only issues (with existing labels) and comments, and reads people, teams, projects, labels and states. Creating labels goes to the project lead part; IDEA.md reworded | The user: "creating labels would be good to have but that might be a project lead thing ... let's go with A". The coordinator was told | idea-change |
 | 17 | The prefilled registration link works as designed: the user opened it on 2026-12-29, the name and both return addresses (served HTTPS and `http://127.0.0.1:7373`) were filled in, and Linear saved it with Public, Client credentials and Webhooks off | Settles the return address and grant type questions on the real form. Developer name was blank, so the link also fills it in | user |
-| 18 | Opening the Linear section checks the connection, at most once a minute | Otherwise a removed sign-in could read Connected for most of a day; refines Decision 10 | review-round-1 |
+| 18 | While the Linear section is open, wheelchair checks the connection on opening and once a minute | Otherwise a removed sign-in could read Connected for most of a day; refines Decision 10 | review-round-1, review-round-2 |
 | 19 | One sign-in attempt at a time, and "Waiting for approval" is a lasting notice rather than a state | Simpler, and an admin's approval usually takes longer than ten minutes | review-round-1 |
 | 20 | One allowance threshold (checks pause) and one wait on 429; no per-operation limits | Normal checking uses about 120 of 5,000 requests an hour | review-round-1 |
-| 21 | Subscribers resume by saved name, issues and comments keep separate positions, and any sign-in without saved positions sends a `reset` | Restarts and sign-outs would otherwise skip teammates' changes silently | review-round-1 |
+| 21 | Subscribers resume by saved name, issues and comments keep separate positions, and `reset` is worked out from the saved file | Restarts and sign-outs would otherwise skip teammates' changes silently | review-round-1, review-round-2 |
 
 ## Spec
 
@@ -112,7 +112,7 @@ State, in `<hub state>/linear/` (folder 0700, files 0600, written with `atomicWr
 | Two tabs | The newer attempt counts; the older tab gets `start-again` |
 | Exchange fails or times out | `start-again`; the code is never retried |
 | Same person and workspace | Sign-in replaced; writes and check position kept |
-| Different person or workspace, nothing waiting | Replaced; check position cleared |
+| Different person or workspace, nothing waiting | Replaced; the next tick starts change checking afresh (section 8) |
 | Different person or workspace, with writes waiting | `different-account`: the new sign-in is revoked and not saved, the earlier one and its writes are untouched. Settings names both people and workspaces and the count, and says to sign in as the earlier person, or sign out first to drop the writes |
 
 The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different-account` is kept in memory as the status `notice` until the next outcome, attempt, successful sign-in or sign-out, and is shown on the signed-out or ended screen the user returns to. Every outcome sends the return page on to the Linear section in Settings; a return page that cannot reach the hub says so and offers Try again without putting the values back in the address.
@@ -131,7 +131,7 @@ The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different
 ### 4. Renewal
 
 - Access lasts 24 hours. Renew when under 2 hours remain, on the hub tick and before any call. This runs about once a day even when nothing else uses Linear, so an idle install stays signed in.
-- **Status is checked when looked at.** `GET /settings/linear` answers at once from what is known and, when signed in and Linear has not answered in the last minute, starts one small `viewer` read in the background. Its result updates the status through the live refresh, so an outage or removed access shows within seconds of opening the section. A successful answer to any call clears `trouble`.
+- **Status is checked while looked at.** `linear-settings.js` sends `POST /settings/linear/check` when the section opens and once a minute while it stays open and visible. When signed in, the hub then starts one small `viewer` read in the background, unless a check started less than 30 s ago. `GET /settings/linear` never starts one. In `trouble` the hub tick repeats the check on the backoff below, page open or not. Any successful answer clears `trouble`. The result reaches the page through the live refresh.
 - One renewal runs at a time and all callers share it. Sign-in, renewal and sign-out use one queue.
 - Order: save `renewing_since`; send; save the new pair atomically; only then use it. If the save fails, the new pair is not used, and the renewal is retried with the old refresh token.
 - **Lost reply, crash or restart:** `renewing_since` is still set, so the next tick or start renews at once with the old refresh token, which Linear accepts for 30 minutes.
@@ -153,8 +153,8 @@ The latest of `unfinished`, `cancelled`, `refused`, `start-again` and `different
 1. Settings shows the waiting count, and the request sends it back.
 2. In one step on the write queue: compare the count with what is waiting now; if more are waiting, answer 409 with the new count and change nothing; otherwise save `signing_out` in `signin.json`. From that save on, `writes.add` throws `signed-out`, the sender starts nothing new, any open attempt is closed, and nothing may use the sign-in except the revoke. A restart that finds `signing_out` finishes the job from step 4.
 3. Give a write already in progress up to 10 s to settle. Wait for any renewal.
-4. Revoke at `https://api.linear.app/oauth/revoke`, 5 s limit, one try.
-5. **Whether or not Linear answered**, clear the waiting writes, then the change positions, and delete `signin.json` last, so the marker survives until everything else is done. Keep the registration, the subscriber names and the settled keys.
+4. Revoke at `https://api.linear.app/oauth/revoke`, 5 s limit, one try. It does not wait for a limit pause (section 9).
+5. **Whether or not Linear answered**, clear the waiting writes, then everything in `changes.json` except the subscriber names, and delete `signin.json` last, so the marker survives until everything else is done. Keep the registration and the settled keys.
 6. If revoking failed, say wheelchair no longer has access but Linear could not be told, and that the user can remove Wheelchair in Linear's settings.
 
 A write in progress when sign-out starts may still land.
@@ -186,21 +186,21 @@ Operations: `createIssue`, `updateIssue` (including adding and removing labels),
   - **Update:** `updatedAt` is read and saved before the first send. Afterwards read the item again. All sent fields match: done. `updatedAt` unchanged: send again. Otherwise settle as `conflict`, so a teammate's later edit is not overwritten; the caller re-reads and decides.
 - Temporary (offline, 429, 5xx, renewal): keep waiting, 5 s doubling to 5 min. An entry Linear keeps answering with 5xx for 24 hours while other calls work settles as `linear-error`.
 - Permanent: `invalid`, `not-allowed`, `not-found`, `conflict`. Writes depending on a failed create settle as `parent-failed`.
-- **What the caller learns:** `onSettled` receives `{key, id, ok, record | kind}` at least once, and again after a restart until its handler finishes. The key, owner and id are then kept 30 days to recognise repeats; another person or workspace using the same key gets a new entry.
+- **What the caller learns:** `onSettled` receives `{key, id, ok, record | kind}` at least once, and again after a restart until its handler finishes. The key, owner and id are then kept 30 days to recognise repeats; another person or workspace using the same key gets a new entry. `writes.get` and `onSettled` also cover only the signed-in owner's entries; a result not yet delivered for someone else waits until they sign in again, or is dropped with its key after 30 days.
 - **Agent line:** the text is "Written by an agent in Wheelchair." `writes.js` alone adds it, when the entry is saved, as a final paragraph on comment bodies and on any issue description it sends. If the text already ends with the line, it is not added again. Changes to status, labels or assignee have no text to carry it. The same module sets `agent_written` on reads, so the comment part can ignore wheelchair's own posts even though they share the user's name.
 
 ### 8. Checking for changes
 
 - Runs every 60 s, only while a handler is registered and the sign-in works. One check asks for issues and one for comments, because it is unconfirmed that a comment moves its issue's `updatedAt`.
 - Query: `updatedAt >= position - 2 min`, `includeArchived: true`, ordered by `updatedAt`, read **oldest first** (`last: 50`, then `before`). The schema documents this order. The position can therefore be saved after every page, and a long gap resumes where it stopped.
-- **Issues and comments each have their own position**, remembered keys and paging. A position is the newest `updatedAt` Linear has returned for that kind, so this computer's clock does not matter.
+- **Issues and comments each have their own position**, remembered keys and paging. A position is the newest `updatedAt` Linear has returned for that kind, so this computer's clock does not matter. A kind with nothing in it yet is saved as an explicit empty position, and its next check has no `updatedAt` filter.
 - Each change has key `kind:id:updatedAt`. Keys inside the 2-minute overlap are remembered, so equal and slightly late timestamps are neither missed nor repeated.
 - One atomic save per page stores that kind's position, its remembered keys and each subscriber's undelivered changes. Delivery follows, and a change is removed when its handler finishes. A failing handler is retried without holding others up.
 - A crash between a handler finishing and that save repeats one change **with the same key**, so handlers save the key with their own work.
-- **Subscriber names are saved.** Handlers are not, so every hub start calls `subscribe` again. A name already saved resumes: it gets its undelivered changes, then everything since the saved positions. A name not saved is new: it starts at the current positions (recorded first if there are none) and gets nothing old; `subscribe` resolves once that is saved, and the caller then reads its starting state. A saved name whose handler has not registered yet keeps collecting changes.
+- **Subscriber names are saved**, handlers are not, so every hub start calls `subscribe` again. `subscribe` saves the name if it is new and resolves at once, signed in or not. A name already saved resumes with its undelivered changes, then everything since the saved positions, and keeps collecting changes before its handler registers.
 - A change means "this item now looks like this"; several edits between checks may arrive as one.
 - Archived and trashed issues arrive with `archived_at` and `trashed`. Deleted comments and permanently deleted issues cannot be seen this way; a caller that cares reads the item and gets `not-found`.
-- **`reset`:** when a sign-in begins with no saved positions (after a sign-out, or as a different person or workspace), current positions are recorded and every saved subscriber gets one `reset`, meaning read your starting state again.
+- **`reset` is the one signal to read your starting state.** `changes.json` records its owner. On each tick while signed in, if it has no positions, or its owner is not the signed-in one, a single save clears everything but the names, sets the owner, records the current positions and queues one `reset` for every name. A name added when positions exist is saved with its own `reset` queued. Because this is decided from the saved file, a restart at any moment finishes it.
 - `unsubscribe` forgets the name and its undelivered changes. The last one clears the positions and checks stop.
 
 ### 9. Limits
@@ -219,6 +219,7 @@ Routes, all under the existing `/api` authentication:
 |---|---|---|
 | `GET /settings/linear` | | status |
 | `PUT /settings/linear/registration` | `{client_id}` or `{addresses_added:true}` | status |
+| `POST /settings/linear/check` | | status |
 | `POST /settings/linear/sign-in` | | `{url}` |
 | `POST /settings/linear/return` | `{state, code}` or `{state, error}` | `{outcome, status}` |
 | `POST /settings/linear/sign-out` | `{waiting}` | `{status, revoked}` |
@@ -228,7 +229,7 @@ Status fields: `state, reason, notice, since, retry_at, person{name}, workspace{
 Changes to frozen files:
 - `routes.js:152-153`: replace the theme and background lines with one small lookup of three literal `require`s.
 - `settings.js`: first move `CATEGORIES` and `ALIASES` (from `:10`) to `viewer/pages/settings-categories.js`, then add the `linear` category, its `BLOCKS` entry (`:3983`) and a constant repaint key. All other behaviour is in `linear-settings.js`.
-- **Live refresh:** add a `linear` domain to `settingsRevs` (`viewer/app/hub.js:27`), bumped on every status change. The page's existing poll (`viewer/pages/settings.js:210`) gains one `run('linear', ...)` line that calls `linear-settings.js`, which reads the status and repaints without disturbing a half-typed client ID. No second poll.
+- **Live refresh:** add a `linear` domain to `settingsRevs` (`viewer/app/hub.js:27`), bumped on every status change. The page's existing poll (`viewer/pages/settings.js:210`) gains one `run('linear', ...)` line, guarded by the open section like its neighbours, that calls `linear-settings.js`, which reads the status and repaints without disturbing a half-typed client ID. No second poll.
 - **Hub timer:** a 10 s tick through `launch`, added to the timer list in `close()`.
 
 Documents, in the same change: new `docs/guide/linear.md` (set up, sign in, approval, reconnect, sign out, what is kept and that an agent reading the user's files could open it) plus its index line; `viewer/app/API.md`; `viewer/AGENTS.md` rows. Remap guide `Source:` lines into `settings.js`, `routes.js` and `hub.js` by script.
@@ -272,7 +273,7 @@ npm --prefix viewer run test:browser -- test/linear-settings.spec.js   # states,
 node test-support/code-checks.js
 ```
 
-The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including between the sign-out deletes, after an issue page is saved with older comments unread, and with undelivered changes for a saved subscriber.
+The builder should confirm the path form after `--`. Restart tests close and rebuild the service on the same folder at each saved step, including between the sign-out deletes, after an issue page is saved with older comments unread, with undelivered changes for a saved subscriber, and between a new sign-in being saved and its first change tick. A real-hub test shows an open Linear section move from connected to ended after the fake revokes access.
 
 Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*,settings-categories}*` to the browser spec, plus `app-settings.spec.js` for the categories file.
 
@@ -290,6 +291,7 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 |---|---------------|-------|
 | 1 | Follow the fake Linear's redirect through a real browser and viewer, on loopback and on a served HTTPS origin. The remembered browser lands in Linear Settings showing the fake identity, the return values are gone from the address, and the fake saw exactly one exchange | review-round-1 |
 | 2 | Start the real hub with a sign-in due for renewal and no Linear page or subscriber. The timer's renewal reaches the fake Linear and a later read uses the newly saved pair. Hold a renewal during shutdown: nothing is written after close returns | review-round-1 |
+| 3 | Hold one tab's exchange at the fake Linear, start a second attempt through the real hub, then release the first. The first reports `start-again` and saves nothing; the second connects | review-round-2 |
 
 ## Review Rounds
 
@@ -323,9 +325,9 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 ### Round 2 — 2026-12-29
 
-**Lanes:** intent; mechanics.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `f1656d158d18d3461c9edc2ef7f6dd707cba2671`. **State:** reserved.
+**Input:** `f1656d158d18d3461c9edc2ef7f6dd707cba2671`. **Outcome:** unclean
 
 **Changed since Round 1:** (diff `d2e84ae62..f1656d158`)
 
@@ -341,6 +343,15 @@ Test map: `viewer/app/linear/**` to the five Node files; `viewer/pages/{linear-*
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | `subscribe` undefined for a new name while signed out | upheld | Section 8: saved at once; `reset` is the one start signal |
+| mechanics | major | A restart between sign-in and reset loses the reset | upheld | Section 8: decided from the saved file, one save |
+| mechanics + intent (minor) | major | Old workspace's undelivered changes survive sign-out | upheld | Section 5 step 5, section 8 owner |
+| mechanics | major | `writes.get` and `onSettled` have no owner rule | upheld | Section 7 |
+| mechanics | major | An open section can stay Connected after access is removed | upheld | Section 4: once a minute while open |
+| mechanics | major | A limit pause can hold up the revoke | upheld | Section 5 step 4 |
+| intent | minor | Status reads restart checks, and nothing retries in an outage | upheld | Section 4: separate check route, tick retries |
+| intent | minor | No position when a workspace has no comments | upheld | Section 8: explicit empty position |
+| mechanics | minor | Attempt replaced during an exchange | check-once-built | Row 3 |
 
 ## Implementation Tasks
 
