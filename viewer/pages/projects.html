@@ -11,12 +11,17 @@
 <link rel="stylesheet" href="/wheelchair/assets/pages/app.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/views.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/settings.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/linear-settings.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/project-linear.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/branch-picker.css">
 <script src="/wheelchair/assets/pages/nav.js" defer></script>
 <script src="/wheelchair/assets/pages/project-tools.js" defer></script>
 <script src="/wheelchair/assets/pages/new.js" defer></script>
 <script src="/wheelchair/assets/pages/project-board.js" defer></script>
 <script src="/wheelchair/assets/pages/branch-picker.js" defer></script>
+<script src="/wheelchair/assets/pages/linear-common.js" defer></script>
+<script src="/wheelchair/assets/pages/project-linear.js" defer></script>
+<script src="/wheelchair/assets/pages/project-overflow.js" defer></script>
 <script src="/wheelchair/assets/pages/projects.js" defer></script>
 <header id="app-nav" data-current="projects"></header>
 <div class="home">
@@ -102,6 +107,11 @@
     </div>
     <div id="panel-board" class="proj-board" role="tabpanel" aria-labelledby="tab-board" hidden></div>
     <div id="panel-settings" class="proj-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section id="linear" class="proj-verify" aria-labelledby="project-linear-heading">
+        <h2 id="project-linear-heading">Linear</h2>
+        <p class="proj-hint">Choose the Linear workspace this project uses.</p>
+        <div id="project-linear"></div>
+      </section>
       <section class="proj-verify" aria-labelledby="verification-heading">
         <h2 id="verification-heading">Verification default</h2>
         <p class="proj-hint">Choose the default for new threads in this project. You can override it for a thread.</p>
