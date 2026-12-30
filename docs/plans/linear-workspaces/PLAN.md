@@ -281,6 +281,23 @@ node test-support/code-checks.js
 | mechanics | minor | Unreadable sign-in has no known person | accepted-risk | Rare path |
 | mechanics | minor | Disconnect and re-add; settled results; checks per page | check-once-built | Rows 1 to 3 |
 
+### Round 2 — 2026-12-30
+
+**Lanes:** intent; mechanics; cross-family: requested.
+
+**Input:** `655822cae7c07b1ce0a270d380d7db497213f23a`. **State:** reserved.
+
+**Changed since Round 1:** (diff `40ab18ac0..655822cae`)
+
+- Section 2: one project key function; admission like other project settings; `from` with every change; what is dropped and what is looked up; the check immediately before a request leaves; multi-repo deletion order.
+- Section 3: `choose-again`; sign-out closes the open attempt; remembered ID from before the update.
+- Section 4: rewritten as two steps, with choices cleared first, disconnected projects named, and the queue rules.
+- Section 7: `from`, `disconnected`, admission. Section 8: cleanup at every start and the unused client ID.
+- Sections 11 and 12 follow these. Accepted Risks row 1; Check Once Built rows 1 to 3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
