@@ -360,6 +360,21 @@ node test-support/code-checks.js
 | mechanics | minor | A lookup already queued when its post is dropped | check-once-built | Row 8 |
 | intent | | No findings | | |
 
+### Round 5 — 2026-12-30
+
+**Lanes:** intent; mechanics; cross-family: requested.
+
+**Input:** `8a98344697fe2fd2a6e5e38fe35719560efc5113`. **State:** reserved.
+
+**Changed since Round 4:** (diff `e2bc4b525..8a9834469`)
+
+- Section 2: a dropped create with `may_exist` does not fail later posts on that item.
+- Section 4 step 1: sign-out adjusts an open attempt only when it clears that project's choice itself.
+- Section 12: a case for each. Check Once Built row 8.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
