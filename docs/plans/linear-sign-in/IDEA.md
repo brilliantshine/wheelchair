@@ -1,6 +1,7 @@
 ---
 slug: linear-sign-in
 status: draft
+mode: thorough
 created: 2026-12-29
 ---
 
