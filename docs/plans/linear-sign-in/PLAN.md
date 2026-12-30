@@ -411,10 +411,11 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | heavy (escalated from standard, effort xhigh) | `wc-890cef43787e-worker-10` (gpt-6.2-sol) | `linear-writes.test.js`, neighbours, code checks | done |
 | T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-11` (gpt-6.1-terra, effort xhigh) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | done |
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
-| T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | in_progress |
+| T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | done |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
 | T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` | `linear-settings.spec.js`, code checks | in_progress |
 | T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | | the five Linear Node suites, `linear-settings.spec.js`, code checks | pending |
+| T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | | citations opened, code checks | pending |
 
 ## Log
 
@@ -483,3 +484,6 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — T6 dispatched beside T8, which owns only the Linear page files
 - 2026-12-29 — Clarification of section 1 (lead): the prefilled form link leaves out `oauth.client_uri` on purpose. Linear's public docs call it required for a complete setup, but the form itself labels Developer URL "Required for public applications"; this app is private and the user reported that the form saved (Decision 17). The link stays as section 1 lists it, and no extra step is shown
 - 2026-12-29 — T9 waits for T8, since both change the page's browser tests
+- 2026-12-29 — T6 accepted (band: scout): 192 test-support tests and code checks pass; all 1,772 guide references checked with a separate script; wording and placement fixes go to T10
+- 2026-12-29 — Choice: T6, test-map.json: two rows for the page files, so the category file also picks the general Settings browser tests
+- 2026-12-29 — Choice: T6, linear.md: says plainly that Linear issues and changes are not shown yet, citing the plan
