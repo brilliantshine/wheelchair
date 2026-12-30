@@ -442,3 +442,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T2, signin.js: renewal retries and connection checks back off separately.
 - 2026-12-29 — Choice: T2, index.js: a Linear folder whose permissions cannot be repaired reads as unreadable and is tried again on the timer.
 - 2026-12-29 — Choice: T2, writes.js: the agent line counts only when it is the whole last paragraph.
+- 2026-12-30 — Clarification of section 7 (lead): an issue description that is null, empty or only whitespace is sent as given, with no agent line; one with real text gets the line. An empty comment body is refused as `invalid` at `writes.add`.
