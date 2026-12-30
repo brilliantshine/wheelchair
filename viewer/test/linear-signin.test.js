@@ -439,3 +439,15 @@ test('route passes new application validation errors without duplicating their m
   ctx.linear.registration.store = async () => { throw appError(400, 'A new validation sentence'); };
   await assert.rejects(route(ctx, 'PUT', 'registration', { client_id: 'invented-client' }), error => error.status === 400 && error.message === 'A new validation sentence');
 });
+
+test('redaction includes stored and exchanged pairs while in memory', async t => {
+  const ctx = await setup(t); await register(ctx); const result = await authorize(ctx); const hold = ctx.fake.hold('Viewer');
+  const pending = ctx.linear.signin.returned(input(result), ORIGIN);
+  try {
+    await waitHeld(hold); const secrets = ctx.linear.secretsToRedact();
+    assert.equal(secrets.length, 2); assert(secrets.includes(ctx.fake.requests('Viewer')[0].headers.authorization.slice(7)));
+  } finally { hold.release(); }
+  assert.equal(await pending, 'connected');
+  assert.deepEqual(new Set(ctx.linear.secretsToRedact()), new Set([ctx.linear.signin.record.access_token, ctx.linear.signin.record.refresh_token]));
+  await ctx.linear.signin.signout(0); assert.deepEqual(ctx.linear.secretsToRedact(), []);
+});

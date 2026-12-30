@@ -754,7 +754,7 @@ test('settings revisions track successful writes by domain and change on hub res
       assert.equal((await revision()).shared_keys, `${boot}:${action === 'save' ? 0 : 1}`);
       context.machine.sharedKeysReplies[action] = { status: 200, body: {} };
       assert.equal((await api(context, `/shared-keys/${action}`, { method: 'POST', body: {} })).status, 200);
-      assert.deepEqual(await revision(), { ...initial, settings: `${boot}:${seq}`, shared_keys: `${boot}:${action === 'save' ? 1 : 2}` });
+      assert.deepEqual(await revision(), { settings: `${boot}:${seq}`, diagram: `${boot}:0`, shared_keys: `${boot}:${action === 'save' ? 1 : 2}`, updates: `${boot}:0`, linear: `${boot}:0` });
     }
     const { Hub } = require('../app/hub.js');
     const restarted = new Hub({ stateDir: context.state, codeVersion: '' });
