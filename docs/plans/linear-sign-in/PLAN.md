@@ -409,10 +409,11 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T1 | Talk to Linear: client, reads and a local fake Linear | `viewer/app/linear/{client,reads}.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js` | standard | `wc-890cef43787e-worker-2` (gpt-6.1-terra, effort xhigh) | `linear-client.test.js`, code checks | done |
 | T2 | Sign in, stay signed in and sign out (tricky) | `viewer/app/linear/{index,registration,signin,routes,writes}.js`, `viewer/app/hub.js`, `viewer/server.js`, `viewer/app/routes.js`, `viewer/test/linear-signin.test.js` | standard, effort xhigh | `wc-890cef43787e-worker-4` (gpt-6.1-terra) | `linear-signin.test.js`, neighbours, code checks | done |
 | T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | heavy (escalated from standard, effort xhigh) | `wc-890cef43787e-worker-10` (gpt-6.2-sol) | `linear-writes.test.js`, neighbours, code checks | done |
-| T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-11` (gpt-6.1-terra, effort xhigh) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | in_progress |
+| T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-11` (gpt-6.1-terra, effort xhigh) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | done |
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
 | T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
+| T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` | `linear-settings.spec.js`, code checks | in_progress |
 
 ## Log
 
@@ -467,3 +468,14 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T7, helpers/server.js: a test server keeps its output from the start only when a test asks for it
 - 2026-12-29 — Choice: T7, linear-privacy.test.js: a real waiting comment refused with 503 on a 10 ms hub tick, and a check that the hub writes no .log files
 - 2026-12-29 — T4 second attempt running on worker-11
+- 2026-12-29 — T4 accepted (band: bigger-scout): 169 browser tests and 12 page tests pass, code checks pass; one display bug (the word null under a changed return address) and small gaps go to T8
+- 2026-12-29 — Choice: T4, linear-settings.js: answers overtaken by a newer action or read are dropped, and leaving the section drops the answer of a request still running
+- 2026-12-29 — Choice: T4, linear-settings.js: any 400 on saving the client ID clears the field, since the hub's answer does not tell a refused key apart; other failures keep it
+- 2026-12-29 — Choice: T4, linear-settings.js: opening the sign-out confirmation puts focus on Cancel
+- 2026-12-29 — Choice: T4, linear-settings.js: a failed check request is ignored, the next status read shows the result; a failed status read is silent once a status is on screen
+- 2026-12-29 — Choice: T4, linear-settings.js: wording 'Return addresses:', 'Loading Linear settings…', 'Could not complete the request.', and stand-in names in the other-account notice
+- 2026-12-29 — Choice: T4, linear-settings.js: with no saved client ID after an ended sign-in, the whole client ID form shows under the account
+- 2026-12-29 — Choice: T4, linear-return.html: wording 'Finishing sign-in…' and its own small styles that follow the device's light or dark setting
+- 2026-12-29 — Choice: T4, settings-categories.js: the category list is shared through two window globals, like the other page scripts
+- 2026-12-29 — Choice: T4, linear-settings.spec.js: the return from the browser's page cache is simulated, because the test browser does not keep the page there
+- 2026-12-29 — T8 dispatched
