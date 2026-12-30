@@ -183,7 +183,7 @@ test('14 sign-out during token acquisition cannot deadlock or send after the fen
   const original = ctx.workspace.reads.createIssue.bind(ctx.workspace.reads);
   let resume, arrived; const gate = new Promise(resolve => { resume = resolve; }); const ready = new Promise(resolve => { arrived = resolve; });
   ctx.workspace.reads.createIssue = async input => { arrived(); await gate; return original(input); };
-  await ctx.workspace.writes.add(PROJECT, issue('race')); await ready;
+  await ctx.workspace.writes.add(PROJECT, issue('race')); await held({ waitUntilHeld: ready });
   const signout = ctx.workspace.signin.signout({ waiting: 1, projects: [PROJECT] }); await until(() => ctx.workspace.signin.record?.signing_out); resume();
   let timer;
   try { await Promise.race([signout, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('sign-out deadlocked')), 250); })]); }
@@ -365,7 +365,7 @@ test('14 a cleared in-flight entry cannot reappear after sign-out', async t => {
   const ctx = await setup(t), original = ctx.workspace.reads.createIssue.bind(ctx.workspace.reads);
   let release, arrive; const gate = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
   ctx.workspace.reads.createIssue = async input => { const result = await original(input); arrive(); await gate; return result; };
-  ctx.workspace.writes.idle = async () => {}; await ctx.workspace.writes.add(PROJECT, issue('late')); await arrived;
+  ctx.workspace.writes.idle = async () => {}; await ctx.workspace.writes.add(PROJECT, issue('late')); await held({ waitUntilHeld: arrived });
   await ctx.workspace.signin.signout({ waiting: 1, projects: [PROJECT] }); release(); await until(() => !ctx.workspace.writes.sending);
   const data = JSON.parse(await fs.readFile(path.join(ctx.dir, 'linear', 'workspaces', 'workspace', 'writes.json'), 'utf8'));
   assert.equal(data.entries.find(entry => entry.key === 'late').kind, 'workspace-changed'); assert.equal(ctx.fake.data.issues.length, 1);
@@ -380,7 +380,7 @@ test('18 unreadable storage fences an in-flight result and reconciles it later',
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
   let release, arrive, calls = 0; const gate = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
   ctx.linear.onSettled('unreadable-flight', async () => { calls++; arrive(); if (calls === 1) await gate; });
-  await arrived; const settledFile = await fs.readFile(file, 'utf8'); ctx.workspace.signin.unreadable = true; release();
+  await held({ waitUntilHeld: arrived }); const settledFile = await fs.readFile(file, 'utf8'); ctx.workspace.signin.unreadable = true; release();
   await until(() => ctx.workspace.writes.delivering.size === 0); assert.notEqual(await fs.readFile(file, 'utf8'), settledFile);
   ctx.workspace.signin.unreadable = false; await ctx.tick(); assert.equal(calls, 1);
 });
@@ -389,7 +389,7 @@ test('17 close fences new posts immediately while shutdown waits', async t => {
   const ctx = await setup(t), close = ctx.workspace.signin.close.bind(ctx.workspace.signin);
   let arrive, release; const entered = new Promise(resolve => { arrive = resolve; }), gate = new Promise(resolve => { release = resolve; });
   ctx.workspace.signin.close = async () => { arrive(); await gate; await close(); };
-  const closing = ctx.linear.close(); await entered;
+  const closing = ctx.linear.close(); await held({ waitUntilHeld: entered });
   try { await assert.rejects(ctx.workspace.writes.add(PROJECT, issue('late-close')), e => e.kind === 'signed-out'); }
   finally { release(); await closing; }
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
@@ -776,7 +776,7 @@ test('a post held for renewal is not sent after it is dropped', async t => {
   const ctx = await setup(t), w = ctx.workspace.writes, access = ctx.workspace.signin.accessToken.bind(ctx.workspace.signin);
   let release, arrive; const gate = new Promise(resolve => { release = resolve; }), entered = new Promise(resolve => { arrive = resolve; });
   ctx.workspace.signin.accessToken = async () => { arrive(); await gate; return access(); };
-  await w.add(PROJECT, issue('renewal')); await entered;
+  await w.add(PROJECT, issue('renewal')); await held({ waitUntilHeld: entered });
   await w.exclusive(() => w.drop(() => true)); release(); await until(() => !w.sending);
   assert.equal(ctx.fake.requests('CreateIssue').length, 0); assert.equal(w.get(PROJECT, 'renewal').may_exist, true);
 });

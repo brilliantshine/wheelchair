@@ -6,6 +6,7 @@ const path = require('node:path');
 const { State } = require('../app/state');
 const { Projects } = require('../app/linear/projects');
 const { runDir } = require('../../test-support/run-dir');
+async function deadline(promise) { let timer; try { await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('condition did not arrive')), 2000); })]); } finally { clearTimeout(timer); } }
 
 test('project choices preserve setup, fence stale moves, and forget', async () => {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-projects-'));
@@ -109,6 +110,10 @@ test('restart finishes a drop interrupted after a project switch', async t => {
   await service.close(); service = await startService(hub, fake);
   const entry = service.items.get('target').writes.entries.find(e => e.key === 'waiting');
   assert.equal(entry.status, 'settled'); assert.equal(entry.kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
+  await service.projects.move(project, { from: null, to: 'target', waiting: 0 });
+  const handle = await service.forProject({ machine: 'hub', project: '/work' });
+  assert.equal(handle.writes.get('waiting').kind, 'workspace-changed');
+  assert.equal(fake.requests('CreateIssue').length, 0);
 });
 
 test('an unreadable sign-in cannot be chosen while sign-out is finishing', async t => {
@@ -125,7 +130,7 @@ test('an unreadable sign-in cannot be chosen while sign-out is finishing', async
   const workspace = service.items.get('target'), clear = workspace.writes.clearWaiting.bind(workspace.writes);
   let release, arrived; const gate = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { arrived = resolve; });
   workspace.writes.clearWaiting = async () => { arrived(); await gate; await clear(); };
-  const signingOut = workspace.signin.signout({ waiting: 0, projects: [project.key] }); await ready;
+  const signingOut = workspace.signin.signout({ waiting: 0, projects: [project.key] }); await deadline(ready);
   let timer;
   try { await Promise.race([assert.rejects(service.projects.move(project, { from: null, to: 'target', waiting: 0 }), e => e.status === 409), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('choice did not finish')), 250); })]); }
   finally { clearTimeout(timer); release(); await signingOut; }
@@ -241,7 +246,7 @@ test('a held revoke does not delay another workspace and close waits for ticks',
   if (workspace.ticking) await workspace.ticking; if (other.ticking) await other.ticking;
   let firstTicks = 0, secondTicks = 0;
   other.tick = async () => { firstTicks++; await gate; };
-  workspace.tick = async () => { secondTicks++; entered(); await gate; }; service.tick(); await ready; service.tick();
+  workspace.tick = async () => { secondTicks++; entered(); await gate; }; service.tick(); await deadline(ready); service.tick();
   try { assert.equal(firstTicks, 1); assert.equal(secondTicks, 1); } catch (error) { release(); throw error; }
   let closed = false; const closing = service.close().then(() => { closed = true; }); await new Promise(resolve => setImmediate(resolve));
   try { assert.equal(closed, false); } finally { release(); await closing; } assert.equal(closed, true);
@@ -331,7 +336,7 @@ test('revision snapshots run in order', async () => {
   const ready = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
   let calls = 0; service.lastSnapshot = 'initial';
   service.snapshot = async () => { const n = ++calls; if (n === 1) { entered(); await gate; } return String(n); };
-  const first = service.changed(); await ready; const second = service.changed(); release(); await Promise.all([first, second]);
+  const first = service.changed(); await deadline(ready); const second = service.changed(); release(); await Promise.all([first, second]);
   assert.equal(service.lastSnapshot, '2'); assert.equal(revisions, 2);
 });
 

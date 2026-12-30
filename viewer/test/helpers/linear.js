@@ -36,11 +36,12 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
   const workspaces = [], history = [];
   function createWorkspace({ id = crypto.randomUUID(), name, urlKey = name, clientId: app, person = { id: crypto.randomUUID(), name: 'Example Person' } }) {
-    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), limitControl: null, offline: false };
+    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
     w.signInAs = p => { w.person = { id: p.id || crypto.randomUUID(), name: p.name }; };
     w.grant = () => grant(w, w.person);
     w.revokeAll = () => revokeAll(w);
     w.hold = op => makeHold(w.holds, op);
+    w.holdAfterApplying = op => makeHold(w.afterHolds, op);
     w.fail = (op, options) => w.failures.set(op, { times: 1, ...options });
     w.limit = options => { w.limitControl = { times: 1, ...options }; };
     w.dropReplyAfterApplying = (op, times = 1) => w.drops.set(op, times);
@@ -189,6 +190,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     }
     const result = graph(op, variables, access.workspace, access.person);
     if (!result) { answer(400, { errors: [{ extensions: { code: 'UNKNOWN' } }] }); return; }
+    const afterHold = owner?.afterHolds.get(op);
+    if (afterHold) { afterHold.arrive(); await afterHold.promise; }
     if (drop()) return;
     answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selection(payload.query || '')) });
   }
@@ -204,7 +207,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     fail(op, options) { failures.set(op, { times: 1, ...options }); }, limit(options) { limitControl = { times: 1, ...options }; },
     echoTokens(value) { echo = value; }, revokeAll() { revokeAll(); },
     denyNext(error) { denied = error; }, requests(op) { return calls.get(op) || []; },
-    async close() { for (const map of [holds, ...workspaces.map(w => w.holds)]) { for (const hold of map.values()) hold.release(); map.clear(); } for (const socket of sockets) socket.destroy(); await new Promise(resolve => server.close(resolve)); }
+    async close() { for (const map of [holds, ...workspaces.flatMap(w => [w.holds, w.afterHolds])]) { for (const hold of map.values()) hold.release(); map.clear(); } for (const socket of sockets) socket.destroy(); await new Promise(resolve => server.close(resolve)); }
   };
 }
 module.exports = { startFakeLinear };
