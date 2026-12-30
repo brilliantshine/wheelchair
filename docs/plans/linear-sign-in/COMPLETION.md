@@ -2,7 +2,10 @@
 slug: linear-sign-in
 date: 2026-12-29
 implemented-by: standard and heavy GPT workers (gpt-6.1-terra; gpt-6.2-sol for the write queue); sub-lead claude (small test, API and guide corrections)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra, gpt-6.2-sol
 ---
 
 # Completion Report — Sign in to Linear from Settings
@@ -238,7 +241,8 @@ Size limits: `viewer/server.js`, `viewer/app/routes.js` and `viewer/pages/settin
 
 ### Full run and later checks
 
-- Full run: not run yet; it follows a passing verification.
+- First full run, on `90873401db44d129af3eb5692f5dcb7fe4dccfb4`: failed; see Remediation 1.
+- Passing full run: not yet; it follows the second verification.
 
 ## Known gaps / residual risks
 
@@ -250,4 +254,23 @@ Size limits: `viewer/server.js`, `viewer/app/routes.js` and `viewer/pages/settin
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+Verification 1 (gemini-4-neon, checking the GPT builders) passed `90873401db44d129af3eb5692f5dcb7fe4dccfb4` with no gaps. The full run on that commit then failed:
+
+```text
+commit 90873401db44d129af3eb5692f5dcb7fe4dccfb4
+suite viewer-browser exit 1 seconds 963
+suite viewer-node exit 1 seconds 479
+suite machine exit 1 seconds 555
+suite test-support exit 0 seconds 61
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 27
+```
+
+- One real gap, `settings-count`: `T/app-updates.spec.js` and `T/background-settings-surfaces.spec.js` expected nine Settings categories. Fixed by T12 (gpt-6-luna): both know the tenth, and the panel, opaque-content and sideways-scroll checks now cover the Linear section on desktop and phone. Re-run by the sub-lead: 22 passed; code checks passed.
+- Six files failed only under the full run's load and passed alone on the same commit; the list is in `REMEDIATION-1.md`.

@@ -417,7 +417,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T9 | Make the test data match the real queue and Linear's documented answers | `viewer/test/helpers/linear.js`, `viewer/test/linear-{signin,client}.test.js`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-15` | the five Linear Node suites, `linear-settings.spec.js`, code checks | done |
 | T10 | Complete the Linear guide and reference pages | `docs/guide/{linear,README}.md`, `viewer/app/API.md`, `viewer/AGENTS.md` | standard | `wc-890cef43787e-worker-16` | citations opened, code checks | done |
 | T11 | Any successful answer from Linear clears the trouble state; fill test gaps | `viewer/app/linear/index.js`, `viewer/test/{linear-hub,linear-writes}.test.js` | standard | `wc-890cef43787e-worker-17` | `linear-hub.test.js`, `linear-writes.test.js`, neighbours, code checks | done |
-| T12 | Two older Settings browser tests must know the Linear category (remediation 1) | `viewer/test/app-updates.spec.js`, `viewer/test/background-settings-surfaces.spec.js` | light | `wc-890cef43787e-worker-18` (gpt-6-luna) | the two browser specs, code checks | in_progress |
+| T12 | Two older Settings browser tests must know the Linear category (remediation 1) | `viewer/test/app-updates.spec.js`, `viewer/test/background-settings-surfaces.spec.js` | light | `wc-890cef43787e-worker-18` (gpt-6-luna) | the two browser specs, code checks | done |
 
 ## Log
 
@@ -507,3 +507,5 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Integrated build checked by the sub-lead: 886 Node, 178 browser and 192 test-support tests and code checks pass; the privacy test now also searches a refused sign-in and a refused check; one guide citation moved with API.md. Check Once Built rows 1 to 6 pass. Verification starts
 - 2026-12-30 — Verification 1: the verifier passed 90873401d with no gaps. The full run on it failed in one real way (two browser tests still expect nine Settings categories): REMEDIATION-1.md, T12
 - 2026-12-30 — T12 dispatched
+- 2026-12-30 — T12 accepted (band: scout): 22 browser tests and code checks pass. The report skipped the break-and-restore check; the failing full run on the old counts shows the same
+- 2026-12-30 — Choice: T12, background-settings-surfaces.spec.js: waits for the Client ID field before checking the Linear section (allowed by the brief)
