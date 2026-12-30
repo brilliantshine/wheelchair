@@ -33,7 +33,16 @@ class Signin {
   identity() { return this.record ? { workspace: { ...this.record.workspace }, person: { ...this.record.person } } : null; }
   secrets() { return [...new Set([this.record?.access_token, this.record?.refresh_token, ...this.temporary].filter(Boolean))]; }
   storageUnreadable() { return Boolean(this.folderUnreadable || this.unreadable || this.registration.unreadable || this.writes.unreadable); }
-  working() { return Boolean(!this.storageUnreadable() && this.record && !this.record.ended && !this.record.signing_out); }
+  working() { return Boolean(!this.storageUnreadable() && this.record && !this.record.ended && !this.record.signing_out && !this.record.cleaning_owner); }
+  async finishOwnerCleanup() {
+    if (!this.record?.cleaning_owner || this.signingOut || this.record.signing_out) return;
+    await this.writes.exclusive(async () => {
+      if (this.writes.unreadable) await this.writes.clearWaiting();
+      else await this.writes.drop(e => e.owner?.person_id !== this.record.person.id);
+      const { cleaning_owner, ...record } = this.record;
+      await this.save(record);
+    });
+  }
   resetRenewal() { this.renewRetryAt = null; this.renewBackoff = 5000; }
   resetTrouble() { this.since = null; this.retryAt = null; this.backoff = 5000; }
   trouble(error) { this.since ??= this.hub.now(); this.retryAt = Math.max(this.hub.now() + this.backoff, error?.retry_at || 0); this.backoff = Math.min(this.backoff * 2, 300000); }
@@ -98,6 +107,7 @@ class Signin {
         }
         if (this.record && !this.record.signing_out) await this.save({ ...this.record, signing_out: true });
         this.signingOut = true;
+        if (this.onSignout) this.onSignout();
         await this.projects.clearWorkspace(this.workspaceId);
         for (const cancel of this.accessWaiters) cancel();
         await this.changed();

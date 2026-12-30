@@ -60,20 +60,30 @@ class Projects {
         if (next && (next.signin.signingOut || next.signin.record?.signing_out)) throw appError(409, 'Workspace is signing out');
         if (current === to) {
           if (clearSetup && this.entries[key]?.setup) await this.save({ ...this.entries, [key]: { ...this.entries[key], setup: null } });
+          if (this.onChoice) this.onChoice(key);
+          await this.changed();
           return;
         }
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
+        if (this.onChoice) { this.onChoice(key); await this.changed(); }
         if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();
     });
   }
-  async saveSetup(project, client_id) {
+  async saveSetup(project, client_id, fence = null) {
     return this.exclusive(async () => {
       const p = typeof project === 'string' ? this.parts(project) : project;
       const item = await this.admit({ machine: p.machine, path: p.path ?? p.project });
-      await this.save({ ...this.entries, [item.key]: { machine: item.machine, path: item.path, workspace_id: this.current(item.key), setup: { client_id } } });
+      const current = this.current(item.key), old = current && this.workspace(current);
+      const save = async () => {
+        const count = old?.writes.waiting(item.key) || 0;
+        if (fence && (current !== fence.from || count > fence.waiting)) { const error = appError(409, 'The project or waiting posts changed'); error.workspace_id = current; error.waiting = count; throw error; }
+        await this.save({ ...this.entries, [item.key]: { machine: item.machine, path: item.path, workspace_id: current, setup: { client_id } } });
+      };
+      await (old ? old.writes.exclusive(save) : save());
+      return item;
     });
   }
   async clearWorkspace(id) {
@@ -86,7 +96,7 @@ class Projects {
     return this.exclusive(async () => {
       if (!this.readable() || !this.entries[key]) return;
       const current = this.current(key), old = current && this.workspace(current);
-      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) await old.writes.drop(e => e.project === key); };
+      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } } };
       return old ? old.writes.exclusive(remove) : remove();
     });
   }

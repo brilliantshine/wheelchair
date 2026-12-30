@@ -34,7 +34,7 @@ class Workspace {
   signedIn() { return this.signin.exists; }
   status() {
     const s = this.signin, r = s.record, unreadable = s.storageUnreadable();
-    const state = r?.signing_out ? 'signing-out' : unreadable || r?.ended ? 'ended' : s.since !== null ? 'trouble' : 'connected';
+    const state = (s.signingOut || r?.signing_out) ? 'signing-out' : unreadable || r?.ended ? 'ended' : s.since !== null ? 'trouble' : 'connected';
     return { state, reason: unreadable ? 'unreadable' : r?.ended?.reason || null, since: s.since, retry_at: s.retryAt, waiting: this.writes.waiting() };
   }
   async check() {
@@ -46,11 +46,14 @@ class Workspace {
   async tick() {
     if (this.closed) return;
     if (this.signin.folderUnreadable) { try { await this.privateFolders(); this.signin.folderUnreadable = false; await this.changed(); } catch {} }
-    if (this.signin.record?.signing_out) {
-      try { await this.signin.exclusive(() => this.signin.finishSignout()); } catch {}
-      return;
+    if (this.signin.record?.cleaning_owner && !this.signin.signingOut && !this.signin.record.signing_out) {
+      try { await this.signin.exclusive(() => this.signin.finishOwnerCleanup()); } catch {}
     }
     await this.writes.tick();
+    if (this.signin.signingOut || this.signin.record?.signing_out) {
+      try { await this.signin.exclusive(() => (this.signin.signingOut || this.signin.record?.signing_out) && this.signin.finishSignout()); } catch {}
+      return;
+    }
     if (!this.signin.working()) return;
     try { await this.signin.renew(); } catch {}
     if (this.signin.since !== null && this.signin.retryAt <= this.hub.now() && !this.checkPromise) { this.lastCheck = null; await this.check(); }

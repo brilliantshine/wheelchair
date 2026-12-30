@@ -323,3 +323,35 @@ test('a second choice after unreadable recovery first drops posts with no choice
   await service.projects.move({ machine: 'hub', path: '/other' }, { from: null, to: 'target', waiting: 0 });
   assert.equal(workspace.writes.entries[0].kind, 'workspace-changed'); assert.equal(fake.requests('CreateIssue').length, 0);
 });
+
+test('revision snapshots run in order', async () => {
+  const { Linear } = require('../app/linear');
+  let revisions = 0, release, entered;
+  const service = new Linear({ stateDir: '/tmp', bumpSettingsRevision() { revisions++; } });
+  const ready = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
+  let calls = 0; service.lastSnapshot = 'initial';
+  service.snapshot = async () => { const n = ++calls; if (n === 1) { entered(); await gate; } return String(n); };
+  const first = service.changed(); await ready; const second = service.changed(); release(); await Promise.all([first, second]);
+  assert.equal(service.lastSnapshot, '2'); assert.equal(revisions, 2);
+});
+
+test('forget succeeds when dropping posts fails after the choice is saved', async () => {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-forget-failure-'));
+  const state = new State(dir, Date.now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine }); state.resolveMachine = async () => machine;
+  let pending = false; const writes = { exclusive: fn => fn(), waiting: () => 0, drop: async () => { throw new Error('drop failed'); } };
+  const choices = new Projects({ stateDir: dir, state }, () => ({ writes, signedIn: () => true, signin: {} }), () => {}, async () => {}, () => { pending = true; });
+  await choices.init(); const project = await choices.admit({ machine: 'hub', path: '/work' });
+  await choices.save({ [project.key]: { machine: 'hub', path: '/work', workspace_id: 'one', setup: null } });
+  await choices.forget(project); assert.equal(choices.entries[project.key], undefined); assert.equal(pending, true);
+});
+
+test('tick delivers results and resumes unreadable sign-out, rechecking its fence', async () => {
+  const { Workspace } = require('../app/linear/workspace');
+  const w = Object.create(Workspace.prototype); let writes = 0, finished = 0;
+  w.closed = false; w.signin = { signingOut: true, record: null, folderUnreadable: false, storageUnreadable: () => true, working: () => false, exclusive: async fn => fn(), finishSignout: async () => { finished++; } };
+  w.writes = { waiting: () => 0, tick: async () => { writes++; } };
+  assert.equal(w.status().state, 'signing-out'); await w.tick(); assert.equal(writes, 1); assert.equal(finished, 1);
+  w.signin.exclusive = async fn => { w.signin.signingOut = false; return fn(); };
+  w.signin.signingOut = true; await w.tick(); assert.equal(writes, 2); assert.equal(finished, 1);
+});
