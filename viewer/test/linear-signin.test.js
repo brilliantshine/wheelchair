@@ -303,7 +303,7 @@ test('restart completes sign-out after waiting writes were settled', async t => 
   const ctx = await setup(t); await connect(ctx); const own = owner(ctx.linear); await seedWrites(ctx, [entry(own), { ...entry(own, 'settled'), key: 'kept' }]);
   ctx.linear.signin.remove = async () => { throw new Error('injected stop'); }; await assert.rejects(ctx.linear.signin.signout(1)); await ctx.restart(); await ctx.linear.tick();
   const entries = JSON.parse(await saved(ctx, 'writes')).entries;
-    assert.deepEqual(entries.map(e => e.key), ['key', 'kept']); assert.equal(entries[0].kind, 'workspace-changed'); assert.equal(entries[0].status, 'settled'); assert(!Object.hasOwn(entries[0], 'input')); await assert.rejects(saved(ctx, 'signin'), e => e.code === 'ENOENT');
+  assert.deepEqual(entries.map(e => e.key), ['key', 'kept']); assert.equal(entries[0].kind, 'workspace-changed'); assert.equal(entries[0].status, 'settled'); assert(!Object.hasOwn(entries[0], 'input')); await assert.rejects(saved(ctx, 'signin'), e => e.code === 'ENOENT');
 });
 
 test('agent attribution requires a final paragraph and is added only once', () => {
