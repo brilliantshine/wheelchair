@@ -23,8 +23,8 @@ async function setup(t) {
   t.after(async () => { await hub.close(); await fake.close(); });
   return { hub, fake, dir, advance(ms) { time += ms; } };
 }
-async function route(ctx, method, action, value = {}) {
-  const req = Readable.from([Buffer.from(JSON.stringify(value))]); req.method = method; req.headers = { origin: ORIGIN };
+async function route(ctx, method, action, value = {}, origin = ORIGIN) {
+  const req = Readable.from([Buffer.from(JSON.stringify(value))]); req.method = method; req.headers = { origin };
   let result;
   await routes.handle(ctx.hub, req, {}, new URL(ORIGIN), ['settings', 'linear', action], (_, status, body) => { result = { status, body }; });
   return result;
@@ -98,4 +98,31 @@ test('a successful read clears trouble once without another check', async t => {
   assert.equal(ctx.hub.linear.status().state, 'connected');
   assert.equal(ctx.hub.settingsRevs.linear, revision + 1);
   assert.equal(ctx.fake.requests('Viewer').length, checks);
+});
+
+
+test('connected sign-in is rejected without changing the stored sign-in', async t => {
+  const ctx = await setup(t); await connect(ctx); const before = await saved(ctx);
+  await assert.rejects(route(ctx, 'POST', 'sign-in'), error => error.status === 409);
+  assert.equal(await saved(ctx), before); assert.equal(ctx.hub.linear.status().state, 'connected');
+});
+
+test('cancelled and refused returns preserve an ended sign-in', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  await ctx.hub.linear.signin.exclusive(() => ctx.hub.linear.signin.end('expired'));
+  const before = await saved(ctx);
+  for (const [error, outcome] of [['access_denied', 'cancelled'], ['other_refusal', 'refused']]) {
+    const attempt = await authorize(ctx);
+    assert.equal((await route(ctx, 'POST', 'return', { state: attempt.state, error })).body.outcome, outcome);
+    assert.equal(await saved(ctx), before);
+  }
+});
+
+test('a return from another origin cannot consume the original attempt', async t => {
+  const ctx = await setup(t); await route(ctx, 'PUT', 'registration', { client_id: 'invented-client' });
+  const attempt = await authorize(ctx), count = ctx.fake.requests('token').length;
+  const wrong = await route(ctx, 'POST', 'return', attempt, 'http://127.0.0.1:9999');
+  assert.equal(wrong.body.outcome, 'start-again'); assert.equal(ctx.fake.requests('token').length, count);
+  assert.equal((await route(ctx, 'POST', 'return', attempt)).body.outcome, 'connected');
+  assert.equal(ctx.fake.requests('token').length, count + 1);
 });
