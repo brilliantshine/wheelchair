@@ -9,6 +9,8 @@ const { Projects } = require('./projects');
 const { Attempts } = require('./attempts');
 const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 
+const noticeView = notice => notice && ({ kind: notice.kind, person: notice.person && { name: notice.person.name }, workspace: notice.workspace && { name: notice.workspace.name }, other_person: notice.other_person && { name: notice.other_person.name }, other_workspace: notice.other_workspace && { name: notice.other_workspace.name } });
+
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
@@ -48,8 +50,7 @@ class Linear {
     for (const [key, item] of Object.entries(this.projects.entries)) {
       if (item.workspace_id !== id) continue;
       const group = item.path.startsWith('multi:') ? await settings.getMultiRepoProject(this.hub, item.path.slice(6)) : null;
-      let name = group?.name || path.basename(item.path);
-      for (const saved of value.saved_dirs) if (saved && typeof saved.path === 'string' && settings.projectKey(await settings.canonicalMachine(this.hub, saved.machine), saved.path) === key) { name = saved.name || name; break; }
+      const name = group?.name || path.basename(item.path);
       result.push({ key, name, machine: item.machine, disconnected: settings.isDisconnected(value, item.machine, item.path) });
     }
     return result;
@@ -59,16 +60,16 @@ class Linear {
     for (const [id, workspace] of this.items) {
       if (!workspace.signedIn()) continue;
       const record = workspace.signin.record, status = workspace.status();
-      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, ...status, notice: this.attempts.workspaceNotice(id), projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
+      rows.push({ id, name: record?.workspace.name || workspace.registration.record?.workspace_name || id, person: record ? { name: record.person.name } : null, state: status.state, reason: status.reason, since: status.since, retry_at: status.retry_at, waiting: status.waiting, notice: noticeView(this.attempts.workspaceNotice(id)), projects: await this.projectList(id), address_changed: workspace.registration.changed(), needs_client_id: !workspace.registration.record?.client_id || record?.ended?.reason === 'registration' });
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));
   }
   async projectView(project) {
     const item = await this.projects.admit(project), id = this.projects.current(item.key), workspace = this.items.get(id);
-    const choices = await this.workspaces();
+    const all = await this.workspaces(), choices = all.filter(w => w.state !== 'signing-out');
     const remembered = [...this.items.values()].filter(w => !w.signedIn() && w.registration.record).map(w => ({ name: w.registration.record.workspace_name || w.id, client_id: w.registration.record.client_id }));
     const old = await rememberedFromBefore(this.hub); if (old) remembered.push({ name: 'From before the update', client_id: old.client_id });
-    return { workspace: choices.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup || null, notice: this.attempts.projectNotice(item.key), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
+    return { workspace: all.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup ? { client_id: this.projects.entries[item.key].setup.client_id } : null, notice: noticeView(this.attempts.projectNotice(item.key)), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
   }
   async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable, notices: this.attempts.noticesSnapshot() }); }
   changed() {

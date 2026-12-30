@@ -654,3 +654,32 @@ test('a failed sign-in save restores the previous registration', async t => {
   assert.equal(linear.registration.record.client_id, 'invented-client');
   hub.state.queued = queued;
 });
+
+test('reconnecting with the saved client retains unacknowledged addresses', async t => {
+  const x = await setup(t), workspace = x.linear;
+  await workspace.registration.store({ ...workspace.registration.record, addresses: [] });
+  await workspace.signin.end('expired');
+  const a = await approval(x.service, { workspace_id: 'workspace' });
+  assert.equal((await x.service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.deepEqual(workspace.registration.record.addresses, []);
+  assert.equal(workspace.registration.changed().missing.length, 2);
+  await workspace.registration.added(); assert.equal(workspace.registration.changed(), null);
+});
+
+test('replaced and expired in-flight returns do not revoke their new pairs', async t => {
+  for (const mode of ['replaced', 'expired']) {
+    const x = await setup(t), input = { project: { machine: 'hub', path: '/new' }, client_id: 'invented-client', from: null, waiting: 0 };
+    const a = await approval(x.service, input), hold = x.fake.hold('Viewer');
+    const pending = x.service.attempts.returned(a, ORIGIN); await waitHeld(hold);
+    if (mode === 'replaced') await approval(x.service, input); else x.advance(600001);
+    hold.release(); assert.equal((await pending).outcome, 'start-again'); assert.equal(x.fake.requests('revoke').length, 0);
+  }
+});
+
+test('closing attempts closes their client before waiting for in-flight work', async t => {
+  const x = await setup(t), attempts = x.service.attempts;
+  let release; const pending = new Promise(resolve => { release = resolve; }); attempts.pending.add(pending);
+  let clientClosed = false; const closeClient = attempts.client.close.bind(attempts.client);
+  attempts.client.close = () => { clientClosed = true; closeClient(); };
+  const closing = attempts.close(); const closedImmediately = clientClosed; release(); await closing; assert.equal(closedImmediately, true);
+});

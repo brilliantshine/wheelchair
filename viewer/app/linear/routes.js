@@ -7,31 +7,65 @@ async function body(request) {
   catch { throw appError(400, 'Invalid request'); }
 }
 function exact(value, names) { return Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name)); }
+const string = value => typeof value === 'string' && value.length > 0;
+const nullable = value => value === null || string(value);
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const project = value => value && typeof value === 'object' && !Array.isArray(value) && exact(value, ['machine', 'path']) && string(value.machine) && string(value.path);
+function workspace(linear, id) {
+  const item = linear.items.get(id);
+  if (!item || !item.signedIn()) throw appError(404, 'Not found');
+  return item;
+}
 async function dispatch(hub, request, response, url, bits, send) {
   const linear = hub.linear, action = bits[2], method = request.method;
-  if (bits.length === 2 && method === 'GET') return send(response, 200, linear.status());
+  if (bits.length === 2) {
+    if (method !== 'GET') throw appError(405, 'Method not allowed');
+    return send(response, 200, { workspaces: await linear.workspaces(), registration_url: linear.registration.link(), addresses: linear.registration.addresses });
+  }
   if (bits.length !== 3) throw appError(404, 'Not found');
-  const methods = { registration: 'PUT', check: 'POST', 'sign-in': 'POST', return: 'POST', 'sign-out': 'POST' };
+  const methods = { project: ['GET', 'PUT'], check: ['POST'], 'sign-in': ['POST'], return: ['POST'], addresses: ['POST'], 'sign-out': ['POST'] };
   if (!Object.hasOwn(methods, action)) throw appError(404, 'Not found');
-  if (method !== methods[action]) throw appError(405, 'Method not allowed');
+  if (!methods[action].includes(method)) throw appError(405, 'Method not allowed');
+  if (action === 'project' && method === 'GET') {
+    const input = { machine: url.searchParams.get('machine'), path: url.searchParams.get('path') };
+    if (!project(input)) throw appError(400, 'Invalid request');
+    return send(response, 200, await linear.projectView(input));
+  }
   const input = await body(request);
-  if (action === 'registration') {
-    if (!(exact(input, ['client_id']) && typeof input.client_id === 'string') && !(exact(input, ['addresses_added']) && input.addresses_added === true)) throw appError(400, 'Invalid request');
-    await linear.signin.register(input); return send(response, 200, linear.status());
+  try {
+    if (action === 'project') {
+      if (!exact(input, ['project', 'from', 'workspace_id', 'waiting']) || !project(input.project) || !nullable(input.from) || !nullable(input.workspace_id) || !count(input.waiting)) throw appError(400, 'Invalid request');
+      await linear.projects.move(input.project, { from: input.from, to: input.workspace_id, waiting: input.waiting });
+      return send(response, 200, await linear.projectView(input.project));
+    }
+    if (action === 'return') {
+      if (!(exact(input, ['state', 'code']) && string(input.code)) && !(exact(input, ['state', 'error']) && string(input.error)) || !string(input.state)) throw appError(400, 'Invalid request');
+      return send(response, 200, await linear.attempts.returned(input, request.headers.origin));
+    }
+    if (action === 'sign-in') {
+      const fresh = exact(input, ['project', 'client_id', 'from', 'waiting']) && project(input.project) && typeof input.client_id === 'string' && nullable(input.from) && count(input.waiting);
+      const reconnect = string(input.workspace_id) && Object.keys(input).every(key => ['workspace_id', 'client_id', 'project'].includes(key)) && (!Object.hasOwn(input, 'client_id') || typeof input.client_id === 'string') && (!Object.hasOwn(input, 'project') || project(input.project));
+      if (!fresh && !reconnect) throw appError(400, 'Invalid request');
+      return send(response, 200, { url: await linear.attempts.start(input, request.headers.origin) });
+    }
+    if (action === 'sign-out') {
+      if (!exact(input, ['workspace_id', 'waiting', 'projects']) || !string(input.workspace_id) || !count(input.waiting) || !Array.isArray(input.projects) || !input.projects.every(string)) throw appError(400, 'Invalid request');
+      return send(response, 200, { revoked: await workspace(linear, input.workspace_id).signin.signout(input) });
+    }
+    if (!exact(input, ['workspace_id']) || !string(input.workspace_id)) throw appError(400, 'Invalid request');
+    const item = workspace(linear, input.workspace_id);
+    if (action === 'check') await item.check();
+    else { await item.registration.added(); await linear.changed(); }
+    return send(response, 200, { ok: true });
+  } catch (error) {
+    if (error.status === 409 && count(error.waiting)) {
+      const result = { error: 'conflict', detail: error.message, waiting: error.waiting };
+      if (Object.hasOwn(error, 'workspace_id')) result.workspace_id = error.workspace_id;
+      if (Array.isArray(error.projects)) result.projects = error.projects;
+      return send(response, 409, result);
+    }
+    throw error;
   }
-  if (action === 'check' || action === 'sign-in') {
-    if (!exact(input, [])) throw appError(400, 'Invalid request');
-    if (action === 'check') return send(response, 200, await linear.check());
-    return send(response, 200, { url: await linear.signin.start(request.headers.origin) });
-  }
-  if (action === 'return') {
-    if (!(exact(input, ['state', 'code']) && typeof input.code === 'string' && input.code) && !(exact(input, ['state', 'error']) && typeof input.error === 'string' && input.error)) throw appError(400, 'Invalid request');
-    if (typeof input.state !== 'string' || !input.state) throw appError(400, 'Invalid request');
-    const outcome = await linear.signin.returned(input, request.headers.origin); return send(response, 200, { outcome, status: linear.status() });
-  }
-  if (!exact(input, ['waiting']) || !Number.isSafeInteger(input.waiting) || input.waiting < 0) throw appError(400, 'Invalid request');
-  try { const revoked = await linear.signin.signout(input.waiting); return send(response, 200, { status: linear.status(), revoked }); }
-  catch (error) { if (error.status === 409 && Number.isSafeInteger(error.waiting)) return send(response, 409, { error: 'conflict', detail: error.message, waiting: error.waiting }); throw error; }
 }
 async function handle(...args) {
   try { return await dispatch(...args); }
