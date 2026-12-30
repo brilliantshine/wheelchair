@@ -434,3 +434,4 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T1, index.js: a temporary stand-in for the project choices, which T3 replaces.
 - 2026-12-30 — Choice: T1, tests: related numbered cases share tests; added cases for a missing project, adding after leaving, and a failed save while dropping.
 - 2026-12-30: T3 stopped after a draft of projects.js and sent nothing usable. The task was too large as written: split into T3 (choices, workspaces, sign-out), T8 (signing in) and T9 (routes), rewritten, and restarted one effort step up (Standard, high). T4 and T5 now follow T9.
+- 2026-12-30 — Choice: T3, unreadable choices: the first choice after an unreadable projects.json is one save; that project's posts in the workspace it picks stay, and posts of projects without a choice are then dropped (sub-lead).
