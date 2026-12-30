@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { request, count, changeNotice, notice, state, timer } = window.wcLinearCommon;
+  const { request, conflictMessage, count, changeNotice, notice, state, timer } = window.wcLinearCommon;
   let hashScrolled = false;
   function mount(host, project, projectName) {
     let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
@@ -25,7 +25,7 @@
     async function act(path, method, body, done) {
       focusKey = document.activeElement?.dataset.key || null; busy = true; error = ''; ++seq; draw();
       try { const result = await request(path, method, body); if (!alive) return; ++seq; if (done) done(result); else { data = result; mode = ''; } if (path === '/sign-in') return; }
-      catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (mode === 'stop' && !shownWorkspace) mode = ''; else if (path === '/project' && mode !== 'stop') mode = shownWorkspace ? 'change' : ''; if (mode === 'reconnect' && data?.workspace?.state !== 'ended') mode = ''; error = 'This changed while you were looking. Check it and confirm again.'; } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
+      catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (mode === 'stop' && !shownWorkspace) mode = ''; else if (path === '/project' && mode !== 'stop') mode = shownWorkspace ? 'change' : ''; if (mode === 'reconnect' && data?.workspace?.state !== 'ended') mode = ''; error = conflictMessage(e); } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
       ++seq; busy = false; draw();
     }
     function begin(next) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting; shownWorkspace = data.workspace; mode = next; error = ''; draw(); }

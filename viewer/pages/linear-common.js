@@ -9,6 +9,7 @@
     if (!response.ok || !result) { const error = new Error(result?.detail || 'Could not complete the request.'); error.status = response.status; error.body = result; throw error; }
     return result;
   }
+  const conflictMessage = error => Number.isSafeInteger(error.body?.waiting) || error.message === 'Sign-in has not ended' ? 'This changed while you were looking. Check it and confirm again.' : error.message;
   const count = n => `${n} ${n === 1 ? 'post is' : 'posts are'} still waiting`;
   const changeNotice = (name, n) => `${count(n)} to go to ${name}. If you change workspace, ${n === 1 ? "it won't" : "they won't"} be sent.`;
   const signoutNotice = (name, n) => `${n} ${n === 1 ? 'post is' : 'posts are'} waiting for ${name}. Signing out drops ${n === 1 ? 'it' : 'them'}.`;
@@ -27,5 +28,5 @@
   }
   const state = w => ({ connected: '● Connected', trouble: '● Linear is unreachable', ended: '● Sign-in ended', 'signing-out': 'Signing out…' })[w.state] || w.state;
   function timer(check) { check(); return window.wcPoller(() => { if (document.visibilityState === 'visible') check(); }, 60000); }
-  window.wcLinearCommon = { request, count, changeNotice, signoutNotice, notice, state, timer };
+  window.wcLinearCommon = { request, conflictMessage, count, changeNotice, signoutNotice, notice, state, timer };
 })();

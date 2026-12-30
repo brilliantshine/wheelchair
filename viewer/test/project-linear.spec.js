@@ -415,3 +415,33 @@ test('reconnect after another tab reconnects shows the current workspace', async
   await page.getByRole('button', { name: 'Reconnect' }).click(); await expect(page.locator('#project-linear')).toContainText('This changed while you were looking');
   await expect(page.locator('#project-linear')).toContainText('● Connected'); await expect(page.getByLabel('Client ID')).toHaveCount(0); await second.close();
 });
+
+
+test('choosing a workspace being signed out shows its reason and refreshes', async ({ page, context }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('● Connected');
+  await open(page, '/tmp/other'); await expect(page.getByRole('button', { name: 'Choose' })).toBeVisible();
+  const second = await context.newPage(); await second.goto(`${ctx.server.url}/app/settings#linear`);
+  const row = second.locator('.linear-row').filter({ hasText: 'Example Workspace' }); await row.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const held = fake.hold('revoke');
+  try {
+    await row.locator('.linear-confirm').getByRole('button', { name: 'Sign out' }).click(); await held.waitUntilHeld;
+    await page.getByRole('button', { name: 'Choose' }).click();
+    await expect(page.locator('#project-linear')).toContainText('Workspace is signing out');
+    await expect(page.locator('#project-linear')).not.toContainText('Check it and confirm again');
+    await expect(page.getByRole('button', { name: 'Choose' })).toHaveCount(0);
+  } finally { held.release(); await second.close(); }
+});
+
+test('an unreadable sign-in with intact registration reconnects in one press', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path'), { startServer } = require('./helpers/server');
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('● Connected');
+  const workspace = await page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace);
+  const { stateDir, root, port } = ctx.server; await ctx.server.stop();
+  await fs.writeFile(path.join(stateDir, 'linear', 'workspaces', workspace.id, 'signin.json'), '{');
+  ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
+  await page.reload(); await expect(page.getByRole('button', { name: 'Reconnect' })).toBeVisible();
+  await expect(page.getByLabel('Client ID')).toHaveCount(0); await page.getByRole('button', { name: 'Reconnect' }).click();
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); await expect(page.getByLabel('Client ID')).toHaveCount(0);
+});
