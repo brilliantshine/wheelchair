@@ -1,6 +1,6 @@
 ---
 slug: linear-sign-in
-status: implementing
+status: verifying
 created: 2026-12-29
 ---
 
@@ -503,3 +503,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — T11 accepted (band: scout): 128 Linear Node tests and code checks pass
 - 2026-12-29 — Choice: T11, index.js: any signed-in answer clears trouble, including one that arrives late from an earlier sign-in, since it still shows Linear can be reached; a pending renewal keeps its own retry time
 - 2026-12-29 — Fix (sub-lead): linear-settings.spec.js 'open section checks again' spent its fake five seconds before the hub had recorded the ended sign-in; it now waits for the hub's state first
+- 2026-12-29 — Integrated build checked by the sub-lead: 886 Node, 178 browser and 192 test-support tests and code checks pass; the privacy test now also searches a refused sign-in and a refused check; one guide citation moved with API.md. Check Once Built rows 1 to 6 pass. Verification starts

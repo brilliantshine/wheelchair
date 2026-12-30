@@ -87,6 +87,8 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   for (const route of ['/settings/linear', '/settings', '/settings/revision']) assert.equal((await call(route)).status, 200);
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: {} })).status, 200);
   assert.equal((await call('/settings/linear/registration', { method: 'PUT', body: { client_id: 'another-client' } })).status, 409);
+  assert.equal((await call('/settings/linear/sign-in', { method: 'POST', body: {} })).status, 409);
+  assert.equal((await call('/settings/linear/check', { method: 'POST', body: { extra: true } })).status, 400);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: attempt.state, error: 'refused' } })).status, 200);
   assert.equal((await call('/settings/linear/return', { method: 'POST', body: { state: '', code: 'bad' } })).status, 400);
   const unauthenticated = await fetch(`${ctx.server.url}/api/settings/linear`); assert.equal(unauthenticated.status, 401); outputs.push(await unauthenticated.text());
