@@ -1,0 +1,72 @@
+---
+slug: linear-workspaces
+status: planning
+created: 2026-12-30
+---
+
+# Sign in to Linear from each project's settings
+
+**Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first.
+
+## Open Questions
+
+### Q1: How do we test two real workspaces at once?
+- **Context:** The design depends on one sign-in covering one workspace and on several being held together. Linear's docs suggest both and state neither. Only the user can sign in. The installed app predates the Linear section and holds one sign-in.
+- **Options:** a temporary private test page that holds two sign-ins; design for either result and test after the build.
+- **Recommendation:** the test page. It reports person and workspace for each, whether the first still works after the second, whether each renews on its own, and whether ending one leaves the other.
+
+### Q2: Where does the user see every signed-in workspace?
+- **Options:** a list in main Settings with the projects using each; only inside each project's settings.
+- **Recommendation:** the list in main Settings, with sign-in started from projects.
+
+### Q3: What does signing out do when several projects share a workspace?
+- **Options:** a project can stop using a workspace without ending the sign-in, and signing out is a separate act that names every project affected; signing out in a project always ends it for all.
+- **Recommendation:** the first.
+
+### Q4: What happens to waiting posts and issue links when a project changes workspace?
+- **Options:** waiting posts still go to the workspace they were written for, and links are kept but inactive until the project returns; drop both after a warning; refuse to switch while posts wait.
+- **Recommendation:** to be settled after Q1.
+
+### Q5: Agree the mockups
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+| 1 | Linear's private apps can be used only by their own workspace | Each workspace then needs its own registration and client ID; confirm in the Q1 test | no | |
+| 2 | Some per-project settings are keyed by path alone and shared across machines; project leads and boards use machine and path | Which identity the workspace choice uses | no | |
+| 3 | A limit pause, queue, timer check, notice and attempt are each single today | Each must belong to one workspace so a problem in one never stops the others | no | |
+| 4 | Removing a project leaves its path-keyed settings behind | What happens to its workspace choice | no | |
+| 5 | Upgrade can find an interrupted renewal, interrupted sign-out or unreadable file | The move to the new layout must carry all three files together | no | |
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Plan thoroughly | Later parts build on this, and a mistake could post to the wrong company's Linear | user |
+| 2 | One person per workspace: projects sharing a workspace share its sign-in and post as the same person | Follows from the idea | defaulted |
+| 3 | An existing sign-in is kept and listed, and no project is attached to it automatically | Nothing uses it yet, and guessing could point a project at the wrong company | defaulted |
+
+## Spec
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
+
+- 2026-12-30: overlap look found no running thread on this work apart from the package coordinator. The unopened "Notice changes made in Linear" builds on this part.
+- 2026-12-30: Linear's app manifest docs say apps are private by default and only the current workspace can use them.
