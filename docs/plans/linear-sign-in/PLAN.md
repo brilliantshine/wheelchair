@@ -411,7 +411,7 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 | T3 | Posts that survive an outage and never go out twice (tricky) | `viewer/app/linear/{writes,index}.js`, `viewer/test/linear-writes.test.js` | heavy (escalated from standard, effort xhigh) | `wc-890cef43787e-worker-10` (gpt-6.2-sol) | `linear-writes.test.js`, neighbours, code checks | done |
 | T4 | The Linear section in Settings and the return page; Check Once Built 1, 4 | `viewer/pages/{linear-*,settings*}`, `viewer/test/linear-settings.spec.js`, `viewer/test/app-pages.test.js` | standard | `wc-890cef43787e-worker-11` (gpt-6.1-terra, effort xhigh) | `linear-settings.spec.js`, `app-settings.spec.js`, `app-pages.test.js`, code checks | done |
 | T5 | Keep the sign-in out of every output; Check Once Built 2, 3, 5, 6 | `viewer/app/problem-report.js`, `viewer/pages/credential-guard.js`, `viewer/test/{linear-privacy,linear-hub,problem-report,report-filter}.test.js` | standard | `wc-890cef43787e-worker-9` (gpt-6.1-terra, effort xhigh) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, `report-filter.test.js`, code checks | done |
-| T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | | test-support suite, picker output, code checks | pending |
+| T6 | Guide, reference pages and test selection | `docs/guide/**`, `viewer/app/API.md`, `viewer/AGENTS.md`, `test-support/test-map.json` | standard | `wc-890cef43787e-worker-14` | test-support suite, picker output, code checks | in_progress |
 | T7 | Fit the privacy tests to the finished queue and tidy the report removal | `viewer/app/problem-report.js`, `viewer/test/{linear-privacy,linear-hub,problem-report}.test.js` | standard | `wc-890cef43787e-worker-12` (gpt-6.1-terra) | `linear-privacy.test.js`, `linear-hub.test.js`, `problem-report.test.js`, code checks | done |
 | T8 | Small fixes to the Linear Settings page | `viewer/pages/linear-settings.{js,css}`, `viewer/test/linear-settings.spec.js` | standard | `wc-890cef43787e-worker-13` | `linear-settings.spec.js`, code checks | in_progress |
 
@@ -479,3 +479,4 @@ Test map: `viewer/app/linear/**` to the four Node files; `viewer/pages/{linear-*
 - 2026-12-29 — Choice: T4, settings-categories.js: the category list is shared through two window globals, like the other page scripts
 - 2026-12-29 — Choice: T4, linear-settings.spec.js: the return from the browser's page cache is simulated, because the test browser does not keep the page there
 - 2026-12-29 — T8 dispatched
+- 2026-12-29 — T6 dispatched beside T8, which owns only the Linear page files
