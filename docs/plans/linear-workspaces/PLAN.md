@@ -414,7 +414,7 @@ node test-support/code-checks.js
 | T9 | Linear routes, and dropping the choice when a multi-repo project is deleted | `viewer/app/linear/routes.js`, the multi-repo delete in `viewer/app/routes.js`, `viewer/test/linear-{hub,privacy}.test.js`, `viewer/test/{problem-report,multi-repo-projects}.test.js` | Standard, effort high (gpt-6.1-terra) | wc-8659df161300-worker-7 | Spec Node commands; code-checks | done |
 | T10 | Small service corrections and stronger route tests | `viewer/app/linear/{projects,index,registration,attempts,routes}.js` (named functions), `viewer/test/linear-{hub,signin}.test.js`, `viewer/test/app-remove-project.test.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-10 | Linear and project removal Node tests; code-checks | done |
 | T11 | Close the gaps the check found in the isolation tests | `viewer/test/linear-{isolation,workspaces,upgrade,signin,hub}.test.js`, `viewer/test/helpers/linear*.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-11 | All Linear Node tests three times; code-checks | done |
-| T12 | Two faults and the wording on the Linear pages | `viewer/pages/{project-linear,linear-common,linear-settings}.*`, `viewer/pages/settings-categories.js`, `viewer/test/{project-linear,linear-settings}.spec.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-12 | Both browser specs; settings specs; code-checks | in_progress |
+| T12 | Two faults and the wording on the Linear pages | `viewer/pages/{project-linear,linear-common,linear-settings}.*`, `viewer/pages/settings-categories.js`, `viewer/test/{project-linear,linear-settings}.spec.js` | Standard (gpt-6.1-terra) | wc-8659df161300-worker-12 | Both browser specs; settings specs; code-checks | done |
 
 ## Log
 
@@ -470,3 +470,5 @@ node test-support/code-checks.js
 - 2026-12-30 — Choice: T5, `project-overflow.js`: the stages overflow controls moved out of `projects.js`, which is now 1,371 lines.
 - 2026-12-30 — Choice: T5, `linear-settings.js`: workspaces are listed by name, so the order differs from the mockup's sample.
 - 2026-12-30 — Choice: T5, tests: `app-repo-law.spec.js` and `background-settings-surfaces.spec.js` each changed one line for the new section and list; `page.route` is used only for hub faults the fake cannot make.
+- 2026-12-30 — T12 accepted (band: scout; the sub-lead read all 71 lines): both Linear browser specs pass, re-run by the sub-lead at 10f2aacfe, and code-checks pass. One more fault, a refusal's own reason hidden behind "This changed", is item 0 of T6.
+- 2026-12-30 — Choice: T12, `linear-settings.css`: notice text uses the app's secondary ink colour in both themes; a failed first load is retried by the existing one-minute check as well as the revision poll.
