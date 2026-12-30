@@ -41,6 +41,13 @@ async function until(check) {
   assert.fail('condition did not become true');
 }
 const issue = key => ({ key, op: 'createIssue', input: { team_id: 'team', title: key } });
+async function signoutThroughRoute(hub, workspace_id, waiting, projects) {
+  const { Readable } = require('node:stream');
+  const request = Readable.from([Buffer.from(JSON.stringify({ workspace_id, waiting, projects }))]);
+  request.method = 'POST'; request.headers = {};
+  let status; await require('../app/linear/routes').handle(hub, request, {}, new URL('http://localhost/'), ['settings', 'linear', 'sign-out'], (_, code) => { status = code; });
+  assert.equal(status, 200);
+}
 async function chooseThroughRoute(hub, path, from, workspace_id, waiting) {
   const { Readable } = require('node:stream');
   const request = Readable.from([Buffer.from(JSON.stringify({ project: { machine: 'hub', path }, from, workspace_id, waiting }))]);
@@ -312,7 +319,7 @@ test('early subscriber receives same-key results across projects and workspaces,
     await seedWorkspace(hub, fakeWorkspace); await hub.linear.createWorkspace(id);
   }
   for (const [project, workspace] of [['/first', 'first'], ['/second', 'first'], ['/third', 'second']]) {
-    await hub.linear.projects.move({ machine: 'hub', path: project }, { from: null, to: workspace, waiting: 0 });
+    await chooseThroughRoute(hub, project, null, workspace, 0);
     const handle = await hub.linear.forProject({ machine: 'hub', project }); await handle.writes.add(issue('same'));
   }
   await until(() => received.length === 2 && hub.linear.items.get('second').writes.get(JSON.stringify(['hub', '/third']), 'same')?.status === 'settled');
@@ -340,11 +347,11 @@ test('a result settled during sign-out is delivered after sign-out and hub resta
   };
   let hub = await makeHub(); t.after(async () => { await hub.close(); await fake.close(); });
   const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
-  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  await chooseThroughRoute(hub, '/work', null, 'first', 0);
   const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.holdAfterApplying('CreateIssue');
   try {
     await handle.writes.add(issue('delayed-result')); await until(() => workspace.data.issues.length === 1);
-    const signingOut = hub.linear.items.get('first').signin.signout({ waiting: 1, projects: [project.key] });
+    const signingOut = signoutThroughRoute(hub, 'first', 1, [project.key]);
     await until(() => hub.linear.items.get('first').signin.signingOut);
     hold.release(); await signingOut;
     assert.deepEqual(await hub.linear.workspaces(), []);
@@ -378,8 +385,7 @@ test('disconnecting a folder keeps its waiting post and restores its workspace o
     await appRoutes.handle(hub, request, response, new URL(`http://localhost/wheelchair/api/${route}`), false);
     return { status, body: answer };
   };
-  const project = await hub.linear.projects.admit({ machine: 'hub', path: '/work' });
-  await hub.linear.projects.move(project, { from: null, to: 'first', waiting: 0 });
+  await chooseThroughRoute(hub, '/work', null, 'first', 0);
   const handle = await hub.linear.forProject({ machine: 'hub', project: '/work' }), hold = workspace.hold('CreateIssue');
   try {
     await handle.writes.add(issue('waiting')); await until(() => workspace.requests('CreateIssue').length === 1);
