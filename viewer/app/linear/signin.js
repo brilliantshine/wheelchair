@@ -12,7 +12,7 @@ class Signin {
     Object.assign(this, { hub, client, reads, writes, registration, changed });
     this.file = path.join(hub.stateDir, 'linear', 'signin.json');
     this.queue = Promise.resolve(); this.record = null; this.unreadable = false; this.attempt = null; this.outcomes = new Map();
-    this.notice = null; this.since = null; this.retryAt = null; this.backoff = 5000; this.renewBackoff = 5000; this.renewRetryAt = null; this.temporary = new Set(); this.pending = new Set(); this.closed = false;
+    this.notice = null; this.since = null; this.retryAt = null; this.backoff = 5000; this.renewBackoff = 5000; this.renewRetryAt = null; this.temporary = new Set(); this.pending = new Set(); this.accessWaiters = new Set(); this.closed = false;
   }
   exclusive(work) { const result = this.queue.then(work); this.queue = result.catch(() => {}); return result; }
   async init() {
@@ -120,7 +120,7 @@ class Signin {
   }
   async renew(force = false, rejectedToken = null) {
     return this.exclusive(async () => {
-      if (!this.working()) throw new LinearError(this.record?.ended ? 'ended' : 'signed-out');
+      if (!this.working()) throw new LinearError(this.storageUnreadable() || this.record?.ended ? 'ended' : 'signed-out');
       if (rejectedToken && this.record.access_token !== rejectedToken) return this.record.access_token;
       if (!force && !this.record.renewing_since && this.record.expires_at - this.hub.now() >= 7200000) return this.record.access_token;
       if (this.renewRetryAt && this.renewRetryAt > this.hub.now()) {
@@ -144,10 +144,19 @@ class Signin {
     }).catch(error => { throw this.tokenError(error); });
   }
   tokenError(error) { return new LinearError(error instanceof LinearError ? error.kind : 'linear-error', { sent: false, ...(error instanceof LinearError && error.retry_at ? { retry_at: error.retry_at } : {}) }); }
-  async accessToken() { return this.renew(); }
+  async fenced(work) {
+    if (!this.working()) throw new LinearError(this.storageUnreadable() || this.record?.ended ? 'ended' : 'signed-out', { sent: false });
+    let cancel;
+    const fence = new Promise((_, reject) => { cancel = () => reject(new LinearError('signed-out', { sent: false })); this.accessWaiters.add(cancel); });
+    try { return await Promise.race([work(), fence]); }
+    finally { this.accessWaiters.delete(cancel); }
+  }
+  async accessToken() { return this.fenced(() => this.renew()); }
   async rejected(token, { final = false } = {}) {
-    if (final) return this.exclusive(async () => { if (this.working() && this.record.access_token !== token) return this.record.access_token; if (this.working() && this.record.access_token === token) await this.end('revoked'); throw new LinearError('ended'); }).catch(error => { throw this.tokenError(error); });
-    return this.renew(true, token);
+    return this.fenced(() => {
+      if (final) return this.exclusive(async () => { if (this.working() && this.record.access_token !== token) return this.record.access_token; if (this.working() && this.record.access_token === token) await this.end('revoked'); throw new LinearError('ended'); }).catch(error => { throw this.tokenError(error); });
+      return this.renew(true, token);
+    });
   }
   async signout(waiting) {
     return this.exclusive(async () => {
@@ -155,6 +164,7 @@ class Signin {
         const current = this.writes.waiting();
         if (current > waiting) { const error = appError(409, 'More posts are waiting'); error.waiting = current; throw error; }
         if (this.record && !this.record.signing_out) await this.save({ ...this.record, signing_out: true });
+        for (const cancel of this.accessWaiters) cancel();
         this.invalidate(); this.notice = null; await this.changed();
       });
       return this.finishSignout();
