@@ -205,3 +205,21 @@ test('an uncertain lookup waiting for a client slot is dropped once without anot
     assert.equal(results.length, 1);
   } finally { hold.release(); await Promise.allSettled(busy); }
 });
+
+test('a held revoke in one workspace leaves another free to choose, post, and stop', async t => {
+  const { workspaces, service, handles } = await setup(t);
+  const first = await service.projects.admit({ machine: 'hub', path: '/first' });
+  const second = await service.projects.admit({ machine: 'hub', path: '/second' });
+  const extra = await service.projects.admit({ machine: 'hub', path: '/extra' });
+  const hold = workspaces.first.hold('revoke');
+  const signingOut = service.items.get('first').signin.signout({ waiting: 0, projects: [first.key] });
+  try {
+    await until(() => workspaces.first.requests('revoke').length === 1);
+    await Promise.race([service.projects.move(extra, { from: null, to: 'second', waiting: 0 }), new Promise((_, reject) => { const timer = setTimeout(() => reject(Error('choice blocked')), 2000); timer.unref(); })]);
+    await handles.second.writes.add(issue('free-post'));
+    await until(() => handles.second.writes.get('free-post')?.status === 'settled');
+    assert.equal(handles.second.writes.get('free-post').ok, true);
+    await Promise.race([service.projects.move(second, { from: 'second', to: null, waiting: 0 }), new Promise((_, reject) => { const timer = setTimeout(() => reject(Error('stop blocked')), 2000); timer.unref(); })]);
+    assert.equal(service.projects.current(second.key), null);
+  } finally { hold.release(); await signingOut; }
+});
