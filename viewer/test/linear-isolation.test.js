@@ -76,11 +76,13 @@ test('a limit, outage, or ended sign-in in one workspace leaves the other postin
 });
 
 test('a held workspace request does not delay another workspace tick and post', async t => {
-  const { workspaces, service, handles } = await setup(t);
+  const ctx = await setup(t), { workspaces, service, handles } = ctx;
   const hold = workspaces.first.hold('CreateIssue');
   try {
     await handles.first.writes.add(issue('held'));
     await until(() => workspaces.first.requests('CreateIssue').length === 1);
+    ctx.advance(23 * 3600000); service.tick();
+    await until(() => workspaces.second.requests('refresh').length === 1);
     await handles.second.writes.add(issue('free'));
     service.tick();
     await until(() => handles.second.writes.get('free')?.status === 'settled');
