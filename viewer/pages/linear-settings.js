@@ -1,13 +1,13 @@
 'use strict';
 (() => {
   const common = window.wcLinearCommon, { request, count, notice, state } = common;
-  let host, h, workspaces = null, timer = null, sequence = 0, returnNotice = false;
+  let host, h, workspaces = null, timer = null, sequence = 0, returnNotice = false, readError = '', focusKey = null;
   const rows = new Map();
   const row = id => { if (!rows.has(id)) rows.set(id, { busy: false, confirm: false, error: '', message: '', draft: '', editing: false }); return rows.get(id); };
   async function refresh() {
     const seq = ++sequence;
-    try { const result = await request(); if (seq !== sequence) return false; workspaces = result.workspaces; draw(); return true; }
-    catch { if (!workspaces) { workspaces = []; draw(); } return false; }
+    try { const result = await request(); if (seq !== sequence) return false; workspaces = result.workspaces; readError = ''; draw(); return true; }
+    catch (error) { if (!workspaces) { readError = error.message; draw(); } return false; }
   }
   function check() { if (location.hash === '#linear' && document.visibilityState === 'visible') for (const w of workspaces || []) request('/check', 'POST', { workspace_id: w.id }).catch(() => {}); }
   function sync() {
@@ -16,9 +16,9 @@
   }
   function button(label, fn, r, cls = '', key = label) { return h('button', { type: 'button', text: label, class: cls, disabled: r.busy, 'data-key': key, onclick: fn }); }
   async function action(w, path, body, done) {
-    const r = row(w.id); r.busy = true; r.error = ''; draw();
+    const r = row(w.id); focusKey = document.activeElement?.dataset.key || null; r.busy = true; r.error = ''; draw();
     try { const result = await request(path, 'POST', body); await done(result); }
-    catch (error) { r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); } } }
+    catch (error) { r.error = error.status === 409 ? 'This changed while you were looking. Check it and confirm again.' : error.message; if (error.status === 409) { await refresh(); const current = workspaces?.find(item => item.id === w.id); if (current) { r.waiting = current.waiting; r.projects = current.projects.map(p => p.key); r.projectViews = current.projects; } } }
     r.busy = false; draw();
   }
   function projectNames(projects) {
@@ -36,8 +36,8 @@
       if (w.needs_client_id && !r.editing) { r.editing = true; draw(); return; }
       action(w, '/sign-in', { workspace_id: w.id, ...(r.editing ? { client_id: r.draft } : {}) }, result => { location.assign(result.url); });
     };
-    parts.push(h('div', { class: 'linear-actions' }, w.state === 'ended' && button('Reconnect', reconnect, r, 'primary', `${w.id}:reconnect`), button('Sign out', () => { r.confirm = true; r.waiting = w.waiting; r.projects = w.projects.map(p => p.key); r.error = ''; draw(); }, r, '', `${w.id}:signout`)));
-    if (r.confirm) parts.push(h('div', { class: 'linear-confirm' }, h('h2', { text: `Sign out of ${w.name}?` }), w.projects.length > 0 && h('p', { text: `${projectNames(w.projects)} will lose their connection to this workspace.` }), r.waiting > 0 && h('p', { class: 'linear-notice', text: `${count(r.waiting)} for ${w.name}. Signing out drops ${r.waiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action(w, '/sign-out', { workspace_id: w.id, waiting: r.waiting, projects: r.projects }, async result => { r.confirm = false; if (!result.revoked) r.message = `Wheelchair no longer has access to ${w.name}, but Linear could not be told. You can remove Wheelchair in Linear’s settings.`; await refresh(); }), r, 'danger', `${w.id}:confirm`), button('Cancel', () => { r.confirm = false; r.error = ''; draw(); }, r, '', `${w.id}:cancel`))));
+    parts.push(h('div', { class: 'linear-actions' }, w.state === 'ended' && button('Reconnect', reconnect, r, 'primary', `${w.id}:reconnect`), button('Sign out', () => { r.confirm = true; focusKey = `${w.id}:cancel`; r.waiting = w.waiting; r.projects = w.projects.map(p => p.key); r.projectViews = w.projects; r.error = ''; draw(); }, r, '', `${w.id}:signout`)));
+    if (r.confirm) parts.push(h('div', { class: 'linear-confirm' }, h('h2', { text: `Sign out of ${w.name}?` }), r.projectViews.length > 0 && h('p', { text: `${projectNames(r.projectViews)} will lose their connection to this workspace.` }), r.waiting > 0 && h('p', { class: 'linear-notice', text: `${count(r.waiting)} for ${w.name}. Signing out drops ${r.waiting === 1 ? 'it' : 'them'}.` }), h('div', { class: 'linear-actions' }, button('Sign out', () => action(w, '/sign-out', { workspace_id: w.id, waiting: r.waiting, projects: r.projects }, async result => { r.confirm = false; if (!result.revoked) r.message = `Wheelchair no longer has access to ${w.name}, but Linear could not be told. You can remove Wheelchair in Linear’s settings.`; await refresh(); }), r, 'danger', `${w.id}:confirm`), button('Cancel', () => { r.confirm = false; r.error = ''; focusKey = `${w.id}:signout`; draw(); }, r, '', `${w.id}:cancel`))));
     if (w.address_changed) parts.push(h('p', { class: 'linear-notice', text: `Add this return address in Linear: ${w.address_changed.missing.join(', ')}` }), button('I added it', () => action(w, '/addresses', { workspace_id: w.id }, refresh), r));
     if (r.error) parts.push(h('p', { class: 'v-error', role: 'status', text: r.error }));
     if (r.message) parts.push(h('p', { role: 'status', text: r.message }));
@@ -45,14 +45,14 @@
   }
   function draw() {
     if (!host?.isConnected) return;
-    const active = host.contains(document.activeElement) ? document.activeElement : null, key = active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
-    const box = h('div', { class: 'linear-box' }, h('h2', { text: 'Signed-in workspaces' }), workspaces?.length ? h('p', { class: 'hint', text: "To sign in to another workspace, open a project's settings." }) : h('p', { text: 'No workspaces yet. To sign in, open a project’s settings.' }));
+    const active = host.contains(document.activeElement) ? document.activeElement : null, key = focusKey || active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
+    const box = h('div', { class: 'linear-box' }, h('h2', { text: 'Signed-in workspaces' }), readError ? h('p', { class: 'v-error', role: 'status', text: readError }) : workspaces?.length ? h('p', { class: 'hint', text: "To sign in to another workspace, open a project's settings." }) : h('p', { text: 'No workspaces yet. To sign in, open a project’s settings.' }));
     if (returnNotice && !workspaces?.some(w => w.notice?.kind === 'start-again')) box.append(h('p', { class: 'linear-notice', role: 'status', text: notice({ kind: 'start-again' }) }));
     for (const w of workspaces || []) box.append(drawRow(w));
     for (const [id, r] of rows) if (r.message && !workspaces?.some(w => w.id === id)) box.append(h('p', { role: 'status', text: r.message }));
     host.replaceChildren(box);
     const target = key && [...host.querySelectorAll('[data-key]')].find(el => el.dataset.key === key && !el.disabled);
-    if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); }
+    if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); focusKey = null; }
   }
   window.addEventListener('hashchange', sync);
   window.wcLinear = { render(helper) { h = helper; host = h('div', {}); returnNotice = sessionStorage.getItem('wc-linear-return') === 'start-again'; sessionStorage.removeItem('wc-linear-return'); queueMicrotask(async () => { await refresh(); sync(); }); return host; }, refresh };

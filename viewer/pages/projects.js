@@ -1083,7 +1083,7 @@
     const host = el('div');
     const mount = { key, host, handle: null };
     mounted = mount;
-    mount.linear = window.ProjectLinear.mount($('project-linear'), { machine: selection.machine, path: selection.path });
+    mount.linear = window.ProjectLinear.mount($('project-linear'), { machine: selection.machine, path: selection.path }, folderName(selection.path));
     mount.linear.setOpen(true);
     $('project-tools').append(host);
     mount.handle = window.ProjectTools.render(host, {

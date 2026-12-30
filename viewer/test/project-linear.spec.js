@@ -49,7 +49,8 @@ test('draft and selection survive a refresh; phone form fits', async ({ page }) 
   const input = page.getByLabel('Client ID'); await input.fill('partly-typed'); await input.evaluate(el => el.setSelectionRange(2, 6));
   await page.clock.install();
   await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/another' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
-  await page.clock.runFor(5100);
+  const refresh = page.waitForResponse(r => r.url().includes('/linear/project?') && new URL(r.url()).searchParams.get('path') === project);
+  await page.clock.runFor(5100); await refresh;
   await expect(input).toBeFocused(); await expect(input).toHaveValue('partly-typed');
   expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([2, 6]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -60,8 +61,200 @@ test('stopping a project leaves its workspace signed in', async ({ page }) => {
   await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('#project-linear')).toContainText('Example Workspace');
   await page.getByRole('button', { name: 'Stop using Linear here' }).click();
-  await page.locator('.linear-confirm').getByRole('button', { name: 'Stop using Linear' }).click();
+  await page.locator('#project-linear').getByRole('button', { name: 'Stop using Linear', exact: true }).click();
   await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
   await page.goto(`${ctx.server.url}/app/settings#linear`);
   await expect(page.getByText('Not used by any project')).toBeVisible();
+});
+
+test('revoked workspace becomes ended and can reconnect', async ({ page }) => {
+  await page.clock.install(); await open(page);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); fake.revokeAll();
+  await page.clock.runFor(60000);
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace.state), { intervals: [50] }).toBe('ended');
+  await page.clock.runFor(5000); await expect(page.locator('#project-linear')).toContainText('● Sign-in ended');
+  await page.getByRole('button', { name: 'Reconnect' }).click(); await expect(page.locator('#project-linear')).toContainText('● Connected');
+});
+
+test('both pages check their workspaces and leaving project Settings stops its checks', async ({ page, context }) => {
+  const first = fake.workspace({ name: 'Northstar Studio', clientId: 'northstar-client' });
+  const other = fake.workspace({ name: 'Meadow Works', clientId: 'meadow-client' }); fake.approveIn(first);
+  await page.clock.install(); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('northstar-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Northstar Studio');
+  const second = await context.newPage(); await second.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fother&tab=settings`);
+  await second.getByRole('button', { name: 'Sign in to another workspace' }).click(); fake.approveIn(other);
+  await second.getByLabel('Client ID').fill('meadow-client'); await second.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(second.locator('#project-linear')).toContainText('Meadow Works');
+  await second.goto(`${ctx.server.url}/app/settings#linear`); await expect(second.locator('.linear-row')).toHaveCount(2);
+  const projectChecks = [], listChecks = [];
+  page.on('request', req => { if (req.url().endsWith('/linear/check')) projectChecks.push(req.postDataJSON().workspace_id); });
+  second.on('request', req => { if (req.url().endsWith('/linear/check')) listChecks.push(req.postDataJSON().workspace_id); });
+  first.revokeAll(); await page.clock.runFor(60000);
+  await expect.poll(() => projectChecks.length, { intervals: [50] }).toBeGreaterThan(0);
+  await expect.poll(() => new Set(listChecks).size, { intervals: [50] }).toBe(2);
+  expect(projectChecks.every(value => value === first.id)).toBe(true); expect(new Set(listChecks)).toEqual(new Set([first.id, other.id]));
+  await expect.poll(async () => second.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear')).json()).workspaces.find(w => w.name === 'Northstar Studio').state), { intervals: [50] }).toBe('ended');
+  await page.clock.runFor(5000); await expect(second.locator('.linear-row').filter({ hasText: 'Northstar Studio' })).toContainText('● Sign-in ended');
+  await page.getByRole('tab', { name: 'Work', exact: true }).click(); const count = projectChecks.length;
+  await page.clock.runFor(120000); expect(projectChecks).toHaveLength(count); await second.close();
+});
+
+test('client ID saved before the update is offered until it is used', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { startServer } = require('./helpers/server');
+  const { stateDir, root, port } = ctx.server; await ctx.server.stop();
+  await fs.mkdir(path.join(stateDir, 'linear'), { recursive: true });
+  await fs.writeFile(path.join(stateDir, 'linear', 'registration.json'), JSON.stringify({ client_id: 'invented-client', addresses: [] }));
+  ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByRole('button', { name: 'From before the update' }).click();
+  await expect(page.getByLabel('Client ID')).toHaveValue('invented-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+  await page.getByRole('button', { name: 'Change workspace' }).click(); await page.getByRole('button', { name: 'Sign in to another workspace' }).click();
+  await expect(page.getByRole('button', { name: 'From before the update' })).toHaveCount(0);
+});
+
+test('stop confirmation refreshes its waiting count after a conflict', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path'), { startServer } = require('./helpers/server');
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('● Connected');
+  const workspace = await page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace);
+  const { stateDir, root, port } = ctx.server, dir = path.join(stateDir, 'linear', 'workspaces', workspace.id);
+  const record = JSON.parse(await fs.readFile(path.join(dir, 'signin.json'), 'utf8'));
+  const entries = [1, 2].map(n => ({ key: `pending-${n}`, id: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, issueId: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, op: 'createIssue', project: JSON.stringify(['hub', project]), owner: { workspace_id: workspace.id, person_id: record.person.id }, status: 'waiting', input: { team_id: 'team', title: 'Pending' } }));
+  fake.fail('CreateIssue', { status: 503, times: 10000 });
+  async function restart(count) { await ctx.server.stop(); await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: entries.slice(0, count), holdUntil: Date.now() + 3600000 })); ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } }); }
+  await restart(1); await page.reload(); await page.getByRole('button', { name: 'Stop using Linear here' }).click();
+  await expect(page.locator('#project-linear')).toContainText("1 post is still waiting");
+  await restart(2); await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('This changed while you were looking. Check it and confirm again.');
+  await expect(page.locator('#project-linear')).toContainText('2 posts are still waiting');
+  await page.getByRole('button', { name: 'Stop using Linear', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+});
+
+test('cancelled, refused, unfinished and failed sign-ins show their notices', async ({ page, context }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); fake.denyNext('access_denied');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.getByText('Sign-in was cancelled. You can try again.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); fake.denyNext('other_error');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.getByText('Sign-in wasn’t approved. Try again, or ask a workspace admin for help.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); fake.fail('token', { status: 500 });
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.getByText('Sign-in could not be completed. Please start again.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); const held = fake.hold('authorize');
+  try {
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click({ noWaitAfter: true }); await held.waitUntilHeld;
+    const other = await context.newPage(); await other.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fharbor&tab=settings`);
+    await expect(other.locator('#project-linear')).toContainText('If Linear says it could not find the client, switch to the right workspace in Linear and try again.'); await other.close();
+  } finally { held.release(); }
+});
+
+test('signing in as another person explains who is already signed in', async ({ page }) => {
+  const team = fake.workspace({ name: 'Northstar Studio', clientId: 'northstar-client', person: { name: 'Remy Vale' } }); fake.approveIn(team);
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('northstar-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Remy Vale');
+  await open(page, '/tmp/other'); team.signInAs({ name: 'Other Person' }); fake.approveIn(team);
+  await page.getByRole('button', { name: 'Sign in to another workspace' }).click(); await page.getByLabel('Client ID').fill('northstar-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('You signed in as Other Person, but Northstar Studio is already signed in here as Remy Vale.');
+});
+
+test('reconnecting to the wrong workspace names both workspaces', async ({ page }) => {
+  const first = fake.workspace({ name: 'Northstar Studio', clientId: 'northstar-client', person: { name: 'Remy Vale' } });
+  const other = fake.workspace({ name: 'Meadow Works', clientId: 'northstar-client', person: { name: 'Sam Arden' } });
+  fake.approveIn(first); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('northstar-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Northstar Studio'); first.revokeAll();
+  await page.evaluate(async () => { const view = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: view.workspace.id }) }); });
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace.state), { intervals: [50] }).toBe('ended');
+  await page.reload(); await page.getByRole('button', { name: 'Reconnect' }).waitFor(); fake.landIn(other); await page.getByRole('button', { name: 'Reconnect' }).click();
+  await expect(page.locator('#project-linear')).toContainText('You signed in to Meadow Works, not Northstar Studio. Switch to Northstar Studio in Linear and try again.');
+});
+
+test('a changed project choice asks the user to choose the new sign-in', async ({ page, context }) => {
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+  const other = fake.workspace({ name: 'Meadow Works', clientId: 'meadow-client' });
+  await open(page, '/tmp/other'); await page.getByRole('button', { name: 'Sign in to another workspace' }).click();
+  await page.getByLabel('Client ID').fill('meadow-client'); fake.approveIn(other); const held = fake.hold('token');
+  try {
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click({ noWaitAfter: true }); await held.waitUntilHeld;
+    const second = await context.newPage(); await second.goto(`${ctx.server.url}/app/settings#linear`);
+    const status = await second.evaluate(async () => { const list = await (await fetch('/wheelchair/api/settings/linear')).json(); return (await fetch('/wheelchair/api/settings/linear/project', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/other' }, from: null, workspace_id: list.workspaces[0].id, waiting: 0 }) })).status; });
+    expect(status).toBe(200); await second.close();
+  } finally { held.release(); }
+  await expect(page.locator('#project-linear')).toContainText("You're signed in to Meadow Works. Choose it to switch.");
+});
+
+test('deleting a multi-repo project removes its workspace choice', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path'), { startServer } = require('./helpers/server');
+  await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+  const { stateDir, root, port } = ctx.server; await ctx.server.stop();
+  const settingsFile = path.join(stateDir, 'settings.json'), value = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  value.multi_repo_projects = [{ id: '123abc', machine: 'hub', name: 'Platform', primary: 'api', repos: [{ alias: 'api', path: '/tmp/api' }, { alias: 'web', path: '/tmp/web' }] }];
+  await fs.writeFile(settingsFile, JSON.stringify(value)); ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } });
+  await open(page, 'multi:123abc'); await page.locator('#project-linear').getByRole('button', { name: 'Choose' }).click();
+  await expect(page.locator('#project-linear')).toContainText('● Connected'); await page.getByRole('tab', { name: 'Work' }).click();
+  await page.locator('#group-delete').click(); await page.locator('#group-go').click();
+  await expect(page.locator('#group-confirm')).toBeHidden();
+  const projects = JSON.parse(await fs.readFile(path.join(stateDir, 'linear', 'projects.json'), 'utf8')).projects;
+  expect(Object.keys(projects)).not.toContain(JSON.stringify(['hub', 'multi:123abc']));
+});
+
+test.describe('late project reads', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a late answer from the previous project cannot redraw the new one', async ({ page }) => {
+    await thread(ctx, { project: '/tmp/other' }); await page.clock.install(); await open(page);
+    await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('invented-client');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await page.route('**/wheelchair/api/settings/linear/project?*', async route => {
+      if (new URL(route.request().url()).searchParams.get('path') === project) { arrive(); await held; }
+      await route.continue();
+    });
+    try {
+      await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/third' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
+      await page.clock.runFor(5000); await arrived;
+      await page.locator('#side-projects .side-row[data-path="/tmp/other"]').click(); await page.getByRole('tab', { name: 'Settings' }).click();
+      await expect(page.locator('#project-linear')).toContainText('Choose a workspace'); const response = page.waitForResponse(r => r.url().includes('/linear/project?') && new URL(r.url()).searchParams.get('path') === project); release(); await response;
+      await expect(page.locator('#project-linear')).toContainText('Choose a workspace');
+    } finally { release(); }
+  });
+});
+
+test('changing workspaces reconfirms new waiting posts and fits on a phone', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path'), { startServer } = require('./helpers/server');
+  await page.setViewportSize({ width: 390, height: 844 }); await open(page);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click(); await page.getByLabel('Client ID').fill('invented-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Example Workspace');
+  const original = await page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json()).workspace);
+  const other = fake.workspace({ name: 'Meadow Works', clientId: 'meadow-client' }); await open(page, '/tmp/other');
+  await page.getByRole('button', { name: 'Sign in to another workspace' }).click(); fake.approveIn(other);
+  await page.getByLabel('Client ID').fill('meadow-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Meadow Works');
+  const { stateDir, root, port } = ctx.server, dir = path.join(stateDir, 'linear', 'workspaces', original.id);
+  const record = JSON.parse(await fs.readFile(path.join(dir, 'signin.json'), 'utf8'));
+  const entries = [1, 2].map(n => ({ key: `pending-${n}`, id: `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, op: 'createIssue', project: JSON.stringify(['hub', project]), owner: { workspace_id: original.id, person_id: record.person.id }, status: 'waiting', input: { team_id: 'team', title: 'Pending' } }));
+  async function restart(count) { await ctx.server.stop(); await fs.writeFile(path.join(dir, 'writes.json'), JSON.stringify({ version: 1, entries: entries.slice(0, count), holdUntil: Date.now() + 3600000 })); ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url } }); }
+  await restart(1); await open(page); await page.getByRole('button', { name: 'Change workspace' }).click();
+  await expect(page.locator('#project-linear')).toContainText("1 post is still waiting"); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await restart(2); await page.getByRole('button', { name: 'Choose', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('This changed while you were looking. Check it and confirm again.'); await expect(page.locator('#project-linear')).toContainText('2 posts are still waiting');
+  await page.getByRole('button', { name: 'Choose', exact: true }).click(); await expect(page.locator('#project-linear')).toContainText('Meadow Works');
+  await page.getByRole('button', { name: 'Stop using Linear here' }).click(); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('an open stop confirmation and its focus survive a live refresh', async ({ page }) => {
+  await page.clock.install(); await open(page); await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Example Workspace'); await page.getByRole('button', { name: 'Stop using Linear here' }).click();
+  const cancel = page.locator('#project-linear').getByRole('button', { name: 'Cancel' }); await cancel.focus();
+  await page.evaluate(async () => { await fetch('/wheelchair/api/settings/linear/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: { machine: 'hub', path: '/tmp/other' }, client_id: 'invented-client', from: null, waiting: 0 }) }); });
+  const refresh = page.waitForResponse(r => r.url().includes('/linear/project?') && new URL(r.url()).searchParams.get('path') === project); await page.clock.runFor(5000); await refresh;
+  await expect(page.locator('#project-linear')).toContainText('Stop using Linear here?'); await expect(cancel).toBeFocused();
 });
