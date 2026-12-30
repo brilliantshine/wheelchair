@@ -83,7 +83,7 @@ test.describe('phone', () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await expect.poll(knob, often).toBe('3px');
-      await expect(toggle).not.toHaveCSS('background-color', onTrack);
+      await expect.poll(async () => ['', onTrack].includes(await track()), often).toBe(false);
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await toggle.click();
