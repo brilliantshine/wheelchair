@@ -788,3 +788,55 @@ test('a settled reassignment still shows the lane a teammate chose meanwhile', a
   assert.equal(row.issue.assignee.id, 'other');
   assert.equal(row.issue.problem, null);
 });
+
+test('moving back to where a held change is heading drops the waiting move', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const move = lane => appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane });
+  const held = ctx.fake.hold('UpdateIssue');
+  await move('up_next');
+  await deadline(held.waitUntilHeld);
+  await move('backlog');
+  assert.equal((await boards.getBoard(ctx.hub, project)).linear.waiting, 2);
+  await move('up_next');
+  assert.equal((await boards.getBoard(ctx.hub, project)).linear.waiting, 1);
+  held.release();
+  await until(async () => (await boards.getBoard(ctx.hub, project)).linear.waiting === 0);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+});
+
+test('unlinking drops the waiting change and lets the one already queued finish', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  const move = lane => appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const held = ctx.fake.hold('UpdateIssue');
+  await move('up_next');
+  await deadline(held.waitUntilHeld);
+  await move('backlog');
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'linked' });
+  held.release();
+  await until(async () => (await boards.getBoard(ctx.hub, project)).linear.waiting === 0);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+test('switching the board off lets a queued change finish and hands over nothing new', async t => {
+  const ctx = await linkedSetup(t);
+  const held = ctx.fake.hold('UpdateIssue');
+  const move = lane => appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane });
+  await move('up_next');
+  await deadline(held.waitUntilHeld);
+  await move('backlog');
+  const settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
+  held.release();
+  await until(() => ctx.fake.data.issues[0].state.id === 'next');
+  await ctx.hub.linearBoard.sync.tick();
+  const item = await ctx.hub.linearBoard.project(project);
+  await until(async () => (await ctx.hub.linearBoard.store.get(item.key)).changes.first?.waiting === null);
+  await ctx.hub.linearBoard.sync.tick();
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});

@@ -176,6 +176,8 @@ test('an unavailable issue can be left behind without losing the message', async
   const id = new URL(page.url()).searchParams.get('id');
   const saved = await page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);
   expect(saved.issue).toBeUndefined();
+  const listed = await page.evaluate(async () => (await fetch('/wheelchair/api/threads')).json());
+  expect((listed.threads || listed).filter(row => row.title === 'A message edited since')).toHaveLength(1);
 });
 
 test('saving for later keeps the issue where it is and sends no Linear change', async ({ page }) => {

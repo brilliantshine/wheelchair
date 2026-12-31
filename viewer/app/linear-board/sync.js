@@ -34,6 +34,16 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
     const name = entry.people.find(person => person.id === record.assignee_id)?.name || null;
     if (!problems.some(problem => problem.field === 'owner')) problems.push({ field: 'owner', kind: 'taken', name, wish: null });
   }
+  // The note names who has the issue now, so it follows later owners and goes once nobody else has it.
+  const taken = entry.problems[record.id]?.find(problem => problem.kind === 'taken');
+  if (taken) {
+    if (record.assignee_id && record.assignee_id !== entry.read_person) {
+      taken.name = entry.people.find(person => person.id === record.assignee_id)?.name || null;
+    } else {
+      entry.problems[record.id] = entry.problems[record.id].filter(problem => problem !== taken);
+      if (!entry.problems[record.id].length) delete entry.problems[record.id];
+    }
+  }
   if (status === 'deleted') {
     delete entry.changes[record.id];
     delete entry.problems[record.id];

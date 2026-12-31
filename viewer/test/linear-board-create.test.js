@@ -209,3 +209,14 @@ test('a move made while an issue is created without a state is not a conflict', 
   assert.equal(ctx.fake.data.issues.find(value => value.id === pending.id).state.id, 'next');
   assert.equal((await read()).lane, 'up_next');
 });
+
+test('people can be read for an issue that is still being created', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'idea', { stub: true, sessions: [], context: 'Idea' });
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'idea', title: 'Work', description: '' });
+  await deadline(held.waitUntilHeld);
+  const id = (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'idea').issue.id;
+  assert.deepEqual((await boardRoute(ctx, 'GET', `people?issue=${id}`)).items.map(row => row.id).sort(), ['other', 'person']);
+  held.release();
+});

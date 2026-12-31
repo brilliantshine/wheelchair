@@ -67,6 +67,8 @@ function wish(entry, id, wishes, seen, place) {
 
 function promote(entry, id, board) {
   const state = entry.changes[id];
+  // A move back to where Linear is heading leaves nothing to send once its placement is written.
+  if (state?.waiting && !state.waiting.place && !Object.keys(state.waiting.wishes).length) state.waiting = null;
   if (!state || state.sending || !state.waiting) return;
   const waiting = state.waiting;
   state.waiting = null;

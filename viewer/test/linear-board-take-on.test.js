@@ -217,6 +217,18 @@ test('a teammate taking a started item produces a dismissible note and it can be
   record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
   await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
   assert.deepEqual((await ctx.read()).issue.problem, { field: 'owner', kind: 'taken', name: 'Other' });
+  const see = async (assignee, updatedAt) => {
+    row.assignee = assignee && { id: assignee };
+    row.updatedAt = updatedAt;
+    const seen = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+    await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record: seen, workspace_id: 'workspace', current: () => true });
+    return (await ctx.read()).issue.problem;
+  };
+  ctx.fake.data.people.push({ id: 'third', name: 'Third', teamIds: ['team-a'] });
+  await ctx.hub.linearBoard.sync.request(item);
+  assert.equal((await see('third', '2026-02-03T00:00:00Z')).name, 'Third');
+  assert.equal(await see('person', '2026-02-04T00:00:00Z'), null);
+  assert.equal((await see('other', '2026-02-05T00:00:00Z')).name, 'Other');
   await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'first', field: 'owner' });
   assert.equal((await ctx.read()).issue.problem, null);
   await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'person', seen: (await ctx.read()).issue.seen });
@@ -499,6 +511,8 @@ test('opening a linked idea takes it on once and checks a changed owner', async 
   await until(() => ctx.fake.requests('UpdateIssue').length === 1);
   assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+  await until(async () => !(await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'idea').issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
 
 test('an idea waiting on its parent sends nothing until started anyway', async t => {
@@ -672,4 +686,38 @@ test('a newly added completed state is recognized before starting or opening', a
     if (!opening) assert.equal(result.body.reason, 'finished');
     assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
   }
+});
+
+test('saving for later keeps the category on the page when Linear labels changed', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  await boards.createGroup(ctx.hub, { ...project, name: 'Label' });
+  const chosen = (await boards.createGroup(ctx.hub, { ...project, name: 'Chosen' })).group;
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  ctx.fake.data.issues[0].labelIds = ['label'];
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, stub: true, message: 'Save idea', group: chosen.id, linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id).group, chosen.id);
+});
+
+test('an agent opening an idea whose issue is finished sends nothing and does not read Linear', async t => {
+  const ctx = await linkedIdea(t, { state: 'done-a' });
+  const reads = ctx.fake.requests('Issue').length;
+  await ctx.hub.openStub('idea', {});
+  assert.equal((await ctx.hub.thread('idea')).sessions.length, 1);
+  assert.equal(ctx.fake.requests('Issue').length, reads);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('archiving a linked thread sends nothing', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await ctx.hub.save({ ...await ctx.hub.thread('linked'), archived: true });
+  const item = await ctx.hub.linearBoard.project(project);
+  await ctx.hub.linearBoard.sync.request(item);
+  const board = await require('../app/boards').getBoard(ctx.hub, project);
+  assert.deepEqual(board.items.map(row => row.id), ['linear:first']);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });

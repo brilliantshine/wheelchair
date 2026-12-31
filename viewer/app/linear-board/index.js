@@ -165,8 +165,10 @@ class LinearBoard {
   async people(input) {
     await this.boardIssue(input, input.issue);
     const { entry, linear } = await this.scoped(input);
-    const teamId = entry.issues[input.issue].record.team_id;
+    const teamId = require('./changes').savedIssue(entry, input.issue).record.team_id;
     const people = await allPages(after => linear.people({ teamId, after }));
+    const me = entry.people.find(person => person.id === entry.read_person);
+    if (me && !people.some(person => person.id === me.id)) people.unshift(me);
     return { items: people.map(person => ({ id: person.id, name: person.name, me: person.id === entry.read_person })) };
   }
 

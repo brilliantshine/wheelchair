@@ -320,7 +320,7 @@ async function start(owner, thread, checked, category) {
     const changedLabels = currentLabels.length !== seen.label_ids.length || currentLabels.some(id => !seen.label_ids.includes(id));
     const move = { thread: thread.id };
     if (checked.stub) move.lane = match.laneForState(draft.states.find(value => value.id === record.state_id), draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === record.team_id)));
-    if (changedLabels) {
+    if (changedLabels && !checked.stub) {
       const group = match.groupForNewCard({ now: currentLabels, matching });
       if (group !== null) move.group = group;
     }

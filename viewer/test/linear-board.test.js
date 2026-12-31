@@ -170,6 +170,8 @@ test('search, one issue and people only expose issues on the board', async t => 
   assert.deepEqual((await boardRoute(ctx, 'GET', 'issues?text=42')).items[0].linked_to, { thread_id: 'linked', title: 'Linked item' });
   assert.equal((await boardRoute(ctx, 'GET', 'issues/first')).description, 'Description');
   assert.deepEqual((await boardRoute(ctx, 'GET', 'people?issue=first')).items.map(row => row.id).sort(), ['other', 'person']);
+  ctx.fake.data.people.find(row => row.id === 'person').teamIds = [];
+  assert.deepEqual((await boardRoute(ctx, 'GET', 'people?issue=first')).items.map(row => [row.id, row.me]), [['person', true], ['other', false]]);
   await assert.rejects(boardRoute(ctx, 'GET', 'issues/missing'), { status: 404 });
   await assert.rejects(boardRoute(ctx, 'GET', 'people?issue=missing'), { status: 404 });
 });
@@ -414,5 +416,3 @@ test('board reports Linear trouble and ended states and marks the current owner'
     assert.equal((await board()).linear.state, expected);
   }
 });
-
-

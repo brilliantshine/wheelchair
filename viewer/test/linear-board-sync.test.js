@@ -735,3 +735,29 @@ test('settings reads Linear only when read=1 is requested', async t => {
   assert.equal(ctx.fake.requests('Issues').length, before + 1);
   await assert.rejects(boardRoute(ctx, 'GET', 'settings?read=0'), error => error.status === 400);
 });
+
+test('a watcher reset starts a full read and comments change nothing', async t => {
+  const ctx = await linkedSetup(t);
+  const item = await ctx.hub.linearBoard.project(project);
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  const event = value => ctx.hub.linearBoard.sync.event(item, { current: () => true, workspace_id: 'workspace', ...value });
+  const before = await ctx.hub.linearBoard.store.get(item.key);
+  await event({ type: 'change', kind: 'comment', record: { id: 'comment', issue_id: 'first', body: 'Text' } });
+  assert.deepEqual(await ctx.hub.linearBoard.store.get(item.key), before);
+  assert.equal(ctx.hub.linearBoard.sync.running.size, 0);
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await event({ type: 'reset' });
+  await until(async () => (await require('../app/boards').getBoard(ctx.hub, project)).items.length === 2);
+});
+
+test('more than fifty linked issues are all read again', async t => {
+  const ctx = await linkedSetup(t);
+  const ids = Array.from({ length: 55 }, (_, n) => `many-${n}`);
+  for (const id of ids) ctx.fake.data.issues.push(issue(id, 'team-a', 'done-a', 'person', 'person'));
+  const item = await ctx.hub.linearBoard.project(project);
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  await ctx.hub.linearBoard.store.change(item.key, draft => { for (const id of ids) draft.links[`thread-${id}`] = { issue_id: id }; });
+  await ctx.hub.linearBoard.sync.request(item);
+  const saved = await ctx.hub.linearBoard.store.get(item.key);
+  assert.equal(ids.filter(id => saved.issues[id] && !saved.issues[id].record.trashed).length, 55);
+});
