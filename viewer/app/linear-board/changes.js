@@ -252,9 +252,14 @@ async function resume(owner, onlyItem) {
 async function resolve(owner, input, retrying) {
   if (input.field === 'create' && !retrying) {
     const { item, entry } = await owner.scoped(input);
+    const problem = entry.problems[input.issue]?.find(value => value.field === 'create');
+    const local = await boards.getLocalBoard(owner.hub, input);
+    if (!problem || !local.items.some(row => row.id === problem.thread)) throw require('../state').appError(404, 'Problem not found');
     await owner.store.change(item.key, async (draft, exists) => {
       if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw require('../state').appError(409, 'Board changed');
-      if (!draft.problems[input.issue]?.some(problem => problem.field === 'create')) throw require('../state').appError(404, 'Problem not found');
+      const current = await boards.getLocalBoard(owner.hub, input);
+      if (!draft.problems[input.issue]?.some(value => value.field === 'create' && value.thread === problem.thread) ||
+          !current.items.some(row => row.id === problem.thread)) throw require('../state').appError(409, 'Board changed');
       delete draft.problems[input.issue];
     });
     return { ok: true };

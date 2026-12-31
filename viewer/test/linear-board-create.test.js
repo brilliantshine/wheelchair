@@ -145,3 +145,16 @@ test('an issue on another team is not accepted as a board issue', async t => {
   await assert.rejects(boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'outside', field: 'owner' }), { status: 404 });
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('a create failure on an archived item is not a board problem', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'started');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' });
+  let row;
+  await until(async () => (row = (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === 'started')).create_failed);
+  const record = await ctx.hub.thread('started');
+  record.archived = true;
+  await ctx.hub.save(record);
+  await assert.rejects(boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: row.create_failed.id, field: 'create' }), { status: 404 });
+});
