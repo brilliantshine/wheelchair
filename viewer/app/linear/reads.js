@@ -2,7 +2,7 @@
 
 const { LinearError } = require('./client');
 const PAGE = 'pageInfo { hasNextPage endCursor }';
-const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } creator { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
+const ISSUE = `id identifier url title description priority parent { id } team { id } project { id } assignee { id } creator { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
 const COMMENT = 'id issueId parentId user { id name } body createdAt updatedAt';
 const DOCUMENTS = {
   Viewer: 'query Viewer { viewer { id name } organization { id name urlKey } }',
@@ -24,7 +24,7 @@ const DOCUMENTS = {
   UpdateComment: `mutation UpdateComment($id: String!, $input: CommentUpdateInput!) { commentUpdate(id: $id, input: $input) { success comment { ${COMMENT} } } }`
 };
 const FIELDS = {
-  createIssue: { id: 'id', team_id: 'teamId', title: 'title', description: 'description', project_id: 'projectId', assignee_id: 'assigneeId', state_id: 'stateId', label_ids: 'labelIds', priority: 'priority' },
+  createIssue: { parent_id: 'parentId', id: 'id', team_id: 'teamId', title: 'title', description: 'description', project_id: 'projectId', assignee_id: 'assigneeId', state_id: 'stateId', label_ids: 'labelIds', priority: 'priority' },
   updateIssue: { team_id: 'teamId', title: 'title', description: 'description', project_id: 'projectId', assignee_id: 'assigneeId', state_id: 'stateId', label_ids: 'labelIds', add_label_ids: 'addedLabelIds', remove_label_ids: 'removedLabelIds', priority: 'priority' },
   createComment: { id: 'id', issue_id: 'issueId', parent_id: 'parentId', body: 'body' },
   updateComment: { body: 'body' }
@@ -87,7 +87,7 @@ class LinearReads {
       ids.push(...connection(data.issue.labels).nodes.map(label => label.id));
       cursor = next(data.issue.labels);
     }
-    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, creator_id: row.creator?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
+    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, parent_id: row.parent?.id || null, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, creator_id: row.creator?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
   }
   commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
   async issues({ filter = {}, after = null, archived = false } = {}) {

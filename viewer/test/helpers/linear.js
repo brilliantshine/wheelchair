@@ -190,7 +190,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       if (state) row.state = { id: state.id };
     }
     for (const [key, value] of Object.entries(input)) {
-      const relation = { teamId: 'team', projectId: 'project', assigneeId: 'assignee', stateId: 'state' }[key];
+      const relation = { teamId: 'team', projectId: 'project', assigneeId: 'assignee', stateId: 'state', parentId: 'parent' }[key];
       if (source === 'issues' && relation) row[relation] = value ? { id: value } : null;
       else if (key === 'addedLabelIds') row.labelIds = [...new Set([...row.labelIds, ...value])];
       else if (key === 'removedLabelIds') row.labelIds = row.labelIds.filter(id => !value.includes(id));
