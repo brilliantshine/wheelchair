@@ -12,13 +12,10 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q4: Does merging or archiving move the issue to a finished state?
-- **Context:** The board part sends nothing on finish (`docs/plans/linear-board/PLAN.md`, D11) and left this here.
-- **Options:** merged moves every thread's issue to Done; only issues made for the thread; never.
-- **Recommendation:** merged moves it to Done; archiving without a merge leaves the state alone and the status says the work stopped.
-
 ### Q5: Does a later round reuse the thread's issue or get its own?
-- **Context:** The first round's issue may already be finished in Linear.
+- **Context:** The first round's issue is finished in Linear once merged (D9). An item holds one issue link today.
+- **Options:** same issue, reopened; a new issue per round.
+- **Recommendation:** same issue, reopened.
 
 ### Q6: How do packages look: one issue per part, one for the whole package, or both?
 - **Context:** The coordinator is an ordinary thread that became a package; each part is its own thread.
@@ -49,6 +46,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D6 | Each issue has one status comment, rewritten as work moves. A new comment is added only when the pull request is ready, the work is blocked, or it is merged | Always current without a stream of notifications; those three are what a teammate may act on | user |
 | D7 | Blocked means the work cannot go on. A thread waiting for the user's answer to a question or approval is not blocked | Otherwise every question would post to teammates | defaulted |
 | D8 | The thread's lead writes the title, description and update text in its own words and posts without approval. The issue is created when the lead supplies that text, soon after the thread starts | It should happen by itself; an approval card per thread would get old | user |
+| D9 | When a thread's work is merged, its issue moves to Done, whether it was made for the thread or the thread started from it | Most issues are one piece of work; reopening one is easier than closing all by hand | user |
+| D10 | Archiving without a merge leaves the issue's state alone and its status says the work stopped | The app cannot tell whether the idea was dropped or someone else will continue | defaulted |
 
 ## Spec
 
@@ -57,6 +56,7 @@ Grows as decisions land.
 - Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5).
 - One status comment per issue, rewritten at each major step. New comments only for pull request ready, blocked and merged (D6). Waiting on the user's answer is not blocked (D7).
 - The lead writes the issue's title, description and update text for teammates, never copying the user's messages or a stub's summary, and posts without approval (D8).
+- Merged: the issue moves to a completed state (D9). Archived without a merge: state unchanged, status says the work stopped (D10).
 
 ## Accepted Risks
 
