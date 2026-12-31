@@ -18,9 +18,11 @@ async function setup(t) {
   const fake = await startFakeLinear({ now });
   const workspace = fake.workspace({ id: 'first', name: 'first', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
   await seedWorkspace(hub, workspace, { loopback: 'http://127.0.0.1:4567' });
+  const second = fake.workspace({ id: 'second', name: 'second', clientId: 'client-second', person: { id: 'other', name: 'Other' } });
+  await seedWorkspace(hub, second, { loopback: 'http://127.0.0.1:4567' });
   const service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
   t.after(async () => { await service.close(); await fake.close(); });
-  return { dir, fake, workspace, service, advance(ms) { time += ms; } };
+  return { dir, fake, hub, workspace, second, service, advance(ms) { time += ms; } };
 }
 async function until(check) {
   const deadline = Date.now() + 2000;
@@ -177,4 +179,98 @@ test('all watchers receive changes and handled changes leave the shared file', a
   assert(events.every(list => list[1].record.id === 'everyone'));
   const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
   await until(async () => Object.keys(JSON.parse(await fs.readFile(file, 'utf8')).changes).length === 0);
+});
+
+async function restart(t, ctx) {
+  await ctx.service.close();
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' });
+  t.after(() => service.close()); return service;
+}
+test('restart after a comment read failure preserves the issue position', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'restart-issue', team_id: 'team', title: 'Issue' });
+  await reads.createComment({ id: 'restart-comment', issue_id: 'restart-issue', body: 'Comment' });
+  ctx.workspace.fail('ChangedComments', { status: 503 });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 2 && !changes.running.size);
+  await until(() => !changes.handled.size && !changes.flushQueued);
+  const service = await restart(t, ctx), resumed = [];
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking);
+  ctx.advance(60000); await next.tick(); await next.ticking;
+  await until(() => resumed.some(e => e.kind === 'comment'));
+  assert.equal(resumed.some(e => e.kind === 'issue' || e.type === 'reset'), false);
+});
+
+test('restart resumes waiting changes and collects before registration', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'waiting', team_id: 'team', title: 'Waiting' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const service = await restart(t, ctx), next = service.items.get('first').changes;
+  await service.items.get('first').reads.createComment({ id: 'while-away', issue_id: 'waiting', body: 'Away' });
+  await until(() => !service.items.get('first').ticking && !next.ticking);
+  ctx.advance(60000); await next.tick(); await next.ticking;
+  assert(Object.values(next.data.changes).some(change => change.record.id === 'while-away'));
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  await next.tick(); await next.ticking;
+  await until(() => resumed.length === 2);
+  assert.deepEqual(resumed.map(e => e.record.id).sort(), ['waiting', 'while-away']);
+  assert(resumed.every(e => e.type === 'change'));
+});
+
+test('restart repeats the same key when the handler finished but its save failed', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'save-failed', team_id: 'team', title: 'Failed save' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state);
+  ctx.hub.state.queued = (file, work) => file.endsWith('/changes.json') ? Promise.reject(new Error('test save failure')) : queued(file, work);
+  release(); await until(() => !changes.running.size && changes.handled.size > 0 && !changes.flushQueued);
+  await ctx.service.close(); ctx.hub.state.queued = queued;
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
+  await until(() => resumed.length === 1); assert.equal(resumed[0].key, events[1].key);
+});
+
+test('an offline, limited, or broken workspace does not stop another workspace', async t => {
+  for (const failure of ['offline', 'limited', 'broken']) await t.test(failure, async t => {
+    const ctx = await setup(t), firstEvents = [], secondEvents = [];
+    const first = await watching(ctx, event => firstEvents.push(event)); await until(() => firstEvents.length === 1);
+    await ctx.service.projects.move({ machine: 'hub', path: '/second' }, { from: null, to: 'second', waiting: 0 });
+    await ctx.service.watch({ machine: 'hub', project: '/second', name: 'board' }, event => secondEvents.push(event));
+    let service = ctx.service, other = service.items.get('second').changes;
+    await until(() => !service.items.get('second').ticking && !other.ticking);
+    await other.tick(); await other.ticking; await until(() => secondEvents.length === 1);
+    if (failure === 'broken') {
+      await service.close();
+      const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'); await fs.writeFile(file, '{broken');
+      service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+      const recovered = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => recovered.push(event));
+      await service.watch({ machine: 'hub', project: '/second', name: 'board' }, event => secondEvents.push(event));
+      const resumed = service.items.get('first');
+      assert.equal(resumed.status().state, 'connected'); assert.equal(resumed.writes.waiting(), 0);
+      await until(() => !resumed.ticking && !resumed.changes.ticking);
+      await resumed.changes.tick(); await resumed.changes.ticking;
+      await until(() => recovered.some(e => e.type === 'reset'));
+      other = service.items.get('second').changes;
+    } else {
+      if (failure === 'offline') ctx.workspace.outage(true);
+      else ctx.workspace.limit({ retryAfter: 60 });
+      ctx.advance(60000); await first.tick(); await first.ticking;
+    }
+    const reads = service.items.get('second').reads;
+    await reads.createIssue({ id: `other-${failure}`, team_id: 'team', title: 'Unaffected' });
+    ctx.advance(60000); await until(() => !service.items.get('second').ticking && !other.ticking);
+    await other.tick(); await other.ticking;
+    await until(() => secondEvents.some(e => e.record?.id === `other-${failure}`));
+  });
 });
