@@ -510,7 +510,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | T8 | New thread from an issue and opening a linked idea (section 9). C3, C5 | `pages/new.js`, `pages/thread/stub.js`, `app-new-thread.*`, `app-new-stub.test.js` | standard | | Section 9 screen suites | pending |
 | T9 | Guide, API docs, routers and test map (section 17) | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `test-support/test-map.json` | standard | | Test map, code checks | pending |
 | T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-6 | Section 3 suites | done |
-| T11 | Creating issues, and starting or opening work from an issue (sections 8 Create, 9, 14). tricky. C4 | `linear-board/actions.js`, thread create and open hooks, same two test files as T4 | standard | | Board suites, New thread suites | pending |
+| T11 | Creating issues, and starting or opening work from an issue (sections 8 Create, 9, 14). tricky. C4 | `linear-board/actions.js`, thread create and open hooks, same two test files as T4 | standard at xhigh effort (split from T4, which came back empty twice at lower effort), gpt-6.1-terra | wc-989eb50506d9-worker-15 | Board suites, New thread suites | in_progress |
 
 ## Log
 
@@ -573,3 +573,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: T4, sending a category: uses the board's categories as they are at that moment, so a new category works at once.
 - 2026-12-31 — Choice: T4, tests: two use a prepared saved state (a crash in the middle of a move, an account switch during hand-over).
 - 2026-12-31 — Choice: sub-lead, settled changes: only the fields a change set are held in place; the others follow Linear as after any other change. Try again on "has this now" is refused; the page uses reassign for Take it back.
+- 2026-12-31: With T4 merged, both board browser suites pass (36 of 36), including the issue-card move that failed when T6 was accepted.
