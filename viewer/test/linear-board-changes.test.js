@@ -840,3 +840,38 @@ test('switching the board off lets a queued change finish and hands over nothing
   await ctx.hub.linearBoard.sync.tick();
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
+
+test('finish chooses its own guarded update and preserves other waiting wishes', () => {
+  const { emptyEntry } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  const entry = emptyEntry({ machine: 'hub', path: '/project' });
+  entry.states = [
+    { id: 'back', team_id: 't', type: 'backlog', position: 1 },
+    { id: 'active', team_id: 't', type: 'started', position: 2 },
+    { id: 'done', team_id: 't', type: 'completed', position: 1 },
+    { id: 'cancel', team_id: 't', type: 'canceled', position: 1 }
+  ];
+  entry.lanes.t = { active: 'active' };
+  entry.issues.i = { record: { id: 'i', team_id: 't', state_id: 'back', assignee_id: null, label_ids: [] }, applied_labels: [], matching: [] };
+  const seen = { state_id: 'back', assignee_id: null, label_ids: [] };
+  changes.wish(entry, 'i', { owner: 'person', lane: 'active' }, seen, null);
+  changes.finish(entry, 'i', 'completed');
+  assert.deepEqual(entry.changes.i.sending.request.input, { state_id: 'done' });
+  assert.deepEqual(entry.changes.i.sending.request.expect, { state_id: 'back' });
+  assert.equal(entry.changes.i.waiting.wishes.owner.value, 'person');
+  assert.equal(entry.changes.i.waiting.wishes.lane, undefined);
+  entry.changes.i.sending = null;
+  entry.issues.i.record.state_id = 'done';
+  changes.finish(entry, 'i', 'started', { state_id: 'done' });
+  assert.deepEqual(entry.changes.i.sending.request.input, { state_id: 'active' });
+  entry.changes.i.sending = null;
+  entry.issues.i.record.state_id = 'cancel';
+  changes.finish(entry, 'i', 'started', { state_id: 'done' });
+  assert.equal(entry.changes.i.sending.request.input.assignee_id, 'person');
+  entry.changes.i.sending = null;
+  changes.finish(entry, 'i', 'completed');
+  assert.equal(entry.changes.i.sending, null);
+  entry.issues.i.record.state_id = 'back';
+  changes.finish(entry, 'i', 'canceled');
+  assert.equal(entry.changes.i.sending.request.input.state_id, 'cancel');
+});

@@ -220,3 +220,37 @@ test('people can be read for an issue that is still being created', async t => {
   assert.deepEqual((await boardRoute(ctx, 'GET', `people?issue=${id}`)).items.map(row => row.id).sort(), ['other', 'person']);
   held.release();
 });
+
+test('automatic part reservation saves its request and settled text', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart } = require('../app/linear-board/store');
+  const { reserveCreate } = require('../app/linear-board/actions');
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  let id;
+  const held = ctx.fake.hold('CreateIssue');
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.coordinator = { item: emptyPart() };
+    id = reserveCreate(owner, draft, board, { target: { coordinator: 'coordinator', item: 'item' },
+      team_id: 'team-a', title: 'Part', description: 'Part text', parent_id: 'first' });
+    assert.throws(() => reserveCreate(owner, draft, board, { target: { coordinator: 'coordinator', item: 'item' },
+      team_id: 'team-a', title: 'Again', description: 'Text' }), { status: 409 });
+    assert.equal(draft.changes[id].sending.request.by_user, undefined);
+    assert.equal(require('../app/linear-board/changes').savedIssue(draft, id).record.parent_id, 'first');
+  });
+  await require('../app/linear-board/changes').handOver(owner, item, id);
+  await deadline(held.waitUntilHeld);
+  const sent = ctx.fake.requests('CreateIssue').at(-1).body.variables.input;
+  assert.equal(sent.assigneeId, null);
+  assert.equal(sent.stateId, 'back');
+  assert.equal(sent.parentId, 'first');
+  assert.equal(sent.labelIds, undefined);
+  assert.match(sent.description, /^Part text\n\n/);
+  held.release();
+  await until(async () => !(await owner.store.get(item.key)).changes[id]?.sending);
+  const part = (await owner.store.get(item.key)).updates.parts.coordinator.item;
+  assert.equal(part.issue_id, id);
+  assert.equal(part.linear.title, 'Part');
+  assert.equal(part.linear.description, sent.description);
+  assert.deepEqual(part.tried, { title: 'Part', description: 'Part text' });
+});

@@ -3,7 +3,8 @@
 const crypto = require('node:crypto');
 const boards = require('../boards');
 const { applyIssue } = require('./sync');
-const { Store } = require('./store');
+const { Store, holdersOf } = require('./store');
+const steps = require('../linear-updates/steps');
 const match = require('./match');
 
 const fields = { lane: 'state_id', category: 'label_ids', owner: 'assignee_id' };
@@ -15,7 +16,7 @@ function savedIssue(entry, id) {
   if (creation?.request.op !== 'createIssue') return null;
   const input = creation.request.input;
   const record = { id, identifier: null, url: null, title: input.title, description: input.description,
-    team_id: input.team_id, project_id: input.project_id || null, state_id: input.state_id || null,
+    team_id: input.team_id, project_id: input.project_id || null, parent_id: input.parent_id || null, state_id: input.state_id || null,
     assignee_id: input.assignee_id || null, label_ids: input.label_ids || [], trashed: false, archived_at: null };
   return { record, applied_state: record.state_id, applied_labels: record.label_ids, matching: [] };
 }
@@ -44,6 +45,7 @@ function wish(entry, id, wishes, seen, place) {
       continue;
     }
     const name = fields[field];
+    if (field === 'lane' && (waiting.wishes.finish || state.sending?.wishes.finish)) continue;
     if (waiting.wishes.take_on) {
       waiting.wishes[field] = { value: value ?? null };
       continue;
@@ -65,6 +67,15 @@ function wish(entry, id, wishes, seen, place) {
   if (!Object.keys(waiting.wishes).length && !place) state.waiting = null;
 }
 
+function finish(entry, id, type, { state_id } = {}) {
+  const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
+  const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
+  delete waiting.wishes.lane;
+  delete waiting.expect.state_id;
+  waiting.wishes.finish = { type, ...(type === 'started' ? { state_id } : {}) };
+  promote(entry, id);
+}
+
 function promote(entry, id, board) {
   const state = entry.changes[id];
   // A move back to where Linear is heading leaves nothing to send once its placement is written.
@@ -72,6 +83,26 @@ function promote(entry, id, board) {
   if (!state || state.sending || !state.waiting) return;
   const waiting = state.waiting;
   state.waiting = null;
+  if (waiting.wishes.finish) {
+    const wish = waiting.wishes.finish;
+    delete waiting.wishes.finish;
+    if (Object.keys(waiting.wishes).length || waiting.place) state.waiting = waiting;
+    const record = savedIssue(entry, id)?.record;
+    if (!record) return;
+    const states = entry.states.filter(row => row.team_id === record.team_id);
+    const current = states.find(row => row.id === record.state_id);
+    const lanes = entry.lanes[record.team_id] || match.defaultLanes(states);
+    const target = match.finishState(states, lanes, wish.type);
+    if (!target || current?.type === wish.type ||
+        (wish.type === 'started' ? record.state_id !== wish.state_id : match.issueStatus(record, current) !== 'open')) {
+      promote(entry, id, board);
+      return;
+    }
+    const expect = { state_id: record.state_id };
+    state.sending = { key: `board:${crypto.randomUUID()}`, wishes: { finish: wish }, expect,
+      request: { op: 'updateIssue', input: { state_id: target }, expect }, place: null };
+    return;
+  }
   const input = {}, expect = {};
   const takeOn = waiting.wishes.take_on;
   if (takeOn) {
@@ -180,16 +211,35 @@ async function settle(owner, result) {
     change.sending = null;
     if (creating && !result.ok) {
       const info = sending.wishes.create;
-      if (draft.links[info.thread]?.issue_id === id) {
-        delete draft.links[info.thread];
-        if (result.kind !== 'workspace-changed') draft.problems[id] = [{ field: 'create', kind: 'refused', name: null, ...info }];
+      const parent = sending.request.input.parent_id;
+      if (parent && ['invalid', 'not-allowed', 'not-found'].includes(result.kind)) {
+        const suffix = steps.partOfSuffix(draft.issues[parent]?.record.url);
+        for (const holder of holdersOf(draft, id)) if (holder.record) holder.record.suffix = suffix;
+        const input = { ...sending.request.input };
+        delete input.parent_id;
+        input.description = steps.describe({ description: info.description, suffix });
+        change.sending = { ...sending, key: `board:${crypto.randomUUID()}`, request: { ...sending.request, input } };
+        return;
+      }
+      for (const holder of holdersOf(draft, id)) {
+        if (holder.kind === 'link') {
+          delete draft.links[holder.thread];
+          if (result.kind !== 'workspace-changed') draft.problems[id] = [{ field: 'create', kind: 'refused', name: null, ...info, thread: holder.thread }];
+        } else {
+          holder.record.issue_id = null;
+          if (result.kind !== 'workspace-changed') holder.record.create_refused = true;
+        }
       }
       delete draft.changes[id];
       return;
     }
     if (result.ok && result.record) {
+      if (creating) for (const holder of holdersOf(draft, id)) if (holder.record) {
+        holder.record.linear = { title: result.record.title, description: result.record.description };
+        holder.record.tried = { title: sending.request.input.title, description: sending.request.input.description };
+      }
       const set = settledValues(sending, result.record);
-      const own = creating ? ['owner', 'lane', 'category'] : sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
+      const own = sending.wishes.finish ? ['lane', 'finish'] : creating ? ['owner', 'lane', 'category'] : sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
       if (draft.problems[id]) {
         draft.problems[id] = draft.problems[id].filter(problem => !own.includes(problem.field));
         if (!draft.problems[id].length) delete draft.problems[id];
@@ -206,14 +256,22 @@ async function settle(owner, result) {
       delete draft.problems[id];
       return;
     } else if (record && ['conflict', 'invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
+      if (sending.wishes.finish && result.kind === 'conflict') {
+        await applyIssue(owner.hub, draft, record, board, { own: ['lane'] });
+        if (sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type);
+        promote(draft, id, board);
+        return;
+      }
       const affected = sending.wishes.take_on ? ['take-on'] : Object.keys(sending.wishes);
-      const report = affected.filter(field => !change.waiting?.wishes[field]);
+      const visible = board.items.some(row => draft.links[row.id]?.issue_id === id) || Boolean(draft.placements[id]);
+      const report = affected.filter(field => !change.waiting?.wishes[field] && (field !== 'finish' || visible));
       draft.problems[id] = [...(draft.problems[id] || []).filter(problem => !affected.includes(problem.field)),
         ...report.map(field => ({ field, kind: result.kind === 'conflict' ? 'conflict' : 'refused',
           name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field === 'take-on' ? 'take_on' : field],
           ...(field === 'take-on' && result.kind === 'conflict' ? { about: takeOnCause(sending.request, record, draft.read_person) } : {}) }))];
       if (!draft.problems[id].length) delete draft.problems[id];
-      await applyIssue(owner.hub, draft, record, board, sending.wishes.take_on ? { baseline: true } : { force: report });
+      await applyIssue(owner.hub, draft, record, board, sending.wishes.take_on ? { baseline: true } :
+        sending.wishes.finish ? { own: ['lane'] } : { force: report });
     }
     promote(draft, id, board);
   });
@@ -300,7 +358,9 @@ async function resolve(owner, input, retrying) {
       } else if (input.field === 'category') {
         place.group = match.groupForNewCard({ now: problem.wish.value, matching: saved.matching });
       }
-      if (input.field === 'take-on') {
+      if (input.field === 'finish') {
+        finish(draft, id, problem.wish.type, problem.wish);
+      } else if (input.field === 'take-on') {
         wish(draft, id, { take_on: problem.wish }, seen, null);
       } else {
         wish(draft, id, { [input.field]: problem.wish.value }, seen, placing ? place : null);
@@ -321,6 +381,6 @@ async function resolve(owner, input, retrying) {
   return { ok: true };
 }
 
-module.exports = { savedIssue, heading, wish, promote, handOver, settle, resume,
+module.exports = { savedIssue, heading, wish, finish, promote, handOver, settle, resume,
   retry: (owner, input) => resolve(owner, input, true),
   dismiss: (owner, input) => resolve(owner, input, false) };
