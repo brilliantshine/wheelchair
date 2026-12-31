@@ -446,6 +446,7 @@ test('an account switch while hand-over waits for the queue cannot send as the n
   await moving;
   await ctx.hub.linearBoard.sync.tick();
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  assert.equal(workspace.writes.entries.filter(entry => entry.owner.person_id === 'other').length, 0);
   assert.equal((await ctx.hub.linearBoard.store.get(JSON.stringify(['hub', '/project']))).changes.first, undefined);
 });
 
@@ -502,6 +503,7 @@ test('settlement during a paused full read survives it and repeated delivery', a
   held.release();
   await deadline(reading);
   assert.equal((await read()).lane, 'up_next');
+  assert.equal((await read()).issue.seen.state_id, 'next');
   await require('../app/linear-board/changes').settle(ctx.hub.linearBoard, {
     machine: 'hub', project: '/project', key, ok: true, record
   });
