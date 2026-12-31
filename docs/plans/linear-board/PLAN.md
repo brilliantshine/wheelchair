@@ -54,6 +54,7 @@ None.
 | D24 | Issue card placement lives with the saved issue and is worked out afresh each time the card appears | An old remembered lane would disagree with Linear | review-round-1 |
 | D25 | Opening a saved idea whose issue a teammate has shows the same "Take on" dialog | The user chose to be warned before taking a teammate's issue (D6) | review-round-1 |
 | D26 | An issue is taken on when its thread is saved or its idea is opened, not when the agent is confirmed running. Refines D4 | The user has taken the work; it needs no waiting state, and a failed start already keeps the thread for a retry | review-round-2 |
+| D27 | Keep checking the plan after round 3 (card a3c37a94-ac17-4d18-ba7d-e5a8b95874ba) | The user pressed Keep going; the check-in count starts again, the eight-round limit does not | user |
 
 ## Spec
 
@@ -421,6 +422,17 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | mechanics | major | §2, §9, §11: lane setter hides a failed disk write | accepted-risk | Rare path: failing disk. §9 also says a take-on carries no placement |
 | mechanics | major | §12: a slow full read can bring back a removed card | upheld | §12: ids touched meanwhile |
 | mechanics | minor | §9, §18: real idea page against the real open route | check-once-built | C3 |
+
+### Round 4 — 2026-12-30
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `825f178908a4eb03ea538f789d89887d46026afe`. **State:** reserved.
+
+**Changed since Round 3** (`git diff 402f6519b 825f17890 -- docs/plans/linear-board/PLAN.md`): sections 9, 11, 12 and 18, one Accepted Risk, Check Once Built C3. Main changes: the read before a start is saved and checks the followed team or project first; a take-on always asks for me, keeps its own guard and is one problem; a conflicted take-on records Linear's values as applied; a full read leaves alone every issue touched while it runs.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
