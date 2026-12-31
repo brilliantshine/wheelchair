@@ -233,6 +233,9 @@ test('reassignment picker searches, traps focus and sends the selected owner', a
   const dialog = page.getByRole('dialog');
   const search = dialog.getByLabel('Search people');
   await search.fill('Ari');
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Ari');
   await expect(dialog.getByRole('button', { name: 'Ari Moss' })).toBeVisible();
   await search.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();

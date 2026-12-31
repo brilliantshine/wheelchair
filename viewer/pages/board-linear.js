@@ -27,7 +27,7 @@
       overlay.remove();
       document.removeEventListener('keydown', keys, true);
       if (opener?.isConnected) opener.focus();
-      else if (opener?.dataset.itemId) document.querySelector(`[data-item-id="${CSS.escape(opener.dataset.itemId)}"] .board-linear-menu-button`)?.focus();
+      else if (opener?.dataset.itemId) document.querySelector(`[data-item-id="${CSS.escape(opener.dataset.itemId)}"] ${opener.dataset.focusSelector || '.board-linear-menu-button'}`)?.focus();
     };
     function keys(event) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
@@ -67,7 +67,7 @@
       const avatar = el('span', 'board-linear-avatar' + (issue.assignee?.me ? ' me' : !issue.assignee ? ' empty' : ''), issue.assignee?.me ? 'ME' : issue.assignee ? issue.assignee.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase() : '—');
       avatar.setAttribute('aria-hidden', 'true');
       owner.append(avatar, document.createTextNode(ownerName(issue.assignee)));
-      if (context) { owner.tabIndex = 0; owner.setAttribute('role', 'button'); owner.setAttribute('aria-label', 'Reassign ' + item.title); owner.addEventListener('click', () => assign(item, context, owner)); owner.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); owner.click(); } }); }
+      if (context) { owner.dataset.itemId = item.id; owner.dataset.focusSelector = '.board-linear-owner'; owner.tabIndex = 0; owner.setAttribute('role', 'button'); owner.setAttribute('aria-label', 'Reassign ' + item.title); owner.addEventListener('click', () => assign(item, context, owner)); owner.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); owner.click(); } }); }
       row.append(owner);
     }
     const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem, issue.assignee);
