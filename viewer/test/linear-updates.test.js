@@ -413,3 +413,30 @@ test('a later run uses an issue linked by hand', async t => {
   assert.equal((await owner.store.get(item.key)).updates.runs['later-hand'][2].issue_id, 'first');
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
+
+test('an import skips its arriving run and creates an issue for the next run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'imported', { imported: { round: 1 } });
+  await postIssue(ctx, 'imported', { title: 'First', summary: 'First summary' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  assert.equal((await owner.store.get(item.key)).updates.runs.imported[1].issue_id, null);
+  const thread = await ctx.hub.thread('imported');
+  thread.rounds = [{ n: 1, prs: [] }];
+  thread.round = { n: 2, started_at: '2026-02-01T00:00:00Z' };
+  await ctx.hub.save(thread);
+  await postIssue(ctx, 'imported', { title: 'Second', summary: 'Second summary' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+  assert.ok((await owner.store.get(item.key)).updates.runs.imported[2].issue_id);
+});
+
+test('a hand link is taken up during an imported arriving run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  await liveThread(ctx, 'import-link', { imported: { round: 1 } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'import-link', issue: 'first' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.runs['import-link'][1].issue_id, 'first');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
