@@ -134,7 +134,7 @@
     return { refresh, me: data.linear?.me, post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }), search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })), people: issue => request('/linear-board/people?' + new URLSearchParams({ ...identity, issue })), settings: () => request('/linear-board/settings?' + query()), description: async id => { const answer = await request('/threads/' + encodeURIComponent(id)); return answer.thread.stub_text ?? answer.thread.context ?? ''; } };
   }
   function buildCard(item, id) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting || item.issue?.problem ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
           card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
           if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
           card.append(el('div', 'board-title', item.title));
@@ -146,7 +146,7 @@
           const foot = el('div', 'board-foot');
           const a = el('a', '', item.is_issue ? 'Start →' : 'Open →'); a.href = href; if (item.is_issue && item.issue.assignee && !item.issue.assignee.me) a.addEventListener('click', event => { event.preventDefault(); window.WCBoardLinear.takeOn(`Take on ${item.issue.identifier}?`, `${item.issue.assignee.name} has this issue. It becomes yours when you start the new thread. Nothing changes in Linear yet.`, a, () => { location.href = href; }); }); foot.append(a);
           for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
-            const control = el('div', 'board-select');
+            const control = el('div', 'board-select board-select-' + field);
             const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
             const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
             for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
