@@ -413,8 +413,8 @@ All routes below are under `/wheelchair/api/linear-board`. GET requests include 
 
 | Route | Request | Response |
 |---|---|---|
-| `GET /settings` | Optional `read=1` starts a full read | `{available,on,rev,state,followed,teams}`; `state` is `ok`, `offline` or `ended`; `followed` is null or `{kind:"team"|"project",id,name}`; teams contain `{id,name,key,states:[{id,name,type,position}],lanes}` |
-| `PUT /settings` | `{rev,on,follow:null|{kind,id},lanes?:{[team_id]:laneMap}}` | Same as GET; stale revision returns 409. The request says `follow`, the response `followed` |
+| `GET /settings` | Optional `read=1` starts a full read | `{available,on,rev,state,followed,teams}`; `state` is `ok`, `offline` or `ended`; `followed` is null or `{kind:"team"\|"project",id,name}`; teams contain `{id,name,key,states:[{id,name,type,position}],lanes}` |
+| `PUT /settings` | `{rev,on,follow:null\|{kind,id},lanes?:{[team_id]:laneMap}}` | Same as GET; stale revision returns 409. The request says `follow`, the response `followed` |
 | `GET /choices` | — | `{teams:[{id,name,key}],projects:[{id,name}]}` |
 | `GET /issues?text=` | Search title or number | `{items:[{id,identifier,title,url,assignee,status,linked_to}],more}`; `linked_to` is null or `{thread_id,title}`; open matches first |
 | `GET /issues/:id` | — | `{item,description}`, with the board item, refreshed when reachable or saved when offline |
@@ -429,7 +429,7 @@ All routes below are under `/wheelchair/api/linear-board`. GET requests include 
 
 `PUT /boards/items/:threadId` accepts a `linear:<issue id>` card ID and optional `seen` for a linked item or issue card. `POST /threads` accepts `linear: {issue_id,seen}`; `POST /threads/:id/open` accepts `linear: {seen}`. A missing `seen` uses saved values. `GET /threads/:id` adds the same `issue` view when linked and the board is on. Start and open can return `409 {error:"owner-changed",owner,identifier,seen}`; the fresh `seen` can be sent back to take it anyway. A new thread can instead return `409 {error:"issue-unavailable",reason,detail}`, where `reason` is `moved`, `finished`, `deleted` or `linked`.
 
-## Linear
+### Linear
 
 All routes are under `/wheelchair/api/settings/linear` and use existing API authentication. Bodies are exact JSON objects and successful answers are HTTP 200. `project` below is exactly `{machine,path}`; `waiting` is a nonnegative safe integer and workspace IDs and project keys are nonempty strings.
 
