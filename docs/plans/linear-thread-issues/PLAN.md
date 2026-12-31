@@ -431,7 +431,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | in_progress |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
-| T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard | | linear-updates | pending |
+| T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-8 | linear-updates | in_progress |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
