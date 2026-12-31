@@ -443,3 +443,18 @@ test('saved update records track holders and issues across states', () => {
   assert.notEqual(emptyRun().told.ready, emptyRun().told.ready);
   assert.notEqual(emptyPart().text, emptyPart().text);
 });
+
+test('link and unlink mark an existing current run', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'marked');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyRun } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => { draft.updates.runs.marked = { 1: { ...emptyRun(), unlinked: true } }; });
+  await owner.link({ ...project, thread: 'marked', issue: 'first' });
+  let entry = await owner.store.get(item.key);
+  assert.deepEqual(entry.links.marked, { issue_id: 'first', round: 1 });
+  assert.equal(entry.updates.runs.marked[1].unlinked, false);
+  await owner.unlink({ ...project, thread: 'marked' });
+  entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs.marked[1].unlinked, true);
+});

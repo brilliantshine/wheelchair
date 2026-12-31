@@ -245,7 +245,7 @@ test('automatic part reservation saves its request and settled text', async t =>
   assert.equal(sent.stateId, 'back');
   assert.equal(sent.parentId, 'first');
   assert.equal(sent.labelIds, undefined);
-  assert.match(sent.description, /^Part text\n\n/);
+  assert.equal(sent.description, 'Part text\n\nWritten by an agent in Wheelchair.');
   held.release();
   await until(async () => !(await owner.store.get(item.key)).changes[id]?.sending);
   const part = (await owner.store.get(item.key)).updates.parts.coordinator.item;
@@ -253,4 +253,90 @@ test('automatic part reservation saves its request and settled text', async t =>
   assert.equal(part.linear.title, 'Part');
   assert.equal(part.linear.description, sent.description);
   assert.deepEqual(part.tried, { title: 'Part', description: 'Part text' });
+});
+
+test('a refused parent retries a moved part without losing its link or take-on', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'member', { stub: true, sessions: [] });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart, emptyRun } = require('../app/linear-board/store');
+  const actions = require('../app/linear-board/actions');
+  const changes = require('../app/linear-board/changes');
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  const held = ctx.fake.hold('CreateIssue');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  let id;
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.c = { p: { ...emptyPart(), text: { title: 'Part', description: 'Text' } } };
+    id = actions.reserveCreate(owner, draft, board, { target: { coordinator: 'c', item: 'p' }, team_id: 'team-a',
+      title: 'Part', description: 'Text', parent_id: 'first' });
+  });
+  await changes.handOver(owner, item, id);
+  await deadline(held.waitUntilHeld);
+  await owner.store.change(item.key, draft => {
+    const part = draft.updates.parts.c.p;
+    draft.updates.runs.member = { 1: { ...emptyRun(), ...part } };
+    delete draft.updates.parts.c.p;
+    draft.links.member = { issue_id: id, round: 1 };
+    changes.wish(draft, id, { take_on: {} }, { assignee_id: null, state_id: 'back', label_ids: [] }, null);
+  });
+  held.release();
+  await until(async () => (await owner.store.get(item.key)).updates.runs.member[1].linear.title === 'Part');
+  const entry = await owner.store.get(item.key), run = entry.updates.runs.member[1];
+  assert.equal(entry.links.member.issue_id, id);
+  assert.equal(run.suffix, 'Part of https://example.invalid/first');
+  const sent = ctx.fake.requests('CreateIssue');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].body.variables.input.parentId, 'first');
+  assert.equal(sent[1].body.variables.input.parentId, undefined);
+  assert.match(sent[1].body.variables.input.description, /Part of https:\/\/example\.invalid\/first/);
+  assert.equal(run.tried.description, 'Text\n\nPart of https://example.invalid/first');
+});
+
+test('manual and automatic creation racing for one thread reserve only one issue', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'racing');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  const { reserveCreate } = require('../app/linear-board/actions');
+  const automatic = owner.store.change(item.key, draft => reserveCreate(owner, draft, board, {
+    target: { thread: 'racing', round: 1 }, team_id: 'team-a', title: 'Automatic', description: 'Text' }));
+  const manual = boardRoute(ctx, 'POST', 'create', { ...project, thread: 'racing', title: 'Manual', description: 'Text' });
+  const outcomes = await Promise.allSettled([automatic, manual]);
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.find(result => result.status === 'rejected').reason.status, 409);
+  const entry = await owner.store.get(item.key);
+  assert.equal(Object.keys(entry.changes).length, 1);
+  assert.ok(entry.links.racing.issue_id);
+});
+
+test('refused create clears all holders after a part moves to its thread', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'member');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart, emptyRun } = require('../app/linear-board/store');
+  const actions = require('../app/linear-board/actions'), changes = require('../app/linear-board/changes');
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  const held = ctx.fake.hold('CreateIssue');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  let id;
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.c = { p: emptyPart() };
+    id = actions.reserveCreate(owner, draft, board, { target: { coordinator: 'c', item: 'p' }, team_id: 'team-a', title: 'Part', description: 'Text' });
+  });
+  await changes.handOver(owner, item, id);
+  await deadline(held.waitUntilHeld);
+  await owner.store.change(item.key, draft => {
+    draft.links.member = { issue_id: id, round: 1 };
+    draft.updates.runs.member = { 1: { ...emptyRun(), issue_id: id } };
+  });
+  held.release();
+  await until(async () => !(await owner.store.get(item.key)).changes[id]);
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.links.member, undefined);
+  assert.equal(entry.updates.runs.member[1].issue_id, null);
+  assert.equal(entry.updates.parts.c.p.issue_id, null);
+  assert.equal(entry.updates.runs.member[1].create_refused, true);
+  assert.equal(entry.updates.parts.c.p.create_refused, true);
+  assert.equal(entry.problems[id][0].field, 'create');
 });

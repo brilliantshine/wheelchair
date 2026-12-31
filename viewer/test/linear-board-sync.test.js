@@ -761,3 +761,25 @@ test('more than fifty linked issues are all read again', async t => {
   const saved = await ctx.hub.linearBoard.store.get(item.key);
   assert.equal(ids.filter(id => saved.issues[id] && !saved.issues[id].record.trashed).length, 55);
 });
+
+test('full read retains earlier runs and parts without placing their issues', async t => {
+  const ctx = await linkedSetup(t);
+  const { emptyRun, emptyPart } = require('../app/linear-board/store');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  ctx.fake.data.issues.push(issue('earlier', 'team-a', 'open-a', null, 'person'));
+  ctx.fake.data.issues.push(issue('part', 'team-a', 'open-a', null, 'person'));
+  await owner.store.change(item.key, draft => {
+    draft.updates.runs.thread = { 1: { ...emptyRun(), issue_id: 'earlier' }, 2: emptyRun() };
+    draft.updates.parts.package = { part: { ...emptyPart(), issue_id: 'part' } };
+    draft.changes.earlier = { sending: null, waiting: null, settled: { owner: { from: null, to: 'person' } } };
+  });
+  await owner.sync.request(item);
+  const entry = await owner.store.get(item.key);
+  assert.ok(entry.issues.earlier);
+  assert.ok(entry.issues.part);
+  assert.ok(entry.changes.earlier);
+  assert.equal(entry.placements.earlier, undefined);
+  assert.equal(entry.placements.part, undefined);
+  const board = await require('../app/boards').getBoard(ctx.hub, project);
+  assert.ok(!board.items.some(row => ['earlier', 'part'].includes(row.issue?.id)));
+});

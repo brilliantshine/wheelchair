@@ -721,3 +721,27 @@ test('archiving a linked thread sends nothing', async t => {
   assert.deepEqual(board.items.map(row => row.id), ['linear:first']);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('an unstarted part cannot be linked or started', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => { draft.updates.parts.c = { p: { ...emptyPart(), issue_id: 'first' } }; });
+  const expected = { status: 409, message: "The package's coordinator starts this part." };
+  await assert.rejects(owner.link({ ...project, thread: 'linked', issue: 'first' }), expected);
+  await assert.rejects(owner.checkStart({ ...project, linear: { issue_id: 'first' } }), expected);
+});
+
+test('an unexpected issue read failure lets a linked idea open', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'idea', { stub: true, sessions: [] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea', issue: 'first' });
+  const owner = ctx.hub.linearBoard, handle = owner.handle;
+  t.after(() => { owner.handle = handle; });
+  owner.handle = async item => ({ ...await handle.call(owner, item), issue: async () => { throw Object.assign(new Error('unexpected'), { kind: 'linear-error' }); } });
+  const checked = await owner.checkOpen('idea');
+  assert.equal(checked.click, true);
+  assert.equal(checked.skip, undefined);
+  assert.equal(checked.issue, 'first');
+});
