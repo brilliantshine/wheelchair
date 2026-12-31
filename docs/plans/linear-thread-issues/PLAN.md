@@ -1,6 +1,6 @@
 ---
 slug: linear-thread-issues
-status: approved
+status: implementing
 created: 2026-12-31
 ---
 
