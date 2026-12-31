@@ -579,3 +579,21 @@ test('an archived thread without an issue does not look for a plan', async t => 
   finally { views.noticePlan = notice; views.currentStatus = status; }
   assert.equal(calls, 0);
 });
+
+test('the outbox hands a saved row to the durable write queue once', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { reserve } = require('../app/linear-updates/outbox');
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'outbox');
+  await owner.store.change(item.key, draft => {
+    const run = ensureRun(draft, { id: 'outbox', sessions: [], round: { n: 1 } });
+    run.issue_id = 'first';
+    assert.ok(reserve(draft, { thread: 'outbox', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'Saved' } }));
+    assert.equal(reserve(draft, { thread: 'outbox', round: 1 }, 'moment', 'missing', { op: 'createComment', input: { body: 'Missing' } }), null);
+  });
+  await ctx.hub.linearUpdates.tick();
+  await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});

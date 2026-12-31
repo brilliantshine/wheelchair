@@ -1,0 +1,53 @@
+'use strict';
+
+const { randomUUID } = require('node:crypto');
+const { Store, runOf, partOf } = require('../linear-board/store');
+
+function recordOf(entry, owner) {
+  return owner.thread ? runOf(entry, owner.thread, owner.round) : partOf(entry, owner.coordinator, owner.item);
+}
+
+function reserve(entry, owner, slot, issueId, request) {
+  if (!entry.issues[issueId] || entry.changes[issueId]?.sending?.request.op === 'createIssue') return null;
+  const rows = entry.updates.outbox;
+  if (rows.some(row => row.issue_id === issueId && row.slot === slot &&
+    (slot !== 'status' || (row.owner.thread === owner.thread && row.owner.round === owner.round)))) return null;
+  const row = { key: `updates:${randomUUID()}`, owner, slot, issue_id: issueId, request };
+  rows.push(row);
+  return row;
+}
+
+async function handOver(updates, item, row) {
+  const board = updates.hub.linearBoard, entry = await board.store.get(item.key);
+  if (!entry?.updates?.since || !await board.on(item, entry) || !entry.updates.outbox.some(value => value.key === row.key)) return;
+  const linear = await board.handle(item);
+  if (!linear) return;
+  try {
+    await linear.writes.add({ key: row.key, issueId: row.issue_id, ...row.request,
+      owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
+  } catch (error) {
+    if (error.kind === 'workspace-changed') await board.store.change(item.key, draft => {
+      const index = draft.updates.outbox.findIndex(value => value.key === row.key);
+      if (index < 0) return Store.NO_CHANGE;
+      draft.updates.outbox.splice(index, 1);
+    });
+    else if (!['signed-out', 'ended', 'linear-error'].includes(error.kind)) throw error;
+  }
+}
+
+async function settle(updates, result) {
+  const board = updates.hub.linearBoard;
+  const item = await board.project({ machine: result.machine, project: result.project });
+  let thread;
+  await board.store.change(item.key, draft => {
+    const index = draft.updates?.outbox.findIndex(row => row.key === result.key) ?? -1;
+    if (index < 0) return Store.NO_CHANGE;
+    const [row] = draft.updates.outbox.splice(index, 1);
+    const record = recordOf(draft, row.owner);
+    if (record?.issue_id === row.issue_id) updates.recordResult(record, row, result);
+    thread = row.owner.thread;
+  });
+  if (thread) updates.soon(thread);
+}
+
+module.exports = { reserve, handOver, settle };

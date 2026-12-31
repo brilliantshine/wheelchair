@@ -35,6 +35,7 @@ class LinearUpdates {
     this.pending = new Set();
     this.running = null;
     this.closed = false;
+    hub.linear.onSettled('updates:', result => require('./outbox').settle(this, result));
   }
 
   async sessionField(thread) {
@@ -94,6 +95,11 @@ class LinearUpdates {
     const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
     if (!enabled.size) return;
     const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => null))) : await this.hub.allThreads();
+    for (const [key, entry] of Object.entries(data.projects)) {
+      if (!enabled.has(key)) continue;
+      const item = { key, machine: entry.machine, path: entry.path };
+      for (const row of entry.updates.outbox) await require('./outbox').handOver(this, item, row);
+    }
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
       try {
@@ -195,6 +201,8 @@ class LinearUpdates {
       run.blocked = null;
     });
   }
+
+  recordResult() {}
 
   waitForPackage() { return false; }
 
