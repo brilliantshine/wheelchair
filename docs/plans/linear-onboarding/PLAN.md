@@ -527,6 +527,14 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard | – | S11 row S1; existing linear tests | pending |
+| T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard | – | `linear-board-create.test.js`, board tests | pending |
+| T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard | – | `linear-setup.test.js` | pending |
+| T4 | Setup runner and the ready/stopped notice | `linear-setup/runner.js`, `notice.js`, `linear-setup-runner.test.js` | Standard | – | `linear-setup-runner.test.js`; Check Once Built 1 | pending |
+| T5 | Project lead: wake, actions, turn limits, restart | `linear-setup/wake.js`, `project-lead*.js`, `project-follow-delivery.js`, `sessions/`, `wc.js`, `machine/`, `project-lead-linear.test.js` | Standard | – | `project-lead-linear.test.js`, native tests; Check Once Built 2 | pending |
+| T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard | – | `linear-create-card.test.js` | pending |
+| T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup.spec.js`, `project-linear.spec.js` | Standard | – | both specs | pending |
+| T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard | – | picker, code checks | pending |
 
 ## Log
 
@@ -537,3 +545,5 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - MAP.md Not checked, settled: archive and stub removal, native adapters and approval proof were traced after the map (above and S5, S6). Linear's reply to a repeated id stays unknown; S1 looks the id up before every resend, so nothing depends on it.
 - Correction: the project lead's press policy appears to accept only ordinary threads, so it may already be unable to press its own card. S6 refuses it for the new card either way.
 - Ready check before approval: hub and machine service answer; Codex preflight run. Result is on the approval card.
+- 2026-12-31 — Build decomposition: S13's T3 is split in two (saved state and rules, then the runner and notice), so S13 T4–T7 are T5–T8 here. T3 also lands empty seams for `runner`, `wake`, `notice` and `creations`. T1 and T2 run first together; T4, T5 and T7 after T3; T6 after T5; T8 last. Check Once Built 1 is in T4, 2 is in T5.
+- 2026-12-31 — main (`a88a57a5b`) has no `reserveIssue`; T2 adds it.
