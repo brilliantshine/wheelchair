@@ -1,6 +1,6 @@
 ---
 slug: linear-board
-status: planning
+status: ready-for-review
 created: 2026-12-30
 ---
 
@@ -10,8 +10,7 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q6: Agree the mockups
-- **Context:** Board cards with people, linking, taking on, reassigning, trouble states and the project settings, on phone and desktop.
+None.
 
 ## Watch List
 
@@ -220,11 +219,46 @@ Extend the Linear fake in `viewer/test/helpers/linear*.js` with creators, state 
 | Section 13 | `npm --prefix viewer test -- test/linear-privacy.test.js` |
 | Sections 5, 8 to 11 on screen, phone and desktop | `npm --prefix viewer run test:browser -- test/app-project-board.spec.js` |
 | Section 4 on screen | `npm --prefix viewer run test:browser -- test/project-linear.spec.js` |
-| Section 9, New thread screen | `npm --prefix viewer run test:browser -- <the existing New thread spec>` |
+| Section 9, New thread screen | `npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js` and `npm --prefix viewer run test:browser -- test/app-new-thread.spec.js` |
 | Size and lint | `node test-support/code-checks.js` |
 | Test map | `node --test test-support/test/*.test.js` |
 
 Real Linear is not used by any automated check.
+
+### 19. Mockups
+
+Agreed set (D19), in order. Sizes are CSS pixels.
+
+| File | Screen and state | Size |
+|---|---|---|
+| `docs/plans/linear-board/artifacts/mockup-board-desktop-v2.html` | Board · By priority · desktop | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-board-phone-v2.html` | Board · By priority · phone | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-done-in-linear.html` | Thread with finished Linear issue | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-card-actions-v2.html` | Linked card actions | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-link-actions-v2.html` | Unlinked card actions | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-reassign-v2.html` | Reassign issue | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-link-issue-v2.html` | Link an existing issue | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-create-issue-v2.html` | Create an issue | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-create-issue-multiple-teams.html` | Create issue · multiple teams | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-unlink-v2.html` | Unlink issue | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-take-warning-v3.html` | Taking a teammate’s issue | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-new-thread-desktop-v2.html` | New thread from an issue · desktop | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-new-thread-phone-v2.html` | New thread from an issue · phone | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-take-changed-before-send.html` | Issue taken before starting | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-take-changed-after-start-v2.html` | Issue assigned to someone else after starting | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-offline-v2.html` | Linear unreachable | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-signed-out-v2.html` | Signed out of Linear | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-deleted-v2.html` | Issue deleted in Linear | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-refused-v3.html` | Change refused | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-change-not-sent.html` | Change not sent after Linear changed | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-topic-v2.html` | By topic · local category | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-settings-off-desktop.html` | Linear settings · off · desktop | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-settings-off-phone.html` | Linear settings · off · phone | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-settings-on-desktop-v3.html` | Linear settings · on · desktop | 1280x900 |
+| `docs/plans/linear-board/artifacts/mockup-settings-on-phone-v3.html` | Linear settings · on · phone | 390x844 |
+| `docs/plans/linear-board/artifacts/mockup-settings-multiple-teams-v2.html` | Linear settings · multiple teams | 1280x900 |
+
+Sample names and issues in them are made up. Where a mockup and sections 4 to 11 differ on behavior, the sections win.
 
 ## Accepted Risks
 
