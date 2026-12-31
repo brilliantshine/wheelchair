@@ -93,7 +93,7 @@ test('tick and view remove archived and linked items but keep a pending create',
     let ids = (await job(ctx)).rows.map(row => row.item);
     assert(!ids.includes('archived')); assert(!ids.includes('linked')); assert(ids.includes('pending'));
     const newListing = await items.list(ctx.hub.linearSetup, project);
-    assert.equal(newListing.already_linked, 1); assert(newListing.rows.some(row => row.item === 'pending')); 
+    assert.equal(newListing.already_linked, 1); assert(newListing.rows.some(row => row.item === 'pending'));
     await ctx.hub.archive('viewed', 'user');
     await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'view-linked', issue: 'another' });
     ids = (await ctx.hub.linearSetup.view(project)).job.rows.map(row => row.item);
