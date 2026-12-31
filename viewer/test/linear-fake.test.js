@@ -89,3 +89,33 @@ test('fake rejects unknown issue filters', async t => {
   }
   assert.equal(await query('Projects', 'projects', 'ProjectFilter', { number: { eq: 123 } }), false);
 });
+
+test('resource mutations, id lookups, duplicate ids, role and operation refusals', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const w = fake.workspace({ name: 'Resource workspace', person: { id: 'p', name: 'P', role: 'guest' } });
+  const token = w.grant().access_token;
+  async function graph(operationName, query, variables = {}) {
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ operationName, query, variables }) });
+    return response.json();
+  }
+  assert.equal((await graph('Role', 'query Role { viewer { role } }')).data.viewer.role, 'guest');
+  for (const [name, source, field, root, input] of [
+    ['Label', 'labels', 'issueLabel', 'issueLabelCreate', { name: 'Label', color: '#112233' }],
+    ['Team', 'teams', 'team', 'teamCreate', { name: 'Team', key: 'TEAM' }],
+    ['WorkflowState', 'states', 'workflowState', 'workflowStateCreate', { name: 'State', type: 'started', teamId: 'team', color: '#112233' }],
+    ['Project', 'projects', 'project', 'projectCreate', { name: 'Project', teamIds: ['team'] }]
+  ]) {
+    const id = crypto.randomUUID(), create = `mutation Create${name}($input: Input!) { ${root}(input: $input) { success ${field} { id name } } }`;
+    const lookup = `query Lookup${name}($id: String!) { ${field}(id: $id) { id name } }`;
+    assert.equal((await graph(`Lookup${name}`, lookup, { id })).data[field], null);
+    assert.equal((await graph(`Create${name}`, create, { input: { ...input, id } })).data[root][field].id, id);
+    assert.equal((await graph(`Lookup${name}`, lookup, { id })).data[field].name, input.name);
+    assert((await graph(`Create${name}`, create, { input: { ...input, id } })).errors);
+    assert.equal(w.data[source].length, 1);
+    for (const code of ['FORBIDDEN', 'INPUT_ERROR']) {
+      w.fail(`Create${name}`, { code });
+      assert.equal((await graph(`Create${name}`, create, { input: { ...input, id: crypto.randomUUID() } })).errors[0].extensions.code, code);
+      assert.equal(w.data[source].length, 1);
+    }
+  }
+});

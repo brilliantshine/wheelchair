@@ -36,7 +36,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
   const workspaces = [], history = [];
   function createWorkspace({ id = crypto.randomUUID(), name, urlKey = name, clientId: app, person = { id: crypto.randomUUID(), name: 'Example Person' } }) {
-    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
+    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name, ...(person.role ? { role: person.role } : {}) }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
     w.signInAs = p => { w.person = { id: p.id || crypto.randomUUID(), name: p.name }; };
     w.grant = () => grant(w, w.person);
     w.revokeAll = () => revokeAll(w);
@@ -130,6 +130,18 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const filterType = { Issues: 'issue', ChangedIssues: 'issue', Comments: 'comment', ChangedComments: 'comment', Projects: 'project', Teams: 'team', Labels: 'label', WorkflowStates: 'state' }[operation];
     if (filterType) validateFilter(filter, filterType);
     if (operation === 'Viewer') return { viewer: person, organization: workspace };
+    if (operation === 'Role') return { viewer: { role: person.role || 'member' } };
+    if (operation === 'ActiveIssueIds') return { issues: page(data.issues.filter(row => !row.archivedAt), after, 250) };
+    const resources = { Label: ['labels', 'issueLabel', 'issueLabelCreate'], Team: ['teams', 'team', 'teamCreate'], WorkflowState: ['states', 'workflowState', 'workflowStateCreate'], Project: ['projects', 'project', 'projectCreate'] };
+    const resource = resources[operation.replace(/^(Lookup|Create)/, '')];
+    if (resource && operation.startsWith('Lookup')) return { [resource[1]]: data[resource[0]].find(row => row.id === variables.id) || null };
+    if (resource && operation.startsWith('Create')) {
+      const [source, field, root] = resource, input = variables.input;
+      if (data[source].some(row => row.id === input.id)) return { error: 'INVALID_INPUT' };
+      const row = { ...input, ...(source === 'labels' ? { isGroup: false, team: input.teamId ? { id: input.teamId } : null } : {}), ...(source === 'states' ? { team: { id: input.teamId }, position: data.states.length } : {}) };
+      data[source].push(row);
+      return { [root]: { success: true, [field]: row } };
+    }
     if (operation === 'ChangedIssues' || operation === 'ChangedComments') {
       const root = operation === 'ChangedIssues' ? 'issues' : 'comments';
       const argument = name => {

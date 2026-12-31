@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { atomicWrite, readJson } = require('../state');
 const { LinearError } = require('./client');
+const { table, byOperation, validateResource } = require('./resources');
 const AGENT_LINE = 'Written by an agent in Wheelchair.';
 function isAgentWritten(text) { return typeof text === 'string' && (text.trimEnd() === AGENT_LINE || text.trimEnd().endsWith(`\n\n${AGENT_LINE}`)); }
 function withAgentLine(text) { return isAgentWritten(text) ? text : `${text || ''}${text ? '\n\n' : ''}${AGENT_LINE}`; }
@@ -16,7 +17,7 @@ const fields = {
 };
 function validate(request) {
   const { op, issueId, input, expect, owner, by_user } = request;
-  if (request.id !== undefined && (op !== 'createIssue' || typeof request.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.id))) throw new LinearError('invalid');
+  if (request.id !== undefined && ((op !== 'createIssue' && !byOperation(op)) || typeof request.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.id))) throw new LinearError('invalid');
   const id = value => typeof value === 'string' && value.length > 0;
   const ids = value => Array.isArray(value) && value.every(id);
   if (owner !== undefined && (!owner || typeof owner !== 'object' || Array.isArray(owner) || Object.keys(owner).sort().join() !== 'person_id,workspace_id' || !id(owner.person_id) || !id(owner.workspace_id))) throw new LinearError('invalid');
@@ -28,6 +29,11 @@ function validate(request) {
       const labels = expect.labels;
       if (!labels || typeof labels !== 'object' || Array.isArray(labels) || Object.keys(labels).sort().join() !== 'among,present' || !ids(labels.among) || !ids(labels.present) || labels.present.some(value => !labels.among.includes(value))) throw new LinearError('invalid');
     }
+  }
+  if (byOperation(op)) {
+    if (issueId != null || expect !== undefined || by_user !== undefined) throw new LinearError('invalid');
+    validateResource(Object.keys(table).find(key => table[key].op === op), input);
+    return;
   }
   if (typeof op !== 'string' || !Object.hasOwn(fields, op) || !input || typeof input !== 'object' || Array.isArray(input)) throw new LinearError('invalid');
   if (op !== 'createIssue' && (typeof issueId !== 'string' || !issueId)) throw new LinearError('invalid');
@@ -161,7 +167,8 @@ class Writes {
     validate(request);
     const create = request.op.startsWith('create');
     const id = create ? request.id || crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
-    const input = structuredClone(request.input);
+    const resource = byOperation(request.op);
+    const input = resource ? validateResource(Object.keys(table).find(key => table[key] === resource), request.input) : structuredClone(request.input);
     if (!request.by_user && input.description?.trim()) input.description = withAgentLine(input.description);
     if (input.body) input.body = withAgentLine(input.body);
     const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, ...(request.expect === undefined ? {} : { expect: structuredClone(request.expect) }), status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
@@ -230,7 +237,7 @@ class Writes {
   async next() {
     if (!this.signin.working() || this.closed || !this.projects.readable() || this.hub.now() < this.holdUntil) return null;
     const owner = this.signin.owner(), blocked = new Set();
-    const creates = new Map(this.entries.filter(e => sameOwner(e.owner, owner) && e.op.startsWith('create')).map(e => [e.id, e]));
+    const creates = new Map(this.entries.filter(e => sameOwner(e.owner, owner) && e.op.startsWith('create') && !byOperation(e.op)).map(e => [e.id, e]));
     let ready = null;
     for (const e of this.entries) {
       if (e.status === 'settled' || !sameOwner(e.owner, owner) || !this.projects.uses(e.project, this.workspaceId)) continue;
@@ -259,7 +266,7 @@ class Writes {
   }
   async update(e, patch) { return this.exclusive(() => this.replace(e, { ...e, ...patch })); }
   async finish(e, ok, value) { return this.exclusive(() => this.settle(e, ok, value)); }
-  async lookup(e) { return e.op.endsWith('Issue') ? this.reads.issue(e.id) : this.reads.comment(e.id); }
+  async lookup(e) { return byOperation(e.op) ? this.reads.resource(e.op, e.id) : e.op.endsWith('Issue') ? this.reads.issue(e.id) : this.reads.comment(e.id); }
   otherSuccessAt(e) {
     const latest = this.client.lastSuccessAt, lookup = this.lookupSuccesses.get(e);
     return lookup && latest === lookup.ownAt ? lookup.otherAt : latest;
@@ -294,11 +301,11 @@ class Writes {
 
     const input = { ...e.input };
     delete input.comment_id;
-    if (e.op === 'createIssue') input.id = e.id;
+    if (e.op === 'createIssue' || byOperation(e.op)) input.id = e.id;
     if (e.op === 'createComment') { input.id = e.id; input.issue_id = e.issueId; }
     let record;
     const check = () => this.entries.includes(e) && e.status === 'sending' && this.projects.readable() && this.projects.uses(e.project, this.workspaceId);
-    try { record = e.op.startsWith('create') ? await this.reads[e.op](input, { check }) : await this.reads[e.op](e.id, input, { check, noResendAfterRenewal: Boolean(e.expect), alreadyRenewed: Boolean(e.renewed) }); }
+    try { record = e.op.startsWith('create') ? await (byOperation(e.op) ? this.reads.write(e.op, null, input, { check }) : this.reads[e.op](input, { check })) : await this.reads[e.op](e.id, input, { check, noResendAfterRenewal: Boolean(e.expect), alreadyRenewed: Boolean(e.renewed) }); }
     catch (error) { return this.failedSend(e, error); }
     return this.finish(e, true, record);
   }
