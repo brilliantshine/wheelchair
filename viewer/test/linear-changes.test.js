@@ -149,3 +149,32 @@ test('the first issue and comment in an empty workspace arrive', async t => {
   await until(() => events.length === 3);
   assert.deepEqual(events.slice(1).map(e => e.kind).sort(), ['comment', 'issue']);
 });
+
+test('newer edits replace an undelivered version of the same item', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'reset') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'edited', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await reads.updateIssue('edited', { title: 'New' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  release(); await until(() => events.length === 2);
+  assert.equal(events[1].record.title, 'New');
+  await until(() => !changes.running.size); assert.equal(events.length, 2);
+});
+
+test('all watchers receive changes and handled changes leave the shared file', async t => {
+  const ctx = await setup(t), events = [[], [], []], service = ctx.service;
+  await service.projects.move({ machine: 'hub', path: '/second' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'second' }, e => events[1].push(e));
+  await service.watch({ machine: 'hub', project: '/second', name: 'third' }, e => events[2].push(e));
+  const changes = await watching(ctx, e => events[0].push(e));
+  await until(() => events.every(list => list.length === 1));
+  ctx.advance(1000); await service.items.get('first').reads.createIssue({ id: 'everyone', team_id: 'team', title: 'Everyone' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.every(list => list.length === 2));
+  assert(events.every(list => list[1].record.id === 'everyone'));
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
+  await until(async () => Object.keys(JSON.parse(await fs.readFile(file, 'utf8')).changes).length === 0);
+});

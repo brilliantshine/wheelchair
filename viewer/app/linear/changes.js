@@ -21,7 +21,7 @@ function valid(data, projects) {
 class Changes {
   constructor(hub, { file, workspaceId, projects, registrations, closing }) {
     Object.assign(this, { hub, file, workspaceId, projects, registrations, closing });
-    this.data = empty(); this.queue = Promise.resolve(); this.generation = 0; this.left = new Set(); this.closed = false; this.handled = new Map(); this.running = new Map(); this.retries = new Map(); this.flushQueued = false;
+    this.data = empty(); this.queue = Promise.resolve(); this.generation = 0; this.left = new Set(); this.closed = false; this.handled = new Map(); this.running = new Map(); this.retries = new Map(); this.cursors = new Map(); this.flushQueued = false;
   }
   attach(signin, reads) { this.signin = signin; this.reads = reads; }
   async init() { try { const data = await readJson(this.file, null); this.data = data !== null && valid(data, this.projects) ? data : empty(); } catch { this.data = empty(); } }
@@ -36,7 +36,7 @@ class Changes {
     const used = new Set(watchers.flatMap(w => w.waiting));
     data = { ...data, watchers, changes: Object.fromEntries(Object.entries(data.changes).filter(([key]) => used.has(key))) };
     await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(data, null, 2)}\n`));
-    this.data = data;
+    this.data = data; this.cursors.clear();
     for (const [id, keys] of handled) {
       const current = this.handled.get(id); if (!current) continue;
       for (const key of keys) current.delete(key);
@@ -109,7 +109,14 @@ class Changes {
       const resetKey = `reset:${w.id}`;
       let key = w.reset && !handled.has(resetKey) ? resetKey : null;
       if (key && (this.retries.get(`${w.id}:${key}`)?.at || 0) > now) continue;
-      if (!key) key = w.waiting.find(k => !handled.has(k) && (this.retries.get(`${w.id}:${k}`)?.at || 0) <= now);
+      if (!key) {
+        let index = this.cursors.get(w.id) || 0;
+        while (index < w.waiting.length) {
+          const candidate = w.waiting[index++];
+          if (!handled.has(candidate) && (this.retries.get(`${w.id}:${candidate}`)?.at || 0) <= now) { key = candidate; break; }
+        }
+        this.cursors.set(w.id, index);
+      }
       if (!key) continue;
       const change = this.data.changes[key], parts = this.projects.parts(w.project);
       if (key !== resetKey && !change) continue;
@@ -200,6 +207,7 @@ class Changes {
       let value;
       try { value = await settings.load(this.hub); } catch { return; }
       await this.dropLeft(value); await this.join(value);
+      this.cursors.clear();
       if (this.handled.size) this.flush();
       this.deliver(value);
       if (!this.signin.working() || !this.data.watchers.length) return;
