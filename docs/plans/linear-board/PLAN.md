@@ -563,3 +563,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: T5, switch: while Linear is unreachable the board can be turned off but not on.
 - 2026-12-31 — Choice: T5, choice list: a dialog with a search field, teams first and then projects, in Linear's order.
 - 2026-12-31 — Choice: T5, tests: screenshots only when `T5_CAPTURE` is set; one test makes the browser's own request fail after a real conflict.
+- 2026-12-31: Correction: three restart-test runs reached for the real Linear address, not one, and they could have sent issue reads as well as sign-in renewals. The request count is unknown. The worker reports only invented values. The four board test files now default to a dead local address (57f948c24, on the T4 branch). The lead was told.
