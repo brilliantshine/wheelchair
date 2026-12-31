@@ -489,10 +489,11 @@ test('refused reassignment names the owner and counts another problem', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await capture(page, 'refused-owner');
   fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await page.getByRole('button', { name: 'Up next', exact: true }).click();
   await second.getByRole('button', { name: 'Reassign Invented beta' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Nobody' }).click();
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return second.textContent(); }, { intervals: [50] }).toContain('Linear refused this change.');
-  await expect(banner).toContainText('1 more change needs a look.');
+  await expect(banner).toHaveText('Linear refused this change for LNT-41. It still belongs to you. 1 more change needs a look. Try again');
   await banner.getByRole('button', { name: 'Try again' }).focus();
   await page.evaluate(() => window.WCProjectBoard.refresh());
   await expect(banner.getByRole('button', { name: 'Try again' })).toBeFocused();
@@ -510,7 +511,10 @@ test('owner conflict is dismissed from the card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await card.scrollIntoViewIfNeeded();
   await expect(page.locator('.board-linear-banner')).toHaveText("Ari Moss has LNT-41 now. Your change wasn't sent.");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => {
+    const box = document.querySelector('.board-linear-banner').getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+  })).toBe(true);
   await capture(page, 'change-not-sent');
   await card.getByRole('button', { name: 'Dismiss' }).click();
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).not.toContain("Your change wasn't sent.");
