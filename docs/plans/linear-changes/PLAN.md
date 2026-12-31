@@ -1,6 +1,6 @@
 ---
 slug: linear-changes
-status: approved
+status: implementing
 created: 2026-12-30
 ---
 
@@ -272,8 +272,11 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard | — | client and fake suites, the other linear suites, code-checks | pending |
+| T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard | — | every Spec validation command | pending |
+| T3 | Document the service and fix shifted references | `viewer/app/API.md`, `viewer/AGENTS.md`, `docs/maps/linear-runtime.md`, `Source:` lines in `docs/guide/` | standard | — | cited lines checked, code-checks | pending |
 
 ## Log
 
 - 2026-12-30: review clean after round 2. Ready check: machine service and hub answered, Claude Code 2.1.358 installed, Codex login fresh (26 h).
-
+- 2026-12-30: build started; three tasks in sequence (T1, T2, T3).
