@@ -10,11 +10,6 @@ created: 2026-12-31
 
 ## Open Questions
 
-### Q2: What do "merge" and "drop" do to an item?
-- **Context:** The only way to remove an item is archive, and there is no way to bring an archived one back. Archiving an opened thread stops its agents. `adds_to` already appends one item's text to an unopened stub.
-- **Options:** only saved ideas can be merged or dropped; opened threads too; nothing is removed, only marked.
-- **Recommendation:** only saved ideas. Opened threads can be created, linked or left alone. Existing Linear issues are never closed.
-
 ### Q3: Do the project lead's Linear setup tools need a confirmation each time?
 - **Context:** Labels, teams, workflow states and projects are visible to the whole workspace.
 - **Recommendation:** each one is confirmed by the user before it is created.
@@ -42,6 +37,7 @@ created: 2026-12-31
 | 5 | Turning Linear on starts setup; a project where it is already on gets a way to start it from its Linear settings | Existing users would otherwise never see it | defaulted |
 | 6 | The proposal is a setup page: every item with its suggested action, any row changeable by the user, one approve button. The hub saves the approved list and carries it out | Easiest to scan and fix in one place, and shows progress after an interruption | user |
 | 7 | Only the user can approve on the setup page; the project lead can fill in and change a proposal but never approve it | An agent can press its own question card today, so a chat card would not prove approval | defaulted |
+| 8 | Only saved ideas that were never opened can be merged or dropped. A merge adds the idea's text to the item kept, then archives it; a drop archives it. Opened threads can get an issue, be linked or stay as they are. Existing Linear issues are never closed | Clears duplicates without a bulk approval ending real work; archive has no undo | user |
 
 ## Spec
 
