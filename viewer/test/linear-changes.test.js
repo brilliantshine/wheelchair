@@ -615,3 +615,31 @@ test('a late old handler cannot confirm the same item for a watcher that returne
   await changes.queue; assert(changes.data.watchers[0].waiting.includes(events[3].key));
   releaseNew(); await until(() => !changes.running.size);
 });
+
+test('an item edited between pages is discovered by the next check', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1); ctx.advance(1000);
+  for (let i = 0; i < 51; i++) ctx.workspace.data.issues.push({ id: `page-${i}`, title: 'Before', createdAt: new Date(ctx.hub.now()).toISOString(), updatedAt: new Date(ctx.hub.now() + i).toISOString(), team: { id: 'team' } });
+  const reads = ctx.service.items.get('first').reads, original = reads.changedIssues.bind(reads); let edited = false;
+  reads.changedIssues = async options => { const page = await original(options); if (!edited && page.next) { edited = true; ctx.advance(1000); await reads.updateIssue('page-0', { title: 'After' }); } return page; };
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  assert.equal(edited, true); ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.some(event => event.record?.id === 'page-0' && event.record.title === 'After'));
+});
+
+test('an interrupted large backlog resumes oldest first with shared saves', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1 && !changes.running.size && !changes.handled.size);
+  ctx.advance(1000); const base = ctx.hub.now();
+  for (let i = 0; i < 1001; i++) ctx.workspace.data.issues.push({ id: `bulk-${String(i).padStart(4, '0')}`, title: 'Bulk', createdAt: new Date(base + i).toISOString(), updatedAt: new Date(base + i).toISOString(), team: { id: 'team' } });
+  const reads = ctx.service.items.get('first').reads, original = reads.changedIssues.bind(reads); let interrupted = false;
+  reads.changedIssues = async options => { const page = await original(options); if (!interrupted && page.next) { interrupted = true; ctx.workspace.fail('ChangedIssues', { status: 503 }); } return page; };
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state); let saves = 0;
+  ctx.hub.state.queued = (file, work) => { if (file === changes.file) saves++; return queued(file, work); };
+  t.after(() => { ctx.hub.state.queued = queued; });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; assert.equal(interrupted, true);
+  assert.equal(events.length, 1); ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 1002); await until(() => !changes.running.size && !changes.handled.size);
+  assert.deepEqual(events.slice(1).map(event => event.record.id), Array.from({ length: 1001 }, (_, i) => `bulk-${String(i).padStart(4, '0')}`));
+  assert(saves < 100, `expected shared saves, got ${saves}`);
+});
