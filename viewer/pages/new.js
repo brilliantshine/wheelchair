@@ -439,7 +439,7 @@
   function syncProject(count) {
     const empty = count === 0;
     projectEl.disabled = empty || Boolean(linear);
-    goEl.disabled = empty || started || sending || hasCredential(messageEl.value);
+    goEl.disabled = empty || started || sending || hasCredential(messageEl.value) || Boolean(linear && !linear.issue);
     const picked = empty ? null : pickedGroup();
     // A handoff file belongs to one repository.
     $('nt-import').disabled = empty || Boolean(picked) || started || sending;
@@ -861,8 +861,8 @@
     }
     if (blocked) {
       goEl.disabled = true;
-    } else if (projectEl && !projectEl.disabled) {
-      goEl.disabled = !projectEl.options.length || started || sending;
+    } else if (projectEl && (!projectEl.disabled || linear)) {
+      goEl.disabled = !projectEl.options.length || started || sending || Boolean(linear && !linear.issue);
     }
     return blocked;
   }
