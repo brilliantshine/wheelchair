@@ -50,11 +50,11 @@
         if (alive && !data) { message = error.message; draw(); }
       }
     }
-    async function save(on, follow, updatedLanes) {
+    async function save(on, follow, updatedLanes, updates = {}) {
       const focus = document.activeElement?.dataset.boardKey;
       busy = true; message = ''; pickerMessage = ''; ++sequence; draw(); updatePicker();
       try {
-        data = await request('settings', { machine: project.machine, project: project.path, rev: data.rev, on, follow: follow && { kind: follow.kind, id: follow.id }, ...(updatedLanes ? { lanes: updatedLanes } : {}) });
+        data = await request('settings', { machine: project.machine, project: project.path, rev: data.rev, on, follow: follow && { kind: follow.kind, id: follow.id }, ...(updatedLanes ? { lanes: updatedLanes } : {}), ...updates });
         picker = false;
       } catch (error) {
         if (error.status === 409 && error.code !== 'linear-ended') {
@@ -159,6 +159,24 @@
             field.append(select); grid.append(field);
           }
           box.append(grid);
+        }
+      }
+      if (data.on) {
+        const row = node('div', null, 'linear-board-switch');
+        const toggle = node('button', data.new_issues ? '● On' : '○ Off');
+        toggle.type = 'button'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', 'Give new threads an issue');
+        toggle.setAttribute('aria-checked', String(data.new_issues)); toggle.dataset.boardKey = 'new-issues';
+        toggle.disabled = busy || !data.new_issues && data.state !== 'ok';
+        toggle.onclick = () => save(true, data.followed, null, { new_issues: !data.new_issues });
+        row.append(node('strong', 'Give new threads an issue'), toggle);
+        box.append(row, node('p', 'Leads write the issue and keep it current. Threads you already have are left alone.', 'hint'));
+        if (data.new_issues && data.teams.length > 1) {
+          const label = node('label', 'New issues go to', 'linear-board-follow'), select = node('select');
+          select.dataset.boardKey = 'new-issues-team'; select.disabled = busy || data.state !== 'ok';
+          for (const team of data.teams) { const option = node('option', team.name); option.value = team.id; select.append(option); }
+          select.value = data.new_issues_team;
+          select.onchange = () => save(true, data.followed, null, { new_issues_team: select.value });
+          label.append(select); box.append(label);
         }
       }
       if (message) box.append(node('p', message, 'v-error'));
