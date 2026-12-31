@@ -183,23 +183,10 @@ class LinearUpdates {
           }
         }
         this.reword(draft, thread, run);
-        const state = runStep(thread, rounds.number(thread), planStatus, run);
-        if (state?.step && run.issue_id && !run.unlinked) {
-          const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
-          this.keyMoments(draft, thread, run, state);
-          if (this.finishRun(draft, run, state.step)) finishes.add(run.issue_id);
-          if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: rounds.number(thread) }, 'status', run.issue_id,
-            { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
-        }
+        this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes);
         for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
-          if (Number(n) >= rounds.number(thread) || !prior.issue_id || prior.unlinked) continue;
-          const priorState = runStep(thread, Number(n), planStatus, prior);
-          if (!priorState) continue;
-          this.keyMoments(draft, thread, prior, priorState, Number(n));
-          const body = require('./steps').statusBody({ ...priorState, summary: prior.summary });
-          if (body !== prior.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: Number(n) }, 'status', prior.issue_id,
-            { op: prior.status.comment_id ? 'updateComment' : 'createComment', input: { ...(prior.status.comment_id ? { comment_id: prior.status.comment_id } : {}), body } });
-          if (this.finishRun(draft, prior, priorState.step)) finishes.add(prior.issue_id);
+          if (Number(n) >= rounds.number(thread)) continue;
+          this.updateRun(draft, thread, prior, Number(n), planStatus, finishes);
         }
         if (!created && !finishes.size && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
       });
@@ -209,6 +196,17 @@ class LinearUpdates {
     for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await this.handOver(item, row);
     if (created) finishes.add(created);
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
+  }
+
+  updateRun(draft, thread, run, round, planStatus, finishes) {
+    if (!run.issue_id || run.unlinked) return;
+    const state = runStep(thread, round, planStatus, run);
+    if (!state?.step) return;
+    const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
+    this.keyMoments(draft, thread, run, state, round);
+    if (this.finishRun(draft, run, state.step)) finishes.add(run.issue_id);
+    if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round }, 'status', run.issue_id,
+      { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
   }
 
   reminderDue(thread, entry, run, planStatus) {

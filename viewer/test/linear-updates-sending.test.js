@@ -385,3 +385,20 @@ test('full passes skip settled runs but a thread change visits them again', asyn
     assert.equal(calls, 1);
   } finally { views.currentStatus = status; }
 });
+
+test('current and earlier runs share status and moment scheduling', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'shared-runs', { round: { n: 2, work: 'fix', started_at: '2026-02-01T00:00:00Z' }, rounds: [{ n: 1, prs: [] }] });
+  await owner.store.change(item.key, draft => {
+    const first = emptyRun(), current = emptyRun();
+    first.issue_id = current.issue_id = 'first';
+    draft.updates.runs['shared-runs'] = { 1: first, 2: current };
+    draft.links['shared-runs'] = { issue_id: 'first', round: 2 };
+  });
+  const updates = ctx.hub.linearUpdates, original = updates.updateRun, seen = [];
+  assert.equal(typeof original, 'function');
+  updates.updateRun = function (...args) { seen.push(args[3]); return original.apply(this, args); };
+  try { await updates.visit(await ctx.hub.threadSnapshot('shared-runs'), item, new Map()); }
+  finally { updates.updateRun = original; }
+  assert.deepEqual([...new Set(seen)].sort(), [1, 2]);
+});
