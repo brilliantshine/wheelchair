@@ -301,6 +301,7 @@ function resolveFollowScope(thread, callingSession, submitId) {
  */
 function checkScope(scope, input) {
   if (!scope.fenced) return;
+  if (scope.linear_setup === true && input.action === 'linear-setup-save') return;
   if (scope.placing === true && input.action === 'board-move' && Array.isArray(input.moves)
       && input.moves.length > 0 && input.moves.every(move => move?.if_auto === true)) return;
   if (scope.mode !== 'delegated') throw appError(403, 'follow update turns are read-only');
@@ -337,7 +338,7 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
 async function runAction(hub, input, source, deps = {}) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'thread-overview', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'thread-overview', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet', 'linear-setup-save'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
@@ -345,6 +346,10 @@ async function runAction(hub, input, source, deps = {}) {
     }
     const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
     checkScope(scope, input);
+  }
+  if (input.action === 'linear-setup-save') {
+    if (Object.hasOwn(input, 'machine') || Object.hasOwn(input, 'project')) throw appError(400, 'machine and project come from the session');
+    return require('./project-lead-linear.js').save(hub, source, input);
   }
   if (input.action === 'thread-overview') return require('./project-lead-overview.js').overview(hub, input, policy, deps.overview);
   if (['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) {
@@ -616,7 +621,7 @@ async function runAction(hub, input, source, deps = {}) {
 async function runPolicy(hub, input, policy) {
   policy.press = async (request) => {
     const target = await hub.thread(request.thread);
-    if (['sudo', 'command', 'private_secret', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
+    if (['sudo', 'command', 'private_secret', 'reach', 'permit', 'linear_create'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }

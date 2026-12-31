@@ -61,7 +61,7 @@ async function applyRow(owner, ctx, job, row, fields) {
 }
 function recalculate(job, ctx, category) {
   job.labels = labels.derive(job, ctx.board, ctx.entry, category);
-  if (job.state === 'comparing' && job.rows.every(row => row.action)) job.state = 'ready';
+  if (job.state === 'comparing' && job.rows.every(row => row.action)) { job.state = 'ready'; job.wake.problem = null; }
   job.rev++;
 }
 async function saveRow(owner, input) {
@@ -117,6 +117,10 @@ async function saveProposals(owner, input) {
         if (!error.status && !error.kind) throw error;
         results.push({ item, saved: false, error: proposalError(error) });
       }
+    }
+    if (results.some(result => result.saved)) {
+      job.wake.saved_at = new Date(owner.hub.now()).toISOString();
+      job.wake.problem = null;
     }
   });
   await notice.changed(owner, ctx.key);
