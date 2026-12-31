@@ -597,3 +597,18 @@ test('the outbox hands a saved row to the durable write queue once', async t => 
   await ctx.hub.linearUpdates.tick();
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
 });
+
+test('status is created once and rewritten as the run changes', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'status', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'status', { title: 'Public', summary: 'First summary' });
+  await ctx.hub.linearUpdates.tick();
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.runs.status[1].status.comment_id); });
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  await postIssue(ctx, 'status', { summary: 'New summary' });
+  await ctx.hub.linearUpdates.tick();
+  await until(async () => (await owner.store.get(item.key)).updates.runs.status[1].status.body.includes('New summary'));
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  assert.equal(ctx.fake.requests('UpdateComment').length, 1);
+});

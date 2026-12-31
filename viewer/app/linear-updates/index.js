@@ -135,7 +135,7 @@ class LinearUpdates {
     const link = initial.links[snapshot.id];
     const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
     const reminderDue = this.reminderDue(snapshot, initial, existing, planStatus);
-    if (existing && (existing.issue_id || null) === (matching || null) && !this.due(snapshot, initial, existing) && !reminderDue) return;
+    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !this.due(snapshot, initial, existing) && !reminderDue) return;
     let local = null;
     if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
@@ -159,10 +159,18 @@ class LinearUpdates {
             run.made_here = true;
           }
         }
+        const state = runStep(thread, rounds.number(thread), planStatus, run);
+        if (state?.step && run.issue_id && !run.unlinked) {
+          const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
+          if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: rounds.number(thread) }, 'status', run.issue_id,
+            { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
+        }
         if (!created && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
       });
       await this.remind(thread, item, planStatus);
     });
+    const current = await owner.store.get(item.key);
+    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await require('./outbox').handOver(this, item, row);
     if (created) await require('../linear-board/changes').handOver(owner, item, created);
   }
 
@@ -202,7 +210,12 @@ class LinearUpdates {
     });
   }
 
-  recordResult() {}
+  recordResult(record, row, result) {
+    if (row.slot !== 'status') return;
+    record.status.body = row.request.input.body;
+    if (result.ok) record.status.comment_id = result.id;
+    else if (row.request.op === 'updateComment' && ['not-found', 'not-allowed'].includes(result.kind)) record.status.comment_id = null;
+  }
 
   waitForPackage() { return false; }
 
