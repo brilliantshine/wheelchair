@@ -646,3 +646,16 @@ test('reworded descriptions preserve the suffix and one agent line', async t => 
   assert.match(text, /Revised\n\nFollows https:\/\/example.invalid\/old/);
   assert.equal((text.match(/Written by an agent in Wheelchair\./g) || []).length, 1);
 });
+
+test('a frozen earlier run is brought to Done after the next round starts', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'earlier-done', { round: { n: 2, work: 'fix', started_at: '2026-02-01T00:00:00Z' },
+    rounds: [{ n: 1, prs: [{ pr_url: 'https://github.com/o/r/pull/1' }] }] });
+  await owner.store.change(item.key, draft => {
+    const prior = emptyRun(); prior.issue_id = 'first'; prior.summary = 'Summary';
+    draft.updates.runs['earlier-done'] = { 1: prior, 2: emptyRun() };
+  });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['earlier-done'][1].finished?.state_id === 'done-a'; });
+  assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'done-a');
+});
