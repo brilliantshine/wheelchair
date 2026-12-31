@@ -16,8 +16,8 @@ async function setup(t) {
   state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
   const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
   const fake = await startFakeLinear({ now });
-  const workspace = fake.workspace({ id: 'first', name: 'first', clientId: 'client', person: { id: 'person', name: 'Person' } });
-  await seedWorkspace(hub, workspace);
+  const workspace = fake.workspace({ id: 'first', name: 'first', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, workspace, { loopback: 'http://127.0.0.1:4567' });
   const service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
   t.after(async () => { await service.close(); await fake.close(); });
   return { dir, fake, workspace, service, advance(ms) { time += ms; } };
@@ -37,4 +37,115 @@ test('watch validates its arguments and joins when a project gains a workspace',
   assert.equal(service.items.get('first').changes.data.watchers.length, 0);
   await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
   await service.items.get('first').changes.tick(); await until(() => service.items.get('first').changes.data.watchers.length === 1);
+});
+
+test('without a watcher no change queries or state file are created', async t => {
+  const { service, fake, dir } = await setup(t);
+  await service.items.get('first').changes.tick();
+  assert.equal(fake.requests('ChangedIssues').length, 0);
+  assert.equal(fake.requests('ChangedComments').length, 0);
+  await assert.rejects(fs.stat(path.join(dir, 'linear/workspaces/first/changes.json')), { code: 'ENOENT' });
+});
+
+test('checks are spaced at least one minute apart', async t => {
+  const { service, fake, advance } = await setup(t);
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, () => {});
+  const changes = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 1);
+  advance(59999); await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 1);
+  advance(1); await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 2);
+});
+
+test('an issue and comment arrive once after reset with the read records', async t => {
+  const { service, workspace, advance } = await setup(t);
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  const events = [], target = { machine: 'hub', project: '/first', name: 'board' };
+  await service.watch(target, event => events.push(event));
+  const changes = service.items.get('first').changes, reads = service.items.get('first').reads;
+  await until(() => !service.items.get('first').ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking; await until(() => events.length === 1);
+  assert.equal(events[0].type, 'reset'); assert.equal(events[0].workspace_id, 'first');
+  assert.equal(events[0].machine, 'hub'); assert.equal(events[0].project, '/first');
+  assert.equal(events[0].name, 'board'); assert.equal(events[0].current(), true);
+  advance(1000);
+  await reads.createIssue({ id: 'issue-one', team_id: 'team', title: 'One' });
+  await reads.createComment({ id: 'comment-one', issue_id: 'issue-one', body: 'Hello' });
+  advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 3);
+  const issue = events.find(e => e.kind === 'issue'), comment = events.find(e => e.kind === 'comment');
+  assert.deepEqual(issue.record, await reads.issue('issue-one'));
+  assert.deepEqual(comment.record, await reads.comment('comment-one'));
+  assert.equal(issue.type, 'change'); assert.equal(comment.type, 'change');
+  advance(60000); await changes.tick(); await changes.ticking;
+  assert.equal(events.length, 3);
+});
+
+async function watching(ctx, handler) {
+  const { service } = ctx;
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, handler);
+  const w = service.items.get('first'), changes = w.changes;
+  await until(() => !w.ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking;
+  return changes;
+}
+test('the first position is saved before reset and edits during reset are observed', async t => {
+  const ctx = await setup(t), events = [], file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
+  const reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, async event => {
+    events.push(event);
+    if (event.type === 'reset') {
+      assert.notEqual(JSON.parse(await fs.readFile(file, 'utf8')).positions, null);
+      await reads.createIssue({ id: 'during-reset', team_id: 'team', title: 'During reset' });
+    }
+  });
+  await until(() => !changes.running.size && events.length === 1);
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.some(e => e.record?.id === 'during-reset'));
+});
+
+test('equal times and late arrivals in the overlap are delivered once', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1);
+  ctx.advance(10000);
+  await reads.createIssue({ id: 'same-a', team_id: 'team', title: 'A' });
+  await reads.createIssue({ id: 'same-b', team_id: 'team', title: 'B' });
+  ctx.advance(50000); await changes.tick(); await changes.ticking;
+  await until(() => events.filter(e => e.kind === 'issue').length === 2);
+  await reads.createIssue({ id: 'late', team_id: 'team', title: 'Late' });
+  const late = ctx.workspace.data.issues.find(row => row.id === 'late');
+  late.updatedAt = new Date(Date.parse(ctx.workspace.data.issues[0].updatedAt) - 1000).toISOString();
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.filter(e => e.kind === 'issue').length === 3);
+  assert.deepEqual(events.filter(e => e.kind === 'issue').map(e => e.record.id).sort(), ['late', 'same-a', 'same-b']);
+});
+
+test('archived and trashed issues and agent posts arrive while comments without issues do not', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  ctx.advance(1000);
+  await reads.createIssue({ id: 'archive', team_id: 'team', title: 'Archived', description: 'Written by an agent in Wheelchair.' });
+  const issue = ctx.workspace.data.issues.find(row => row.id === 'archive'); issue.archivedAt = issue.updatedAt; issue.trashed = true;
+  ctx.workspace.data.comments.push({ id: 'orphan', issueId: null, body: 'orphan', updatedAt: issue.updatedAt, createdAt: issue.createdAt });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 2);
+  assert.equal(events[1].record.archived_at, issue.archivedAt); assert.equal(events[1].record.trashed, true);
+  assert.equal(events[1].record.agent_written, true); assert.equal(events.some(e => e.record?.id === 'orphan'), false);
+});
+
+test('the first issue and comment in an empty workspace arrive', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  assert.deepEqual(changes.data.positions, { issue: null, comment: null });
+  await reads.createIssue({ id: 'first-issue', team_id: 'team', title: 'First' });
+  await reads.createComment({ id: 'first-comment', issue_id: 'first-issue', body: 'First' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 3);
+  assert.deepEqual(events.slice(1).map(e => e.kind).sort(), ['comment', 'issue']);
 });

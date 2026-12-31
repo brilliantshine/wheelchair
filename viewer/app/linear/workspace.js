@@ -21,7 +21,7 @@ class Workspace {
     this.client = new LinearClient({ baseUrl: baseUrl ?? testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, changed, this.dir, projects, id, projectList);
-    this.signin.changes = this.changes; this.client.useSignin(this.signin); this.writes.attach(this.signin, this.reads, this.client, changed);
+    this.changes.attach(this.signin, this.reads); this.signin.changes = this.changes; this.client.useSignin(this.signin); this.writes.attach(this.signin, this.reads, this.client, changed);
     this.lastCheck = null; this.checkPromise = null; this.closed = false; this.ticking = null;
     const gap = Number(process.env.WHEELCHAIR_LINEAR_CHECK_GAP_MS ?? 30000); this.checkGap = Number.isFinite(gap) && gap >= 0 ? gap : 30000;
   }
