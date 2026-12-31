@@ -66,8 +66,8 @@ class Changes {
   async clear() {
     this.generation++; this.lastCheck = undefined;
     return this.exclusive(async () => {
-      if (this.closed || this.closing()) return;
-      await this.hub.state.queued(this.file, () => { if (this.closed || this.closing()) return; return fs.unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; }); });
+      if (this.closed || this.closing()) throw new Error('changes closed');
+      await this.hub.state.queued(this.file, () => { if (this.closed || this.closing()) throw new Error('changes closed'); return fs.unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; }); });
       this.data = empty(); this.left.clear(); this.handled.clear(); this.retries.clear();
     });
   }

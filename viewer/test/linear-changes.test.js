@@ -357,3 +357,30 @@ test('closing fences a save waiting behind another state operation', async t => 
   const closing = ctx.service.close(); release(); await blocker; await closing;
   assert.equal(await fs.readFile(file, 'utf8'), before);
 });
+
+test('closing during replacement sign-in leaves owner cleanup for restart', async t => {
+  const ctx = await setup(t), { first } = await waitingBeforeMove(t, ctx);
+  await ctx.service.close();
+  await fs.writeFile(path.join(ctx.dir, 'linear/workspaces/first/signin.json'), '{broken');
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' });
+  t.after(() => service.close());
+  ctx.fake.identity({ id: 'new-owner', name: 'New Owner' }, { id: 'first', name: 'first', url_key: 'first' });
+  const changes = service.items.get('first').changes;
+  let release, entered; const held = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => { entered = resolve; }); t.after(release);
+  const blocker = changes.exclusive(async () => { entered(); await held; }); await ready;
+  const url = await service.attempts.start({ workspace_id: 'first' }, 'http://127.0.0.1:4567');
+  const response = await fetch(url, { redirect: 'manual' }), result = new URL(response.headers.get('location'));
+  const returning = service.attempts.returned({ state: result.searchParams.get('state'), code: result.searchParams.get('code') }, 'http://127.0.0.1:4567');
+  await until(() => service.items.get('first').signin.record?.cleaning_owner === true && changes.generation > 0);
+  const closing = service.close(); release(); await blocker; await returning.catch(() => {}); await closing;
+  assert.equal(JSON.parse(await fs.readFile(path.join(ctx.dir, 'linear/workspaces/first/signin.json'), 'utf8')).cleaning_owner, true);
+  const resumed = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => resumed.close());
+  const events = [], next = resumed.items.get('first');
+  await resumed.watch({ machine: 'hub', project: '/first', name: 'board' }, event => events.push(event));
+  await until(() => !next.ticking && !next.changes.ticking);
+  await next.tick(); await next.changes.tick(); await next.changes.ticking;
+  await until(() => events.some(event => event.type === 'reset'));
+  assert.equal(events.some(event => event.record?.id === 'old-waiting'), false);
+  assert.equal(first.data.watchers.length, 1);
+});
