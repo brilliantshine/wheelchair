@@ -294,8 +294,14 @@ test('creation waits for confirmation and preserves a refused form', async ({ pa
   await dialog.getByLabel('Title').fill('Invented creation');
   await dialog.getByLabel('Description').fill('A description for the issue.');
   expect(fake.requests('CreateIssue')).toHaveLength(0);
+  await expect(dialog.getByLabel('Team')).toHaveCount(0);
   fake.fail('CreateIssue', { code: 'FORBIDDEN' });
-  await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+  const held = fake.hold('CreateIssue');
+  try {
+    await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+    await expect.poll(() => fake.requests('CreateIssue').length, { intervals: [50] }).toBe(1);
+    await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Creating issue…');
+  } finally { held.release(); }
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Linear refused to create');
   await card.getByRole('button', { name: 'Try again' }).click();
   dialog = page.getByRole('dialog');
