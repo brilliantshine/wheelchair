@@ -34,7 +34,7 @@
     const entry = { field, value, prevValue: item[field], ticket: ++moveTicket, optimistic }, current = identity;
     pendingMoves.set(itemId, entry); redraw(false);
     try {
-      await request('/boards/items/' + encodeURIComponent(itemId), 'PUT', { ...current, [field]: value });
+      await request('/boards/items/' + encodeURIComponent(itemId), 'PUT', { ...current, [field]: value, ...(item.issue ? { seen: item.issue.seen } : {}) });
       if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
       const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = value;
       pendingMoves.delete(itemId); error = ''; redraw(false); refresh();
@@ -130,6 +130,31 @@
   function keydown(e) { if (e.key === 'Escape' && (gesture || pickedId)) { teardown(); deferred = null; render(true); } }
   function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
+  function linearContext() {
+    return { refresh, post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }), search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })) };
+  }
+  function buildCard(item, id) {
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
+          if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
+          card.append(el('div', 'board-title', item.title));
+          const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
+          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
+          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, () => window.WCBoardLinear.unlink(item, linearContext(), card.querySelector('.board-linear-menu-button'))));
+          const href = item.is_issue ? '/wheelchair/app/new?' + new URLSearchParams({ ...identity, linear_issue: item.issue.id }) : '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+          const foot = el('div', 'board-foot');
+          const a = el('a', '', item.is_issue ? 'Start →' : 'Open →'); a.href = href; foot.append(a);
+          for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
+            const control = el('div', 'board-select');
+            const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
+            const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
+            for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
+            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false));
+            control.append(select); foot.append(control);
+          }
+          if (data.linear?.on) { const menu = window.WCBoardLinear.menu(item, linearContext()); if (menu) foot.append(menu); }
+          card.append(foot); return card;
+  }
   function render(background) {
     if (!root) return;
     const focused = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
@@ -171,6 +196,9 @@
     }
     root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
+    const banner = window.WCBoardLinear.banner(data?.linear, identity);
+    if (banner) nodes.push(banner);
+    if (searchNode) { const input = searchNode.querySelector('input'); input.placeholder = data?.linear?.on ? 'Search threads and issues…' : 'Search threads…'; }
     const picked = data && data.items.find(i => i.id === pickedId);
     if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', e => { if (pickRelease && e.detail !== 0) return; clearPickRelease(); pickedId = null; render(true); }); selected.addEventListener('pointerdown', e => { if (pickRelease && (pickRelease.ended || e.pointerId !== pickRelease.pointerId)) clearPickRelease(); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
     if (quick) { const noun = mode === 'topic' ? 'group' : 'lane'; const hint = media.matches ? (picked ? `Hold a ${noun} to place the selected card there.` : `Hold a card to pick it, then hold a ${noun} to place it.`) : `Drag a thread to another ${noun} to move it.`; nodes.push(el('p', 'board-qm-hint', hint)); }
@@ -183,7 +211,7 @@
       for (const [id, name] of columns) {
         const all = data.items.filter(i => mode === 'priority' ? i.lane === id : (i.group || 'none') === id);
         const q = searchQuery.trim().toLowerCase();
-        const items = all.filter(i => i.id !== pickedId && (filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter)) && (!q || [i.title, data.groups.find(g => g.id === i.group)?.name || 'Ungrouped', lanes.find(l => l[0] === i.lane)?.[1] || i.lane, status(i)].some(v => String(v || '').toLowerCase().includes(q))));
+        const items = all.filter(i => i.id !== pickedId && (filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter)) && (!q || [i.title, data.groups.find(g => g.id === i.group)?.name || 'Ungrouped', lanes.find(l => l[0] === i.lane)?.[1] || i.lane, status(i), i.issue?.identifier, i.issue?.assignee?.name, i.issue?.assignee?.me ? 'You' : ''].some(v => String(v || '').toLowerCase().includes(q))));
         const key = mode + ':' + id; if (!(key in expanded)) expanded[key] = mode === 'priority' ? id === 'active' : id === firstNonempty;
         const open = media.matches && q ? (key in searchExpanded ? searchExpanded[key] : items.length > 0) : expanded[key];
         const section = el('section', 'board-lane'); section.dataset.colId = id; section.dataset.colName = name;
@@ -210,27 +238,12 @@
           label.append(input, document.createTextNode('Show in list')); head.append(label);
         }
         section.append(head);
+        const group = mode === 'topic' && data.linear?.on && data.groups.find(g => g.id === id);
+        if (group?.missing_everywhere) section.append(el('p', 'board-linear-group-note', 'On this board only · no matching Linear label'));
+        else if (group?.missing_label_in?.length) section.append(el('p', 'board-linear-group-note', 'No matching Linear label in ' + group.missing_label_in.join(', '))); 
         const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
         if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : 'No threads'));
-        for (const item of items) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
-          card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
-          if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); content.append(card); continue; }
-          card.append(el('div', 'board-title', item.title));
-          const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
-          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
-          const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
-          const a = el('a', '', 'Open →'); a.href = href; foot.append(a);
-          for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
-            const control = el('div', 'board-select');
-            const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
-            const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
-            for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
-            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false));
-            control.append(select); foot.append(control);
-          }
-          card.append(foot); content.append(card);
-        }
+        for (const item of items) content.append(buildCard(item, id));
         section.append(content); grid.append(section);
       }
       nodes.push(grid);
