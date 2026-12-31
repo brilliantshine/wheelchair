@@ -184,6 +184,11 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       row = source === 'issues' ? { id: input.id, identifier: `EX-${data.issues.length + 1}`, number: data.issues.length + 1, creator: person, url: 'https://example.invalid/issue', title: '', description: null, priority: 0, team: null, project: null, assignee: null, state: null, labelIds: [], archivedAt: null, createdAt: time } : { id: input.id, issueId: input.issueId, parentId: input.parentId || null, user: person, body: '', createdAt: time, archivedAt: null };
       data[source].push(row);
     }
+    // Linear gives an issue its team's default state when none is named.
+    if (create && source === 'issues' && !input.stateId) {
+      const state = data.states.filter(value => value.team.id === input.teamId).sort((a, b) => a.position - b.position)[0];
+      if (state) row.state = { id: state.id };
+    }
     for (const [key, value] of Object.entries(input)) {
       const relation = { teamId: 'team', projectId: 'project', assigneeId: 'assignee', stateId: 'state' }[key];
       if (source === 'issues' && relation) row[relation] = value ? { id: value } : null;

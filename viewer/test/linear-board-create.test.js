@@ -170,3 +170,42 @@ test('a create failure on an archived item is not a board problem', async t => {
   await ctx.hub.save(record);
   await assert.rejects(boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: row.create_failed.id, field: 'create' }), { status: 404 });
 });
+
+test('opening an idea while its issue is being created takes the issue on once it exists', async t => {
+  const ctx = await linkedSetup(t);
+  ctx.hub.call = async () => { throw Object.assign(new Error('machine unavailable'), { status: 503 }); };
+  await thread(ctx, 'idea', { stub: true, sessions: [], context: 'Idea' });
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'idea', title: 'Idea', description: '' });
+  await deadline(held.waitUntilHeld);
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'idea');
+  const pending = (await read()).issue;
+  const opened = await appRoute(ctx, 'POST', 'threads/idea/open', { linear: { seen: pending.seen } });
+  assert.equal(opened.status, 200);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  held.release();
+  await until(async () => (await read()).issue?.status === 'open' && !(await read()).issue.waiting);
+  const created = ctx.fake.data.issues.find(value => value.id === pending.id);
+  assert.equal(created.assignee?.id, 'person');
+  assert.equal(created.state.id, 'open-a');
+  assert.equal((await read()).issue.problem, null);
+  assert.equal((await read()).lane, 'active');
+});
+
+test('a move made while an issue is created without a state is not a conflict', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'started');
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'started', lane: 'someday' }] });
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started');
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' });
+  await deadline(held.waitUntilHeld);
+  const pending = (await read()).issue;
+  assert.equal(pending.seen.state_id, null);
+  await appRoute(ctx, 'PUT', 'boards/items/started', { ...project, lane: 'up_next', seen: pending.seen });
+  held.release();
+  await until(async () => (await read()).issue?.status === 'open' && !(await read()).issue.waiting);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(ctx.fake.data.issues.find(value => value.id === pending.id).state.id, 'next');
+  assert.equal((await read()).lane, 'up_next');
+});

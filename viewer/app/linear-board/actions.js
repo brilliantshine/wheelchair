@@ -333,6 +333,8 @@ async function start(owner, thread, checked, category) {
 module.exports.checkStart = checkStart;
 module.exports.start = start;
 
+const savedIssue = (entry, id) => require('./changes').savedIssue(entry, id);
+
 async function checkOpen(owner, id, linearInput) {
   if (linearInput !== undefined && (!linearInput || typeof linearInput !== 'object' || Array.isArray(linearInput) ||
       Object.keys(linearInput).some(key => key !== 'seen'))) throw appError(400, 'Invalid Linear issue');
@@ -342,8 +344,13 @@ async function checkOpen(owner, id, linearInput) {
   const entry = await owner.store.get(item.key);
   if (!await owner.on(item, entry)) return { click: true, skip: true };
   const issue = entry.links[id]?.issue_id;
-  const saved = issue && entry.issues[issue]?.record;
+  const saved = issue && savedIssue(entry, issue)?.record;
   if (!saved) return { click: true, skip: true };
+  // An issue still being created cannot be read; taking it on waits until it exists.
+  if (entry.changes[issue]?.sending?.wishes.create) {
+    return { click: true, item, revision: entry.rev, issue,
+      seen: linearInput?.seen || { assignee_id: saved.assignee_id, state_id: saved.state_id, label_ids: saved.label_ids } };
+  }
   const linear = await owner.handle(item);
   const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
   let record, offline = false;
@@ -385,7 +392,7 @@ async function open(owner, thread, checked) {
   }
   if (!await owner.on(item, entry)) return;
   const id = entry.links[thread.id]?.issue_id;
-  const saved = id && entry.issues[id];
+  const saved = id && savedIssue(entry, id);
   if (!saved || checked && (checked.issue !== id || checked.revision !== entry.rev)) return;
   const record = saved.record;
   const state = entry.states.find(value => value.id === record.state_id);
@@ -397,8 +404,8 @@ async function open(owner, thread, checked) {
   owner.sync.touch(item.key, id);
   let queued = false;
   await owner.store.change(item.key, async (draft, exists) => {
-    if (!exists || draft.rev !== entry.rev || draft.links[thread.id]?.issue_id !== id || !draft.issues[id] || !await owner.on(item, draft)) return;
-    const latest = draft.issues[id].record;
+    if (!exists || draft.rev !== entry.rev || draft.links[thread.id]?.issue_id !== id || !savedIssue(draft, id) || !await owner.on(item, draft)) return;
+    const latest = savedIssue(draft, id).record;
     const latestState = draft.states.find(value => value.id === latest.state_id);
     if (match.issueStatus(latest, latestState) !== 'open' || !checked && latest.assignee_id && latest.assignee_id !== draft.read_person) return;
     const current = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });

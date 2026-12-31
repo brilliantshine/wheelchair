@@ -140,12 +140,13 @@ async function handOver(owner, item, id) {
 }
 
 // The value each field has once this change has been applied, a take-on included.
-function settledValues({ request, wishes }) {
+function settledValues({ request, wishes }, record) {
   const set = {};
   if (Object.hasOwn(request.input, 'assignee_id')) set.owner = request.input.assignee_id;
   if (Object.hasOwn(request.input, 'state_id')) set.lane = request.input.state_id;
   if (wishes.category && wishes.category.value !== null) set.category = wishes.category.value;
-  if (request.op === 'createIssue') set.category = request.input.label_ids || [];
+  // Linear chooses the state when a creation names none.
+  if (request.op === 'createIssue') Object.assign(set, { lane: record.state_id, category: request.input.label_ids || [] });
   return set;
 }
 
@@ -178,7 +179,7 @@ async function settle(owner, result) {
       return;
     }
     if (result.ok && result.record) {
-      const set = settledValues(sending);
+      const set = settledValues(sending, result.record);
       const own = creating ? ['owner', 'lane', 'category'] : sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
       if (draft.problems[id]) {
         draft.problems[id] = draft.problems[id].filter(problem => !own.includes(problem.field));
