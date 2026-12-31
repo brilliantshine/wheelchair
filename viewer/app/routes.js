@@ -1835,9 +1835,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await clean(await hub.withThread(id, async () => threadsModule.retryBase(hub, id, body))));
   }
   if (request.method === 'POST' && bits[2] === 'open') {
-    if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
-    const result = await hub.openStub(id, { start_now: body?.start_now });
-    return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
+    return require('./linear-board/routes.js').openThread(hub, id, body, clean, response, send);
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));

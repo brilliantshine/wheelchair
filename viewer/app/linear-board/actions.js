@@ -327,3 +327,80 @@ async function start(owner, thread, checked, category) {
 }
 module.exports.checkStart = checkStart;
 module.exports.start = start;
+
+async function checkOpen(owner, id, linearInput) {
+  if (linearInput !== undefined && (!linearInput || typeof linearInput !== 'object' || Array.isArray(linearInput) ||
+      Object.keys(linearInput).some(key => key !== 'seen'))) throw appError(400, 'Invalid Linear issue');
+  checkSeen(linearInput?.seen);
+  const thread = await owner.hub.threadSnapshot(id);
+  const item = await owner.project({ machine: thread.machine, project: thread.project });
+  const entry = await owner.store.get(item.key);
+  if (!await owner.on(item, entry)) return { click: true, skip: true };
+  const issue = entry.links[id]?.issue_id;
+  const saved = issue && entry.issues[issue]?.record;
+  if (!saved) return { click: true, skip: true };
+  const linear = await owner.handle(item);
+  const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+  let record, offline = false;
+  try { record = await linear.issue(issue); }
+  catch (error) {
+    if (error.kind === 'not-found') {
+      await owner.sync.event(item, { type: 'change', kind: 'issue', record: { ...saved, trashed: true }, workspace_id: entry.workspace_id, current: () => true });
+      return { click: true, skip: true };
+    }
+    if (!['offline', 'busy', 'ended', 'signed-out'].includes(error.kind)) throw error;
+    record = saved;
+    offline = true;
+  }
+  if (!offline) await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: entry.workspace_id, current: () => true });
+  const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
+  const fresh = { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) };
+  const seen = linearInput?.seen || { assignee_id: saved.assignee_id, state_id: saved.state_id, label_ids: match.seenLabelIds(saved, matching) };
+  const state = entry.states.find(value => value.id === record.state_id);
+  if (match.issueStatus(record, state) !== 'open') return { click: true, skip: true };
+  if (!offline && record.assignee_id !== entry.read_person && record.assignee_id !== seen.assignee_id) {
+    const person = entry.people.find(row => row.id === record.assignee_id);
+    return { failure: { error: 'owner-changed', owner: record.assignee_id ? { id: record.assignee_id, name: person?.name || '', me: false } : null,
+      seen: fresh, identifier: record.identifier } };
+  }
+  return { click: true, item, revision: entry.rev, issue, seen: offline ? seen : fresh };
+}
+
+async function open(owner, thread, checked) {
+  if (checked?.skip) return;
+  let item, entry;
+  if (checked) {
+    item = checked.item;
+    entry = await owner.store.get(item.key);
+  } else {
+    item = await owner.project({ machine: thread.machine, project: thread.project });
+    entry = await owner.store.get(item.key);
+  }
+  if (!await owner.on(item, entry)) return;
+  const id = entry.links[thread.id]?.issue_id;
+  const saved = id && entry.issues[id];
+  if (!saved || checked && (checked.issue !== id || checked.revision !== entry.rev)) return;
+  const record = saved.record;
+  const state = entry.states.find(value => value.id === record.state_id);
+  if (match.issueStatus(record, state) !== 'open' || !checked && record.assignee_id && record.assignee_id !== entry.read_person) return;
+  const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+  const seen = checked?.seen || { assignee_id: record.assignee_id, state_id: record.state_id,
+    label_ids: match.seenLabelIds(record, match.matchingLabels(board.groups, entry.labels, record.team_id)) };
+  const changes = require('./changes');
+  owner.sync.touch(item.key, id);
+  let queued = false;
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== entry.rev || draft.links[thread.id]?.issue_id !== id || !draft.issues[id] || !await owner.on(item, draft)) return;
+    const latest = draft.issues[id].record;
+    const latestState = draft.states.find(value => value.id === latest.state_id);
+    if (match.issueStatus(latest, latestState) !== 'open' || !checked && latest.assignee_id && latest.assignee_id !== draft.read_person) return;
+    const current = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+    const guard = checked ? seen : { assignee_id: latest.assignee_id, state_id: latest.state_id,
+      label_ids: match.seenLabelIds(latest, match.matchingLabels(current.groups, draft.labels, latest.team_id)) };
+    queueTakeOn(changes, draft, id, guard, undefined, current);
+    queued = true;
+  });
+  if (queued) await changes.handOver(owner, item, id);
+}
+module.exports.checkOpen = checkOpen;
+module.exports.open = open;

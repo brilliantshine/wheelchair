@@ -76,4 +76,11 @@ async function thread(hub, id, clean, response, send) {
   const issue = await hub.linearBoard.issueOf(id);
   return send(response, 200, issue ? { ...value, issue } : value);
 }
-module.exports = { handle, thread };
+async function openThread(hub, id, body, clean, response, send) {
+  if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
+  const checked = await hub.linearBoard.checkOpen(id, body?.linear);
+  if (checked.failure) return send(response, 409, checked.failure);
+  const result = await hub.openStub(id, { start_now: body?.start_now, _linear_context: checked });
+  return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
+}
+module.exports = { handle, thread, openThread };

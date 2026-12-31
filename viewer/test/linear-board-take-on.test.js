@@ -463,3 +463,101 @@ test('a chosen category is sent with the start in one Linear update', async t =>
   assert.equal(sent.assigneeId, 'person');
   assert.deepEqual(sent.addedLabelIds, ['label']);
 });
+
+async function linkedIdea(t, { owner = null, state = 'back', extra = {} } = {}) {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  ctx.fake.data.issues[0].state = { id: state };
+  ctx.fake.data.issues[0].assignee = owner ? { id: owner } : null;
+  await thread(ctx, 'idea', { stub: true, sessions: [], context: 'Idea', ...extra });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea', issue: 'first' });
+  return ctx;
+}
+
+test('opening a linked idea takes it on once and checks a changed owner', async t => {
+  const ctx = await linkedIdea(t);
+  const boards = require('../app/boards');
+  const seen = (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'idea').issue.seen;
+  ctx.fake.data.issues[0].assignee = { id: 'other' };
+  const conflict = await appRoute(ctx, 'POST', 'threads/idea/open', { linear: { seen } });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.error, 'owner-changed');
+  assert.equal((await ctx.hub.thread('idea')).sessions.length, 0);
+  const opened = await appRoute(ctx, 'POST', 'threads/idea/open', { linear: { seen: conflict.body.seen } });
+  assert.equal(opened.status, 200);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+});
+
+test('an idea waiting on its parent sends nothing until started anyway', async t => {
+  const ctx = await linkedIdea(t, { extra: { depends_on_parent: true, ready: false, parent: 'parent' } });
+  await thread(ctx, 'parent');
+  const waiting = await appRoute(ctx, 'POST', 'threads/idea/open', {});
+  assert.equal(waiting.body.waiting, true);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  const opened = await appRoute(ctx, 'POST', 'threads/idea/open', { start_now: true });
+  assert.equal(opened.status, 200);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+});
+
+test('opening an idea with a finished issue sends nothing', async t => {
+  const ctx = await linkedIdea(t);
+  ctx.fake.data.issues[0].state = { id: 'done-a' };
+  const result = await appRoute(ctx, 'POST', 'threads/idea/open', {});
+  assert.equal(result.status, 200);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('a coordinator opens a linked package member in Up next without moving active work back', async t => {
+  for (const state of ['back', 'open-a']) {
+    const ctx = await linkedIdea(t, { state });
+    const coordinator = await thread(ctx, 'coordinator', { sessions: [{ name: 'package-lead', role: 'lead', live: true }],
+      package: { rev: 1, confirmed_rev: 1, items: [{ id: 'part', title: 'Part', scope: 'Scope', needs: [], thread: 'idea' }] } });
+    const member = await ctx.hub.thread('idea');
+    member.package_of = coordinator.id;
+    member.package_item = 'part';
+    await ctx.hub.save(member);
+    const opened = await require('../app/packages').dispatch(ctx.hub, { calling_session: 'package-lead', action: 'open', item: 'part' });
+    assert.equal(opened.thread, 'idea');
+    await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+    const sent = ctx.fake.requests('UpdateIssue')[0].body.variables.input;
+    const row = (await require('../app/boards').getBoard(ctx.hub, project)).items.find(value => value.id === 'idea');
+    assert.equal(row.lane, 'up_next');
+    assert.equal(sent.assigneeId, 'person');
+    if (state === 'back') assert.equal(sent.stateId, 'next');
+    else assert.equal(Object.hasOwn(sent, 'stateId'), false);
+  }
+});
+
+test('the project lead takes an unowned idea but leaves a teammate’s issue alone', async t => {
+  for (const owner of [null, 'other']) {
+    const ctx = await linkedIdea(t, { owner });
+    await require('../app/settings').update(ctx.hub, value => { value.project_leads = 'on'; });
+    await thread(ctx, 'project-lead', { project_lead: true, active_lead: 'project-lead-session',
+      sessions: [{ name: 'project-lead-session', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', worktree: '/worktrees/project-lead-project-lead' }] });
+    const result = await require('../app/project-lead-actions').dispatch(ctx.hub,
+      { calling_session: 'project-lead-session', action: 'open-stub', thread: 'idea' }, 'hub');
+    assert.equal(result.id, 'idea');
+    if (!owner) await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+    else assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+    assert.equal(ctx.fake.data.issues[0].assignee?.id, owner || 'person');
+  }
+});
+
+test('retrying a failed first launch does not take on the issue again', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  ctx.fake.data.issues[0].assignee = null;
+  const seen = { assignee_id: null, state_id: 'back', label_ids: [] };
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  const failed = await ctx.hub.thread(result.body.id);
+  Object.assign(failed.sessions[0], { live: false, status: 'failed', launch_confirmed: false });
+  await ctx.hub.save(failed);
+  const retry = await appRoute(ctx, 'POST', `threads/${result.body.id}/restart`, {});
+  assert.equal(retry.status, 201);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});

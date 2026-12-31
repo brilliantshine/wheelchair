@@ -530,7 +530,6 @@ function stubCommits(thread) {
   for (const value of thread.commits) { const commit = multi.parseQualifiedCommit(value); if (!groups.has(commit.repo)) groups.set(commit.repo, []); groups.get(commit.repo).push(commit.commit); }
   return '\ncommits to cherry-pick:\n' + [...groups].map(([alias, commits]) => `${alias}:\n${commits.map(sha => `wc.js git cherry-pick --repo ${alias} ${sha}`).join('\n')}`).join('\n');
 }
-
 async function openStub(hub, id, input = {}) {
   const thread = await hub.thread(id);
   await require('./follow-up-children.js').assertPublished(hub, thread);
@@ -544,6 +543,7 @@ async function openStub(hub, id, input = {}) {
     return { waiting: true, thread };
   }
   await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
+  await hub.linearBoard.open(thread, input._linear_context);
   delete thread.saving_files;
   await resolveThreadBases(hub, thread);
   const commits = stubCommits(thread);
