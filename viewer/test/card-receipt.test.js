@@ -43,3 +43,20 @@ test('issue validates its shape and role', () => {
   for (const card of invalid) assert.equal(validate('issue', card, 'lead').ok, false, JSON.stringify(card));
   for (const role of ['sub-lead', 'worker']) assert.equal(validate('issue', { summary: 'Work' }, role).ok, false, role);
 });
+
+test('project lead posting issue through card CLI is refused by the machine', async () => {
+  const { service, temp, start, write } = require('../../machine/test/helpers/service-fixture');
+  const env = await service(await temp());
+  try {
+    await start(env);
+    env.instance.sessions['wc-t-lead'].project_lead = true;
+    const file = path.join(env.state, 'issue.json');
+    await write(file, JSON.stringify({ kind: 'issue', summary: 'Work' }));
+    const child = spawn(process.execPath, [path.resolve(__dirname, '../app/card.js'), 'issue', file], {
+      env: { ...process.env, WHEELCHAIR_MACHINE_URL: `${env.base}/v1/agent/cards`, WHEELCHAIR_SESSION_TOKEN: 'alpha' },
+    });
+    let stderr = ''; child.stderr.on('data', chunk => { stderr += chunk; });
+    assert.equal(await new Promise(resolve => child.on('close', resolve)), 1);
+    assert.match(stderr, /a project lead can't do that/);
+  } finally { await env.close(); }
+});
