@@ -106,7 +106,24 @@ class LinearBoard {
   async search(input) {
     const { entry, linear } = await this.scoped(input);
     const filter = { [entry.follow.kind === 'team' ? 'team_id' : 'project_id']: entry.follow.id, text: input.text || '' };
-    const records = await allPages(after => linear.issues({ filter, after }));
+    const records = [];
+    const openIds = new Set();
+    let more = false;
+    for (const open of [true, false]) {
+      let after = null;
+      do {
+        const page = await linear.issues({ filter: open ? { ...filter, open: true } : filter, after });
+        for (const record of page.items) {
+          if (open) openIds.add(record.id);
+          else if (openIds.has(record.id)) continue;
+          if (records.length === 100) { more = true; break; }
+          records.push(record);
+        }
+        after = page.next;
+        if (more || records.length === 100 && open && after) { more = true; break; }
+      } while (after);
+      if (more) break;
+    }
     const board = await require('../boards').getLocalBoard(this.hub, input);
     const items = records.map(record => {
       const threadId = Object.keys(entry.links).find(id => entry.links[id].issue_id === record.id && board.items.some(row => row.id === id));
@@ -114,8 +131,7 @@ class LinearBoard {
       const issue = this.issueView(entry, { record }, board.groups);
       return { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url, assignee: issue.assignee, status: issue.status, linked_to: linked ? { thread_id: linked.id, title: linked.title } : null };
     });
-    items.sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1));
-    return { items, more: false };
+    return { items, more };
   }
 
   async boardIssue(input, id) {
@@ -153,11 +169,25 @@ class LinearBoard {
   }
 
   async issueOf(threadId) {
-    const thread = await this.hub.threadSnapshot(threadId);
-    if (!thread) return null;
-    const input = { machine: thread.machine, project: thread.project };
-    const board = await require('../boards').getBoard(this.hub, input);
-    return board.items.find(row => row.id === threadId)?.issue || null;
+    const data = await this.store.load();
+    const entry = Object.values(data.projects).find(row => row.links[threadId]);
+    if (!entry) return null;
+    try {
+      const item = await this.project({ machine: entry.machine, project: entry.path });
+      if (!await this.on(item, entry) || this.sync.fresh.has(item.key)) return null;
+      const linear = await this.handle(item);
+      const identity = linear?.identity();
+      if (!identity || identity.workspace.id !== entry.read_workspace || identity.person.id !== entry.read_person) return null;
+      const saved = entry.issues[entry.links[threadId].issue_id];
+      if (!saved) return null;
+      const boards = require('../boards');
+      const resolved = await boards.resolveProject(this.hub, item.machine, item.path);
+      const groups = boards.boardOf(await boards.load(this.hub), resolved.identityKey).groups;
+      return this.issueView(entry, saved, groups);
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
   }
 
   link(input) { return require('./actions').link(this, input); }
@@ -184,12 +214,12 @@ class LinearBoard {
     return { follow: { kind: follow.kind, id: choice.id, name: choice.name }, teams, states };
   }
 
-  async settings(input) {
+  async settings(input, schedule = true) {
     const item = await this.project(input);
     const entry = await this.store.get(item.key) || emptyEntry(item);
     const linear = await this.handle(item);
     const status = linear?.status().state;
-    if (await this.on(item, entry)) this.sync.schedule(item);
+    if (schedule && await this.on(item, entry)) this.sync.schedule(item);
     return {
       available: Boolean(linear), on: await this.on(item, entry), rev: entry.rev,
       state: status === 'ended' || status === 'signing-out' ? 'ended' : status === 'trouble' ? 'offline' : 'ok',
@@ -209,7 +239,8 @@ class LinearBoard {
     const lanes = {};
     for (const team of selected.teams) {
       const states = selected.states.filter(state => state.team_id === team.id);
-      const map = input.lanes?.[team.id] || (!input.on && sameChoice ? saved.lanes[team.id] : null) || defaultLanes(states);
+      const previous = sameChoice && saved.lanes[team.id];
+      const map = input.lanes?.[team.id] || (previous && Object.fromEntries(Object.entries(previous).map(([lane, id]) => [lane, states.some(state => state.id === id) ? id : null]))) || defaultLanes(states);
       const ids = Object.values(map).filter(Boolean);
       if (ids.length !== new Set(ids).size || ids.some(id => !states.some(state => state.id === id))) throw appError(400, 'Invalid lane matching');
       lanes[team.id] = map;
@@ -223,7 +254,7 @@ class LinearBoard {
     });
     this.sync.last.delete(item.key);
     await this.sync.tick();
-    return this.settings(input);
+    return this.settings(input, false);
   }
 }
 

@@ -203,7 +203,8 @@ test('linked Linear issues stay out of project-lead private fields, handoffs, re
   const result = await machinePost(ctx, '/machine/project-lead', { calling_session: 'privacy-project-lead', action: 'board' });
   assert.equal(result.status, 200, JSON.stringify(result.body));
   const linked = result.body.items.find(row => row.id === ctx.exportThread.id);
-  assert.deepEqual(Object.keys(linked.issue).sort(), ['number', 'title', 'url', 'owner', 'status', 'waiting', 'problem'].sort());
+  assert.deepEqual(linked.issue, { number: 'ABC-42', title: 'Board title', url: 'https://example.invalid/ABC-42', owner: 'Person', status: 'open', waiting: false, problem: false });
+  assert.equal(Object.hasOwn(result.body, 'linear'), false);
   absent(result.body, ['distinctive-private-description', 'private-issue-id', 'missing_label_in']);
   ctx.machine.handoffReplies.status = { dirty: false, branch: `wc/${ctx.exportThread.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', plan_status: 'approved' };
   ctx.machine.handoffReplies.push = { head: 'a'.repeat(40), repository: 'github.com/owner/repo' };

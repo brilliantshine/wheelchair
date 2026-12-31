@@ -29,7 +29,10 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
     group: match.groupForNewCard({ now: seen, matching })
   };
   if (!baseline && old && current && status === 'open') {
-    if (old.applied_state !== record.state_id && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
+    const lanes = laneMap(entry, record.team_id);
+    const beforeLane = match.laneForState(stateOf(entry, { state_id: old.applied_state }), lanes);
+    const nextLane = match.laneForState(state, lanes);
+    if (old.applied_state !== record.state_id && beforeLane !== nextLane && !unsettled(entry, record.id, 'lane')) placement.lane = nextLane;
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
     if (!unsettled(entry, record.id, 'category')) placement.group = match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }
@@ -89,7 +92,7 @@ class Sync {
         if (entry.read_person !== identity.person.id || entry.read_workspace !== identity.workspace.id) {
           await this.owner.store.change(key, (draft, exists) => {
             if (!exists) return Store.NO_CHANGE;
-            draft.issues = {}; draft.placements = {}; draft.changes = {}; draft.problems = {};
+            draft.issues = {}; draft.placements = {}; draft.changes = {}; draft.problems = {}; draft.people = [];
             draft.read_person = identity.person.id; draft.read_workspace = identity.workspace.id;
           });
           this.last.delete(key);
@@ -98,7 +101,7 @@ class Sync {
           await this.hub.linear.watch({ machine: item.machine, project: item.path, name: 'board' }, event => this.event(item, event));
           this.watched.add(key);
         }
-        if (!this.last.has(key) || this.hub.now() - this.last.get(key) >= this.owner.interval) this.schedule(item);
+        if (!this.running.has(key) && (!this.last.has(key) || this.hub.now() - this.last.get(key) >= this.owner.interval)) this.schedule(item);
       } catch (error) {
         this.last.delete(key);
         if (!error.kind && !Number.isInteger(error.status)) console.error('linear board tick: internal');
@@ -112,6 +115,7 @@ class Sync {
     const entry = await this.owner.store.get(item.key);
     if (!await this.owner.on(item, entry) || entry.workspace_id !== event.workspace_id) return;
     const record = event.record;
+    if (!entry.issues[record.id] && !linkedThread(entry, record.id) && !match.isInScope(record, entry.follow)) return;
     const linear = await this.owner.handle(item);
     if (linear?.identity()?.person.id !== entry.read_person) return;
     const states = entry.states.some(state => state.id === record.state_id && state.team_id === record.team_id) ? [] : await allPages(after => linear.workflowStates({ teamId: record.team_id, after }));
@@ -121,7 +125,7 @@ class Sync {
       if (!exists) return Store.NO_CHANGE;
       if (!event.current() || draft.rev !== entry.rev || draft.read_person !== entry.read_person || linear.identity()?.person.id !== draft.read_person) return;
       if (states.length) draft.states = [...draft.states.filter(state => state.team_id !== record.team_id), ...states];
-      await applyIssue(this.hub, draft, record, board);
+      await applyIssue(this.hub, draft, record, board, { baseline: draft.baseline });
     });
   }
   async read(item) {
@@ -148,7 +152,13 @@ class Sync {
         if (!exists) return Store.NO_CHANGE;
         if (draft.rev !== entry.rev || draft.read_person !== identity.person.id || draft.read_workspace !== identity.workspace.id || linear.identity()?.person.id !== identity.person.id || !await this.owner.on(item, draft)) return;
         draft.teams = teams; draft.states = states; draft.labels = labels; draft.people = people;
-        for (const team of teams) if (!draft.lanes[team.id]) draft.lanes[team.id] = match.defaultLanes(states.filter(state => state.team_id === team.id));
+        for (const team of teams) {
+          const teamStates = states.filter(state => state.team_id === team.id);
+          if (!draft.lanes[team.id]) draft.lanes[team.id] = match.defaultLanes(teamStates);
+          else for (const [lane, id] of Object.entries(draft.lanes[team.id])) {
+            if (id && !teamStates.some(state => state.id === id)) draft.lanes[team.id][lane] = null;
+          }
+        }
         const found = new Set(issues.map(issue => issue.id));
         for (const [id, saved] of Object.entries(draft.issues)) {
           if (found.has(id) || touched.has(id)) continue;
