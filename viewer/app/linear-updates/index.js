@@ -105,6 +105,9 @@ class LinearUpdates {
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
+    const views = require('../views');
+    snapshot = await views.noticePlan(hub, snapshot);
+    await views.currentStatus(hub, snapshot, { list: true });
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const existing = runOf(initial, snapshot.id, rounds.number(snapshot));

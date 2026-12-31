@@ -440,3 +440,19 @@ test('a hand link is taken up during an imported arriving run', async t => {
   assert.equal((await owner.store.get(item.key)).updates.runs['import-link'][1].issue_id, 'first');
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
+
+test('the pass notices and records a local plan without an open page', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const root = await fs.mkdtemp(path.join(require('../../test-support/run-dir').runDir(), 'linear-plan-'));
+  execFileSync('git', ['init', '-q', root]);
+  execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base']);
+  await fs.mkdir(path.join(root, 'docs/plans/notice-me'), { recursive: true });
+  await fs.writeFile(path.join(root, 'docs/plans/notice-me/PLAN.md'), 'status: implementing\n');
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'plan', { worktree: root });
+  await ctx.hub.linearUpdates.tick();
+  const saved = await ctx.hub.thread('plan');
+  assert.equal(saved.slug, 'notice-me');
+  assert.equal(saved.last_status, 'implementing');
+});
