@@ -66,6 +66,7 @@ async function unlink(owner, input) {
     delete draft.links[input.thread];
     const run = runOf(draft, input.thread, round);
     if (run) run.unlinked = true;
+    if (draft.updates) draft.updates.outbox = draft.updates.outbox.filter(row => !(row.issue_id === id && row.owner.thread === input.thread && row.owner.round === round));
     if (draft.changes[id]) draft.changes[id].waiting = null;
     const saved = draft.issues[id];
     if (saved) await applyIssue(owner.hub, draft, saved.record, board, { baseline: true });

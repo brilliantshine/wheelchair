@@ -659,3 +659,19 @@ test('a frozen earlier run is brought to Done after the next round starts', asyn
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['earlier-done'][1].finished?.state_id === 'done-a'; });
   assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'done-a');
 });
+
+test('unlink removes waiting outbox rows in the same board change', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  await liveThread(ctx, 'unlink-rows');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'unlink-rows', issue: 'first' });
+  await owner.store.change(item.key, draft => {
+    const run = ensureRun(draft, { id: 'unlink-rows', sessions: [], round: { n: 1 } });
+    assert.equal(run.issue_id, 'first');
+    draft.updates.outbox.push({ key: 'updates:test', owner: { thread: 'unlink-rows', round: 1 }, slot: 'status', issue_id: 'first', request: {} });
+  });
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'unlink-rows' });
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.outbox.length, 0);
+  assert.equal(entry.updates.runs['unlink-rows'][1].unlinked, true);
+});
