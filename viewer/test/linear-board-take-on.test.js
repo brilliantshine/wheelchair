@@ -596,3 +596,39 @@ test('a changed label set with no match keeps the category chosen at start', asy
   assert.deepEqual(ctx.fake.data.issues[0].labelIds, []);
   assert.equal(Object.hasOwn(ctx.fake.requests('UpdateIssue')[0].body.variables.input, 'addedLabelIds'), false);
 });
+
+test('an offline start guards with the browser values rather than the saved owner', async t => {
+  const ctx = await linkedSetup(t, { outageWorkspace: true });
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  const item = await ctx.hub.linearBoard.project(project);
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace-outage', current: () => true });
+  const source = (await boards.getBoard(ctx.hub, project)).items[0];
+  assert.equal(source.issue.seen.assignee_id, 'person');
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  ctx.fake.outage(true);
+  const seen = { ...source.issue.seen, assignee_id: 'other' };
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  ctx.fake.outage(false);
+  ctx.advance(300000);
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id)?.issue?.problem);
+  const row = (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === result.body.id);
+  assert.equal(row.issue.problem.field, 'take-on');
+  assert.equal(row.lane, 'active');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'back');
+});
+
+test('browser input cannot supply checked Linear context', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work',
+    _linear_context: { item: { key: 'fake' }, record: { id: 'first' }, seen: {} } });
+  assert.equal(result.status, 201);
+  const row = (await require('../app/boards').getBoard(ctx.hub, project)).items.find(value => value.id === result.body.id);
+  assert.equal(row.issue, undefined);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
