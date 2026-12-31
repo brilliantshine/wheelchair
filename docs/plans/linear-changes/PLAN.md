@@ -273,7 +273,7 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker | client and fake suites, the other linear suites, code-checks | done |
-| T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard (gpt-6.1-terra), then effort high: the first attempt stopped at a skeleton | wc-dc7890ff630d-worker-3 | every Spec validation command | in_progress |
+| T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard (gpt-6.1-terra), then effort high: the first attempt stopped at a skeleton | wc-dc7890ff630d-worker-3 | every Spec validation command | done |
 | T4 | tricky: Prove sign-out, retries, backlogs, held requests and closing, and fix what the tests find | same as T2 | standard | — | every Spec validation command | pending |
 | T3 | Document the service and fix shifted references | `viewer/app/API.md`, `viewer/AGENTS.md`, `docs/maps/linear-runtime.md`, `Source:` lines in `docs/guide/` | standard | — | cited lines checked, code-checks | pending |
 
@@ -287,3 +287,8 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 - 2026-12-30 — Choice: T1, `linear-fake.test.js`: literal `first` and `includeArchived` are checked as well as variables.
 - 2026-12-30 — T1 accepted (band: scout): Linear suites 248 of 248 and code checks pass on my own run.
 - 2026-12-30 — T2 attempt 1 came back unfinished (an uncommitted 72-line skeleton). Brief rewritten and split: T2 builds the whole module with tests 1–17 and 37, T4 adds the rest. Effort raised from medium to high. Order: T1, T2, T4, T3.
+- 2026-12-30 — Choice: T2, `changes.js`: each watcher keeps an in-memory place in its waiting list, reset on every save and tick.
+- 2026-12-30 — Choice: T2, `changes.js`: saved records were checked field by field on load. Rejected by the sub-lead as a second copy of the record shape; T4 removes it.
+- 2026-12-30 — Choice: T2, `changes.js` (listed by the sub-lead): when the last watcher leaves or a sign-out clears the file, the next check is due at once instead of after the rest of the minute.
+- 2026-12-30 — Choice: T2, `changes.js` (listed by the sub-lead): while the sign-in is not working, a disconnected project is not counted as having left; the first tick after reconnecting decides (Spec section 3, "or while the sign-in has ended").
+- 2026-12-30 — T2 accepted (band: self): Linear and multi-repo suites 319 of 319 three times, browser specs 50 of 50, code checks pass on my own run. Three faults found in reading go to T4: `clear()` returning quietly while closing, the copied record shape, and leftover retry entries.
