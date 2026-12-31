@@ -316,3 +316,39 @@ test('a teammate taking a started item produces a dismissible note and it can be
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
   assert.equal((await ctx.read()).issue.problem, null);
 });
+
+test('a label event still places a category while a take-on has no category wish', async t => {
+  const ctx = await started(t);
+  const boards = require('../app/boards');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  const item = await ctx.hub.linearBoard.project(project);
+  await ctx.hub.linearBoard.sync.request(item);
+  const seen = (await ctx.read()).issue.seen;
+  const held = ctx.fake.hold('Issues');
+  await ctx.take(seen);
+  await deadline(held.waitUntilHeld);
+  ctx.fake.data.issues[0].labelIds = ['label'];
+  const saved = (await ctx.hub.linearBoard.store.get(item.key)).issues.first.record;
+  const record = { ...saved, label_ids: ['label'], updated_at: '2026-02-01T00:00:00Z' };
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.equal((await ctx.read()).group, group.id);
+  held.release();
+  await until(async () => !(await ctx.read()).issue.waiting);
+  assert.equal((await ctx.read()).group, group.id);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+});
+
+test('a full read also records that a teammate took a started item', async t => {
+  const ctx = await started(t, 'open-a');
+  const item = await ctx.hub.linearBoard.project(project);
+  const row = ctx.fake.data.issues[0];
+  row.assignee = { id: 'person' };
+  row.updatedAt = '2026-02-01T00:00:00Z';
+  let record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  row.assignee = { id: 'other' };
+  row.updatedAt = '2026-02-02T00:00:00Z';
+  await ctx.hub.linearBoard.sync.request(item);
+  assert.equal((await ctx.read()).issue.problem.kind, 'taken');
+});

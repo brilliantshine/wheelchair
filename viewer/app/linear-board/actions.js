@@ -73,6 +73,8 @@ function checkSeen(seen) {
 async function move(owner, input) {
   const { project, thread, seen } = input;
   const machine = input.machine || 'hub';
+  if (typeof thread !== 'string' || !thread.trim() ||
+      !Object.hasOwn(input, 'lane') && !Object.hasOwn(input, 'group')) throw appError(400, 'invalid moves');
   checkSeen(seen);
   if (Object.hasOwn(input, 'lane') && !boards.LANES.includes(input.lane)) throw appError(400, 'invalid lane');
   const place = { thread, ...(Object.hasOwn(input, 'lane') ? { lane: input.lane } : {}),
