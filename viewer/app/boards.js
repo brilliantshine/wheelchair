@@ -49,7 +49,7 @@ function groupName(name) {
 function uniqueName(board, name, except) {
   if (board.groups.some(g => g.id !== except && g.name.toLowerCase() === name.toLowerCase())) throw appError(409, 'a group with that name already exists');
 }
-async function getBoard(hub, { machine, project }) {
+async function getLocalBoard(hub, { machine, project }) {
   const resolved = await resolveProject(hub, machine, project);
   const board = boardOf(await load(hub), resolved.identityKey);
   const allThreads = await hub.pollingThreads();
@@ -64,6 +64,10 @@ async function getBoard(hub, { machine, project }) {
   }
   items.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
   return { machine: resolved.machine, project: resolved.project, lanes: LANES, visible_lanes: visibleLanesOf(board), groups: board.groups, items };
+}
+async function getBoard(hub, input) {
+  const board = await getLocalBoard(hub, input);
+  return hub.linearBoard.join({ machine: board.machine, project: board.project }, board);
 }
 async function change(hub, key, fn) {
   return hub.state.queued(fileOf(hub), async () => {
@@ -215,4 +219,4 @@ async function setThreadLane(hub, thread, lane) {
     await change(hub, identityKey, board => { const existing = board.items[thread.id]; board.items[thread.id] = { lane, group: validGroup(board, existing?.group), group_explicit: Boolean(existing?.group_explicit) }; });
   } catch (error) { console.error('board lane:', error.message); }
 }
-module.exports = { load, boardOf, change, LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };
+module.exports = { load, boardOf, change, LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getLocalBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };

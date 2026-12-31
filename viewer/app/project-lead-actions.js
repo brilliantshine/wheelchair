@@ -459,10 +459,15 @@ async function runAction(hub, input, source, deps = {}) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };
     const cleanGroups = async groups => Promise.all(groups.map(async g => ({ id: g.id, name: (await clean(g.name)) ?? '[redacted]' })));
-    const cleanItems = async items => Promise.all(items.map(async item => ({ ...await clean(item), title: (await clean(item.title)) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null })));
+    const cleanItems = async items => Promise.all(items.map(async item => {
+      const { issue, ...rest } = item;
+      const publicIssue = issue && { number: issue.identifier, title: issue.title, url: issue.url, owner: issue.assignee?.name || null, status: issue.status, waiting: Boolean(issue.waiting), problem: Boolean(issue.problem) };
+      return { ...await clean(rest), title: (await clean(item.title)) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null, ...(publicIssue ? { issue: await clean(publicIssue) } : {}) };
+    }));
     if (input.action === 'board') {
       const result = await boards.getBoard(hub, scope);
-      return { ok: true, ...result, groups: await cleanGroups(result.groups), items: await cleanItems(result.items) };
+      const publicBoard = { ...result }; delete publicBoard.linear;
+      return { ok: true, ...publicBoard, groups: await cleanGroups(result.groups), items: await cleanItems(result.items) };
     }
     if (input.action === 'board-group') {
       const methods = { create: boards.createGroup, rename: boards.renameGroup, delete: boards.deleteGroup };

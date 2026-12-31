@@ -181,3 +181,38 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
     absent((await fs.readFile(name)).toString('utf8'), markers);
   }
 });
+
+test('linked Linear issues stay out of project-lead private fields, handoffs, reports and logs', async t => {
+  const ctx = await fixture(t);
+  const project = ctx.exportThread.project;
+  require('./helpers/linear-service').seedBoardWorkspace(ctx.fake);
+  ctx.fake.data.people.push({ id: 'person', name: 'Person', teamIds: ['team-a'] });
+  ctx.fake.data.issues.push({ id: 'private-issue-id', identifier: 'ABC-42', url: 'https://example.invalid/ABC-42', title: 'Board title', description: 'distinctive-private-description', team: { id: 'team-a' }, state: { id: 'open-a' }, assignee: { id: 'person' }, creator: { id: 'person' }, labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null });
+  const auth = await start(ctx, 'invented-client', project);
+  assert.equal((await api(ctx, '/settings/linear/return', { method: 'POST', body: { state: auth.state, code: auth.code } })).body.outcome, 'connected');
+  const scope = { machine: 'hub', project };
+  assert.equal((await api(ctx, '/linear-board/settings', { method: 'PUT', body: { ...scope, rev: 0, on: true, follow: { kind: 'team', id: 'team-a' } } })).status, 200);
+  const query = new URLSearchParams(scope);
+  await waitForHubEffect(async () => (await api(ctx, `/boards?${query}`)).body.items?.some(row => row.is_issue), 'Linear board read');
+  assert.equal((await api(ctx, '/linear-board/link', { method: 'POST', body: { ...scope, thread: ctx.exportThread.id, issue: 'private-issue-id' } })).status, 200);
+  assert.equal((await fs.stat(path.join(ctx.state, 'linear/boards.json'))).mode & 0o777, 0o600);
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } })).status, 200);
+  const lead = require('../app/threads').emptyThread(scope);
+  Object.assign(lead, { project_lead: true, active_lead: 'privacy-project-lead', sessions: [{ name: 'privacy-project-lead', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', worktree: `/worktree/project-lead-${lead.id}` }] });
+  await fs.writeFile(path.join(ctx.state, 'threads', `${lead.id}.json`), JSON.stringify(lead));
+  const result = await machinePost(ctx, '/machine/project-lead', { calling_session: 'privacy-project-lead', action: 'board' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const linked = result.body.items.find(row => row.id === ctx.exportThread.id);
+  assert.deepEqual(linked.issue, { number: 'ABC-42', title: 'Board title', url: 'https://example.invalid/ABC-42', owner: 'Person', status: 'open', waiting: false, problem: false });
+  assert.equal(Object.hasOwn(result.body, 'linear'), false);
+  absent(result.body, ['distinctive-private-description', 'private-issue-id', 'missing_label_in']);
+  ctx.machine.handoffReplies.status = { dirty: false, branch: `wc/${ctx.exportThread.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', plan_status: 'approved' };
+  ctx.machine.handoffReplies.push = { head: 'a'.repeat(40), repository: 'github.com/owner/repo' };
+  const exported = await fetch(`${ctx.server.url}/api/threads/${ctx.exportThread.id}/export`, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: new URL(ctx.server.url).origin } });
+  assert.equal(exported.status, 200);
+  absent(await exported.text(), ['distinctive-private-description', 'private-issue-id', 'Board title', 'https://example.invalid/ABC-42']);
+  const report = await api(ctx, '/reports', { method: 'POST', body: { part: 'base', browser_errors: [], browser_errors_dropped: 0, client: { user_agent: '', width: 100, height: 100 } } });
+  assert.equal(report.status, 200);
+  absent(report.body, ['distinctive-private-description', 'private-issue-id', 'Board title', 'https://example.invalid/ABC-42']);
+  absent(ctx.output(), ['distinctive-private-description', 'Board title', 'Person']);
+});
