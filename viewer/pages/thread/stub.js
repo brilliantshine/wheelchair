@@ -225,6 +225,16 @@ export function renderStub() {
   const content = t.stub_text ?? (t.context || '');
   if (content) { const ctxP = el('p', '', content); ctxP.style.whiteSpace = 'pre-line'; stubEl.appendChild(ctxP); }
   if (Array.isArray(t.stub_attachments) && t.stub_attachments.length) { const attachments = el('p', 'dim stub-attach-list', t.stub_attachments.map((path) => '[attached: ' + path + ']').join('\n')); stubEl.appendChild(attachments); }
+  if (t.issue) {
+    const line = el('p', 'dim');
+    if (t.issue.url && t.issue.identifier) {
+      const link = el('a', '', t.issue.identifier);
+      link.href = t.issue.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      line.append(link, ' · ');
+    }
+    line.append(t.issue.assignee?.me ? 'Assigned to you' : t.issue.assignee ? 'Assigned to ' + t.issue.assignee.name : 'Unassigned');
+    stubEl.appendChild(line);
+  }
   const parent = t.parent_title || t.parent;
   if (parent) {
     // What this stub builds on: the parent thread and, when it has one, its pull request.
@@ -246,10 +256,10 @@ export function renderStub() {
   if (t.depends_on_parent && !t.ready) {
     stubEl.appendChild(el('p', 'warn',
       'This builds on ' + parent + ', which has not merged yet. It will show ready here once it does.'));
-    actions.appendChild(button('Start now anyway', 'primary', () => openStub(true)));
+    actions.appendChild(button('Start now anyway', 'primary', (event) => requestOpen(true, event.currentTarget)));
   } else {
     if (t.ready) stubEl.appendChild(el('p', 'ready-ok', 'Ready: ' + parent + ' has merged.'));
-    actions.appendChild(button('Open and start', 'primary', () => openStub(t.ready)));
+    actions.appendChild(button('Open and start', 'primary', (event) => requestOpen(t.ready, event.currentTarget)));
   }
   if (canEditStub(t)) actions.appendChild(button('Edit', '', () => {
     stubEditGen++; stubEditing = true; stubEditError = ''; stubConflict = null; stubRecovery = null;
@@ -259,15 +269,34 @@ export function renderStub() {
   }));
   stubEl.appendChild(actions);
 }
-async function openStub(startNow) {
+let opening = false;
+function requestOpen(startNow, opener) {
+  const issue = thread().issue;
+  const proceed = () => openStub(startNow, opener, issue?.seen);
+  if (issue?.assignee && !issue.assignee.me && issue.status !== 'creating') {
+    confirmOpen(issue.identifier, issue.assignee, opener, proceed);
+  } else proceed();
+}
+function confirmOpen(identifier, owner, opener, proceed) {
+  window.WCBoardLinear.takeOn({ title: 'Take on ' + identifier,
+    text: (owner?.name || 'Nobody') + ' has this. Starting it assigns it to you.',
+    opener, proceed, cancelText: 'Go back', confirmText: 'Take it anyway' });
+}
+async function openStub(startNow, opener, seen) {
+  if (opening) return;
+  opening = true;
   try {
-    await post(T + '/open', startNow ? { start_now: true } : {});
+    await post(T + '/open', { ...(startNow ? { start_now: true } : {}), ...(seen ? { linear: { seen } } : {}) });
     sigs.stub = null;
     await poll();
   } catch (e) {
-    await poll(true);
-    if (!thread().base_problem) showError('Could not open: ' + e.message);
-  }
+    if (e.body?.error === 'owner-changed') {
+      confirmOpen(e.body.identifier, e.body.owner, opener, () => openStub(startNow, opener, e.body.seen));
+    } else {
+      await poll(true);
+      if (!thread().base_problem) showError('Could not open: ' + e.message);
+    }
+  } finally { opening = false; }
 }
 
 export function endStaleStubEdit(t) {
