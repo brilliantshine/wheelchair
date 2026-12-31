@@ -274,7 +274,7 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker | client and fake suites, the other linear suites, code-checks | done |
 | T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard (gpt-6.1-terra), then effort high: the first attempt stopped at a skeleton | wc-dc7890ff630d-worker-3 | every Spec validation command | done |
-| T4 | tricky: Prove sign-out, retries, backlogs, held requests and closing, and fix what the tests find | same as T2 | standard (gpt-6.1-terra), effort high as T2 | wc-dc7890ff630d-worker-4 | every Spec validation command | in_progress |
+| T4 | tricky: Prove sign-out, retries, backlogs, held requests and closing, and fix what the tests find | same as T2 | standard (gpt-6.1-terra), effort high as T2 | wc-dc7890ff630d-worker-4 | every Spec validation command | done |
 | T3 | Document the service and fix shifted references | `viewer/app/API.md`, `viewer/AGENTS.md`, `docs/maps/linear-runtime.md`, `Source:` lines in `docs/guide/` | standard | — | cited lines checked, code-checks | pending |
 
 ## Log
@@ -292,3 +292,7 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 - 2026-12-30 — Choice: T2, `changes.js` (listed by the sub-lead): when the last watcher leaves or a sign-out clears the file, the next check is due at once instead of after the rest of the minute.
 - 2026-12-30 — Choice: T2, `changes.js` (listed by the sub-lead): while the sign-in is not working, a disconnected project is not counted as having left; the first tick after reconnecting decides (Spec section 3, "or while the sign-in has ended").
 - 2026-12-30 — T2 accepted (band: self): Linear and multi-repo suites 319 of 319 three times, browser specs 50 of 50, code checks pass on my own run. Three faults found in reading go to T4: `clear()` returning quietly while closing, the copied record shape, and leftover retry entries.
+- 2026-12-30 — Choice: T4, `linear-changes.test.js`: the interrupted-cleanup test covers both the unreadable sign-in replaced by another person and the close-while-clearing fault.
+- 2026-12-30 — Choice: T4, `linear-changes.test.js`: pages are edited or failed between reads by wrapping the read method; rows for paging and the 1,001-item backlog are seeded in the fake directly; a shared `approveAttempt` helper runs real local sign-in attempts.
+- 2026-12-30 — Choice: T4, both test files: held-request and close tests have a three-second limit so a blocked operation fails.
+- 2026-12-30 — T4 accepted (band: self): Linear and multi-repo suites 343 of 343 three times and code checks pass on my own run. The three faults from T2 are fixed, each with a cause note and a test.
