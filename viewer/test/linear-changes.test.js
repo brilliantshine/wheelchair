@@ -444,3 +444,27 @@ test('replacing a handler keeps a running event current and delivers the next to
   await until(() => replacement.length === 1);
   assert.equal(replacement[0].record.id, 'replacement'); assert.equal(old.length, 1);
 });
+
+test('failed changes retry on the clock without blocking others and reset blocks only its watcher', async t => {
+  const ctx = await setup(t), attempts = [], other = []; let resetFails = true;
+  const changes = await watching(ctx, event => { attempts.push({ event, at: ctx.hub.now() }); if (event.type === 'reset' && resetFails || event.record?.id === 'bad') throw new Error('failure'); });
+  await until(() => attempts.length === 1 && changes.retries.size === 1);
+  await ctx.service.watch({ machine: 'hub', project: '/first', name: 'other' }, event => other.push(event));
+  await changes.tick(); await changes.ticking; await until(() => other.length === 1);
+  ctx.advance(1000); const reads = ctx.service.items.get('first').reads;
+  await reads.createIssue({ id: 'bad', team_id: 'team', title: 'Bad' });
+  await reads.createIssue({ id: 'good', team_id: 'team', title: 'Good' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => other.length === 3 && attempts.length === 2);
+  assert(attempts.every(item => item.event.type === 'reset'));
+  resetFails = false; ctx.advance(20000); await changes.tick(); await changes.ticking;
+  await until(() => attempts.some(item => item.event.record?.id === 'good') && attempts.some(item => item.event.record?.id === 'bad'));
+  const delay = [10000, 20000, 40000, 80000, 160000, 300000, 300000];
+  for (const ms of delay) {
+    const count = attempts.filter(item => item.event.record?.id === 'bad').length;
+    ctx.advance(ms - 1); await changes.tick(); await changes.ticking;
+    assert.equal(attempts.filter(item => item.event.record?.id === 'bad').length, count);
+    ctx.advance(1); await changes.tick(); await changes.ticking;
+    await until(() => attempts.filter(item => item.event.record?.id === 'bad').length === count + 1);
+  }
+});
