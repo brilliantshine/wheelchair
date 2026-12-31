@@ -10,11 +10,6 @@ created: 2026-12-31
 
 ## Open Questions
 
-### Q1: How does the user review and approve the proposal?
-- **Context:** A board can hold 60 or more items. A project lead can post a question card but not an approval card, and a question card cannot hold a list that long. An agent can also press its own question card today, so approval needs a press only the user can make.
-- **Options:** a setup page listing every item with a changeable action and one Approve button; the lead goes group by group in chat; one summary card with the list in a file.
-- **Recommendation:** the setup page. The hub saves the approved list and carries it out.
-
 ### Q2: What do "merge" and "drop" do to an item?
 - **Context:** The only way to remove an item is archive, and there is no way to bring an archived one back. Archiving an opened thread stops its agents. `adds_to` already appends one item's text to an unopened stub.
 - **Options:** only saved ideas can be merged or dropped; opened threads too; nothing is removed, only marked.
@@ -25,7 +20,7 @@ created: 2026-12-31
 - **Recommendation:** each one is confirmed by the user before it is created.
 
 ### Q4: Agree the mockups
-- **Context:** Starts once Q1 settles what the user sees.
+- **Context:** The designer is drafting the setup page (Decision 6), its progress and stopped states, and the settings row.
 
 ## Watch List
 
@@ -45,6 +40,8 @@ created: 2026-12-31
 | 3 | The sign-in keeps asking for read and write only; no admin scope is requested | Linear's docs require no admin scope for creating labels, teams, workflow states or projects. What matters is the person's own role and the workspace's settings. When Linear refuses, the user is told what an admin must do | defaulted |
 | 4 | Every item in the proposal may also be left as it is | Finished or private items need not go to Linear | defaulted |
 | 5 | Turning Linear on starts setup; a project where it is already on gets a way to start it from its Linear settings | Existing users would otherwise never see it | defaulted |
+| 6 | The proposal is a setup page: every item with its suggested action, any row changeable by the user, one approve button. The hub saves the approved list and carries it out | Easiest to scan and fix in one place, and shows progress after an interruption | user |
+| 7 | Only the user can approve on the setup page; the project lead can fill in and change a proposal but never approve it | An agent can press its own question card today, so a chat card would not prove approval | defaulted |
 
 ## Spec
 
@@ -80,3 +77,4 @@ Not written yet.
 - After the map: archive has no undo for any item (`viewer/app/threads.js:1006`); a project lead can archive an unopened stub with no confirmation in code (`viewer/app/project-lead-actions.js:340`). Stub text is appended only inside the stub card path (`viewer/app/cards.js:723`).
 - A project lead can press its own question card; proof that the user pressed is `answered_by` being absent (`viewer/app/project-memory-proof.js:29`).
 - `reach.allow` is the smallest example of the hub acting on a press (`viewer/app/threads.js:1482`).
+- 2ab380abd9d0 leaves threads that exist when its switch turns on to this plan. It will likely split the reserve step out of `create` in `viewer/app/linear-board/actions.js`; whoever merges second takes the other's version.
