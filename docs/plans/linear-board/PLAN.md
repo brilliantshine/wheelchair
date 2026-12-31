@@ -1,6 +1,6 @@
 ---
 slug: linear-board
-status: ready-for-review
+status: approved
 created: 2026-12-30
 ---
 
@@ -91,6 +91,33 @@ None.
 **Keys.** The store is keyed by the Linear project key (`linear.projects.key`). Calls into `boards.js` pass machine and project and let it work out its own key. This covers watcher events and settled writes alike. No other code derives one key from the other.
 
 **Person.** Each project's entry records the workspace and person it was read for. If either differs from the one signed in now, saved issues, changes and problems are discarded before anything is shown or sent, and a full read starts. Settings and links stay. Each hand-over names that workspace and person, and the write queue refuses it if they are no longer the ones signed in (section 3).
+
+**The two main flows**, in words: a move here is placed on the board, then sent only if Linear still has what the user saw, otherwise the card shows Linear's value and a note. Starting an issue reads it again, warns if its owner changed, then saves the thread, links it and assigns it to the user.
+
+```mermaid
+flowchart TD
+  A[You move, reassign or recategorise a card] --> B[Board shows it at once and saves the change]
+  B --> C{Linear still has what you saw?}
+  C -- yes --> D[Linear is updated]
+  C -- no --> E[Card shows Linear's value, with Try again]
+  C -- unreachable --> F[Change waits, and is checked again later]
+  F --> C
+  G[Someone changes the issue in Linear] --> H[Card follows within about a minute]
+```
+
+```mermaid
+flowchart TD
+  A[You press Start on an issue] --> B{A teammate has it?}
+  B -- yes --> C[Warned, with Cancel or Continue]
+  B -- no --> D[New thread screen, filled in]
+  C -- Continue --> D
+  D -- Save for later --> E[Linked idea, nothing sent]
+  D -- Send --> F{Owner changed since you looked?}
+  F -- yes --> G[Go back, or Take it anyway]
+  G -- Take it anyway --> H
+  F -- no --> H[Thread saved and linked, issue assigned to you]
+  H --> I[Agent starts]
+```
 
 ### 3. Additions to the shared service
 
@@ -479,3 +506,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-30: Looked at other threads. None in progress overlaps; the unopened idea "Make the project board scroll sideways" (233e27bf86aa) touches the same page.
 - 2026-12-30: Checked Linear's published schema (linear/linear, `packages/sdk/src/schema.graphql`): issue creator, creator/number/title/state filters with `or`, state position, label groups and project teams all exist.
 - 2026-12-30: Round 3 triaged. Three rounds without a clean one since the mockups were approved: asking the user whether to keep checking (review check-in after round 3, card a3c37a94-ac17-4d18-ba7d-e5a8b95874ba).
+- 2026-12-30: Round 5 clean. Ready check: machine service and app reachable, Claude, Codex and GitHub signed in, Codex preflight passed.
