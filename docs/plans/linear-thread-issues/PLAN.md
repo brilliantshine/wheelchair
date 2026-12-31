@@ -426,7 +426,17 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard | | linear-writes, linear-guarded-writes | pending |
+| T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard | | linear-updates-steps, linear-board | pending |
+| T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard | | card-receipt, protocol-rules, machine suite | pending |
+| T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard | | linear-board-create, -changes, -take-on, -sync | pending |
+| T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard | | project-linear.spec, app-board-linear.spec | pending |
+| T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard | | linear-updates | pending |
+| T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
+| T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
+| T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
 - Ready check 2026-12-31: hub and machine service answer; claude, codex and gh installed; GitHub signed in; Codex preflight passes. Ready.
+- 2026-12-31 — Build split into T1 to T9. Shared names are in `INTERFACES.md`. Check Once Built 1 is owned by T8.
