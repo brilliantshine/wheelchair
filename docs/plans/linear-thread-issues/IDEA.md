@@ -1,6 +1,7 @@
 ---
 slug: linear-thread-issues
 status: draft
+mode: thorough
 created: 2026-12-31
 ---
 
