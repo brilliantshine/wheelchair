@@ -547,6 +547,7 @@ test('board can be enabled and mapped with keyboard', async ({ page }) => {
   boardFixtures(); await connectBoard(page);
   const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' }); await toggle.focus(); await page.keyboard.press('Enter');
   const search = page.getByLabel('Search teams and projects'); await expect(search).toBeFocused(); await search.fill('Orchard');
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
   await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
   const active = page.getByLabel('Active'); await expect(active).toBeVisible();
   await page.keyboard.press('Tab'); await expect(active).toBeFocused();
