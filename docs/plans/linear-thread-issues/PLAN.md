@@ -55,6 +55,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D1 | Plan mode is thorough | Later parts build on these issues, and mistakes show to teammates | user |
 | D2 | IDEA.md confirmed as written | | user |
 | D3 | No separate mockups | The visible part here is one more switch in the project's existing Linear section; the wording teammates see is agreed through questions | defaulted |
+| D4 | Overlap with 2b3878b37f0c: keep the plan as it is. That thread creates or links issues for items already on the board and adds label, team, state and project creation; this one covers threads started after the switch is on, and progress updates. It was doing its share when this was logged. Both use the board's one reserved create step, so an item never gets two issues | The package split and the confirmed IDEA.md (Not doing) already settle who does what | user |
 
 ## Spec
 
