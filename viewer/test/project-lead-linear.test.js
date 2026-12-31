@@ -59,3 +59,33 @@ test('pending Linear creation blocks placement but the setup notice does not', (
   assert.equal(pending({ cards: [{ kind: 'linear_create' }] }), true);
   assert.equal(pending({ cards: [{ kind: 'needs', reason: 'linear_setup' }] }), false);
 });
+
+test('save resolves exact identifiers and keeps row refusals in order', async t => {
+  const ctx = await setup(t);
+  for (const id of ['one', 'two', 'three']) await idea(ctx, id);
+  ctx.fake.data.issues.push({ ...require('./helpers/linear-setup').issue('private-id', 'team-a', 'open-a', null, null), identifier: 'ABC-123', number: 123 });
+  await start(ctx);
+  const call = await lead(ctx);
+  const result = await call('linear-setup-save', { rows: [
+    { item: 'one', action: 'link', issue: 'ABC-123', reason: 'Same issue' },
+    { item: 'two', action: 'link', issue: 'ABC-999', reason: 'Missing issue' },
+    { item: 'three', action: 'leave', reason: 'Keep it' }
+  ] });
+  assert.deepEqual(result.rows.map(row => [row.item, row.saved, row.error]), [['one', true, undefined], ['two', false, 'Linear has no such issue.'], ['three', true, undefined]]);
+  assert(!JSON.stringify(result).includes('private-id'));
+  assert.equal((await job(ctx)).rows.find(row => row.item === 'one').issue.identifier, 'ABC-123');
+  await assert.rejects(call('linear-setup-save', { rows: [], unexpected: true }), { status: 400 });
+});
+
+test('unreachable Linear refuses only the link proposal', async t => {
+  const ctx = await setup(t, { outageWorkspace: true });
+  await idea(ctx, 'one'); await idea(ctx, 'two'); await start(ctx);
+  const call = await lead(ctx);
+  ctx.fake.outage(true);
+  const result = await call('linear-setup-save', { rows: [
+    { item: 'one', action: 'link', issue: 'ABC-123', reason: 'Same issue' },
+    { item: 'two', action: 'leave', reason: 'Keep it' }
+  ] });
+  assert.deepEqual(result.rows.map(row => [row.saved, row.error]), [[false, 'Linear is unavailable.'], [true, undefined]]);
+  ctx.fake.outage(false);
+});
