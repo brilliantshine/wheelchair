@@ -431,4 +431,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 - 2026-12-30: Looked at other threads. None in progress overlaps; the unopened idea "Make the project board scroll sideways" (233e27bf86aa) touches the same page.
 - 2026-12-30: Checked Linear's published schema (linear/linear, `packages/sdk/src/schema.graphql`): issue creator, creator/number/title/state filters with `or`, state position, label groups and project teams all exist.
-- 2026-12-30: Round 3 triaged. Three rounds without a clean one since the mockups were approved: asking the user whether to keep checking (review check-in after round 3).
+- 2026-12-30: Round 3 triaged. Three rounds without a clean one since the mockups were approved: asking the user whether to keep checking (review check-in after round 3, card a3c37a94-ac17-4d18-ba7d-e5a8b95874ba).
