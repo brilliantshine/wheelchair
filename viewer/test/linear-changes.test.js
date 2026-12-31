@@ -513,3 +513,32 @@ test('a handler held through sign-out becomes stale and cannot write on completi
   release(); await until(() => !changes.running.size);
   await changes.queue; await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });
+
+test('a failed move drop is repaired on the next tick without another move', async t => {
+  const ctx = await setup(t), { first } = await waitingBeforeMove(t, ctx);
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state); let fail = true;
+  ctx.hub.state.queued = (file, work) => file === first.file && fail ? Promise.reject(new Error('drop failed')) : queued(file, work);
+  t.after(() => { ctx.hub.state.queued = queued; });
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  assert.equal(first.data.watchers.length, 1); fail = false;
+  const before = ctx.workspace.requests('ChangedIssues').length;
+  ctx.advance(60000); await first.tick(); await first.ticking;
+  assert.equal(first.data.watchers.length, 0); assert.equal(ctx.workspace.requests('ChangedIssues').length, before);
+});
+
+test('unwatch retries a failed save and restart stays idle until a fresh watch', async t => {
+  const ctx = await setup(t), { first } = await waitingBeforeMove(t, ctx), target = { machine: 'hub', project: '/first', name: 'board' };
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state); let fail = true;
+  ctx.hub.state.queued = (file, work) => file === first.file && fail ? Promise.reject(new Error('save failed')) : queued(file, work);
+  t.after(() => { ctx.hub.state.queued = queued; });
+  await assert.rejects(ctx.service.unwatch(target)); fail = false;
+  await ctx.service.unwatch(target); assert.equal(first.data.watchers.length, 0);
+  const service = await restart(t, ctx), changes = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !changes.ticking);
+  const before = ctx.workspace.requests('ChangedIssues').length;
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  assert.equal(ctx.workspace.requests('ChangedIssues').length, before);
+  const events = []; await service.watch(target, event => events.push(event));
+  await changes.tick(); await changes.ticking; await until(() => events.length === 1);
+  assert.equal(events[0].type, 'reset'); assert.equal(changes.data.watchers[0].waiting.length, 0);
+});
