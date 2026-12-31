@@ -12,13 +12,10 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: What do teammates see as work moves on?
-- **Context:** Eight major steps. Each comment notifies the issue's subscribers. The shared service can create and update comments and issues.
-- **Options:** one status comment kept current, plus a new comment only when teammates should notice (pull request ready, blocked, merged); a new comment per step; one status comment only.
-- **Recommendation:** the first.
-
 ### Q3: Who writes the issue's title and description, and when is the issue created?
 - **Context:** The first message is private chat, so the app cannot copy it. The lead can write both on its first working turn.
+- **Options:** the lead writes and posts; the user approves the text first; a bare title until planning is confirmed.
+- **Recommendation:** the lead writes and posts.
 
 ### Q4: Does merging or archiving move the issue to a finished state?
 - **Context:** The board part sends nothing on finish (`docs/plans/linear-board/PLAN.md`, D11) and left this here.
@@ -52,12 +49,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D3 | No separate mockups | The visible part here is one more switch in the project's existing Linear section; the wording teammates see is agreed through questions | defaulted |
 | D4 | Overlap with 2b3878b37f0c: keep the plan as it is. That thread creates or links issues for items already on the board and adds label, team, state and project creation; this one covers threads started after the switch is on, and progress updates. It was doing its share when this was logged. Both use the board's one reserved create step, so an item never gets two issues | The package split and the confirmed IDEA.md (Not doing) already settle who does what | user |
 | D5 | A saved idea or follow-up gets its issue when it is started, not when it is saved. One already linked keeps its issue. Create an issue on the board stays for sharing an idea sooner | Linear shows only real work; about 50 unopened ideas would be noise, and no lead exists yet to write for teammates | user |
+| D6 | Each issue has one status comment, rewritten as work moves. A new comment is added only when the pull request is ready, the work is blocked, or it is merged | Always current without a stream of notifications; those three are what a teammate may act on | user |
+| D7 | Blocked means the work cannot go on. A thread waiting for the user's answer to a question or approval is not blocked | Otherwise every question would post to teammates | defaulted |
 
 ## Spec
 
 Grows as decisions land.
 
 - Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5).
+- One status comment per issue, rewritten at each major step. New comments only for pull request ready, blocked and merged (D6). Waiting on the user's answer is not blocked (D7).
 
 ## Accepted Risks
 
