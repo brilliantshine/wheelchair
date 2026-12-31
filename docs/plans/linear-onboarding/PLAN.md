@@ -10,17 +10,16 @@ created: 2026-12-31
 
 ## Open Questions
 
-### Q4: Agree the mockups
-- **Context:** The designer is drafting the setup page (Decision 6), its progress and stopped states, and the settings row.
+None waiting on the user.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | Linear's free plan allows 250 issues and 2 teams | What the user sees when a move would pass or hits the limit; Linear does not document the error | no | |
-| W2 | The hidden wake used for saved-idea placement is lost if the lead fails to start | Setup needs a saved record that survives this and restarts | no | |
-| W3 | Write keys are kept 30 days | A setup paused for longer must not create again | no | |
-| W4 | What an issue made from an item says, since teammates read it | Reuse what the board's own "create issue" sends, shown in the proposal | no | |
+| W1 | Linear's free plan allows 250 issues and 2 teams | What the user sees when a move would pass or hits the limit; Linear does not document the error | yes | Decision 15 |
+| W2 | The hidden wake used for saved-idea placement is lost if the lead fails to start | Setup needs a saved record that survives this and restarts | yes | Decision 12 |
+| W3 | Write keys are kept 30 days | A setup paused for longer must not create again | yes | Decision 12 |
+| W4 | What an issue made from an item says, since teammates read it | Reuse what the board's own "create issue" sends, shown in the proposal | yes | Decision 11 |
 
 ## Decision Log
 
@@ -35,10 +34,31 @@ created: 2026-12-31
 | 7 | Only the user can approve on the setup page; the project lead can fill in and change a proposal but never approve it | An agent can press its own question card today, so a chat card would not prove approval | defaulted |
 | 8 | Only saved ideas that were never opened can be merged or dropped. A merge adds the idea's text to the item kept, then archives it; a drop archives it. Opened threads can get an issue, be linked or stay as they are. Existing Linear issues are never closed | Clears duplicates without a bulk approval ending real work; archive has no undo | user |
 | 9 | Every label, team, workflow state or project the project lead creates needs the user's press on a card showing exactly what will be created; one card can hold several. The hub creates them on that press, and only the user can press it | Teammates see the result and wheelchair has no undo for it | user |
+| 10 | Mockups agreed: question 21623f75-fcf1-a0b3-c229-e5a2f871eab0, gallery version gv-8d47902f-ea4f-44c9-a0c9-af49189fa1a0, files in order under `docs/plans/linear-onboarding/artifacts/`: mockup-proposal-desktop-v4.html, mockup-proposal-phone-v4.html, mockup-comparing-desktop.html, mockup-progress-desktop-v2.html, mockup-progress-phone-v2.html, mockup-stopped-desktop.html, mockup-stopped-phone.html, mockup-finished-phone.html, mockup-settings-phone.html, mockup-chat-approval-phone.html | The user approved the exact set | user |
+| 11 | The project lead writes each new issue's title and a short description a teammate can follow; the user can edit both before approving. No thread chat is copied. These issues carry the agent line | Teammates read them, and an agent wrote them (settles W4) | defaulted |
+| 12 | The hub saves the setup and each row's reserved issue id and result, and runs approved rows itself, one at a time. A row whose item already has an issue is finished without creating | Survives restarts and long pauses without duplicates, and does not depend on the lead staying alive (settles W2, W3) | defaulted |
+| 13 | A merge can only go into a saved idea that is being kept. An idea covered by an opened thread is dropped, or left | Only a saved idea can take added text | defaulted |
+| 14 | Items that already have an issue are left out of the list, with a count | Nothing is left to do for them | defaulted |
+| 15 | When active issues plus planned creates pass 250, the page says so before approval, worded for a workspace on the free plan. A refusal by Linear stops the setup and says what to do | The plan itself may not be readable (settles W1) | defaulted |
 
 ## Spec
 
 Not written yet.
+
+### Mockups
+
+| Path | Screen | Size |
+|---|---|---|
+| `docs/plans/linear-onboarding/artifacts/mockup-proposal-desktop-v4.html` | Proposal ready | 1280 × 2200 |
+| `docs/plans/linear-onboarding/artifacts/mockup-proposal-phone-v4.html` | Proposal ready | 390 × 2560 |
+| `docs/plans/linear-onboarding/artifacts/mockup-comparing-desktop.html` | Still comparing | 1280 × 800 |
+| `docs/plans/linear-onboarding/artifacts/mockup-progress-desktop-v2.html` | Moving | 1280 × 800 |
+| `docs/plans/linear-onboarding/artifacts/mockup-progress-phone-v2.html` | Moving | 390 × 900 |
+| `docs/plans/linear-onboarding/artifacts/mockup-stopped-desktop.html` | Stopped part way | 1280 × 900 |
+| `docs/plans/linear-onboarding/artifacts/mockup-stopped-phone.html` | Stopped part way | 390 × 1200 |
+| `docs/plans/linear-onboarding/artifacts/mockup-finished-phone.html` | Finished | 390 × 1000 |
+| `docs/plans/linear-onboarding/artifacts/mockup-settings-phone.html` | Linear settings entry | 390 × 1100 |
+| `docs/plans/linear-onboarding/artifacts/mockup-chat-approval-phone.html` | Create in Linear card, waiting and partly done | 390 × 1150 |
 
 ### Linear facts (from its public docs and schema)
 
