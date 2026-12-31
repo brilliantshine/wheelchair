@@ -16,12 +16,15 @@
         const next = await request('/project?' + new URLSearchParams(project));
         if (!alive || current !== seq) return false;
         if (!data && next.setup) draft = next.setup.client_id;
-        data = next; error = ''; draw(); return true;
+        const changed = JSON.stringify(data) !== JSON.stringify(next) || error;
+        data = next; error = ''; if (changed) draw(); return true;
       } catch (e) { if (alive && current === seq && !data) { error = e.message; draw(); } return false; }
     }
     function check() { if (!alive || !open || document.visibilityState !== 'visible') return; if (!data) { if (error) refresh(); return; } if (data.workspace) request('/check', 'POST', { workspace_id: data.workspace.id }).then(() => board.refresh()).catch(() => {}); }
     function setOpen(value) {
+      const opening = value && !open;
       open = value;
+      if (opening) board.refresh(true);
       if (open && !clock) clock = timer(check);
       if (!open && clock) { clock.stop(); clock = null; }
     }

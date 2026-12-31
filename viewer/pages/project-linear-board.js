@@ -11,8 +11,10 @@
       if (cls) element.className = cls;
       return element;
     };
-    async function request(path, body) {
-      const response = await fetch(base + path + (body ? '' : '?' + query), {
+    async function request(path, body, read = false) {
+      const params = new URLSearchParams(query);
+      if (read) params.set('read', '1');
+      const response = await fetch(base + path + (body ? '' : '?' + params), {
         method: body ? 'PUT' : 'GET', headers: { 'content-type': 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {})
       });
@@ -25,11 +27,19 @@
       }
       return result;
     }
-    async function refresh() {
+    async function refresh(read = false) {
       const current = ++sequence;
       try {
-        const result = await request('settings');
-        if (alive && current === sequence && !busy) { data = result; draw(); }
+        const result = await request('settings', null, read);
+        if (alive && current === sequence && !busy) {
+          const changed = JSON.stringify(data) !== JSON.stringify(result) || message;
+          data = result; message = '';
+          if (changed) {
+            const active = document.activeElement;
+            if (host.contains(active) && active.tagName === 'SELECT') active.addEventListener('blur', () => draw(), { once: true });
+            else draw();
+          }
+        }
       } catch (error) {
         if (alive && !data) { message = error.message; draw(); }
       }
@@ -42,16 +52,58 @@
         picker = false;
       } catch (error) {
         if (error.status === 409 && error.code !== 'linear-ended') {
-          data = await request('settings');
-          message = 'Settings changed while you were looking. Check them and try again.';
+          try {
+            data = await request('settings');
+            message = 'Settings changed while you were looking. Check them and try again.';
+          } catch (reloadError) { message = reloadError.message; }
         } else message = error.message;
+      } finally {
+        busy = false;
+        if (!picker && dialog.open) dialog.close();
+        draw(picker ? focus : focus?.startsWith('team:') || focus?.startsWith('project:') ? 'follow' : focus);
+        updatePicker();
       }
-      busy = false; draw(picker ? focus : focus?.startsWith('team:') || focus?.startsWith('project:') ? 'follow' : focus);
     }
-    async function choose() {
-      picker = true; choices = null; search = ''; message = ''; draw('search');
+    const dialog = node('dialog', null, 'linear-board-picker');
+    dialog.setAttribute('aria-label', 'Choose what to follow');
+    const heading = node('h3', 'Choose what to follow');
+    const input = node('input');
+    input.type = 'search'; input.placeholder = 'Search teams and projects';
+    input.setAttribute('aria-label', 'Search teams and projects');
+    const results = node('div');
+    const cancel = node('button', 'Cancel'); cancel.type = 'button';
+    cancel.onclick = () => dialog.close();
+    dialog.append(heading, input, results, cancel);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => { picker = false; });
+    input.oninput = () => { search = input.value; updatePicker(); };
+    function updatePicker() {
+      if (!picker) return;
+      results.replaceChildren();
+      input.disabled = busy; cancel.disabled = busy;
+      if (message) {
+        results.append(node('p', message, 'v-error'));
+        if (!choices) {
+          const retry = node('button', 'Try again'); retry.type = 'button';
+          retry.onclick = loadChoices; results.append(retry);
+        }
+      } else if (!choices) results.append(node('p', 'Loading…'));
+      if (choices) for (const [kind, items] of [['team', choices.teams], ['project', choices.projects]]) {
+        for (const item of items.filter(item => item.name.toLowerCase().includes(search.toLowerCase()))) {
+          const option = node('button', `${kind === 'team' ? 'Team' : 'Project'}: ${item.name}`, 'linear-board-option');
+          option.type = 'button'; option.disabled = busy; option.dataset.boardKey = `${kind}:${item.id}`;
+          option.onclick = () => save(true, { kind, id: item.id }); results.append(option);
+        }
+      }
+    }
+    async function loadChoices() {
+      choices = null; message = ''; updatePicker();
       try { choices = await request('choices'); } catch (error) { message = error.message; }
-      if (alive && picker) draw();
+      if (alive && picker) updatePicker();
+    }
+    function choose() {
+      picker = true; search = ''; input.value = ''; message = '';
+      dialog.showModal(); input.focus(); loadChoices();
     }
     function draw(focus) {
       if (!alive) return;
@@ -66,10 +118,10 @@
       const title = node('strong', 'Show Linear issues on the board');
       const toggle = node('button', data.on ? '● On' : '○ Off');
       toggle.type = 'button'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', String(data.on));
-      toggle.setAttribute('aria-label', 'Show Linear issues on the board'); toggle.dataset.boardKey = 'toggle'; toggle.disabled = busy;
+      toggle.setAttribute('aria-label', 'Show Linear issues on the board'); toggle.dataset.boardKey = 'toggle'; toggle.disabled = busy || !data.on && data.state !== 'ok';
       toggle.onclick = () => data.on ? save(false, data.followed) : data.followed ? save(true, data.followed) : choose();
       row.append(title, toggle); box.append(row, node('p', 'Follow issues in a team or project on this board.', 'hint'));
-      if (data.state !== 'ok') box.append(node('p', data.state === 'ended' ? 'The Linear sign-in ended. Reconnect to change these settings.' : 'Linear is unreachable. Saved choices are shown; changing them is unavailable.', 'linear-notice'));
+      if (data.state !== 'ok') box.append(node('p', data.state === 'ended' ? 'The Linear sign-in ended. Reconnect to change these settings.' : 'Linear is unreachable. You can turn this off, but other changes have to wait.', 'linear-notice'));
       if (data.on && data.followed) {
         const label = node('div', 'Follow', 'linear-board-follow');
         const change = node('button', `${data.followed.kind === 'team' ? 'Team' : 'Project'}: ${data.followed.name}`);
@@ -99,38 +151,12 @@
         }
       }
       if (message) box.append(node('p', message, 'v-error'));
-      if (picker) {
-        const overlay = node('div', null, 'linear-board-overlay');
-        const panel = node('div', null, 'linear-board-picker');
-        panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Choose what to follow'); panel.setAttribute('aria-modal', 'true');
-        panel.append(node('h3', 'Choose what to follow'));
-        const input = node('input'); input.type = 'search'; input.placeholder = 'Search teams and projects'; input.setAttribute('aria-label', 'Search teams and projects'); input.dataset.boardKey = 'search'; input.value = search;
-        input.oninput = () => { search = input.value; draw('search'); };
-        input.disabled = busy;
-        panel.append(input);
-        if (choices) for (const [kind, items] of [['team', choices.teams], ['project', choices.projects]]) {
-          for (const item of items.filter(item => item.name.toLowerCase().includes(search.toLowerCase()))) {
-            const option = node('button', `${kind === 'team' ? 'Team' : 'Project'}: ${item.name}`, 'linear-board-option');
-            option.type = 'button'; option.disabled = busy; option.dataset.boardKey = `${kind}:${item.id}`; option.onclick = () => save(true, { kind, id: item.id }); panel.append(option);
-          }
-        }
-        const cancel = node('button', 'Cancel'); cancel.type = 'button'; cancel.disabled = busy; cancel.dataset.boardKey = 'cancel'; cancel.onclick = () => { picker = false; draw(data.on ? 'follow' : 'toggle'); }; panel.append(cancel);
-        panel.onkeydown = event => {
-          if (event.key === 'Escape') { event.preventDefault(); cancel.click(); }
-          if (event.key === 'Tab') {
-            const controls = [...panel.querySelectorAll('input, button:not(:disabled)')];
-            if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1).focus(); }
-            else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0].focus(); }
-          }
-        };
-        overlay.append(panel); box.append(overlay);
-      }
       host.replaceChildren(box);
       const target = key && [...host.querySelectorAll('[data-board-key]')].find(item => item.dataset.boardKey === key && !item.disabled);
       if (target) { target.focus(); if (start != null && target.setSelectionRange) target.setSelectionRange(start, end); }
     }
     refresh();
-    return { refresh, destroy() { alive = false; ++sequence; } };
+    return { refresh, destroy() { alive = false; ++sequence; dialog.remove(); } };
   }
   window.ProjectLinearBoard = { mount };
 })();

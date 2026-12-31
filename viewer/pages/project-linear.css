@@ -11,8 +11,8 @@
 .linear-board-mapping select { width: 100%; min-width: 0; }
 .linear-board-follow > button { min-width: 220px; text-align: left; }
 .linear-board-team { display: block; margin: 14px 0 4px; }
-.linear-board-overlay { position: fixed; inset: 0; z-index: 1000; background: #0009; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.linear-board-picker { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 20px; width: 480px; max-width: 100%; max-height: 80vh; overflow-y: auto; }
+.linear-board-picker::backdrop { background: #0009; }
+.linear-board-picker { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 20px; width: 480px; max-width: calc(100vw - 40px); max-height: 80vh; overflow-y: auto; }
 .linear-board-picker input { width: 100%; }
 .linear-board-option { display: block; width: 100%; text-align: left; margin: 6px 0; }
 @media (max-width: 600px) { .linear-board-mapping { grid-template-columns: repeat(2, minmax(0, 1fr)); } .linear-board-follow > button { width: 100%; } }

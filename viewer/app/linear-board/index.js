@@ -214,7 +214,7 @@ class LinearBoard {
     return { follow: { kind: follow.kind, id: choice.id, name: choice.name }, teams, states };
   }
 
-  async settings(input, schedule = true) {
+  async settings(input, schedule = false) {
     const item = await this.project(input);
     const entry = await this.store.get(item.key) || emptyEntry(item);
     const linear = await this.handle(item);

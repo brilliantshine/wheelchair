@@ -722,3 +722,17 @@ test('the first full read after settings applies changed state and labels as bas
   assert.deepEqual(entry.issues.first.applied_labels, ['label']);
   assert.equal(entry.baseline, false);
 });
+
+test('settings reads Linear only when read=1 is requested', async t => {
+  const ctx = await linkedSetup(t);
+  const sync = ctx.hub.linearBoard.sync;
+  await until(() => !sync.running.size);
+  const before = ctx.fake.requests('Issues').length;
+  await boardRoute(ctx, 'GET', 'settings');
+  assert.equal(ctx.fake.requests('Issues').length, before);
+  await boardRoute(ctx, 'GET', 'settings?read=1');
+  await until(() => ctx.fake.requests('Issues').length > before);
+  await until(() => !sync.running.size);
+  assert.equal(ctx.fake.requests('Issues').length, before + 1);
+  await assert.rejects(boardRoute(ctx, 'GET', 'settings?read=0'), error => error.status === 400);
+});
