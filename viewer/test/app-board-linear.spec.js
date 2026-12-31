@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   fake.identity({ id: 'person', name: 'Rin Bell' }, { id: 'space', name: 'Lantern', urlKey: 'lantern' });
   seedBoardWorkspace(fake);
   fake.data.teams[0].key = 'LNT';
-  fake.data.states.push({ id: 'next-a', name: 'Next', type: 'unstarted', position: 2, team: { id: 'team-a' } }, { id: 'back-a', name: 'Backlog', type: 'backlog', position: 3, team: { id: 'team-a' } });
+  fake.data.states.push({ id: 'next-a', name: 'Next', type: 'unstarted', position: 2, team: { id: 'team-a' } }, { id: 'back-a', name: 'Backlog', type: 'backlog', position: 3, team: { id: 'team-a' } }, { id: 'cancel-a', name: 'Cancelled', type: 'canceled', position: 5, team: { id: 'team-a' } });
   fake.data.people.push({ id: 'person', name: 'Rin Bell', teamIds: ['team-a'] }, { id: 'other', name: 'Ari Moss', teamIds: ['team-a'] });
   const issue = (id, number, assignee) => ({ id, number, identifier: `LNT-${number}`, url: `https://example.invalid/${id}`, title: `Invented ${id}`, description: '', team: { id: 'team-a' }, state: { id: id === 'beta' ? 'next-a' : id === 'gamma' ? 'back-a' : 'open-a' }, assignee: assignee && { id: assignee }, creator: { id: 'person' }, labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null });
   fake.data.issues.push(issue('alpha', 41, 'person'), issue('beta', 42, 'other'), issue('gamma', 43, null));
@@ -42,12 +42,14 @@ test('issue cards show owners and support number and owner search', async ({ pag
   const alpha = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
   await expect(alpha).toContainText('Linear issue'); await expect(alpha).toContainText('You');
   await expect(alpha.getByRole('link', { name: 'Start →' })).toHaveAttribute('href', /linear_issue=alpha/);
+  await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('href', 'https://example.invalid/alpha');
   await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('target', '_blank');
   await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('.board-card').filter({ hasText: 'Invented beta' })).toContainText('Ari Moss');
   await expect(page.locator('.board-card').filter({ hasText: 'Invented gamma' })).toContainText('Nobody');
   const search = page.getByLabel('Search threads');
   await search.fill('LNT-41'); await expect(page.locator('.board-card')).toHaveCount(1);
+  await search.fill('You'); await expect(page.locator('.board-card')).toHaveCount(1);
   await search.fill('Ari Moss'); await expect(page.locator('.board-card')).toHaveCount(1);
   await expect(page.locator('.board-card')).toContainText('Invented beta');
 });
@@ -91,6 +93,11 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Unlink LNT-41' }).click();
   await capture(page, 'unlink');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card).toContainText('LNT-41');
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Unlink LNT-41' }).click();
   await dialog.getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
@@ -124,6 +131,12 @@ test('finished and deleted linked issues keep their notes', async ({ page }) => 
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Deleted in Linear, or you no longer have access');
   await expect(card.getByRole('button', { name: 'Unlink issue' })).toBeVisible();
   await capture(page, 'deleted');
+  await card.getByRole('button', { name: 'Unlink issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(card).toContainText('Deleted in Linear');
+  await card.getByRole('button', { name: 'Unlink issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Unlink', exact: true }).click();
+  await expect(card).not.toContainText('Deleted in Linear');
 });
 
 test('local groups and the off switch change the board presentation', async ({ page }) => {
@@ -142,7 +155,7 @@ test('local groups and the off switch change the board presentation', async ({ p
   }, project);
   await page.evaluate(() => window.WCProjectBoard.refresh());
   await expect(page.locator('.board-card')).toHaveCount(2);
-  await expect(page.locator('.board-lanes')).not.toContainText('Linear');
+  await expect(page.getByRole('tabpanel', { name: 'Board' })).not.toContainText('Linear');
   await expect(page.locator('.board-linear-menu-button')).toHaveCount(0);
 });
 
@@ -164,7 +177,7 @@ test('connection banners explain offline and ended sign-in', async ({ page }) =>
   fake.revokeAll();
   await check();
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-banner').textContent().catch(() => ''); }, { intervals: [50] }).toContain('signed out of Linear');
-  await expect(page.locator('.board-linear-banner a')).toHaveAttribute('href', /tab=settings#linear/);
+  await expect(page.locator('.board-linear-banner a')).toHaveAttribute('href', /machine=hub.*project=%2Ftmp%2Flantern.*tab=settings#linear/);
   await capture(page, 'signed-out');
 });
 
@@ -238,6 +251,7 @@ test('reassignment picker searches, traps focus and sends the selected owner', a
   await card.getByRole('button', { name: 'Reassign Invented alpha' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Ari Moss' })).toBeVisible();
   await capture(page, 'reassign');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const dialog = page.getByRole('dialog');
   const search = dialog.getByLabel('Search people');
   await search.fill('Ari');
@@ -261,6 +275,7 @@ test('teammate issue asks before going to the new thread', async ({ page }) => {
   await card.getByRole('link', { name: 'Start →' }).click();
   await expect(page.getByRole('dialog')).toContainText('Ari Moss has this issue.');
   await capture(page, 'take-warning');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/tab=board/);
   await card.getByRole('link', { name: 'Start →' }).click();
@@ -275,6 +290,7 @@ test('creation waits for confirmation and preserves a refused form', async ({ pa
   await page.getByRole('dialog').getByRole('button', { name: 'Create an issue' }).click();
   let dialog = page.getByRole('dialog');
   await capture(page, 'create-issue');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByLabel('Title').fill('Invented creation');
   await dialog.getByLabel('Description').fill('A description for the issue.');
   expect(fake.requests('CreateIssue')).toHaveLength(0);
@@ -318,6 +334,7 @@ test('creation chooses a team and shows its pending state', async ({ page }) => 
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Team').selectOption('team-b');
   await capture(page, 'create-multiple');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(fake.requests('CreateIssue')).toHaveLength(0);
   const held = fake.hold('CreateIssue');
   try {
@@ -473,4 +490,125 @@ test('real desktop and phone moves persist issue cards and linked items', async 
   await settled('Lantern thread', 'alpha', 'next-a', 'up_next', 3);
   await phone('Lantern thread', 'up_next', 'backlog');
   await settled('Lantern thread', 'alpha', 'back-a', 'backlog', 4);
+});
+
+test('issue search marks finished results and requests a narrower search', async ({ page }) => {
+  const template = fake.data.issues[0];
+  fake.data.issues.push({ ...template, id: 'finished', number: 70, identifier: 'LNT-70', title: 'Finished lantern', state: { id: 'done-a' } });
+  fake.data.issues.push({ ...template, id: 'cancelled', number: 71, identifier: 'LNT-71', title: 'Cancelled lantern', state: { id: 'cancel-a' } });
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Search issues').fill('lantern');
+  await expect(dialog.getByRole('button', { name: /LNT-70/ })).toContainText('Done in Linear');
+  await expect(dialog.getByRole('button', { name: /LNT-71/ })).toContainText('Cancelled in Linear');
+  for (let i = 0; i < 101; i++) fake.data.issues.push({ ...template, id: `many-${i}`, number: 1000 + i, identifier: `LNT-${1000 + i}`, title: `Many ${i}` });
+  await dialog.getByLabel('Search issues').fill('Many');
+  await expect(dialog).toContainText('Keep typing to narrow this down.');
+});
+
+test('late issue search results do not replace newer results', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  const baseline = fake.requests('Issues').length;
+  const held = fake.hold('Issues');
+  try {
+    await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
+    const search = page.getByRole('dialog').getByLabel('Search issues');
+    await expect.poll(() => fake.requests('Issues').length, { intervals: [50] }).toBeGreaterThan(baseline);
+    const newer = page.waitForRequest(request => request.url().includes('/linear-board/issues?') && request.url().includes('LNT-42'));
+    await search.fill('LNT-42');
+    await newer;
+    held.release();
+    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-42/ })).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-41/ })).toHaveCount(0);
+  } finally { held.release(); }
+});
+
+test('a failed take-on explains whether the issue was assigned to me', async ({ page }) => {
+  fake.data.issues.find(issue => issue.id === 'alpha').state = { id: 'back-a' };
+  fake.data.issues.find(issue => issue.id === 'alpha').updatedAt = new Date().toISOString();
+  await page.evaluate(async projectPath => { await fetch('/wheelchair/api/linear-board/settings?' + new URLSearchParams({ machine: 'hub', project: projectPath, read: '1' })); }, project);
+  await expect.poll(async () => page.evaluate(async projectPath => { const board = await (await fetch('/wheelchair/api/boards?' + new URLSearchParams({ machine: 'hub', project: projectPath }))).json(); return board.items.find(item => item.issue?.id === 'alpha')?.issue.seen.state_id; }, project), { intervals: [50] }).toBe('back-a');
+  for (const [id, title, suffix] of [['beta', 'Take teammate issue', true], ['alpha', 'Take my issue', false]]) {
+    fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+    const status = await page.evaluate(async ({ projectPath, issueId, threadTitle }) => {
+      const board = await (await fetch('/wheelchair/api/boards?' + new URLSearchParams({ machine: 'hub', project: projectPath }))).json();
+      const seen = board.items.find(item => item.issue?.id === issueId).issue.seen;
+      const response = await fetch('/wheelchair/api/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: projectPath, cli: 'codex', title: threadTitle, linear: { issue_id: issueId, seen } }) });
+      return response.status;
+    }, { projectPath: project, issueId: id, threadTitle: title });
+    expect(status).toBe(201);
+    const card = page.locator('.board-card').filter({ hasText: title });
+    await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent().catch(() => ''); }, { intervals: [50] }).toContain('Linear refused this change.');
+    if (suffix) await expect(card).toContainText("This issue wasn't assigned to you.");
+    else await expect(card).not.toContainText("This issue wasn't assigned to you.");
+  }
+});
+
+test('category conflict reports changed labels and can be dismissed', async ({ page }) => {
+  fake.data.labels.push({ id: 'red', name: 'Red', isGroup: false, team: { id: 'team-a' } }, { id: 'blue', name: 'Blue', isGroup: false, team: { id: 'team-a' } });
+  for (const name of ['Red', 'Blue']) {
+    await page.getByRole('button', { name: '+ New group' }).click();
+    await page.getByLabel('New group name').fill(name);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('button', { name: `${name} (0)` })).toBeVisible();
+  }
+  await page.evaluate(async projectPath => { await fetch('/wheelchair/api/linear-board/settings?' + new URLSearchParams({ machine: 'hub', project: projectPath, read: '1' })); }, project);
+  await expect.poll(() => fake.requests('Labels').length, { intervals: [50] }).toBeGreaterThan(1);
+  const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
+  const select = card.getByLabel('Set group for Invented alpha');
+  await select.focus();
+  fake.data.issues.find(issue => issue.id === 'alpha').labelIds = ['red'];
+  const blue = await select.locator('option', { hasText: 'Blue' }).getAttribute('value');
+  await select.selectOption(blue);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain("Its labels changed in Linear. Your change wasn't sent.");
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(card).not.toContainText("Your change wasn't sent.");
+});
+
+test('offline issue search explains the problem in words', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  fake.fail('Issues', { status: 503, times: 20 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Linear is unavailable.');
+  await expect(page.getByRole('dialog')).not.toContainText('linear-offline');
+});
+
+
+test('starting my issue opens the new thread without a warning', async ({ page }) => {
+  await page.locator('.board-card').filter({ hasText: 'Invented alpha' }).getByRole('link', { name: 'Start →' }).click();
+  await expect(page).toHaveURL(/linear_issue=alpha/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('phone topic view contains the connection banner and an open dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.fail('Viewer', { status: 503, times: 10 });
+  await page.evaluate(async projectPath => {
+    const query = new URLSearchParams({ machine: 'hub', path: projectPath });
+    const { workspace } = await (await fetch('/wheelchair/api/settings/linear/project?' + query)).json();
+    await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: workspace.id }) });
+  }, project);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-banner').textContent().catch(() => ''); }, { intervals: [50] }).toContain('Can’t reach Linear');
+  await page.getByRole('button', { name: 'By topic' }).click();
+  await page.locator('.board-card').filter({ hasText: 'Lantern thread' }).getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('empty Linear lanes and desktop card menus stay readable', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.board-lane[data-col-id="someday"]')).toContainText('No threads or issues');
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  for (const label of ['Move Lantern thread to lane', 'Set group for Lantern thread']) {
+    const fits = await card.getByLabel(label).evaluate(node => {
+      const width = document.createElement('canvas').getContext('2d');
+      width.font = getComputedStyle(node).font;
+      return node.clientWidth >= width.measureText(node.selectedOptions[0].textContent).width + 12;
+    });
+    expect(fits).toBe(true);
+  }
 });
