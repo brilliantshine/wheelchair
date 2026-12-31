@@ -802,3 +802,28 @@ test('ready and merged comments accompany the final status and Done', async t =>
   assert.equal(comments.filter(value => value.body.includes('was merged')).length, 1);
   assert.equal(comments.filter(value => value.body.startsWith('**Merged**')).length, 1);
 });
+
+test('a new pull request gets another ready comment but a fix to the same one does not', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  const one = 'https://github.com/o/r/pull/1', two = 'https://github.com/o/r/pull/2';
+  await liveThread(ctx, 'two-prs', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'two-prs', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['two-prs'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  async function done(id, url) {
+    await ctx.hub.withThread('two-prs', async () => {
+      const thread = await ctx.hub.thread('two-prs');
+      thread.cards.push({ id, kind: 'done', pr_url: url, created_at: new Date().toISOString() });
+      await ctx.hub.save(thread);
+    });
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.ready.includes(url); });
+  }
+  await done('done-one', one);
+  await until(() => ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length === 1);
+  await done('done-fix', one);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length, 1);
+  await done('done-two', two);
+  await until(() => ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length === 2);
+});
