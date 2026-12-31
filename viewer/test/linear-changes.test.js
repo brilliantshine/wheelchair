@@ -559,3 +559,22 @@ test('disconnect stops checks, unreadable settings preserve watchers, reconnect 
   await changes.tick(); await changes.ticking; await until(() => events.length === 2);
   assert.equal(events[1].type, 'reset'); assert.notEqual(events[0].key, events[1].key);
 });
+
+async function approveAttempt(service, input) {
+  const origin = 'http://127.0.0.1:4567', url = await service.attempts.start(input, origin);
+  const response = await fetch(url, { redirect: 'manual' }), redirect = new URL(response.headers.get('location'));
+  return service.attempts.returned({ state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') }, origin);
+}
+
+test('an ended sign-in catches up after reconnecting the same person without reset', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1); const workspace = ctx.service.items.get('first');
+  await workspace.signin.end('expired');
+  ctx.advance(1000);
+  const issue = { id: 'away', title: 'Away', updatedAt: new Date(ctx.hub.now()).toISOString(), createdAt: new Date(ctx.hub.now()).toISOString(), team: { id: 'team' } };
+  ctx.workspace.data.issues.push(issue);
+  assert.equal((await approveAttempt(ctx.service, { workspace_id: 'first' })).outcome, 'connected');
+  await until(() => !workspace.ticking && !changes.ticking); ctx.advance(60000);
+  await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  assert.equal(events[1].record.id, 'away'); assert.equal(events.filter(event => event.type === 'reset').length, 1);
+});
