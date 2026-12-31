@@ -12,10 +12,7 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q8: Does a thread that is only a question get an issue?
-- **Context:** It never merges, so its issue would stay open (D10).
-- **Options:** an issue only once there is work to do; every thread, including questions.
-- **Recommendation:** only once there is work.
+None waiting.
 
 ## Watch List
 
@@ -53,12 +50,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D13 | If Linear refuses a sub-issue, the part gets an ordinary issue with a link to the package's issue in its description | "if sub-issues doesn't work, just link them some way to the parent package issue". Linear's published schema accepts `parentId` on create and update, across teams | user |
 | D14 | All of a package's parts get sub-issues at once, when the user confirms the roadmap. The coordinator can add, reword and drop them as the roadmap changes. An exception to D5 | "all at once. and the coordinator should be able to manage them as needed if the roadmap changes" (card f9775b50-2044-6653-8865-854714bff0f5) | user |
 | D15 | A part dropped from the roadmap has its sub-issue moved to a cancelled state, never deleted | Teammates keep the history and any comments | defaulted |
+| D16 | A thread that is only a question gets no issue. The lead makes one when the thread turns into a fix or a feature | Teammates care about work; question issues would never close | user |
 
 ## Spec
 
 Grows as decisions land.
 
-- Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5).
+- Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5), once there is work to do; a thread that is only a question gets none (D16).
 - One status comment per issue, rewritten at each major step. New comments only for pull request ready, blocked and merged (D6). Waiting on the user's answer is not blocked (D7).
 - The lead writes the issue's title, description and update text for teammates, never copying the user's messages or a stub's summary, and posts without approval (D8).
 - Merged: the issue moves to a completed state (D9). Archived without a merge: state unchanged, status says the work stopped (D10).
