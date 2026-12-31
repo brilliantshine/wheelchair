@@ -47,156 +47,194 @@ None.
 | D17 | The project lead sees issue numbers, titles and owners on the board, and its moves of linked items reach Linear. It cannot assign, link, create or move issue cards in this part | Its board moves already act for the user; more tools belong to the project-lead part | defaulted |
 | D18 | Links are stored on the thread record with their workspace | Follows the rule in `docs/plans/linear-workspaces/PLAN.md:179`, saves with the thread, and later parts need it there | defaulted |
 | D19 | Mockups agreed: all 26 screens, question `bc4aaf24-d2f8-70fd-ebef-832b4a02cc6f`, group `ga-47423e94-7bb7-4b74-ac60-869b0fe089fa`, version `gv-994cd145-2db9-4ce3-898b-d327f0124757`. Ordered files in `docs/plans/linear-board/artifacts/`: `98b1025d-63d1-4db5-9f88-c0819cd544f8` `mockup-board-desktop-v2.html` Board · By priority · desktop 1280x900; `eb78b163-d91d-4beb-b880-1be0b3433d2d` `mockup-board-phone-v2.html` Board · By priority · phone 390x844; `a73ca021-a9fd-450f-a307-66378c67560e` `mockup-done-in-linear.html` Thread with finished Linear issue 1280x900; `aa7ef2d5-0b55-4fbf-bf92-8d509c36a026` `mockup-card-actions-v2.html` Linked card actions 1280x900; `13e6dd74-3104-4079-a980-cd5eb7a14740` `mockup-link-actions-v2.html` Unlinked card actions 1280x900; `795d1405-eb53-4175-b72e-06148e528553` `mockup-reassign-v2.html` Reassign issue 390x844; `443f637b-fc66-4fa8-aee3-a0ab178efd76` `mockup-link-issue-v2.html` Link an existing issue 390x844; `752298e7-936c-4cf5-b78b-a7db3f3ef0fe` `mockup-create-issue-v2.html` Create an issue 390x844; `96f580ad-37d8-4652-a2c0-181f90670636` `mockup-create-issue-multiple-teams.html` Create issue · multiple teams 390x844; `3efdea2a-95f4-4739-9524-09e821595e85` `mockup-unlink-v2.html` Unlink issue 390x844; `9e70d109-3952-4307-be38-3b1088e2491a` `mockup-take-warning-v3.html` Taking a teammate’s issue 390x844; `0eeaa1d1-93ae-47f5-a0f5-b4162c64380b` `mockup-new-thread-desktop-v2.html` New thread from an issue · desktop 1280x900; `eb7c2ba0-0db9-4ffb-abd0-47b02b0e945d` `mockup-new-thread-phone-v2.html` New thread from an issue · phone 390x844; `31a7a07c-e80a-4b00-8d8c-eb079023daf0` `mockup-take-changed-before-send.html` Issue taken before starting 390x844; `e3c50d0f-e1bf-46d9-bd1e-75fd05435bac` `mockup-take-changed-after-start-v2.html` Issue assigned to someone else after starting 1280x900; `e460e557-4e3b-433b-8714-41c0e01e388e` `mockup-offline-v2.html` Linear unreachable 1280x900; `71aa9727-f0b5-4de2-8b28-70370e9681b3` `mockup-signed-out-v2.html` Signed out of Linear 390x844; `7700ba8b-1271-459b-8300-b4184529de3d` `mockup-deleted-v2.html` Issue deleted in Linear 1280x900; `8001dc84-b8c1-4573-aca6-477cc6d03260` `mockup-refused-v3.html` Change refused 390x844; `a7618028-257f-4a4e-81c7-379109db7f23` `mockup-change-not-sent.html` Change not sent after Linear changed 390x844; `7e136584-86e5-4693-ab86-1c7719e733a2` `mockup-topic-v2.html` By topic · local category 1280x900; `3a6af6a3-1e86-45f4-be76-b41d64ae1f78` `mockup-settings-off-desktop.html` Linear settings · off · desktop 1280x900; `876e8c3c-b296-4222-a980-f87ffc80214e` `mockup-settings-off-phone.html` Linear settings · off · phone 390x844; `b0cc9d0e-c79a-488d-8c5a-1fcb738e6850` `mockup-settings-on-desktop-v3.html` Linear settings · on · desktop 1280x900; `e449de8d-0f0c-4276-9aca-b93086c287dd` `mockup-settings-on-phone-v3.html` Linear settings · on · phone 390x844; `d9ca7079-36a0-48d0-9695-d174c4cfcbb1` `mockup-settings-multiple-teams-v2.html` Linear settings · multiple teams 1280x900 | The user approved the whole set | user |
+| D20 | Only listed user actions send to Linear; placement changes are never detected and sent. Supersedes nothing the user chose: moves by the user and the project lead still go both ways | Detecting changes would also have sent automatic placement, category deletion and saving for later | review-round-1 |
+| D21 | Links live in the Linear board's own file, not on the thread record. Supersedes D18 | A link and its change are saved together, no thread lock is needed, and nothing extra can leak into handoffs | review-round-1 |
+| D22 | Linking a started thread keeps its lane; only a saved idea takes the issue's lane. Refines D15 | Running work must not drop out of the Threads list | review-round-1 |
+| D23 | Moves of an item whose issue is finished stay on this board. Refines D8 | Tidying the board must not reopen a teammate's finished issue | review-round-1 |
+| D24 | Issue card placement lives with the saved issue and is worked out afresh each time the card appears | An old remembered lane would disagree with Linear | review-round-1 |
+| D25 | Opening a saved idea whose issue a teammate has shows the same "Take on" dialog | The user chose to be warned before taking a teammate's issue (D6) | review-round-1 |
 
 ## Spec
 
 ### 1. Words used here
 
-- **Board item**: a thread or saved idea, as today. **Issue card**: a Linear issue shown on the board with no item linked to it. **Linked item**: a board item with an issue.
+- **Item**: a thread or saved idea on the board, as today. **Started item**: a thread that is not an unopened saved idea. **Issue card**: a Linear issue shown on the board with no item linked to it. **Linked item**: an item with an issue.
 - **Me**: the person signed in to this project's workspace (`identity().person`).
-- **Followed set**: open issues in the chosen team or project that are assigned to or created by me. Open means the state type is not `completed`, `canceled` or `duplicate`, and the issue is not archived or trashed.
-- **On**: the board's Linear switch is on and the project currently uses the workspace the switch was set for.
+- **Followed set**: open issues in the chosen team or Linear project that are assigned to or created by me. Open means the state type is not `completed`, `canceled` or `duplicate`, and the issue is not archived or trashed. An issue with one of those types, or archived, is **finished**.
+- **On**: the switch is on, the project uses the workspace the switch was set for, and the project is not disconnected.
+- **Seen values**: the owner, state and matching labels Linear had, as last sent to the browser for that card.
+- **Change**: something the user did here that must reach Linear.
 
-### 2. Owners
+### 2. Owners and order of work
 
 | Rule or saved state | Owner | Callers |
 |---|---|---|
-| Switch, followed team or project, lane matching, saved issues, people, states, labels, waiting changes and problems per project | `viewer/app/linear-board/store.js` (new), file `<stateDir>/linear/boards.json`, mode 0600 | the other `linear-board/` files |
-| Which lane or category an issue belongs in, and what a lane or category change sends | `viewer/app/linear-board/match.js` (new, pure functions) | `sync.js`, `actions.js` |
-| Reading the starting state, handling changes from Linear, hourly refresh, settled writes | `viewer/app/linear-board/sync.js` (new) | `linear-board/index.js` |
-| Link, create, unlink, assign, take on, retry, dismiss | `viewer/app/linear-board/actions.js` (new) | routes, `threads.js` |
-| Entry point `hub.linearBoard`, and joining Linear details onto a board | `viewer/app/linear-board/index.js` (new) | `hub.js`, `boards.js`, `threads.js`, `routes.js` |
+| Per project: settings, links, saved issues, issue-card placement, people, states, labels, changes, problems | `viewer/app/linear-board/store.js` (new), file `<stateDir>/linear/boards.json`, mode 0600 | the other `linear-board/` files |
+| Which lane or category an issue belongs in, and what a move sends | `viewer/app/linear-board/match.js` (new, pure functions) | `sync.js`, `actions.js` |
+| Reading the full state, handling watcher events | `viewer/app/linear-board/sync.js` (new) | `index.js` |
+| Sending changes, settling them, retry and dismiss | `viewer/app/linear-board/changes.js` (new) | `actions.js`, `index.js` |
+| User actions: move, link, create, unlink, assign, start, open | `viewer/app/linear-board/actions.js` (new) | routes, `project-lead-actions.js` |
+| Entry point `hub.linearBoard`, joining Linear details onto a board, `issueOf(threadId)` for later parts | `viewer/app/linear-board/index.js` (new) | `hub.js`, `boards.js`, `routes.js` |
 | HTTP routes and input checks | `viewer/app/linear-board/routes.js` (new) | `viewer/app/routes.js` |
-| The link itself: `thread.linear_issue = { workspace_id, issue_id }` | the thread record, written only by `linear-board/actions.js` and by thread creation in `threads.js` | everything that asks which issue an item has |
-| Lane and category of every card, issue cards included | `viewer/app/boards.js`, `boards.json`; issue cards use the key `linear:<issue id>` | unchanged callers, `sync.js` |
-| "Send only if this field is still what I saw", and user-written text without the agent line | `viewer/app/linear/writes.js` | `actions.js` |
+| Lane and category of items | `viewer/app/boards.js`, `boards.json`, as today | unchanged callers, `linear-board/` |
+| Guarded sends and user-written text | `viewer/app/linear/writes.js` | `changes.js` |
 | New issue fields and filters | `viewer/app/linear/reads.js` | `sync.js`, `actions.js` |
 
-`viewer/app/linear-board/` holds board behavior; `viewer/app/linear/` stays the only code that talks to Linear. A browser never calls Linear, and `getBoard` never waits for it: it reads saved issues only.
+`viewer/app/linear-board/` holds board behavior; `viewer/app/linear/` stays the only code that talks to Linear. A browser never calls Linear. `getBoard` reads saved data only and never waits for Linear.
+
+**Only a listed action sends to Linear.** `boards.js` never reports placement changes. The senders are section 6 (a move), 8 (create), 9 (taking on) and 10 (reassigning). Every other placement write stays on this board: automatic categories, a lead's own `board place`, deleting a category, thread creation, opening, restarting and saving.
+
+**Order of work.** Store changes run one at a time through the state file queue for `linear/boards.json`, each a single read-change-write. Inside it, code may call `boards.js` (whose own file queue is taken second). Inside it, code never reads from Linear, never takes a thread lock and never calls `writes.add`. Threads are read with `threadSnapshot`. Slow reads happen first; the store step then checks that what they relied on still holds.
+
+**Keys.** The store is keyed by the Linear project key (`linear.projects.key`). Calls into `boards.js` pass machine and project and let it work out its own key. This covers watcher events and settled writes alike. No other code derives one key from the other.
+
+**Person.** Each project's entry records the workspace and person it was read for. If either differs from the one signed in now, saved issues, changes and problems are discarded before anything is shown or sent, and a full read starts. Settings and links stay.
 
 ### 3. Additions to the shared service
 
 `reads.js`:
-- Issue records gain `creator_id`. Issue filters gain `creator_id`, `mine` (a person id: assignee or creator), `open` (state type not completed, canceled or duplicate) and `text` (title contains, ignoring case; or the issue number when the text is `ABC-123` or digits).
+- Issue records gain `creator_id`. Issue filters gain `creator_id`, `mine` (a person id: assignee or creator), `open` (as in section 1) and `text` (title contains, ignoring case; or the issue number when the text is `ABC-123` or digits).
 - `workflowStates` records gain `position`; `labels` records gain `is_group`; new `projectTeams(id)` lists a Linear project's teams, paged like the other lists. `forProject` exposes it.
+- These fields were checked against Linear's published schema (Log). Existing polling and writes use the same issue selection, so their suites run too (section 18).
 
 `writes.js`:
-- `add` accepts optional `expect` on `updateIssue`: an object with any of `assignee_id` and `state_id` (string or null). Immediately before every send of that entry, the issue is read; if any named field differs, the entry settles as `conflict` without sending. An uncertain send keeps the existing reconcile rule: if the issue already matches the input it succeeded. `expect` is saved with the entry.
-- `add` accepts optional `by_user: true` on `createIssue`; the description is then sent without the agent line. Without it, behavior is unchanged.
+- `add` accepts optional `expect` on `updateIssue`, saved with the entry: any of `assignee_id`, `state_id` (string or null) and `labels: { among: [ids], present: [ids] }`, which holds when the issue's labels that are in `among` are exactly `present`.
+- An entry with `expect` follows one rule before every send, including after an uncertain send or a restart: read the issue. If every requested value is already there, settle as success without sending. Otherwise, if `expect` does not hold, settle as `conflict`. Otherwise send. Its `updated_at` is not compared, so an unrelated edit never causes a conflict. If the send finds the sign-in needs renewing, the entry goes back to waiting and is read again, instead of being resent inside `client.js`.
+- Entries without `expect` behave exactly as today.
+- `add` accepts optional `by_user: true` on `createIssue`; the description is then sent without the agent line.
 
 ### 4. Project settings
 
 In the project's Linear section, below the workspace, when a workspace is connected:
 - **Switch**, off by default. Turning it on requires choosing what to follow: one team or one Linear project, from the workspace's lists (all pages, searchable).
-- **Lane matching**, per team. One team when following a team; every team in the Linear project when following a project. Each lane has one chosen state to send, or "Not matched". Defaults: Active = the first `started` state by position; Up next = first `unstarted`; Backlog = first `backlog`; Someday = not matched. A state may be chosen for one lane only.
-- Turning on creates and changes nothing in Linear.
-- Turning off hides issue cards, owners and Linear notes, stops watching, and keeps links and choices. Changes already waiting are still sent.
-- Changing what is followed keeps links; issue cards are rebuilt from the new choice.
-- The switch belongs to the workspace it was set for. If the project uses another workspace, or none, the board behaves as off, and works again as before when the project returns to it (`docs/plans/linear-workspaces/PLAN.md:179`). Links to another workspace are kept and not shown.
-- Removing the project (`removeProject`) or deleting a multi-repo project drops its entry in `linear/boards.json`.
+- **Lane matching**, per team. One team when following a team; every team in the Linear project when following a project. Each lane has one chosen state to send, or "Not matched". Defaults: Active = the first `started` state by position; Up next = first `unstarted`; Backlog = first `backlog`; Someday = not matched. A state may be chosen for one lane only. A linked issue in a team without its own settings uses these defaults.
+- Turning on, changing what is followed and changing lane matching send nothing to Linear. Issue cards are placed afresh; items keep their lane and category, and the issue's current state and labels are recorded as already applied.
+- Turning off hides issue cards, owners and notes, stops watching, and keeps links and choices. Changes already handed to the write queue still finish.
+- Every settings change gives the entry a new revision. A read that began under an older revision is thrown away.
+- The switch belongs to its workspace. If the project uses another workspace or none, the board behaves as off, and works again after a fresh read when the project returns (`docs/plans/linear-workspaces/PLAN.md:179`).
+- Removing an ordinary project keeps the entry, as the shared service keeps the workspace choice; the board is off while the project is disconnected and no new change is handed over. Deleting a multi-repo project drops its entry at the same point as `linear.projects.forget`, by the Linear key.
 
 ### 5. What the board shows
 
 `GET /boards` keeps its shape and adds, when On:
-- `linear`: `{ on: true, state: 'ok' | 'offline' | 'ended', waiting, followed_name, url_settings }`. When not On: `linear: { on: false, available }`, where `available` says a workspace is connected.
-- On linked items and issue cards: `issue: { id, identifier, url, title, assignee: null | { id, name, me }, status: 'open' | 'done' | 'deleted' | 'creating', waiting: bool, problem: null | { field, text_kind, name } }`.
+- `linear`: `{ on: true, state: 'ok' | 'offline' | 'ended', waiting, followed_name }`. When not On: `linear: { on: false }`.
+- On linked items and issue cards: `issue: { id, identifier, url, title, assignee: null | { id, name, me }, status: 'open' | 'done' | 'cancelled' | 'deleted' | 'creating', waiting, problem: null | { field, kind, name }, seen: { assignee_id, state_id, label_ids } }`. `label_ids` holds only labels that match a category.
 - Issue cards as extra `items` with `id: "linear:<issue id>"`, `is_issue: true`, `title` from the issue, no thread fields, and `stage: "Linear issue"`.
-- On each group, `local_only: true` when no usable label has its name.
+- On each category, `missing_label_in`: the teams in use with no usable label of its name. All teams missing reads "On this board only"; some missing names them.
 
 Rules:
-- One card per issue. An issue linked to a live (not archived) board item never has an issue card. After that item is archived, the issue shows as an issue card again if it is still in the followed set.
-- Issue cards leave when the issue leaves the followed set. Linked items never leave because of Linear.
+- One card per issue. A linked item that is not archived takes the place of the issue card.
+- A link belongs to one item. Linking an issue to an item drops any link an archived item had to it, so restoring that item later brings it back without an issue.
+- When an issue card appears or reappears (unlinked, item archived, newly followed), its lane and category are worked out afresh from Linear. Nothing remembers an earlier place.
+- An issue card leaves when its issue leaves the followed set, but not while it has a waiting change or a problem the user has not dismissed. Linked items never leave because of Linear.
 - An owner is shown as me, a teammate by name, or nobody, as in the mockups.
-- Issue cards appear only on the board. They are not threads and never enter the Threads list, thread counts or agent lists.
+- Issue cards are only on the board, never in the Threads list, thread counts or agent lists.
 - Search also matches issue number and owner name. The issue number opens the issue in Linear in a new tab.
-- Items with no issue look and work as they do today, with Link an existing issue and Create an issue added to their menu when On.
+- Items with no issue look and work as today, with Link an existing issue and Create an issue added to their menu when On.
 
 ### 6. Lanes and states
 
-- Issue to lane: a state chosen for a lane in settings goes to that lane; otherwise by type: `started` to Active, `unstarted` to Up next, `backlog`, `triage` and any unknown type to Backlog.
-- A change from Linear moves the card only when the issue's state differs from the last state the board applied and the new state's lane differs from the card's lane.
-- A lane change here (drag, menu, project lead, opening an idea, thread start) on a linked item or issue card sends that lane's chosen state for the issue's team, with `expect` set to the state last shown. Nothing is sent when the issue's current state already belongs to that lane, or the lane is not matched. In that last case the card stays in the lane until the issue's state next changes in Linear.
-- `boards.js` `change()` is the only writer of placement, so it reports lane and category changes to `hub.linearBoard` after saving, by comparing items before and after. Changes that `sync.js` makes are marked and never sent back.
-- An issue finished or cancelled in Linear: its issue card leaves; a linked item stays in its lane with a "Done in Linear" or "Cancelled in Linear" note. If reopened, the note goes. Archiving, merging or finishing a thread sends nothing.
+- **Issue to lane**: a state chosen for a lane in settings goes to that lane; otherwise by type: `started` to Active, `unstarted` to Up next, `backlog`, `triage` and any unknown type to Backlog.
+- **From Linear**: a card moves only when the issue's state differs from the state last recorded as applied, and the new state's lane differs from the card's lane. A state that results from this board's own change or creation is recorded as applied and never moves the card.
+- **A move here** means the user moving a card on the board page, or the project lead's `board-move`. It saves the placement and one change with the destination lane's state for the issue's team. Nothing is sent when the issue's state already belongs to that lane, the lane is not matched, or the issue is finished or deleted. The card stays where it was put until the issue's state next changes in Linear.
+- **Finished in Linear**: the issue card leaves; a linked item keeps its lane with "Done in Linear" or "Cancelled in Linear", and its moves stay on this board. If reopened, the note goes. Archiving, merging or finishing a thread sends nothing.
 
 ### 7. Categories and labels
 
-- A category matches a label with the same name, ignoring case and surrounding spaces. A label of the issue's own team wins over a workspace label. Label groups never match. Only labels usable by the followed team or teams count.
-- Moving a linked item or issue card to another category sends one change: remove the issue's labels that match any category on this board, add the new category's label if it has one. No other label is touched.
-- From Linear: when the set of matching labels on the issue changed since last applied, the card keeps its category if that category is in the set, else takes the first match in board order. If the set became empty and the card's category had just lost its label, the card becomes Ungrouped. Otherwise it keeps its category.
-- Creating, renaming or deleting a category never changes labels in Linear. Matching is worked out again after a rename.
+- A category matches a label with the same name, ignoring case and surrounding spaces. A label of the issue's own team wins over a workspace label. Label groups never match.
+- **A move here** to another category sends one change: remove the issue's labels that match any category on this board, and add the new category's label if there is one. Other labels are never touched. Nothing is sent when the result would be the same, or the issue is finished or deleted.
+- **From Linear**: only when the issue's own matching labels changed in Linear since last recorded. The card keeps its category if that category's label is among them, else takes the first match in board order. If none are left and the card's category had just lost its label, the card becomes Ungrouped. Otherwise it keeps its category.
+- Creating, renaming or deleting a category, and labels being added or renamed in Linear, move no cards and send nothing. The new set of matching labels is recorded as already applied.
 
 ### 8. Linking, creating, unlinking
 
-- **Link**: search issues in the followed team or project by title or number, open ones first. Choosing one saves the link and writes nothing to Linear; the card takes the issue's owner, lane and category by sections 6 and 7. The item keeps its own title. An issue already linked to a live item on this board is refused: "Already linked to <title>." An item has at most one issue.
-- **Create**: a form with title (from the item) and description (the saved idea's text for an idea; empty for a thread), both editable, and a team choice when the followed project has several teams. Nothing is sent before Create issue is pressed. It is sent with `by_user: true`, the followed project if any, the lane's state, and the category's label. The assignee is me for a started thread and nobody for a saved idea. The item shows "Creating issue…" until it settles. If Linear refuses, the item is unlinked again and says so, with Try again reopening the form with the same text.
-- **Unlink**: removes only the link, after one confirmation. Nothing changes in Linear. If the issue is still in the followed set it becomes an issue card.
-- These work on threads and saved ideas, not on the assistant or project-lead conversations.
+- **Link**: search issues in the followed team or project by title or number, open ones first. The chosen issue is read again and must be in that team or project. Linking sends nothing. A saved idea takes the issue's lane and category; a started item keeps its own, so running work never moves out of sight. The item keeps its title. An issue already linked to an item that is not archived is refused: "Already linked to <title>." An item has at most one issue.
+- **Create**: a form with title (from the item) and description (the saved idea's text for an idea; empty for a thread), both editable, and a team choice when the followed project has several teams. Nothing is sent before Create issue is pressed. It is sent with `by_user: true`, the followed project if any, the lane's state if matched, and the category's label if any. The assignee is me for a started item and nobody for a saved idea. The link and the creation are saved together; the item shows "Creating issue…" until it settles. If Linear refuses, the link is dropped and the item says so, with Try again reopening the form with the same text.
+- **Unlink**: removes only the link, after one confirmation. Nothing changes in Linear, and changes not yet handed to the write queue are dropped.
+- These work on threads and saved ideas, not on assistant or project-lead conversations.
 
 ### 9. Taking on an issue
 
-- **Start** on an issue card opens `/wheelchair/app/new?machine&project&linear_issue=<id>`, filled in with title, a blank line and the description, and the card's category. It does not read, replace or clear the page's normal saved draft. If a teammate has the issue, the board first names them, with Cancel and Continue.
-- Sending posts the usual create call with `linear: { issue_id, seen_assignee_id }`. The hub first reads the issue. If its owner is neither me nor `seen_assignee_id`, it answers 409 with the current owner, and creates nothing; the page offers Go back or Take it anyway, which sends again with the new `seen_assignee_id`. If the issue is already linked to a live item here, it answers 409 naming that item.
-- Otherwise the thread is created with `linear_issue` in its first save, then one change is queued: assign to me and move to the Active lane's state (when the current state is not already in Active), with `expect` for both fields.
-- If Linear cannot be reached for that first read, the thread still starts and the change waits; `expect` protects a teammate who took it meanwhile.
-- **Save for later** creates the linked idea and sends nothing.
-- **Opening a linked idea** from its page takes the issue on in the same way, with the same check and 409. When an agent or a waiting parent opens it, the issue is assigned to me only if nobody has it; if a teammate has it the thread opens and the owner is left alone.
-- After start, if the owner changes from me to someone else through Linear, the card says "<name> has this now" with Take it back and Dismiss. The thread keeps running.
+Taking on means one combined change: assign to me, and the Active lane's state unless the issue is already in Active. It is guarded by the seen owner and state together, so if a teammate took the issue, neither part is applied.
+
+**Start on an issue card**
+- Opens `/wheelchair/app/new?machine&project&linear_issue=<id>`, filled in with the title, a blank line and the description, and the card's category. Machine and project are fixed in this mode. The page's normal saved draft is not read, replaced or cleared. If a teammate has the issue, the board first names them, with Cancel and Continue.
+- Sending posts the usual create call with `linear: { issue_id, seen }`. The issue must be an issue card of that board, else 409. The hub reads it from Linear. If the owner is neither me nor the seen owner, it answers 409 `{ error: 'owner-changed', owner, seen }` and creates nothing. The page offers Go back, or Take it anyway, which sends again with the new `seen`.
+- If Linear cannot be reached for that read, the thread starts anyway, guarded by the values the browser sent.
+- Choosing another category on that page adds its label change to the same combined change.
+- **Save for later** creates the linked idea in the issue's lane and category, and sends nothing.
+
+**Opening a linked idea**
+- Its page shows the issue number and owner. `GET /threads/<id>` carries the same `issue` object as the board. If a teammate has the issue, Open and start (and Start now anyway) first shows the same "Take on" dialog. The open call carries `linear: { seen }`, with the same 409.
+- When an agent opens it, or it starts after its parent merges, there is no dialog: if nobody or I have the issue it is taken on, guarded by the saved values; if a teammate has it, nothing is sent.
+- An idea still waiting for its parent has not started, so nothing is sent until it does.
+- If the issue is finished or deleted, the thread opens and nothing is sent.
+
+**Saving it safely**
+- The hub picks the new thread's id first (`_id`, internal, never accepted over HTTP) and saves the link and the combined change as **held** for that thread. Then it creates or opens the thread. Once the thread is started, the hold is released and the change can be sent. A failure drops what was held.
+- At start-up each hold is settled by looking: released if its thread exists and has started; for a new thread that does not exist, dropped with its link; for an idea still unopened, dropped and the link kept. So a restart never loses or invents a take-on.
+
+**After starting**, if the owner changes from me to someone else through Linear, the card says "<name> has this now" with Take it back and Dismiss. The thread keeps running.
 
 ### 10. Reassigning
 
-- A picker with Nobody, me, and the members of the issue's team, searchable. It works on linked items and issue cards, and sends the assignee with `expect` set to the owner shown when the picker opened.
-- An issue I did not create leaves the board as an issue card once it is no longer mine; a linked item stays.
+- A picker with Nobody, me, and the members of the issue's team, searchable. It works on linked items and issue cards of this board, and is guarded by the owner seen when the picker opened.
+- An issue I did not create leaves the board as an issue card once it is no longer mine and the change has settled; a linked item stays.
 - A change made in Linear shows after the regular check, normally within about a minute.
 
-### 11. When both sides change, and trouble
+### 11. Changes, both sides changing, and trouble
 
-- Each waiting change is saved with its write key before it is queued, so a restart resends it under the same key and never twice. Write keys start `board:`; one `onSettled('board:')` handler settles them.
-- While a field has a waiting change, the card shows the user's value marked as waiting, and records from Linear do not replace that field. Other fields update normally. A second change to the same field is sent after the first, with `expect` set to the first change's value.
-- **Settled well**: the returned record becomes the saved issue.
-- **Conflict**: Linear's value is shown, with "<name> has this now. Your change wasn't sent." (or the equivalent for a state), Try again and Dismiss. So a newer change in Linear is never silently overwritten.
-- **Refused** (`not-allowed`, `invalid`, `linear-error`): the issue is read again, its value shown, with "Linear refused this change", Try again and Dismiss.
-- **Try again** sends the same value with `expect` set to the value now shown.
-- **Deleted**: a trashed record, or an issue that cannot be found, marks a linked item "Deleted in Linear" with Unlink issue. The item keeps its lane, category and work, and nothing more is sent for it. If restored in Linear, the mark goes. An issue card for it leaves. "Cannot be found" also covers lost access, so its text is "Deleted in Linear, or you no longer have access."
-- **Unreachable**: the last known issues stay, a banner gives the number of waiting changes, and everything on the board still works.
+**One at a time per issue.** For each issue the store holds at most one change being sent and one waiting behind it. A newer action merges into the waiting one, the latest value per field winning. Each has its own write key, starting `board:`, and what it expects.
+
+- An action saves its change first, with the placement it goes with, then the placement in `boards.json`, then hands the change to `writes.add` under its key. At start-up, saved changes have their placement written again and are handed over again; the same key never sends twice.
+- **What it expects** is the seen values the browser sent. If a field already has a change being sent or waiting, the new one keeps that change's expectation. If the browser's value is simply the one from before this board's own last settled change to that field, the settled value is used. The project lead's moves use the saved values.
+- While a field has an unsettled change the card shows the user's latest value, marked as waiting. Records from Linear still update the saved issue underneath and all other fields.
+- One `onSettled('board:')` handler settles changes. A key the store no longer holds is ignored, so a repeated result does nothing. A returned record older than the saved one does not replace it.
+- **Success**: the waiting change behind it now expects the value just set, and is handed over.
+- **Conflict**: Linear's value is shown with "<name> has this now. Your change wasn't sent." or, for a lane, "This moved in Linear. Your change wasn't sent.", and Try again and Dismiss. The card moves to Linear's lane or category.
+- **Refused** (`not-allowed`, `invalid`, `linear-error`): the issue is read again and its value shown, with "Linear refused this change", Try again and Dismiss.
+- After a conflict or refusal, a waiting change behind it keeps the failed change's expectation for the fields they share, and is handed over; if it covers the same fields, only its own outcome is reported.
+- **Try again** sends the same value, expecting the value now shown.
+- **Deleted**: a trashed record, or an issue Linear cannot find, marks a linked item "Deleted in Linear, or you no longer have access" with Unlink issue. The item keeps its lane, category and work; unsent changes are dropped. If it is found again, the mark goes. An issue card for it leaves.
+- **Unreachable**: the last known issues stay, a banner gives the number of waiting changes, and the board still works. Link search and Create's team list need Linear and say so.
 - **Sign-in ended**: a banner links to project settings. Changes wait, and are sent after reconnecting as the same person.
-- **Workspace changed or signed out**: the shared service drops waiting changes; their marks are cleared without a problem note.
+- **`workspace-changed`**: the change is dropped without a note.
 
 ### 12. Reading and refreshing
 
-- One watcher per project that is On, named `board`. On `reset`, and when turned on or when the followed choice changes, read: my open issues in the followed set, every linked issue by id in groups of 50, states and labels for each followed team, and people. Build the whole result, then replace the saved state in one write. An interrupted read leaves the old state and is retried by the watcher.
-- On an issue change: if it is linked, or now in the followed set, save it and apply sections 6 and 7; otherwise drop it. Comment changes are ignored. A change older than the saved record is ignored.
-- Once an hour, and when the Linear settings section opens, read states, labels and people again, and read linked issues by id to notice permanent deletion.
-- Matching an issue change to a board uses the watcher's machine and project; `boards.resolveProject` turns that into the board's own key. No other code may derive one key from the other.
-- Work for one project is queued one at a time in `store.js`. A failure in one project never affects another.
+- **Full read**: my open issues in the followed set, every linked issue by id in groups of 50, states and labels for the followed teams and for the teams of linked issues, and people. It runs when turned on, on a settings change, on the watcher's `reset`, once an hour, and when the Linear settings section opens. It replaces only what it read; settings, links, changes and problems stay. If any page fails, or the revision, workspace or person changed meanwhile, nothing is replaced and it is tried again.
+- An issue card missing from a completed full read leaves, and a linked issue not found is marked deleted. So a permanent deletion is noticed within the hour.
+- **Watcher**: one per project that is On, named `board`. An issue event that is linked, or now in the followed set, is saved and sections 5 to 7 applied; otherwise its issue card leaves. Comments are ignored. A record older than the saved one is ignored. If a linked issue moved to a team whose states are not saved, they are read before it is applied.
+- A failure in one project never affects another.
 
 ### 13. Privacy and agents
 
-- Sign-in details never reach these files, responses, logs or agents. Logs name an error kind, never issue text or people.
-- The project lead's `board` action gets issue number, title, address, owner name and note for each card, passed through its existing text cleaning. It may move linked items, which changes Linear as a user move does. It cannot move issue cards, assign, link, create or unlink in this part.
-- Handoff files and problem reports do not contain `linear_issue` or any saved issue. The handoff part adds the link later.
-- Issue text reaches an agent only as part of a message the user sends, or a saved idea they made.
+- Sign-in details never reach the store, responses, logs or agents. Logs name an error kind, never issue text or people.
+- The project lead's `board` action gets exactly these Linear fields per card: issue number, title, address, owner name, status, and whether something is waiting or wrong. They are picked by name, then pass its existing text cleaning. `linear`, `seen` and internal ids are left out. It may move linked items, which changes Linear as a user move does. It cannot move issue cards, assign, link, create or unlink in this part.
+- Links live only in the store, so handoff files and problem reports do not contain them or any saved issue. The handoff part adds the link later.
+- Issue text reaches an agent only in a message the user sends, a saved idea they made, or a title on the board.
 
 ### 14. Routes
 
-All under `/wheelchair/api/linear-board`, behind the same browser checks as other app writes; every body names `machine` and `project`; unknown fields are refused.
+All under `/wheelchair/api/linear-board`, behind the same browser checks as other app writes; every call names `machine` and `project`; unknown fields are refused.
 
 | Route | Does |
 |---|---|
 | `GET /settings`, `PUT /settings` | read or save the switch, followed choice and lane matching |
 | `GET /choices` | teams and Linear projects to follow |
 | `GET /issues?text=` | search for linking |
-| `GET /issues/<id>` | one issue for the New thread screen, read from Linear when reachable, else saved |
+| `GET /issues/<id>` | one issue card for the New thread screen, read from Linear when reachable, else saved |
 | `GET /people?issue=` | people for the picker |
 | `POST /link`, `/create`, `/unlink` | section 8, by thread id |
-| `POST /assign` | section 10, by issue id |
+| `POST /assign` | section 10, by issue id, with `seen` |
 | `POST /retry`, `/dismiss` | section 11, by issue id and field |
 
-`PUT /boards/items/<id>` accepts `linear:<issue id>` for issue cards of that board and refuses any other unknown id as today. `POST /threads` and `POST /threads/<id>/open` accept the `linear` field of section 9. Update `viewer/app/API.md`.
+- Except for linking, an issue id is accepted only if it is linked on this board or is one of its issue cards; anything else is 404. The check is repeated in the store step, so a settings or workspace change in between is refused with 409.
+- `PUT /boards/items/<id>` accepts `linear:<issue id>` for issue cards, and an optional `seen` for any card with an issue. `POST /threads` and `POST /threads/<id>/open` accept `linear` as in section 9. A missing `seen` uses the saved values. Update `viewer/app/API.md`.
 
 ### 15. Screens
 
-`viewer/pages/project-board.js` keeps the board; the Linear dialogs and card parts go in a new `viewer/pages/board-linear.js` with `board-linear.css`; settings go in a new `viewer/pages/project-linear-board.js` mounted by `project-linear.js`. Dialogs trap focus, close on Escape and return focus. Quick manage works on issue cards. Follow the agreed mockups (below).
+`viewer/pages/project-board.js` keeps the board; the Linear dialogs and card parts go in a new `viewer/pages/board-linear.js` with `board-linear.css`; settings go in a new `viewer/pages/project-linear-board.js` mounted by `project-linear.js`. `viewer/pages/new.js` gains the issue mode. `viewer/pages/thread/stub.js` gains the issue line and reuses the "Take on" dialog from `board-linear.js`. Dialogs trap focus, close on Escape and return focus. Quick manage works on issue cards. Follow the agreed mockups (section 19).
 
 ### 16. Not in this part
 
@@ -212,16 +250,18 @@ Extend the Linear fake in `viewer/test/helpers/linear*.js` with creators, state 
 
 | Covers | Command |
 |---|---|
-| Section 3 | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-client.test.js test/linear-fake.test.js` |
-| Sections 6, 7 (pure matching) | `npm --prefix viewer test -- test/linear-board-match.test.js` (new) |
-| Sections 4, 8 to 12, 14 (hub behavior, restarts, two people, offline, deletion, workspace change) | `npm --prefix viewer test -- test/linear-board.test.js` (new) |
-| Section 5 and unchanged boards with Linear off | `npm --prefix viewer test -- test/project-board.test.js` |
+| Section 3, and that existing polling and writes still work | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-client.test.js test/linear-changes.test.js test/linear-fake.test.js` |
+| Sections 6 and 7, pure matching | `npm --prefix viewer test -- test/linear-board-match.test.js` (new) |
+| Sections 2, 4 and 8 to 14 | `npm --prefix viewer test -- test/linear-board.test.js` (new) |
+| Section 5, and unchanged boards with Linear off | `npm --prefix viewer test -- test/project-board.test.js` |
 | Section 13 | `npm --prefix viewer test -- test/linear-privacy.test.js` |
-| Sections 5, 8 to 11 on screen, phone and desktop | `npm --prefix viewer run test:browser -- test/app-project-board.spec.js` |
+| Sections 5 to 11 on screen, phone and desktop | `npm --prefix viewer run test:browser -- test/app-project-board.spec.js` |
 | Section 4 on screen | `npm --prefix viewer run test:browser -- test/project-linear.spec.js` |
-| Section 9, New thread screen | `npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js` and `npm --prefix viewer run test:browser -- test/app-new-thread.spec.js` |
+| Section 9: New thread screen and opening an idea | `npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js` and `npm --prefix viewer run test:browser -- test/app-new-thread.spec.js` |
 | Size and lint | `node test-support/code-checks.js` |
 | Test map | `node --test test-support/test/*.test.js` |
+
+`linear-board.test.js` must include: a move from a stale tab after the hub already saw the teammate's edit; exactly one send for Start and for opening an idea; no send for Save for later, linking, renaming or deleting a category, and moves of finished issues; a restart before a change is handed over, and between holding and creating the thread; a refused change with a newer one waiting; an applied send whose reply was lost; a settings change during a full read; another person signing in to the same workspace; an issue from another team refused; and a permanently deleted issue card.
 
 Real Linear is not used by any automated check.
 
@@ -270,19 +310,53 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Give a real board a linked issue with a distinctive description. The project lead's real `board` action returns only the Linear fields named in section 13, and a real handoff file and problem report contain neither the link nor the saved issue | review-round-1 |
+| C2 | On a hub whose local machine is registered under another name, set up a board through `hub`. A real watcher event and a settled write both reach the same board as read through the registered name, and no second board entry appears | review-round-1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-30
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `a72b56bc32cabe78b735a11dc9120844087fc456`. **State:** reserved.
+**Input:** `a72b56bc32cabe78b735a11dc9120844087fc456`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | §9: Save for later would send Backlog to Linear | upheld | §2, §9: saving sends nothing (D20) |
+| intent | major | §6, §9: Start sends the state twice, once without owner protection | upheld | §9: one combined guarded change |
+| intent | major | §9: opening a saved idea takes a teammate's issue without warning | upheld | §9, §15: same dialog (D25) |
+| intent | major | §6: moving a finished item reopens its issue | upheld | §6, §7 (D23) |
+| intent | major | §8: linking can move a running thread out of the Threads list | upheld | §8 (D22) |
+| intent | major | §7: renaming a category empties it | upheld | §7: rename moves no cards |
+| intent | major | §6, §8: a new issue makes its card leave an unmatched lane | upheld | §6: own results never move a card |
+| intent | major | §5, §8: reappearing issue card keeps an old lane | upheld | §5 (D24) |
+| intent | minor | §7: automatic placement would add labels | upheld | §2: stays on this board |
+| intent | minor | §6, §7: deleting a category would strip labels | upheld | §2, §7 |
+| intent | minor | §5, §7: a label missing in only some teams is not shown | upheld | §5 `missing_label_in` |
+| intent | minor | §5, §11: a card can leave with its unsent change | upheld | §5 |
+| intent | minor | §3: false conflict when the value is already right | upheld | §3 |
+| intent | minor | §9: project could be changed on the New thread screen | upheld | §9: fixed in this mode |
+| intent | minor | §5: restored thread could share an issue | upheld | §5 |
+| intent | minor | §4: moves while off and changed matching undefined | upheld | §4 |
+| mechanics | blocking | §6, §7, §11, §14: a move can overwrite a change the user never saw; categories have no guard | upheld | §3 label guard, §5 and §14 `seen`, §11 |
+| mechanics | major | §2: lock order unspecified | upheld | §2 Order of work; no thread locks (D21) |
+| mechanics | major | §6, §8, §9, §11: change lost if stopped before hand-over | upheld | §9 holds, §11 |
+| mechanics | major | §6 to §9: placement diff sends too much | upheld | §2 (D20) |
+| mechanics | major | §3: retries and uncertain sends | upheld | §3 single rule before every send |
+| mechanics | major | §7, §11: two pending changes to one field | upheld | §11 one at a time |
+| mechanics | major | §8 to §10, §14: any workspace issue accepted | upheld | §8, §14 |
+| mechanics | major | §9: no baseline for offline start or opening | upheld | §9, §14 |
+| mechanics | major | §4, §12: reset can publish an old choice or erase changes | upheld | §4 revision, §12 |
+| mechanics | major | §12: permanently deleted issue card lingers | upheld | §12 hourly full read |
+| mechanics | major | §12: linked issue in another team has no states | upheld | §4, §12 |
+| mechanics | major | §11: change replayed as another person | upheld | §2 Person |
+| mechanics | major | §4: project removal and writes already admitted | upheld | §4 |
+| mechanics | major | §3, §18: new selection affects existing polling; fake may accept too much | downgraded | minor: every field was already checked against Linear's published schema (Log). §3, §18 add the existing suites |
+| mechanics | minor | §13: agent field list, handoff and report | check-once-built | C1; §13 also names the fields |
+| mechanics | minor | §2, §12: two keys for one local machine | check-once-built | C2 |
 
 ## Implementation Tasks
 
