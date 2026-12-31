@@ -468,11 +468,15 @@ test('unreachable Linear and an ended sign-in retain moves until the same person
   await until(async () => (await read()).linear.waiting === 0);
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
-  workspace.signin.record.ended = { reason: 'expired', at: Date.now() };
+  await workspace.signin.end('expired');
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog' });
   assert.equal((await read()).linear.state, 'ended');
   assert.equal((await read()).linear.waiting, 1);
-  workspace.signin.record.ended = null;
+  const start = await ctx.signin('sign-in', { workspace_id: 'workspace' });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  const result = await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  assert.equal(result.outcome, 'connected');
   ctx.advance(300000);
   await until(async () => (await read()).linear.waiting === 0);
   assert.equal(ctx.fake.data.issues[0].state.id, 'back');
