@@ -288,7 +288,7 @@ Extend the Linear fake in `viewer/test/helpers/linear*.js` with creators, state 
 |---|---|
 | Section 3, and that existing polling and writes still work | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js test/linear-client.test.js test/linear-changes.test.js test/linear-fake.test.js` |
 | Sections 6 and 7, pure matching | `npm --prefix viewer test -- test/linear-board-match.test.js` (new) |
-| Sections 2, 4 and 8 to 14 | `npm --prefix viewer test -- test/linear-board.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js` (new) |
+| Sections 2, 4 and 8 to 14 | `npm --prefix viewer test -- test/linear-board.test.js test/linear-board-sync.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js` (new) |
 | Section 5, and unchanged boards with Linear off | `npm --prefix viewer test -- test/project-board.test.js` |
 | Section 13 | `npm --prefix viewer test -- test/linear-privacy.test.js` |
 | Sections 5 to 11 on screen, phone and desktop | `npm --prefix viewer run test:browser -- test/app-project-board.spec.js` |
@@ -502,7 +502,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard at high effort (one step up: first try left refused changes unsettled), gpt-6.1-terra | wc-989eb50506d9-worker-4 | Section 3 suites | done |
 | T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard at high effort (one step up: first try had two rule bugs), gpt-6.1-terra | wc-989eb50506d9-worker-3 | Matching suite | done |
-| T3 | Saved state, settings, reading from Linear, board data, linking (sections 2, 4, 5, 8 link and unlink, 12, 13). tricky. C1, C2 | `linear-board/store.js`, `sync.js`, `index.js`, `routes.js`, `boards.js`, hub hooks, `linear-board.test.js`, `linear-privacy.test.js`, `project-board.test.js` | standard at xhigh effort (second step up: second try broke opening some threads and reset custom lanes), gpt-6.1-terra | wc-989eb50506d9-worker-8 | Board, privacy suites | in_progress |
+| T3 | Saved state, settings, reading from Linear, board data, linking (sections 2, 4, 5, 8 link and unlink, 12, 13). tricky. C1, C2 | `linear-board/store.js`, `sync.js`, `index.js`, `routes.js`, `boards.js`, hub hooks, `linear-board.test.js`, `linear-privacy.test.js`, `project-board.test.js` | standard at xhigh effort (second step up: second try broke opening some threads and reset custom lanes), gpt-6.1-terra | wc-989eb50506d9-worker-8 | Board, privacy suites | done |
 | T4 | Sending changes and taking on issues (sections 6 to 11, 14). tricky. C2, C4 | `linear-board/changes.js`, `actions.js`, thread create and open hooks, `linear-board-changes.test.js` | standard | | Board suites | pending |
 | T5 | Linear board settings screen (section 4) | `pages/project-linear-board.js`, `project-linear.*`, `project-linear.spec.js` | standard | | `project-linear.spec.js` | pending |
 | T6 | Board cards, banners, link and unlink dialogs (sections 5, 8, 15) | `pages/board-linear.*`, `project-board.js`, `app-project-board.spec.js` | standard | | `app-project-board.spec.js` | pending |
@@ -536,3 +536,9 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: T10, write queue: the renewal mark is cleared where a failed send is classified.
 - 2026-12-31: T3 first try stopped early: the brief gave it link and unlink but not their owner file, `actions.js`. New attempt from its store file, with `actions.js` (link and unlink only) in its boundary.
 - 2026-12-31: T3 second try read in full by the sub-lead and sent back: opening a thread of a deleted project failed, turning the board on again reset custom lanes, search read every page, and about twenty rules had no test that would notice them missing.
+- 2026-12-31 — T3 accepted (band: self): 99 board and privacy tests and all 5,633 viewer Node tests pass; merged f9dcd6d60. C1 and the watcher half of C2 are tested there. The sub-lead put one rule back to section 6 (a card follows any state change in Linear into that state's lane); its own brief had asked for something else.
+- 2026-12-31 — Choice: T3, link search: open matches first, then the rest, at most 100.
+- 2026-12-31 — Choice: T3, change of person: saved people are cleared too.
+- 2026-12-31 — Choice: T3, board while off: issue details stay hidden until a fresh read ends.
+- 2026-12-31 — Choice: T3, category edits: each issue keeps the label matching it was last read with, so an edit moves no card.
+- 2026-12-31 — Choice: T3, tests: reading tests are in `linear-board-sync.test.js` with their own small fixture.

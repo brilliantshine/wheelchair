@@ -29,10 +29,7 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
     group: match.groupForNewCard({ now: seen, matching })
   };
   if (!baseline && old && current && status === 'open') {
-    const lanes = laneMap(entry, record.team_id);
-    const beforeLane = match.laneForState(stateOf(entry, { state_id: old.applied_state }), lanes);
-    const nextLane = match.laneForState(state, lanes);
-    if (old.applied_state !== record.state_id && beforeLane !== nextLane && !unsettled(entry, record.id, 'lane')) placement.lane = nextLane;
+    if (old.applied_state !== record.state_id && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
     if (!unsettled(entry, record.id, 'category')) placement.group = match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }

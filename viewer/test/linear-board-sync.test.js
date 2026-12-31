@@ -421,9 +421,8 @@ test('local placement stays until the Linear state changes', async t => {
   row.title = 'Updated'; row.updatedAt = '2026-01-03T00:00:00Z'; ctx.advance(61000);
   await until(async () => (await item()).issue.title === 'Updated');
   assert.equal((await item()).lane, 'someday');
-  row.state = { id: 'open-a' }; row.title = 'Same lane'; row.updatedAt = '2026-01-04T00:00:00Z'; ctx.advance(61000);
-  await until(async () => (await item()).issue.title === 'Same lane');
-  assert.equal((await item()).lane, 'someday');
+  row.state = { id: 'open-a' }; row.updatedAt = '2026-01-04T00:00:00Z'; ctx.advance(61000);
+  await until(async () => (await item()).lane === 'active');
   row.state = { id: 'next' }; row.updatedAt = '2026-01-05T00:00:00Z'; ctx.advance(61000);
   await until(async () => (await item()).lane === 'up_next');
 });
