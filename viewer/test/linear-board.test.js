@@ -416,3 +416,30 @@ test('board reports Linear trouble and ended states and marks the current owner'
     assert.equal((await board()).linear.state, expected);
   }
 });
+
+test('saved update records track holders and issues across states', () => {
+  const { emptyEntry, emptyUpdates, updatesOf, emptyRun, emptyPart, runOf, partOf,
+    holdersOf, trackedIssues, unstartedPart } = require('../app/linear-board/store');
+  const old = { links: {} };
+  assert.deepEqual(updatesOf(old), emptyUpdates());
+  assert.equal(updatesOf(old), old.updates);
+  assert.deepEqual(emptyEntry({ machine: 'm', path: 'p' }).updates, emptyUpdates());
+  const run = { ...emptyRun(), issue_id: 'shared' };
+  const part = { ...emptyPart(), issue_id: 'shared' };
+  old.links.t = { issue_id: 'shared', round: 2 };
+  old.updates.runs.t = { 1: run, 2: { ...emptyRun(), issue_id: 'finished', finished: { state_id: 'done' } },
+    3: { ...emptyRun(), issue_id: 'unlinked', unlinked: true }, 4: emptyRun() };
+  old.updates.parts.c = { one: part, two: { ...emptyPart(), issue_id: 'cancelled', cancelled: true }, three: emptyPart() };
+  assert.equal(runOf(old, 't', 1), run);
+  assert.equal(runOf(old, 't', 9), null);
+  assert.equal(partOf(old, 'c', 'one'), part);
+  assert.equal(partOf(old, 'c', 'missing'), null);
+  assert.deepEqual(holdersOf(old, 'shared'), [{ kind: 'link', thread: 't' },
+    { kind: 'run', thread: 't', round: 1, record: run }, { kind: 'part', coordinator: 'c', item: 'one', record: part }]);
+  assert.deepEqual(trackedIssues(old), new Set(['shared']));
+  assert.deepEqual(unstartedPart(old, 'shared'), { coordinator: 'c', item: 'one' });
+  assert.equal(unstartedPart(old, 'cancelled'), null);
+  assert.equal(unstartedPart(old, 'missing'), null);
+  assert.notEqual(emptyRun().told.ready, emptyRun().told.ready);
+  assert.notEqual(emptyPart().text, emptyPart().text);
+});
