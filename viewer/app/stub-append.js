@@ -3,8 +3,12 @@
 const { containsCredential } = require('../pages/credential-guard.js');
 const { appError } = require('./state.js');
 
+function alreadyMerged(target, source) {
+  return source && (target.merged_from || []).includes(source);
+}
+
 function addText(target, { title, date, text, label, source }, attachments = []) {
-  if (source && (target.merged_from || []).includes(source)) return false;
+  if (alreadyMerged(target, source)) return false;
   const addition = `\n\n${label} "${title}" (${date}): ${text}`;
   const lines = (target.context || '').split('\n');
   const index = lines.findIndex(line => attachments.some(path => line.trim() === `[attached: ${path}]`));
@@ -27,7 +31,7 @@ async function append(hub, stubId, input) {
     if (target.package_of) throw appError(409, 'package parts are managed by the coordinator');
     const threads = require('./threads.js');
     if (!threads.isUnopenedStub(hub, target)) throw appError(409, 'this thread is not an unopened stub');
-    if (input.source && (target.merged_from || []).includes(input.source)) return { appended: false };
+    if (alreadyMerged(target, input.source)) return { appended: false };
     if (containsCredential(input.title || '') || containsCredential(input.text || '')) {
       const error = appError(400, 'Remove the credential from your saved idea before saving. Use a private secret request card instead.');
       error.credential = true;

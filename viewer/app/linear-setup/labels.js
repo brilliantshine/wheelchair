@@ -3,9 +3,11 @@
 const { missingLabels } = require('../linear-board/match');
 const { validateResource } = require('../linear/resources');
 
-function derive(job, board, entry) {
+function derive(job, board, entry, category) {
+  if (job.approved_at && (category == null || job.labels.some(row => row.category === category))) return job.labels;
   const labels = [];
   for (const group of board.groups) {
+    if (job.approved_at && group.id !== category) continue;
     const rows = job.rows.filter(row => row.action === 'create' && row.category === group.id);
     if (!rows.length) continue;
     const teams = entry.teams.filter(team => rows.some(row => row.team_id === team.id));
@@ -23,6 +25,6 @@ function derive(job, board, entry) {
     }
     labels.push(row);
   }
-  return labels;
+  return job.approved_at ? [...job.labels, ...labels] : labels;
 }
 module.exports = { derive };

@@ -34,13 +34,34 @@ async function list(owner, input, entry) {
   return { board, rows, linked, already_linked: linked.length };
 }
 
-function canTakeMerge(row) {
-  return row.kind === 'idea' && !row.package_part;
+function locked(row) {
+  return Boolean((row.issue_id || row.id) && row.attempt && !row.result);
 }
 
-async function issueIsOpen(linear, entry, issue) {
+async function mergeTarget(owner, board, entry, job, sourceId, targetId) {
+  const item = board.items.find(candidate => candidate.id === targetId);
+  const row = job?.rows.find(candidate => candidate.item === targetId);
+  const title = item?.title || row?.title || 'This item';
+  if (!item || item.id === sourceId) return { title, allowed: false };
+  const kind = kindOf(owner.hub, item, await owner.hub.thread(item.id));
+  const kept = row ? ['create', 'link', 'leave'].includes(row.action) :
+    entry?.links[item.id] && !owner.hub.linearBoard.sendingCreate(entry, item.id);
+  return { title, allowed: Boolean(kept && kind.kind === 'idea' && !kind.package_part) };
+}
+
+function issueUse(board, entry, job, issueId, except) {
+  const item = board.items.find(candidate => candidate.id !== except && entry.links[candidate.id]?.issue_id === issueId);
+  if (item) return { item: item.id, title: item.title };
+  const row = job?.rows.find(candidate => candidate.item !== except && candidate.action === 'link' && candidate.issue?.id === issueId);
+  return row ? { item: row.item, title: row.title } : null;
+}
+
+async function issueIsOpen(linear, entry, issue, teamStates = new Map()) {
   if (!issue || !match.isInScope(issue, entry.follow)) return false;
-  const states = await allPages(after => linear.workflowStates({ teamId: issue.team_id, after }));
+  if (!teamStates.has(issue.team_id)) {
+    teamStates.set(issue.team_id, allPages(after => linear.workflowStates({ teamId: issue.team_id, after })));
+  }
+  const states = await teamStates.get(issue.team_id);
   const state = states.find(value => value.id === issue.state_id);
   return Boolean(state && match.issueStatus(issue, state) === 'open');
 }
@@ -53,8 +74,8 @@ function counts(job) {
 
 async function checkRow(owner, key, job, row) {
   const [machine, project] = JSON.parse(key);
-  const { board } = await list(owner, { machine, project });
   const entry = await owner.hub.linearBoard.store.get(key);
+  const board = await boards.getLocalBoard(owner.hub, { machine, project });
   const link = entry?.links[row.item];
   if (link && owner.hub.linearBoard.sendingCreate(entry, row.item)) return { wait: true };
   if (link) {
@@ -71,16 +92,12 @@ async function checkRow(owner, key, job, row) {
     if (!allowedActions(current).includes(row.action)) return { status: 'skipped', text: current.kind === 'thread' ? 'This idea was opened, so it was kept.' : 'This idea changed, so it was kept.' };
   }
   if (row.action === 'merge') {
-    const target = board.items.find(candidate => candidate.id === row.into);
-    const targetRow = job.rows.find(candidate => candidate.item === row.into);
-    const targetThread = target && await owner.hub.thread(target.id);
-    if (!target || !canTakeMerge(kindOf(owner.hub, target, targetThread)) || targetRow && !['create', 'link', 'leave'].includes(targetRow.action) || !targetRow && !entry.links[row.into]) {
-      return { status: 'skipped', text: `${target?.title || targetRow?.title || 'This item'} can no longer take this idea's text.` };
-    }
+    const target = await mergeTarget(owner, board, entry, job, row.item, row.into);
+    if (!target.allowed) return { status: 'skipped', text: `${target.title} can no longer take this idea's text.` };
   }
   if (row.action === 'link') {
-    const other = Object.entries(entry.links).find(([id, value]) => id !== row.item && value.issue_id === row.issue?.id && board.items.some(candidate => candidate.id === id));
-    if (other) return { status: 'skipped', text: `${row.issue.identifier} is already linked to ${board.items.find(candidate => candidate.id === other[0]).title}.` };
+    const other = issueUse(board, entry, job, row.issue.id, row.item);
+    if (other) return { status: 'skipped', text: `${row.issue.identifier} is already linked to ${other.title}.` };
     const linear = await owner.hub.linearBoard.handle(await owner.hub.linearBoard.project({ machine, project }));
     let issue;
     try { issue = await linear.issue(row.issue.id); }
@@ -100,4 +117,4 @@ function validateRow(row, entry) {
   return true;
 }
 
-module.exports = { kindOf, allowedActions, canTakeMerge, issueIsOpen, list, counts, checkRow, validateRow };
+module.exports = { kindOf, allowedActions, locked, mergeTarget, issueUse, issueIsOpen, list, counts, checkRow, validateRow };

@@ -30,7 +30,7 @@ async function dispatch(hub, request, response, url, bits, body, send) {
   if (action === 'label' && (!string(body.category) || typeof body.wanted !== 'boolean')) throw appError(400, 'Invalid request');
   const methods = { start: 'start', pause: 'pause', approve: 'approve', resume: 'resume', 'compare-new': 'compareNew', row: 'saveRow', label: 'setLabel' };
   const result = action === 'wake' ? await require('./wake').ask(setup, body) : await setup[methods[action]](body);
-  return send(response, 200, result);
+  return send(response, 200, action === 'start' ? { ok: true } : result);
 }
 async function handle(...args) {
   try { return await dispatch(...args); }

@@ -14,7 +14,14 @@ async function key(ctx) { return (await ctx.hub.linearBoard.project(board.projec
 async function job(ctx) { return ctx.hub.linearSetup.store.get(await key(ctx)); }
 async function edit(ctx, fn) { return ctx.hub.linearSetup.store.change(await key(ctx), fn); }
 async function start(ctx) { return ctx.hub.linearSetup.start(board.project); }
-module.exports = { ...board, setup, idea, key, job, edit, start };
+async function signIn(ctx) {
+  const startAuth = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(startAuth.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  return ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+}
+
+module.exports = { ...board, setup, idea, key, job, edit, start, signIn };
 
 async function checkAppend(hub, id, addCard) {
   const assert = require('node:assert/strict');
@@ -70,3 +77,19 @@ async function browserServer(t, ctx) {
   return { server, route };
 }
 module.exports.browserServer = browserServer;
+
+function holdBoardRead() {
+  const boards = require('../../app/boards');
+  const original = boards.getLocalBoard;
+  let captured, resume;
+  const read = new Promise(resolve => { captured = resolve; });
+  const held = new Promise(resolve => { resume = resolve; });
+  const release = () => { boards.getLocalBoard = original; resume(); };
+  boards.getLocalBoard = async (...args) => {
+    boards.getLocalBoard = original;
+    try { const snapshot = await original(...args); captured(); await held; return snapshot; }
+    catch (error) { captured(); throw error; }
+  };
+  return { read: board.deadline(read), release };
+}
+module.exports.holdBoardRead = holdBoardRead;

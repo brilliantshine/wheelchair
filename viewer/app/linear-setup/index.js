@@ -15,7 +15,7 @@ class LinearSetup {
     this.closed = false;
     this.counts = new Map();
     this.countRunning = new Map();
-    this.refreshRunning = new Map();
+    this.upkeepQueue = new Map();
   }
 
   async context(input) {
@@ -28,14 +28,15 @@ class LinearSetup {
     const on = await board.on(item, entry);
     const signedOut = !identity || ['ended', 'signing-out'].includes(status);
     const hold = !entry?.on ? 'linear-off' : signedOut ? 'signed-out' : !on && identity.workspace.id === entry.workspace_id ? 'linear-off' : null;
-    return { item, key: item.key, entry, linear, identity, on, hold };
+    return { item, key: item.key, entry, linear, identity, on, hold, signedOut };
   }
 
   async start(input) {
+    const { key } = await this.hub.linearBoard.project(input);
+    await this.refresh(key);
     const context = await this.context(input);
     if (context.hold) throw appError(409, upkeep.HOLD[context.hold]);
     if (!context.on) throw appError(409, upkeep.HOLD['linear-off']);
-    await this.refresh(context.key);
     const listing = await items.list(this, input, context.entry);
     const now = new Date(this.hub.now()).toISOString();
     const job = { id: crypto.randomUUID(), workspace_id: context.identity.workspace.id, person: context.identity.person,
@@ -55,12 +56,12 @@ class LinearSetup {
   async turnedOn(input) {
     const context = await this.context(input);
     const job = await this.store.get(context.key);
-    if (job && job.workspace_id === context.identity?.workspace.id && job.person?.id === context.identity?.person.id && job.follow?.kind === context.entry?.follow?.kind && job.follow?.id === context.entry?.follow?.id) return;
+    if (job && !upkeep.scopeChanged(job, context)) return;
     try { await this.start(input); }
     catch (error) { if (error.code !== 'nothing-to-list') throw error; }
   }
 
-  refresh(key) { return upkeep.refresh(this, key); }
+  refresh(key, options) { return upkeep.refresh(this, key, options); }
   tick() {
     if (this.closed || this.ticking) return this.ticking;
     const run = upkeep.tick(this).finally(() => { if (this.ticking === run) this.ticking = null; });
@@ -81,7 +82,7 @@ class LinearSetup {
     this.closed = true;
     require('./runner').close();
     if (this.ticking) await this.ticking;
-    await Promise.allSettled(this.refreshRunning.values());
+    await Promise.allSettled([...this.upkeepQueue.values()].map(({ run }) => run));
     await Promise.allSettled(this.countRunning.values());
   }
 }

@@ -4,9 +4,17 @@ const { Store } = require('./store');
 const items = require('./items');
 const labels = require('./labels');
 const notice = require('./notice');
-const CHANGED = 'The board now follows something else in Linear. Start again to compare with it.';
+const SCOPE_CHANGED = 'The board now follows something else in Linear. Start again to compare with it.';
 const HOLD = { 'linear-off': 'Turn Linear on for this project first.', 'signed-out': 'Sign in to Linear again first.' };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function scopeChanged(job, context) {
+  if (!context.identity || context.signedOut) return false;
+  const { workspace, person } = context.identity;
+  const follow = context.entry?.follow;
+  return workspace.id !== job.workspace_id || person.id !== job.person?.id ||
+    follow?.kind !== job.follow?.kind || follow?.id !== job.follow?.id;
+}
 
 function scheduleCount(owner, key, job, context) {
   if (owner.closed || context.hold || !context.on || !['comparing', 'ready'].includes(job.state)) return;
@@ -27,7 +35,7 @@ async function refreshOnce(owner, key) {
   const [machine, project] = JSON.parse(key);
   const input = { machine, project };
   const context = await owner.context(input);
-  const different = context.hold !== 'signed-out' && context.identity && (context.identity.workspace.id !== job.workspace_id || context.identity.person.id !== job.person.id || context.entry?.follow?.kind !== job.follow?.kind || context.entry?.follow?.id !== job.follow?.id);
+  const different = scopeChanged(job, context);
   const eligible = !different && !context.hold && context.on && ['comparing', 'ready'].includes(job.state);
   const listing = eligible ? await items.list(owner, input, context.entry) : null;
   let stateChanged = false;
@@ -36,7 +44,7 @@ async function refreshOnce(owner, key) {
     const before = JSON.stringify(draft);
     const oldState = draft.state;
     if (different && !['finished', 'stopped'].includes(draft.state)) {
-      draft.state = 'stopped'; draft.reason = CHANGED;
+      draft.state = 'stopped'; draft.reason = SCOPE_CHANGED;
     } else if (context.hold && draft.state === 'running') {
       draft.state = 'paused';
       draft.reason = HOLD[context.hold];
@@ -81,16 +89,25 @@ async function refreshOnce(owner, key) {
   return updated;
 }
 
-function refresh(owner, key) {
-  if (owner.refreshRunning.has(key)) return owner.refreshRunning.get(key);
-  const run = refreshOnce(owner, key).finally(() => owner.refreshRunning.delete(key));
-  owner.refreshRunning.set(key, run);
+function queue(owner, key, operation, isRefresh = false) {
+  const previous = owner.upkeepQueue.get(key);
+  const run = (previous ? previous.run.catch(() => {}) : Promise.resolve())
+    .then(operation).finally(() => {
+      if (owner.upkeepQueue.get(key)?.run === run) owner.upkeepQueue.delete(key);
+    });
+  owner.upkeepQueue.set(key, { run, isRefresh });
   return run;
+}
+
+function refresh(owner, key, { share = false } = {}) {
+  const pending = owner.upkeepQueue.get(key);
+  if (share && pending?.isRefresh) return pending.run;
+  return queue(owner, key, () => refreshOnce(owner, key), true);
 }
 
 async function tick(owner) {
   for (const [key] of await owner.store.all()) {
-    try { await refresh(owner, key); }
+    try { await refresh(owner, key, { share: true }); }
     catch { console.error('linear setup refresh: internal'); }
   }
   for (const name of ['runner', 'wake', 'notice', 'creations']) {
@@ -98,4 +115,4 @@ async function tick(owner) {
     catch { console.error(`linear setup ${name}: internal`); }
   }
 }
-module.exports = { refresh, tick, HOLD };
+module.exports = { refresh, queue, tick, HOLD, SCOPE_CHANGED, scopeChanged };

@@ -3,15 +3,14 @@
 const items = require('./items');
 
 async function view(owner, input) {
+  const { key } = await owner.hub.linearBoard.project(input);
+  const job = await owner.refresh(key);
   const context = await owner.context(input);
-  const job = await owner.refresh(context.key);
-  const listing = await items.list(owner, input);
+  const listing = await items.list(owner, input, context.entry);
   const merge_targets = [];
   for (const item of listing.linked) {
-    const thread = await owner.hub.thread(item.id);
-    if (items.canTakeMerge(items.kindOf(owner.hub, item, thread))) {
-      merge_targets.push({ item: item.id, title: item.title });
-    }
+    const target = await items.mergeTarget(owner, listing.board, context.entry, null, null, item.id);
+    if (target.allowed) merge_targets.push({ item: item.id, title: target.title });
   }
   const names = new Map(listing.board.groups.map(group => [group.id, group.name]));
   const counts = job && items.counts(job);
@@ -22,8 +21,8 @@ async function view(owner, input) {
       id: job.id, state: job.state, reason: job.reason, waiting: job.waiting, rev: job.rev,
       already_linked: job.already_linked, new_items: job.new_items, active_issues: job.active_issues,
       over_limit: job.active_issues !== null && job.active_issues + counts.create > 250,
-      counts, wake: job.wake, labels: job.labels.map(label => ({ ...label, category_name: names.get(label.category) || null })),
-      rows: job.rows.map(row => ({ ...row, category_name: names.get(row.category) || null, allowed: items.allowedActions(row), locked: Boolean(row.issue_id && row.attempt && !row.result) })),
+      counts, wake: job.wake, labels: job.labels.map(label => ({ ...label, locked: items.locked(label), category_name: names.get(label.category) || null })),
+      rows: job.rows.map(row => ({ ...row, category_name: names.get(row.category) || null, allowed: items.allowedActions(row), locked: items.locked(row) })),
       approved_at: job.approved_at, finished_at: job.finished_at
     }, merge_targets
   };
@@ -31,9 +30,9 @@ async function view(owner, input) {
 module.exports = { view };
 
 async function itemPage(owner, input) {
-  const ctx = await owner.context(input);
-  const job = await owner.refresh(ctx.key);
-  const listing = await items.list(owner, input, ctx.entry);
+  const { key } = await owner.hub.linearBoard.project(input);
+  const job = await owner.refresh(key);
+  const listing = await items.list(owner, input);
   const rows = (job?.rows || []).filter(row => !input.missing_only || !row.action);
   const start = input.after ? rows.findIndex(row => row.item === input.after) + 1 : 0;
   const slice = rows.slice(start, start + 25);

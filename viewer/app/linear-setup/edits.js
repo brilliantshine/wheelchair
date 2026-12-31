@@ -7,15 +7,18 @@ const items = require('./items');
 const labels = require('./labels');
 const notice = require('./notice');
 const { Store } = require('./store');
+const { HOLD } = require('./upkeep');
 const CHANGED = 'The proposal changed while you were looking. Check it and approve again.';
+const EDITABLE_STATES = ['comparing', 'ready', 'paused', 'stopped'];
 const ROW_CHANGED = 'Your project lead changed this row. Check it and save again.';
 
 function requireJob(job, id) {
   if (!job || id && job.id !== id) throw appError(409, CHANGED);
 }
-function editable(row) {
-  if (row.result?.status === 'done' || row.result?.status === 'skipped') throw appError(409, 'This row is already finished.');
-  if (row.issue_id && row.attempt && !row.result) throw appError(409, 'Being sent to Linear.');
+function editable(job, row, name = 'row') {
+  if (items.locked(row)) throw appError(409, 'Being sent to Linear.');
+  if (!EDITABLE_STATES.includes(job.state)) throw appError(409, 'This setup cannot be edited now.');
+  if (['done', 'skipped'].includes(row.result?.status)) throw appError(409, `This ${name} is already finished.`);
 }
 async function prepare(owner, input) {
   const ctx = await owner.context(input);
@@ -25,12 +28,12 @@ async function prepare(owner, input) {
 async function readIssue(ctx, fields) {
   if (fields.action !== 'link') return null;
   if (typeof fields.issue !== 'string' || !fields.issue) throw appError(400, 'Choose an issue.');
-  if (!ctx.linear) throw appError(409, 'Sign in to Linear again first.');
+  if (!ctx.linear) throw appError(409, HOLD['signed-out']);
   const record = await ctx.linear.issue(fields.issue);
   return { record, open: await items.issueIsOpen(ctx.linear, ctx.entry, record) };
 }
 async function applyRow(owner, ctx, job, row, fields) {
-  editable(row);
+  editable(job, row);
   if (!items.allowedActions(row).includes(fields.action)) throw appError(422, 'This action is not allowed for this item.');
   if (['merge', 'drop'].includes(fields.action)) {
     const source = job.rows.find(other => other.action === 'merge' && other.into === row.item);
@@ -45,23 +48,19 @@ async function applyRow(owner, ctx, job, row, fields) {
     const board = await boards.getLocalBoard(owner.hub, { machine: ctx.item.machine, project: ctx.item.path });
     if (entry.links[row.item]) throw appError(409, 'This item already has an issue.');
     if (!fields.open || !match.isInScope(issue, entry.follow)) throw appError(422, 'Choose an open issue in the followed scope.');
-    if (Object.entries(entry.links).some(([id, link]) => id !== row.item && link.issue_id === issue.id && board.items.some(item => item.id === id)) ||
-        job.rows.some(other => other.item !== row.item && other.action === 'link' && other.issue?.id === issue.id)) throw appError(409, 'This issue is already in use.');
+    if (items.issueUse(board, entry, job, issue.id, row.item)) throw appError(409, 'This issue is already in use.');
     next.issue = { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url };
   }
   if (fields.action === 'merge') {
-    const target = ctx.board.items.find(item => item.id === fields.into);
-    const targetRow = job.rows.find(other => other.item === fields.into);
-    const targetThread = target && await owner.hub.thread(target.id);
-    if (!target || target.id === row.item || !items.canTakeMerge(items.kindOf(owner.hub, target, targetThread)) ||
-        targetRow && !['create', 'link', 'leave'].includes(targetRow.action) || !targetRow && !ctx.entry.links[target.id]) throw appError(422, 'Choose a saved idea that is being kept.');
-    next.into = target.id;
+    const target = await items.mergeTarget(owner, ctx.board, ctx.entry, job, row.item, fields.into);
+    if (!target.allowed) throw appError(422, 'Choose a saved idea that is being kept.');
+    next.into = fields.into;
   }
   if (!items.validateRow(next, ctx.entry)) throw appError(422, 'Complete the fields for this action.');
   Object.assign(row, next);
 }
-function recalculate(job, ctx) {
-  job.labels = labels.derive(job, ctx.board, ctx.entry);
+function recalculate(job, ctx, category) {
+  job.labels = labels.derive(job, ctx.board, ctx.entry, category);
   if (job.state === 'comparing' && job.rows.every(row => row.action)) job.state = 'ready';
   job.rev++;
 }
@@ -69,7 +68,6 @@ async function saveRow(owner, input) {
   const ctx = await prepare(owner, input), issue = await readIssue(ctx, input);
   await owner.store.change(ctx.key, async job => {
     requireJob(job, input.id);
-    if (!['comparing', 'ready', 'paused', 'stopped'].includes(job.state)) throw appError(409, 'This setup cannot be edited now.');
     const row = job.rows.find(value => value.item === input.item);
     if (!row) throw appError(404, 'Item not found.');
     if (row.rev !== input.row_rev) throw appError(409, ROW_CHANGED);
@@ -77,34 +75,47 @@ async function saveRow(owner, input) {
     await applyRow(owner, ctx, job, row, { ...input, ...issue });
     if (!row.user_edited && old.action) row.original_action = old.original_action || old.action;
     row.user_edited = true; row.rev++;
-    recalculate(job, ctx);
+    recalculate(job, ctx, old.action !== 'create' && row.action === 'create' ? row.category : undefined);
   });
   await notice.changed(owner, ctx.key);
   return { ok: true };
 }
+function proposalError(error) {
+  if (error.kind === 'not-found') return 'Linear has no such issue.';
+  if (error.server || ['offline', 'busy'].includes(error.kind)) return 'Linear is unavailable.';
+  if (['signed-out', 'ended', 'not-connected'].includes(error.kind)) return HOLD['signed-out'];
+  return error.message;
+}
+
 async function saveProposals(owner, input) {
   if (!Array.isArray(input.rows) || input.rows.length < 1 || input.rows.length > 50) throw appError(400, 'Choose 1–50 rows.');
   const ctx = await prepare(owner, input);
   const records = await Promise.all(input.rows.map(async fields => {
-    try { return { issue: await readIssue(ctx, fields) }; } catch (error) { return { error }; }
+    const item = typeof fields?.item === 'string' && !Array.isArray(fields) ? fields.item : '';
+    if (!item) return { item: null };
+    try { return { item, issue: await readIssue(ctx, fields) }; }
+    catch (error) { return { item, error }; }
   }));
   const results = [];
   await owner.store.change(ctx.key, async job => {
     requireJob(job, input.id);
     if (!['comparing', 'ready'].includes(job.state) || job.approved_at) throw appError(409, 'This setup has already started.');
     for (let i = 0; i < input.rows.length; i++) {
-      const fields = input.rows[i], row = job.rows.find(value => value.item === fields.item);
+      const fields = input.rows[i];
+      const { item, issue, error: readError } = records[i];
+      const row = job.rows.find(value => value.item === item);
       try {
+        if (!item) throw appError(422, 'Choose an item for this proposal.');
         if (!row) throw appError(404, 'Item not found.');
         if (row.user_edited) throw appError(409, 'The user changed this row. Leave it.');
         if (typeof fields.reason !== 'string' || !fields.reason.trim() || fields.reason.length > 200) throw appError(422, 'Give a reason of 1–200 characters.');
-        if (records[i].error) throw records[i].error;
-        await applyRow(owner, ctx, job, row, { ...fields, ...records[i].issue });
+        if (readError) throw readError;
+        await applyRow(owner, ctx, job, row, { ...fields, ...issue });
         row.rev++; recalculate(job, ctx);
         results.push({ item: fields.item, saved: true });
       } catch (error) {
         if (!error.status && !error.kind) throw error;
-        results.push({ item: fields.item, saved: false, error: error.status ? error.message : 'Linear is unavailable.' });
+        results.push({ item, saved: false, error: proposalError(error) });
       }
     }
   });
@@ -116,10 +127,9 @@ async function setLabel(owner, input) {
   await owner.store.change(ctx.key, job => {
     requireJob(job, input.id);
     if (job.rev !== input.rev) throw appError(409, CHANGED);
-    if (!['comparing', 'ready', 'paused', 'stopped'].includes(job.state)) throw appError(409, 'This setup cannot be edited now.');
     const label = job.labels.find(value => value.category === input.category);
     if (!label) throw appError(404, 'Label not found.');
-    if (label.id && label.attempt && !label.result) throw appError(409, 'Being sent to Linear.');
+    editable(job, label, 'label');
     if (label.wanted === input.wanted) return Store.NO_CHANGE;
     label.wanted = input.wanted; recalculate(job, ctx);
   });
