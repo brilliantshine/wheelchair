@@ -130,7 +130,7 @@ test('the issue page and owner dialog fit on a phone', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   if (process.env.T8_CAPTURE) await page.screenshot({ path: process.env.T8_CAPTURE + '/changed-phone.png' });
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width <= innerWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.locator('#nt-go')).toBeFocused();
 });
@@ -272,7 +272,9 @@ test('an idea opens while its issue is being created', async ({ page }) => {
     const issue = await page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).issue, id);
     expect(issue.status).toBe('creating');
     expect(issue.identifier).toBeNull();
+    const opening = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/open'));
     await page.getByRole('button', { name: 'Open and start' }).click();
+    expect((await opening).postDataJSON().linear.seen).toEqual(issue.seen);
     await expect.poll(async () => page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id), { intervals: [50] }).toBe(1);
   } finally { held.release(); }
 });
