@@ -6,6 +6,7 @@ const { setup, close, thread } = require('./helpers/app');
 const { signIn } = require('./helpers/app-threads-world');
 const { startFakeLinear } = require('./helpers/linear');
 const { seedBoardWorkspace } = require('./helpers/linear-service');
+const { beforeRound2, onto } = require('./helpers/finished-round');
 let ctx, fake;
 const project = '/tmp/lantern';
 test.beforeEach(async ({ page }) => {
@@ -50,13 +51,18 @@ test('issue fills the message and preserves the ordinary draft', async ({ page }
   if (process.env.T8_CAPTURE) await page.screenshot({ path: process.env.T8_CAPTURE + '/new-desktop.png' });
   await expect(page.locator('#nt-machine')).toBeDisabled();
   await expect(page.locator('#nt-project')).toBeDisabled();
+  await page.locator('#nt-go').click();
+  await expect(page).toHaveURL(/\/app\/thread\?id=/);
   await page.goto(`${ctx.server.url}/app/new`);
   await expect(page.locator('#nt-message')).toHaveValue('A separate draft');
 });
 test('starting links the issue and assigns it to me', async ({ page }) => {
   await issuePage(page);
+  const creates = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/threads')) creates.push(request); });
   await page.locator('#nt-go').click();
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  expect(creates).toHaveLength(1);
   const id = new URL(page.url()).searchParams.get('id');
   await expect.poll(async () => page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).issue?.id, id), { intervals: [50] }).toBe('gamma');
   await expect.poll(() => fake.data.issues.find(row => row.id === 'gamma').assignee?.id, { intervals: [50] }).toBe('person');
@@ -154,7 +160,9 @@ test('a changed owner on a saved idea must be confirmed before opening', async (
 
 test('a teammate owner is shown before opening an idea', async ({ page }) => {
   await savedIdea(page, 'beta');
-  await expect(page.locator('#stub-open')).toContainText('LNT-42');
+  const link = page.locator('#stub-open').getByRole('link', { name: 'LNT-42' });
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('#stub-open')).toContainText('Assigned to Ari Moss');
   await page.getByRole('button', { name: 'Open and start' }).click();
   const dialog = page.getByRole('dialog');
@@ -211,6 +219,10 @@ test('C3: a ready idea with a merged parent checks its new owner', async ({ page
   await savedIdea(page);
   const id = new URL(page.url()).searchParams.get('id');
   const parent = await thread(ctx, { project, title: 'Parent work' });
+  const parentFile = path.join(ctx.state, 'threads', parent.id + '.json');
+  const mergedParent = JSON.parse(await fs.readFile(parentFile, 'utf8'));
+  onto(mergedParent, beforeRound2());
+  await fs.writeFile(parentFile, JSON.stringify(mergedParent, null, 2));
   const file = path.join(ctx.state, 'threads', id + '.json');
   const idea = JSON.parse(await fs.readFile(file, 'utf8'));
   Object.assign(idea, { parent: parent.id, parent_title: 'Parent work', depends_on_parent: true, ready: true });
@@ -309,6 +321,7 @@ test('refresh leaves a take-on dialog open and returns focus', async ({ page }) 
 test('a missing issue offers an ordinary new thread', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/new?machine=hub&project=${encodeURIComponent(project)}&linear_issue=missing`);
   await expect(page.locator('.issue-hint')).toContainText('Could not load this issue');
+  await expect(page.locator('#nt-go')).toBeDisabled();
   await expect(page.getByRole('link', { name: 'Start an ordinary new thread' })).toHaveAttribute('href', '/wheelchair/app/new');
 });
 
