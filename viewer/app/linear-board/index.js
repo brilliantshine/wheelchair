@@ -20,6 +20,7 @@ async function allPages(read) {
 class LinearBoard {
   constructor(hub) {
     this.hub = hub;
+    this.turnedOnHandlers = [];
     this.store = new Store(hub);
     this.interval = hub.linearBoardInterval ?? 3600000;
     this.sync = new (require('./sync').Sync)(this);
@@ -215,7 +216,17 @@ class LinearBoard {
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }
   dismiss(input) { return require('./changes').dismiss(this, input); }
-  create(input) { return require('./actions').create(this, input); }
+  create(input, options) { return require('./actions').create(this, input, options); }
+  sendingCreate(entry, thread) { return Boolean(entry?.changes[entry.links[thread]?.issue_id]?.sending?.wishes.create); }
+  onTurnedOn(handler) { this.turnedOnHandlers.push(handler); }
+
+  async addLabel(input, record) {
+    const item = await this.project(input);
+    await this.store.change(item.key, entry => {
+      entry.labels = entry.labels.filter(label => label.id !== record.id);
+      entry.labels.push(record);
+    });
+  }
   link(input) { return require('./actions').link(this, input); }
   unlink(input) { return require('./actions').unlink(this, input); }
 
@@ -273,11 +284,19 @@ class LinearBoard {
     }
     if (input.lanes && Object.keys(input.lanes).some(id => !selected.teams.some(team => team.id === id))) throw appError(400, 'Invalid team');
     const workspace = linear.identity()?.workspace.id;
-    await this.store.change(item.key, entry => {
+    let wasOn = false;
+    await this.store.change(item.key, async entry => {
       if (entry.rev !== input.rev) throw appError(409, 'Settings changed');
       if (this.hub.linear.projects.current(item.key) !== workspace) throw appError(409, 'Workspace changed');
+      wasOn = await this.on(item, entry);
       Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
     });
+    if (!wasOn && await this.on(item, await this.store.get(item.key))) {
+      for (const handler of this.turnedOnHandlers) {
+        try { await handler({ machine: item.machine, project: item.path }); }
+        catch { console.error('linear board turned on: internal'); }
+      }
+    }
     this.sync.last.delete(item.key);
     const running = this.sync.running.get(item.key);
     await this.sync.tick();

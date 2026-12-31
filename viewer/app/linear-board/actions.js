@@ -205,36 +205,45 @@ function clearCreateFailure(entry, thread) {
   }
 }
 
-async function create(owner, input) {
-  const { item, entry } = await owner.scoped(input);
-  const board = await boards.getLocalBoard(owner.hub, input);
-  const target = board.items.find(row => row.id === input.thread);
-  if (!target) throw appError(404, 'Thread not found on this board');
-  const team = input.team_id || (entry.teams.length === 1 ? entry.teams[0].id : null);
-  if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
-  const id = crypto.randomUUID();
+async function reserveIssue(owner, item, thread, fields, options = {}) {
+  const { issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, by_user = true } = options;
+  if (typeof key !== 'string' || !key.startsWith('board:')) throw appError(400, 'Invalid board write key');
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async (draft, exists) => {
-    if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
-    if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
-    const currentBoard = await boards.getLocalBoard(owner.hub, input);
-    const current = currentBoard.items.find(row => row.id === input.thread);
+    if (!exists || draft.rev !== fields.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    if (draft.links[thread]) throw appError(409, 'This item already has an issue.');
+    const currentBoard = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+    const current = currentBoard.items.find(row => row.id === thread);
     if (!current) throw appError(404, 'Thread not found on this board');
+    const team = fields.team_id;
     const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
     const state = match.stateForLane(current.lane, lanes);
     const group = currentBoard.groups.find(row => row.id === current.group);
     const label = group && match.labelForCategory(group.name, draft.labels, team);
-    const fields = { team_id: team, title: input.title, description: input.description,
+    const input = { team_id: team, title: fields.title, description: fields.description,
       assignee_id: current.is_stub ? null : draft.read_person };
-    if (draft.follow.kind === 'project') fields.project_id = draft.follow.id;
-    if (state) fields.state_id = state;
-    if (label) fields.label_ids = [label.id];
-    clearCreateFailure(draft, input.thread);
-    draft.links[input.thread] = { issue_id: id };
-    draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
-      wishes: { create: { thread: input.thread, id, title: input.title, description: input.description, team_id: team } },
-      expect: {}, request: { op: 'createIssue', input: fields, by_user: true }, place: null }, waiting: null, settled: {} };
+    if (draft.follow.kind === 'project') input.project_id = draft.follow.id;
+    if (state) input.state_id = state;
+    if (label) input.label_ids = [label.id];
+    clearCreateFailure(draft, thread);
+    draft.links[thread] = { issue_id: id };
+    draft.changes[id] = { sending: { key,
+      wishes: { create: { thread, id, title: fields.title, description: fields.description, team_id: team } },
+      expect: {}, request: { op: 'createIssue', input, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
   });
+  return id;
+}
+module.exports.reserveIssue = reserveIssue;
+
+async function create(owner, input, options = {}) {
+  const { item, entry } = await owner.scoped(input);
+  const board = await boards.getLocalBoard(owner.hub, input);
+  if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
+  const team = input.team_id || (entry.teams.length === 1 ? entry.teams[0].id : null);
+  if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
+  const id = await reserveIssue(owner, item, input.thread,
+    { rev: entry.rev, team_id: team, title: input.title, description: input.description },
+    { issue_id: options.issue_id, write_key: options.write_key, by_user: !options.agent });
   await require('./changes').handOver(owner, item, id);
   return { ok: true };
 }
