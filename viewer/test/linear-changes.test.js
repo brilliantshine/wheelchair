@@ -402,3 +402,18 @@ test('saved records retain fields owned by the read model across restart', async
   await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
   await until(() => resumed.length === 1); assert.equal(resumed[0].record?.id, 'shape');
 });
+
+test('retry state is discarded when a watcher leaves or an item is replaced', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') throw new Error('failure'); });
+  await until(() => events.length === 1 && !changes.running.size);
+  ctx.advance(1000); await reads.createIssue({ id: 'retry', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => changes.retries.size === 1);
+  await reads.updateIssue('retry', { title: 'New' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.some(event => event.record?.title === 'New') && !changes.running.size);
+  assert.equal(changes.retries.size, 1);
+  await ctx.service.unwatch({ machine: 'hub', project: '/first', name: 'board' });
+  assert.equal(changes.retries.size, 0);
+});

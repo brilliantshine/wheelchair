@@ -47,6 +47,8 @@ class Changes {
     });
     if (!saved) return;
     this.data = data; this.cursors.clear();
+    const retryKeys = new Set(watchers.flatMap(w => [ ...(w.reset ? [`${w.id}:reset:${w.id}`] : []), ...w.waiting.map(key => `${w.id}:${key}`) ]));
+    for (const key of this.retries.keys()) if (!retryKeys.has(key)) this.retries.delete(key);
     for (const [id, keys] of handled) {
       const current = this.handled.get(id); if (!current) continue;
       for (const key of keys) current.delete(key);
