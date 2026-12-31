@@ -39,8 +39,9 @@ class LinearUpdates {
   }
 
   threadChanged(thread, previous) {
-    const fields = ['cards', 'archived', 'round', 'package', 'handed_off', 'sessions'];
-    if (!previous || fields.some(field => !require('node:util').isDeepStrictEqual(thread[field], previous[field]))) this.soon(thread.id);
+    const fields = ['cards', 'archived', 'round', 'package', 'handed_off'];
+    const firstLead = value => value.sessions?.find(session => session.role === 'lead')?.created_at;
+    if (!previous || firstLead(thread) !== firstLead(previous) || fields.some(field => !require('node:util').isDeepStrictEqual(thread[field], previous[field]))) this.soon(thread.id);
   }
 
   soon(id) {

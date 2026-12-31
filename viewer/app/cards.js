@@ -10,13 +10,10 @@ const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { appError, refusal } = require('./state.js');
-const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition', 'issue']);
-const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
 // Spec §1 "The permit card": the hub's own checks on a pull request the lead wants to push to.
@@ -251,10 +248,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
-    if (special(thread)) {
-      const refused = thread.project_lead ? !PROJECT_LEAD_CARDS.has(payload.kind) : ASSISTANT_REFUSED_CARDS.has(payload.kind);
-      if (refused) throw (payload.kind === 'done' ? appError : refusal)(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post ${payload.kind}`);
-    }
+    require('./linear-updates/card').refuseSpecial(thread, payload.kind);
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
     if (['command', 'sudo'].includes(payload.kind) && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
