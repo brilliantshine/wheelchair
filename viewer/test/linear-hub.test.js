@@ -374,7 +374,7 @@ test('a watcher registered after the hub starts receives reset and later changes
   assert.equal(events[1].type, 'change'); assert.equal(events[1].record.id, 'hub-change');
 });
 
-test('hub close fences a held check and handler without modifying changes afterwards', async t => {
+test('hub close fences a held check and handler without modifying changes afterwards', { timeout: 3000 }, async t => {
   const ctx = await setup(t); await connect(ctx); const events = [];
   let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
   await ctx.hub.linear.watch({ machine: 'hub', project: '/project', name: 'board' }, event => { events.push(event); return held; });

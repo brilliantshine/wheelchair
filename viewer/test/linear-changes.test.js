@@ -644,7 +644,7 @@ test('an interrupted large backlog resumes oldest first with shared saves', asyn
   assert(saves < 100, `expected shared saves, got ${saves}`);
 });
 
-test('close stops held checks and handlers without later writes', async t => {
+test('close stops held checks and handlers without later writes', { timeout: 3000 }, async t => {
   for (const mode of ['check', 'handler']) await t.test(mode, async t => {
     const ctx = await setup(t), events = []; let release;
     const held = new Promise(resolve => { release = resolve; }); t.after(release);
