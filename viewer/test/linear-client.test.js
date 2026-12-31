@@ -107,7 +107,7 @@ test('pages, filters, archived lookups, shapes, and writes', async t => {
   assert.equal((await reads.viewer()).workspace.url_key, 'workspace-key');
   const issue = await reads.createIssue({ id: 'issue', team_id: team, title: 'First', description: 'AGENT', label_ids: Array.from({ length: 25 }, (_, i) => `label-${i}`) });
   assert.equal(issue.label_ids.length, 25); assert.equal(issue.agent_written, true);
-  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'trashed', 'agent_written'].sort());
+  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'creator_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'trashed', 'agent_written'].sort());
   const updated = await reads.updateIssue('issue', { title: 'Changed', add_label_ids: ['another'], remove_label_ids: ['label-0'] });
   assert.equal(updated.title, 'Changed'); assert.equal(updated.label_ids.length, 25);
   assert(updated.updated_at > issue.updated_at);
@@ -339,7 +339,7 @@ test('all write fields round trip and agent attribution can be false', async t =
   const { reads, fake } = await setup(t);
   const time = '2026-01-01T00:00:00.000Z';
   const issue = await reads.createIssue({ id: 'i', team_id: 't', title: 'Title', description: 'plain', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], priority: 3 });
-  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, trashed: false, agent_written: false });
+  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', creator_id: fake.data.issues[0].creator.id, state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, trashed: false, agent_written: false });
   const changed = await reads.updateIssue('i', { team_id: 't2', title: 'New', description: 'AGENT', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['x'], add_label_ids: ['y'], remove_label_ids: ['x'], priority: 1 });
   assert.deepEqual(changed, { ...issue, title: 'New', description: 'AGENT', priority: 1, team_id: 't2', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['y'], updated_at: '2026-01-01T00:00:00.001Z', agent_written: true });
   const comment = await reads.createComment({ id: 'c', issue_id: 'i', parent_id: 'parent', body: 'plain' });
@@ -522,8 +522,53 @@ test('issue reads expose true and false trashed states', async t => {
 
 test('project handles do not expose workspace change reads', async () => {
   const { Linear } = require('../app/linear');
-  const workspace = { signedIn: () => true, reads: {} };
-  const service = { projects: { key: async () => ({ key: 'p' }), current: () => 'w' }, items: new Map([['w', workspace]]) };
+  const workspace = { signedIn: () => true, reads: { projectTeams: async id => ({ items: [{ id }], next: null }) } };
+  let current = 'w';
+  const service = { projects: { key: async () => ({ key: 'p' }), current: () => current, uses: (_, id) => current === id }, items: new Map([['w', workspace]]) };
   const handle = await Linear.prototype.forProject.call(service, { machine: 'm', project: 'p' });
-  assert.equal('changedIssues' in handle, false); assert.equal('changedComments' in handle, false);
+  assert.equal('changedIssues' in handle, false);
+  assert.equal('changedComments' in handle, false);
+  assert.deepEqual(await handle.projectTeams('project'), { items: [{ id: 'project' }], next: null });
+  current = 'other';
+  assert.throws(() => handle.projectTeams('project'), e => e.kind === 'workspace-changed');
+});
+
+test('board issue filters compose and expose creator, states, labels and archived records', async t => {
+  const { fake, reads } = await setup(t);
+  fake.identity({ id: 'me', name: 'Me' }, { id: 'workspace', name: 'Workspace', url_key: 'workspace' });
+  const { seedBoardWorkspace } = require('./helpers/linear-service');
+  seedBoardWorkspace(fake);
+  const created = await reads.createIssue({ id: 'mine', team_id: 'team-a', title: 'MiXeD 77', assignee_id: 'other', state_id: 'open-a' });
+  await reads.createIssue({ id: 'done', team_id: 'team-a', title: 'mixed', state_id: 'done-a' });
+  await reads.createIssue({ id: 'other-team', team_id: 'team-b', title: 'mixed', state_id: 'open-b' });
+  fake.data.states.push({ id: 'cancel', name: 'Canceled', type: 'canceled', position: 3, team: { id: 'team-a' } });
+  fake.data.states.push({ id: 'duplicate', name: 'Duplicate', type: 'duplicate', position: 4, team: { id: 'team-a' } });
+  await reads.createIssue({ id: 'cancelled', team_id: 'team-a', title: 'mixed', state_id: 'cancel' });
+  await reads.createIssue({ id: 'duplicate', team_id: 'team-a', title: 'mixed', state_id: 'duplicate' });
+  await reads.createIssue({ id: 'not-mine', team_id: 'team-a', title: 'mixed', state_id: 'open-a', assignee_id: 'other' });
+  await reads.createIssue({ id: 'assigned-mine', team_id: 'team-a', title: 'mixed', state_id: 'open-a', assignee_id: 'me' });
+  fake.data.issues.find(row => row.id === 'not-mine').creator = { id: 'other' };
+  fake.data.issues.find(row => row.id === 'assigned-mine').creator = { id: 'other' };
+  fake.data.issues[0].number = 123;
+  fake.data.issues.find(row => row.id === 'other-team').number = 123;
+  assert.equal(created.creator_id, 'me');
+  assert.deepEqual((await reads.issues({ filter: { mine: 'me', open: true, team_id: 'team-a', text: 'mIxEd' } })).items.map(row => row.id), ['mine', 'assigned-mine']);
+  assert.deepEqual((await reads.issues({ filter: { text: 'ABC-123' } })).items.map(row => row.id), ['mine']);
+  assert.deepEqual((await reads.issues({ filter: { text: '123' } })).items.map(row => row.id), ['mine', 'other-team']);
+  assert.deepEqual((await reads.issues({ filter: { text: '77' } })).items.map(row => row.id), ['mine']);
+  assert.equal((await reads.workflowStates({ teamId: 'team-a' })).items[0].position, 1);
+  assert.equal((await reads.labels({ teamId: 'team-a' })).items[0].is_group, true);
+  fake.data.issues[0].archivedAt = '2026-01-01';
+  assert.equal((await reads.issues({ filter: { ids: ['mine'] } })).items.length, 0);
+  assert.equal((await reads.issues({ filter: { ids: ['mine'] }, archived: true })).items.length, 1);
+  await assert.rejects(reads.issues({ archived: true }), kind('invalid'));
+});
+
+test('project teams page after fifty', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.teams.push(...Array.from({ length: 51 }, (_, i) => ({ id: `t${i}`, name: `Team ${i}`, key: `T${i}` })));
+  fake.data.projects.push({ id: 'project', name: 'Project', teamIds: fake.data.teams.map(team => team.id) });
+  const first = await reads.projectTeams('project');
+  assert.equal(first.items.length, 50);
+  assert.equal((await reads.projectTeams('project', { after: first.next })).items[0].id, 't50');
 });

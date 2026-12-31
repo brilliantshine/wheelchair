@@ -15,7 +15,19 @@ const fields = {
   createComment: ['body', 'parent_id'], updateComment: ['comment_id', 'body']
 };
 function validate(request) {
-  const { op, issueId, input } = request;
+  const { op, issueId, input, expect, owner, by_user } = request;
+  const id = value => typeof value === 'string' && value.length > 0;
+  const ids = value => Array.isArray(value) && value.every(id);
+  if (owner !== undefined && (!owner || typeof owner !== 'object' || Array.isArray(owner) || Object.keys(owner).sort().join() !== 'person_id,workspace_id' || !id(owner.person_id) || !id(owner.workspace_id))) throw new LinearError('invalid');
+  if (by_user !== undefined && (op !== 'createIssue' || by_user !== true)) throw new LinearError('invalid');
+  if (expect !== undefined) {
+    if (op !== 'updateIssue' || !expect || typeof expect !== 'object' || Array.isArray(expect) || !Object.keys(expect).length || Object.keys(expect).some(key => !['assignee_id', 'state_id', 'labels'].includes(key))) throw new LinearError('invalid');
+    for (const key of ['assignee_id', 'state_id']) if (Object.hasOwn(expect, key) && expect[key] !== null && !id(expect[key])) throw new LinearError('invalid');
+    if (Object.hasOwn(expect, 'labels')) {
+      const labels = expect.labels;
+      if (!labels || typeof labels !== 'object' || Array.isArray(labels) || Object.keys(labels).sort().join() !== 'among,present' || !ids(labels.among) || !ids(labels.present) || labels.present.some(value => !labels.among.includes(value))) throw new LinearError('invalid');
+    }
+  }
   if (typeof op !== 'string' || !Object.hasOwn(fields, op) || !input || typeof input !== 'object' || Array.isArray(input)) throw new LinearError('invalid');
   if (op !== 'createIssue' && (typeof issueId !== 'string' || !issueId)) throw new LinearError('invalid');
   if (op === 'createIssue' && issueId != null) throw new LinearError('invalid');
@@ -30,6 +42,7 @@ function validate(request) {
     else if (['project_id', 'assignee_id', 'state_id', 'parent_id'].includes(k)) { if (v !== null && (typeof v !== 'string' || !v)) throw new LinearError('invalid'); }
     else if (typeof v !== 'string' || !v) throw new LinearError('invalid');
   }
+  if (expect?.labels && ['add_label_ids', 'remove_label_ids'].some(key => (input[key] || []).some(value => !expect.labels.among.includes(value)))) throw new LinearError('invalid');
   if (op === 'updateIssue' && !Object.keys(input).length) throw new LinearError('invalid');
 }
 function matches(entry, record) {
@@ -44,9 +57,28 @@ function matches(entry, record) {
     return record[key] === value;
   });
 }
+function equalSet(a, b) { return new Set(a).size === new Set(b).size && a.every(value => b.includes(value)); }
+function intendedLabels(input, labels) {
+  const base = input.label_ids || labels.present;
+  const removed = input.remove_label_ids || [];
+  const added = input.add_label_ids || [];
+  return [...new Set([...base.filter(id => !removed.includes(id)), ...added])].filter(id => labels.among.includes(id));
+}
+function guard(entry, record) {
+  const expect = entry.expect;
+  const labels = expect.labels;
+  const current = labels && record.label_ids.filter(id => labels.among.includes(id));
+  const labelInput = Object.fromEntries(Object.entries(entry.input).filter(([key]) => ['add_label_ids', 'remove_label_ids', 'label_ids'].includes(key)));
+  const values = Object.entries(entry.input).filter(([key]) => !Object.hasOwn(labelInput, key));
+  const labelsChanged = Object.keys(labelInput).length > 0;
+  const labelsMatch = !labelsChanged || (labels ? equalSet(current, intendedLabels(entry.input, labels)) : matches({ input: labelInput }, record));
+  if (values.every(([key, value]) => record[key] === value) && labelsMatch) return 'success';
+  if (Object.entries(expect).some(([key, value]) => key === 'labels' ? !equalSet(current, value.present) : record[key] !== value)) return 'conflict';
+  return 'send';
+}
 function settledEntry(entry, ok, value, settledAt) {
   const { key, id, op, owner, project, may_exist } = entry;
-  return { key, id, op, owner, project, ...(may_exist ? { may_exist: true } : {}), status: 'settled', settledAt, ok, ...(ok ? { record: value } : { kind: value }) };
+  return { key, id, op, owner, project, ...(may_exist ? { may_exist: true } : {}), status: 'settled', settledAt, ok, ...(ok ? { record: value } : typeof value === 'object' ? value : { kind: value }) };
 }
 function deliveredEntry(entry) {
   const receipt = settledEntry(entry, entry.ok, entry.kind, entry.settledAt);
@@ -74,7 +106,7 @@ class Writes {
         this.entries = this.entries.map(e => {
           if (e.status !== 'settled') return e;
           if (e.delivered) return deliveredEntry(e);
-          return settledEntry(e, e.ok, e.ok ? e.record : e.kind, e.settledAt);
+          return settledEntry(e, e.ok, e.ok ? e.record : { kind: e.kind, ...(e.record ? { record: e.record } : {}) }, e.settledAt);
         });
       }
     } catch { this.unreadable = true; }
@@ -115,6 +147,8 @@ class Writes {
     if (this.closed || this.signin.record?.signing_out) throw new LinearError('signed-out');
     if (this.signin.storageUnreadable()) throw new LinearError('ended');
     const owner = this.signin.owner(); if (!owner) throw new LinearError('signed-out');
+    if (['expect', 'owner', 'by_user'].some(key => Object.hasOwn(request, key))) validate(request);
+    if (request.owner && !sameOwner(request.owner, owner)) throw new LinearError('workspace-changed');
     const now = this.hub.now();
     const entries = this.entries.filter(e => e.status !== 'settled' || now - e.settledAt < KEEP);
     const existing = entries.find(e => e.key === request.key && e.project === project && sameOwner(e.owner, owner));
@@ -123,9 +157,9 @@ class Writes {
     const create = request.op.startsWith('create');
     const id = create ? crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
     const input = structuredClone(request.input);
-    if (input.description?.trim()) input.description = withAgentLine(input.description);
+    if (!request.by_user && input.description?.trim()) input.description = withAgentLine(input.description);
     if (input.body) input.body = withAgentLine(input.body);
-    const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
+    const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, ...(request.expect === undefined ? {} : { expect: structuredClone(request.expect) }), status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
     try { await this.save([...entries, entry]); }
     catch { throw new LinearError('linear-error', { sent: false }); }
     await this.changed(); this.kick();
@@ -136,7 +170,7 @@ class Writes {
     if (!owner || this.signin.storageUnreadable() || this.signin.record?.signing_out) return null;
     const e = this.entries.find(item => item.key === key && item.project === project && sameOwner(item.owner, owner) && (item.status !== 'settled' || this.hub.now() - item.settledAt < KEEP));
     if (!e) return null;
-    return structuredClone(e.status === 'settled' ? { key: e.key, id: e.id, status: e.status, ok: e.ok, ...(e.may_exist ? { may_exist: true } : {}), ...(e.ok ? { record: e.record ?? null } : { kind: e.kind }) } : { key: e.key, id: e.id, status: e.status, ok: null });
+    return structuredClone(e.status === 'settled' ? { key: e.key, id: e.id, status: e.status, ok: e.ok, ...(e.may_exist ? { may_exist: true } : {}), ...(e.ok ? { record: e.record ?? null } : { kind: e.kind, ...(e.record ? { record: e.record } : {}) }) } : { key: e.key, id: e.id, status: e.status, ok: null });
   }
   deliver() {
     if (this.closed || this.unreadable) return;
@@ -146,7 +180,7 @@ class Writes {
       const registration = [...this.handlers.values()].find(h => e.key.startsWith(h.prefix)); if (!registration) continue;
       this.delivering.add(e);
       const { machine, project } = this.projects.parts(e.project);
-      const result = { key: e.key, id: e.id, workspace_id: e.owner.workspace_id, machine, project, ok: e.ok, ...(e.may_exist ? { may_exist: true } : {}), ...(e.ok ? { record: e.record } : { kind: e.kind }) };
+      const result = { key: e.key, id: e.id, workspace_id: e.owner.workspace_id, machine, project, ok: e.ok, ...(e.may_exist ? { may_exist: true } : {}), ...(e.ok ? { record: e.record } : { kind: e.kind, ...(e.record ? { record: e.record } : {}) }) };
       Promise.resolve().then(() => { if (!this.closed) return registration.handler(structuredClone(result)); throw new LinearError('signed-out'); }).then(() => this.exclusive(async () => {
         if (!this.closed && this.entries.includes(e)) await this.save(this.entries.map(item => item === e ? deliveredEntry(item) : item));
       })).catch(() => {}).finally(() => this.delivering.delete(e));
@@ -232,8 +266,22 @@ class Writes {
     return next;
   }
   async process(e) {
-    if (e.status === 'uncertain' || e.status === 'sending') return this.reconcile(e);
-    if (e.op.startsWith('update') && !e.updatedAt) {
+    if (e.expect) {
+      const otherAt = this.otherSuccessAt(e);
+      let record;
+      try { record = await this.lookup(e); }
+      catch (error) {
+        if (error.kind === 'not-found') return this.finish(e, false, 'not-found');
+        return this.retry(e, error, e.status);
+      }
+      const decision = guard(e, record);
+      if (decision === 'success') return this.finish(e, true, record);
+      if (decision === 'conflict') return this.finish(e, false, { kind: 'conflict', record });
+      if (e.refusal) return this.finish(e, false, e.refusal);
+      e = await this.afterLookup(e, { ...(e.status === 'uncertain' || e.status === 'sending' ? { resent: true } : {}) }, otherAt);
+      if (!e) return;
+    } else if (e.status === 'uncertain' || e.status === 'sending') return this.reconcile(e);
+    if (!e.expect && e.op.startsWith('update') && !e.updatedAt) {
       const otherAt = this.otherSuccessAt(e);
       let record;
       try { record = await this.lookup(e); }
@@ -256,7 +304,7 @@ class Writes {
     if (e.op === 'createComment') { input.id = e.id; input.issue_id = e.issueId; }
     let record;
     const check = () => this.entries.includes(e) && e.status === 'sending' && this.projects.readable() && this.projects.uses(e.project, this.workspaceId);
-    try { record = e.op.startsWith('create') ? await this.reads[e.op](input, { check }) : await this.reads[e.op](e.id, input, { check }); }
+    try { record = e.op.startsWith('create') ? await this.reads[e.op](input, { check }) : await this.reads[e.op](e.id, input, { check, noResendAfterRenewal: Boolean(e.expect), alreadyRenewed: Boolean(e.renewed) }); }
     catch (error) { return this.failedSend(e, error); }
     return this.finish(e, true, record);
   }
@@ -274,6 +322,7 @@ class Writes {
   }
   async failedSend(e, error) {
     const kind = error?.kind || 'linear-error';
+    if (error?.renewed && e.expect) return this.update(e, { status: 'waiting', retryAt: 0, renewed: true });
     if (kind === 'workspace-changed' && error?.sent === false) return this.update(e, { status: 'waiting', retryAt: 0 });
     if (error?.sent !== false && permanent.includes(kind)) {
       if (e.resent && e.op.startsWith('create')) return this.update(e, { status: 'uncertain', refusal: kind, retryAt: 0 });

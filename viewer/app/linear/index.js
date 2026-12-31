@@ -89,7 +89,7 @@ class Linear {
     const handle = { identity: () => { check(); return workspace.signin.identity(); }, status: () => { check(); return { ...workspace.status(), waiting: workspace.writes.waiting(item.key) }; }, writes: {
       add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
     } };
-    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
     return handle;
   }
   async watch({ machine, project, name }, handler) {
