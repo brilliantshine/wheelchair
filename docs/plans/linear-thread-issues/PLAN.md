@@ -12,13 +12,13 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q5: Does a later round reuse the thread's issue or get its own?
-- **Context:** The first round's issue is finished in Linear once merged (D9). An item holds one issue link today.
-- **Options:** same issue, reopened; a new issue per round.
-- **Recommendation:** same issue, reopened.
+### Q7: When do a package's parts get their sub-issues?
+- **Context:** Part titles are agreed with the user when the roadmap is confirmed. Part threads are created later, as each becomes unblocked (`viewer/app/packages.js:662`).
+- **Options:** all when the roadmap is confirmed; each when its thread starts (D5).
+- **Recommendation:** all when the roadmap is confirmed.
 
-### Q6: How do packages look: one issue per part, one for the whole package, or both?
-- **Context:** The coordinator is an ordinary thread that became a package; each part is its own thread.
+### Q8: Does a thread that is only a question get an issue?
+- **Context:** It never merges, so its issue would stay open.
 
 ## Watch List
 
@@ -31,6 +31,9 @@ get buried as this file grows.
 | W5 | Following a Linear project can involve several teams | Which team new issues go to | no | |
 | W6 | Handoff files carry no Linear link (`viewer/app/handoff.js:15`) | An imported thread must not create a second issue; the handoff part carries the link later | no | |
 | W7 | Threads open when the switch turns on | Left alone per IDEA.md; say how "new" is recorded | no | |
+| W8 | A Linear team can be set to close a parent when its sub-issues close, and sub-issues when the parent closes | Package issue may already be Done, or be closed early between parts; what our own close does then | no | |
+| W9 | The board holds one issue link per item | A new round needs the current link replaced while the earlier issue is remembered | no | |
+| W10 | `writes.js` has no `parent_id` on issues | Add to create, update and the record read back | no | |
 
 ## Decision Log
 
@@ -48,6 +51,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D8 | The thread's lead writes the title, description and update text in its own words and posts without approval. The issue is created when the lead supplies that text, soon after the thread starts | It should happen by itself; an approval card per thread would get old | user |
 | D9 | When a thread's work is merged, its issue moves to Done, whether it was made for the thread or the thread started from it | Most issues are one piece of work; reopening one is easier than closing all by hand | user |
 | D10 | Archiving without a merge leaves the issue's state alone and its status says the work stopped | The app cannot tell whether the idea was dropped or someone else will continue | defaulted |
+| D11 | Each later round gets its own new issue; the earlier one stays Done. The new issue's description links the earlier one | Finished work stays finished and each pull request has its own issue (card 231f3a0f-b060-6ab5-b720-89f1a0294157) | user |
+| D12 | A package is one issue with its parts as sub-issues. The package's issue closes when the package is done, not when any one part merges. The thread's existing issue becomes the package's issue | "packages are issues with sub-issues attached, and the issue closes when the package is done" (same card) | user |
+| D13 | If Linear refuses a sub-issue, the part gets an ordinary issue with a link to the package's issue in its description | "if sub-issues doesn't work, just link them some way to the parent package issue". Linear's published schema accepts `parentId` on create and update, across teams | user |
 
 ## Spec
 
@@ -57,6 +63,8 @@ Grows as decisions land.
 - One status comment per issue, rewritten at each major step. New comments only for pull request ready, blocked and merged (D6). Waiting on the user's answer is not blocked (D7).
 - The lead writes the issue's title, description and update text for teammates, never copying the user's messages or a stub's summary, and posts without approval (D8).
 - Merged: the issue moves to a completed state (D9). Archived without a merge: state unchanged, status says the work stopped (D10).
+- Each later round makes a new issue that links the earlier one (D11).
+- A package's issue is the parent and its parts are sub-issues; it closes when the package finishes (D12). Fallback when a parent is refused: an ordinary issue linking the package's (D13).
 
 ## Accepted Risks
 
