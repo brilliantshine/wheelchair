@@ -319,7 +319,7 @@
   async function call(route, init) {
     const res = await fetch(API + route, init);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || data.error || data.message || 'http ' + res.status);
+    if (!res.ok) { const error = new Error(data.detail || data.error || data.message || 'http ' + res.status); error.status = res.status; error.body = data; throw error; }
     return data;
   }
   const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
