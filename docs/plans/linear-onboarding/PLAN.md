@@ -527,7 +527,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker | S11 row S1; existing linear tests | in_progress |
+| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra), attempt 2 on a rewritten brief | wc-2b3878b37f0c-worker-3 | S11 row S1; existing linear tests | in_progress |
 | T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-2 | `linear-board-create.test.js`, board tests | done |
 | T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard | – | `linear-setup.test.js` | pending |
 | T4 | Setup runner and the ready/stopped notice | `linear-setup/runner.js`, `notice.js`, `linear-setup-runner.test.js` | Standard | – | `linear-setup-runner.test.js`; Check Once Built 1 | pending |
@@ -552,3 +552,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T2, reserve step: the write key check sits in `reserveIssue`, not in `create`.
 - 2026-12-31 — Choice: T2, turned-on hook: handlers run in order, each awaited; a failure is logged without its details.
 - 2026-12-31 — Choice: T2, tests: hook tests are in a new `linear-board-on.test.js`; several numbered cases share one test.
+- 2026-12-31 — T1 attempt 1 sent back (band: bigger-scout): its lookup by id would not recognise a missing id on the real service, so an uncertain create would never be resent, and one stuck label held up every other resource. Attempt 2 restores its files and corrects these.
