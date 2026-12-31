@@ -116,7 +116,7 @@ Records live in the board's own file so that a run and its link are saved in one
                                  summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged},
                                  unlinked, create_refused, reminded: {issue, parts_rev}, finished } } },
   parts: { <coordinator>: { <item id>: { issue_id, text, linear, tried, hands_off, create_refused, cancelled, suffix } } },
-  outbox: [ { key, thread, round, slot, issue_id, request } ] }
+  outbox: [ { key, owner, slot, issue_id, request } ]   // owner: {thread, round} or {coordinator, item} }
 ```
 
 ### 4. The switch
@@ -183,11 +183,11 @@ A thread waiting on the user keeps the step it is in. Accepting a `done` card cl
 - **Merged:** the pull request addresses. Once per run.
 - If several are due at once, such as after an outage, only the latest is posted and the others are marked as told.
 
-**Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists. If work this feature marked Done is reopened, so that its step is no longer Merged (or Finished for a package), the issue goes back to in progress (`finish` with `started`), but only while it is still in the finished state it had when the run finished. `finished` records that state, whoever moved it there. If someone has moved it since, it is left alone. Either way `finished` is cleared, so the next merge is handled afresh.
+**Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists. If a finished run's work is reopened, so that its step is no longer Merged (or Finished for a package), the issue goes back to in progress (`finish` with `started`), but only while it is still in the finished state it had when the run finished. `finished` records that state, whoever moved it there. If someone has moved it since, it is left alone. Either way `finished` is cleared, so the next merge is handled afresh.
 
 **When it runs.** A pass goes over in-scope threads and unfinished runs every 30 seconds, and soon after an accepted card, a merge, an archive, a round start or a package change. It compares what should be posted with what the record says was posted, so a missed event or a restart loses nothing and repeats nothing. A step that came and went between passes is never posted. Finished runs, and archived ones whose Stopped status has been posted, are skipped until their thread changes. One thread's failure never stops the pass.
 
-**Sending.** Nothing is put in `outbox` until the issue is known to exist in Linear (its create has settled well, or it was read); until then the pass simply finds the same work due again. A row is saved with a write key (`updates:<uuid>`) and the full request, then handed to `writes.add`; one `onSettled('updates:')` handler removes the row and records the result on whichever run or part record holds that issue now, so a rewording still in the queue when a part starts reaches the member. When a run is unlinked or changes issue, all its rows for the old issue are removed; one already in the write queue still goes out, and its result is ignored. After a restart, or when `writes.add` refuses because the sign-in has ended, the same row is handed over again under the same key on a later pass. A run has at most one status row in the outbox; a newer body waits for it to settle and only the newest is then sent. So an outage of any length ends with one status update, not a replay. A row for a changed workspace or person is dropped with the board's own unsent changes. If Linear refuses a comment, that body is not tried again; the next different one is.
+**Sending.** Nothing is put in `outbox` until the issue is known to exist in Linear (its create has settled well, or it was read); until then the pass simply finds the same work due again. A row is saved with a write key (`updates:<uuid>`) and the full request, then handed to `writes.add`; one `onSettled('updates:')` handler removes the row and records the result on the row's `owner`. When a part starts, its rows' owner changes to the member's run in the same store change, so a rewording still in the queue reaches the member. When a run is unlinked or changes issue, all its rows for the old issue are removed; one already in the write queue still goes out, and its result is ignored. After a restart, or when `writes.add` refuses because the sign-in has ended, the same row is handed over again under the same key on a later pass. A run has at most one status row in the outbox; a newer body waits for it to settle and only the newest is then sent. So an outage of any length ends with one status update, not a replay. A row for a changed workspace or person is dropped with the board's own unsent changes. If Linear refuses a comment, that body is not tried again; the next different one is.
 
 ### 7. Finishing, cancelling and reopening an issue
 
@@ -385,9 +385,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 ### Round 5 — 2026-12-31
 
-**Lanes:** intent; mechanics (families recorded at triage).
+**Lanes:** intent, Claude; mechanics, GPT; cross-family: yes.
 
-**Input:** `cd20c5ac4`. **State:** reserved.
+**Input:** `cd20c5ac4`. **Outcome:** clean.
 
 **Changed since Round 4** (`git diff 6c9d177b9 cd20c5ac4 -- docs/plans/linear-thread-issues/PLAN.md`):
 - Sections 5, 8: what counts as a package's issue being on its way; the reminder follows `needs`.
@@ -395,6 +395,11 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - Section 7: a move back to in progress carries the state it expects.
 - Section 9: `needs` is a list of missing fields; when a coordinator stops on a refused part.
 - Section 12: matching tests.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | major | Two rounds sharing one issue can swap status comments | downgraded (minor) | Needs the user to link the old round's issue to the new round while an update to it is still unsent; the worst result is an old comment being rewritten. Fixed anyway: Spec 3, 6 |
+| mechanics | minor | The reopen rule contradicts itself on who closed the issue | upheld | Spec 6 |
 
 ## Implementation Tasks
 
