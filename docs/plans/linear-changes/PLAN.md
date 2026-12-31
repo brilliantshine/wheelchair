@@ -299,3 +299,4 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 - 2026-12-30 — Choice: T3, `docs/maps/linear-runtime.md`: old citations of a method's first line now point at the statement inside it that states the claim; the header names the commit checked.
 - 2026-12-30 — T3 accepted (band: scout) with four wording fixes by the sub-lead: one map citation, and in `API.md` that a reset is per watcher, what a disconnect does, when a retry runs, and that `changes.json` holds the undelivered records.
 - 2026-12-30 — Checked before verification: every value the tests put in by hand has the shape the real settings, sign-in and Linear produce, apart from fields left out of some fake rows, which no assertion depends on.
+- 2026-12-30 — Verification 1 (gemini-4-neon) passed `661759430` with no gaps. Full run on that commit passed on the second try; the first failed in four test files under heavy load, explained in COMPLETION.md.

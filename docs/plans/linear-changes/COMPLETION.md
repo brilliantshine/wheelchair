@@ -2,7 +2,10 @@
 slug: linear-changes
 date: 2026-12-30
 implemented-by: standard workers (gpt-6.1-terra; effort high for T2 and T4); sub-lead claude
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra
 ---
 
 # Completion Report — Notice changes made in Linear
@@ -73,10 +76,49 @@ The Linear and multi-repo suites also passed three times in a row on T4's commit
 
 ### Full run and later checks
 
-Pending: runs on the verified commit after the verifier passes.
+Full run on the verified commit (the second on that commit; the runner's default cache reused every result that had already passed, so it re-ran only the few files without one):
+
+```text
+commit 661759430e8f0f164201499b17a464c548331a0a
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 47
+suite machine exit 0 seconds 8
+suite test-support exit 0 seconds 64
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 29
+```
+
+The first full run on the same commit, with the machine at a load of about 27 on 16 cores, failed in four test files:
+
+```text
+commit 661759430e8f0f164201499b17a464c548331a0a
+suite viewer-browser exit 0 seconds 926
+suite viewer-node exit 1 seconds 517
+suite machine exit 1 seconds 58
+suite test-support exit 0 seconds 121
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+suite code-checks exit 0 seconds 57
+```
+
+- `linear-privacy.test.js`, "Timed out waiting for second renewal request". Also on main: copies run in parallel at `aa5dbfc4f` fail with the same test and error (3 of 24, 10 of 40, 12 of 40), as do copies of this build (4 and 7 of 24, 14 and 12 of 40). Alone it passes on both. From reading the test: it asks for a second check without waiting for the first to end, and the service ignores a check while one is running.
+- `app-hub-planning-typing.test.js` and `app-follow-through-http.test.js`: one failing test each, whose name the shortened log did not keep. Both files passed alone on this commit (57 of 57, 53 of 53) and in the second run.
+- `machine/test/switch-http.test.js`: one test cancelled, none failed. It passed in the second run. This build changes nothing under `machine/`.
+
+The last three were not reproduced on main; they are covered by passing in the second full run.
+
+Focused checks on later commits: None. Later commits change only `docs/plans/`.
 
 ## Known gaps / residual risks
 
+- `linear-privacy.test.js` can time out on a busy machine, on main as well. Not fixed here.
 - The plan's Accepted Risks.
 - Linear's real ordering and timing were read from its published schema, never tried: no agent called the real Linear.
 - A saved file grows with undelivered changes and is rewritten whole on each save (two a minute per watched workspace). Accepted by the plan: no replay limit.
