@@ -16,6 +16,7 @@ const fields = {
 };
 function validate(request) {
   const { op, issueId, input, expect, owner, by_user } = request;
+  if (request.id !== undefined && (op !== 'createIssue' || typeof request.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.id))) throw new LinearError('invalid');
   const id = value => typeof value === 'string' && value.length > 0;
   const ids = value => Array.isArray(value) && value.every(id);
   if (owner !== undefined && (!owner || typeof owner !== 'object' || Array.isArray(owner) || Object.keys(owner).sort().join() !== 'person_id,workspace_id' || !id(owner.person_id) || !id(owner.workspace_id))) throw new LinearError('invalid');
@@ -151,7 +152,7 @@ class Writes {
     if (this.closed || this.signin.record?.signing_out) throw new LinearError('signed-out');
     if (this.signin.storageUnreadable()) throw new LinearError('ended');
     const owner = this.signin.owner(); if (!owner) throw new LinearError('signed-out');
-    if (['expect', 'owner', 'by_user'].some(key => Object.hasOwn(request, key))) validate(request);
+    if (['expect', 'owner', 'by_user', 'id'].some(key => Object.hasOwn(request, key))) validate(request);
     if (request.owner && !sameOwner(request.owner, owner)) throw new LinearError('workspace-changed');
     const now = this.hub.now();
     const entries = this.entries.filter(e => e.status !== 'settled' || now - e.settledAt < KEEP);
@@ -159,7 +160,7 @@ class Writes {
     if (existing) return { key: existing.key, id: existing.id };
     validate(request);
     const create = request.op.startsWith('create');
-    const id = create ? crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
+    const id = create ? request.id || crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
     const input = structuredClone(request.input);
     if (!request.by_user && input.description?.trim()) input.description = withAgentLine(input.description);
     if (input.body) input.body = withAgentLine(input.body);

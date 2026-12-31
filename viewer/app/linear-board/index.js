@@ -55,9 +55,10 @@ class LinearBoard {
     const person = entry.people.find(row => row.id === assignee);
     const matching = match.matchingLabels(groups, entry.labels, record.team_id);
     return {
-      id: record.id, identifier: record.identifier, url: record.url, title: record.title,
+      id: record.id, identifier: change?.sending?.wishes.create ? null : record.identifier,
+      url: change?.sending?.wishes.create ? null : record.url, title: record.title,
       assignee: assignee ? { id: assignee, name: person?.name || '', me: assignee === entry.read_person } : null,
-      status: match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
+      status: change?.sending?.wishes.create ? 'creating' : match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
       problem: entry.problems[record.id]?.length ? (({ field, kind, name }) => ({ field, kind, name }))(entry.problems[record.id][0]) : null,
       seen: { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) }
     };
@@ -80,7 +81,11 @@ class LinearBoard {
     });
     const items = board.items.map(row => {
       const id = entry.links[row.id]?.issue_id;
-      return current && id && entry.issues[id] ? { ...row, issue: this.issueView(entry, entry.issues[id], groups) } : row;
+      const saved = id && require('./changes').savedIssue(entry, id);
+      const failed = Object.values(entry.problems).flat().find(problem => problem.field === 'create' && problem.thread === row.id);
+      if (current && saved) return { ...row, issue: this.issueView(entry, saved, groups) };
+      if (current && failed) return { ...row, create_failed: (({ id, title, description, team_id }) => ({ id, title, description, team_id }))(failed) };
+      return row;
     });
     if (current) for (const [id, placement] of Object.entries(entry.placements)) {
       const saved = entry.issues[id];
@@ -182,7 +187,7 @@ class LinearBoard {
       const linear = await this.handle(item);
       const identity = linear?.identity();
       if (!identity || identity.workspace.id !== entry.read_workspace || identity.person.id !== entry.read_person) return null;
-      const saved = entry.issues[entry.links[threadId].issue_id];
+      const saved = require('./changes').savedIssue(entry, entry.links[threadId].issue_id);
       if (!saved) return null;
       const boards = require('../boards');
       const resolved = await boards.resolveProject(this.hub, item.machine, item.path);
@@ -200,10 +205,15 @@ class LinearBoard {
   }
 
   move(input, options) { return require('./actions').move(this, input, options); }
+  checkOpen(id, linear) { return require('./actions').checkOpen(this, id, linear); }
+  open(thread, checked) { return require('./actions').open(this, thread, checked); }
+  checkStart(input) { return require('./actions').checkStart(this, input); }
+  start(thread, checked, category) { return require('./actions').start(this, thread, checked, category); }
   takeOn(input) { return require('./actions').takeOn(this, input); }
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }
   dismiss(input) { return require('./changes').dismiss(this, input); }
+  create(input) { return require('./actions').create(this, input); }
   link(input) { return require('./actions').link(this, input); }
   unlink(input) { return require('./actions').unlink(this, input); }
 

@@ -1383,7 +1383,6 @@ async function listThreads(hub, lean = true, options = {}) {
       return { ...summary, ...handoffFields, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     }));
 }
-
 // Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
 // `text_bytes` in the hub only. Returns the fields to spread over a response copy.
 function withoutSentRefs(thread) {
@@ -1391,7 +1390,6 @@ function withoutSentRefs(thread) {
   const entries = thread.sent.filter(entry => entry?.source !== 'consultation');
   return { sent: require('./follow-through-publication.js').publicEntries(entries, thread) };
 }
-
 async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const threads = await listThreads(hub, url.searchParams.get('view') === 'list');
@@ -1400,8 +1398,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, ...browserInput } = body;
-    const thread = await hub.createThread(browserInput);
+    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, _linear_context, ...browserInput } = body;
+    const checked = Object.hasOwn(browserInput, 'linear') ? await hub.linearBoard.checkStart(browserInput) : null;
+    if (checked?.failure) return send(response, 409, checked.failure);
+    const thread = await hub.createThread({ ...browserInput, _linear_context: checked });
     return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
   if (!bits[1]) throw appError(404, 'route not found');
@@ -1835,9 +1835,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await clean(await hub.withThread(id, async () => threadsModule.retryBase(hub, id, body))));
   }
   if (request.method === 'POST' && bits[2] === 'open') {
-    if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
-    const result = await hub.openStub(id, { start_now: body?.start_now });
-    return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
+    return require('./linear-board/routes.js').openThread(hub, id, body, clean, response, send);
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));

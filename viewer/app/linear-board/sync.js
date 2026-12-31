@@ -8,7 +8,7 @@ const { Store } = require('./store');
 function unsettled(entry, id, field) {
   const change = entry.changes[id];
   const taking = [change?.sending?.wishes.take_on, change?.waiting?.wishes.take_on].filter(Boolean);
-  return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field] ||
+  return Boolean(change?.sending?.wishes.create || change?.sending?.wishes[field] || change?.waiting?.wishes[field] ||
     (['lane', 'owner'].includes(field) && taking.length) ||
     (field === 'category' && taking.some(value => value.category)));
 }
