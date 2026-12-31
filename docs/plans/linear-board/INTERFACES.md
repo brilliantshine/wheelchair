@@ -24,7 +24,7 @@ As section 5, plus:
 
 | Route | Request | Answer |
 |---|---|---|
-| `GET /settings` | | `{ available, on, rev, state, follow, teams }`. `available`: a workspace is connected. `state`: `ok`, `offline` or `ended`. `follow`: `null` or `{ kind: 'team' \| 'project', id, name }`. `teams`: `[{ id, name, key, states: [{ id, name, type, position }], lanes: <lane map> }]` for the followed choice |
+| `GET /settings` | | `{ available, on, rev, state, followed, teams }`. `available`: a workspace is connected. `state`: `ok`, `offline` or `ended`. `followed` (not `follow`: every hub response drops that key as private): `null` or `{ kind: 'team' \| 'project', id, name }`. `teams`: `[{ id, name, key, states: [{ id, name, type, position }], lanes: <lane map> }]` for the followed choice |
 | `PUT /settings` | `{ rev, on, follow: null \| { kind, id }, lanes?: { <team id>: <lane map> } }` | the same as GET. 409 when `rev` is old |
 | `GET /choices` | | `{ teams: [{ id, name, key }], projects: [{ id, name }] }`, all pages |
 | `GET /issues?text=` | | `{ items: [{ id, identifier, title, url, assignee, status, linked_to }], more }`; `linked_to` is `null` or `{ thread_id, title }`; open ones first |

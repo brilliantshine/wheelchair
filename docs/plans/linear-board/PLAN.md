@@ -545,3 +545,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: T3, tests: reading tests are in `linear-board-sync.test.js` with their own small fixture.
 - 2026-12-31: T4 first try gave up without changing anything. New attempt with the saved shapes and functions settled in the brief and nine ordered steps.
 - 2026-12-31: T4 second try also returned without code (it deleted a working prototype). Split: T4 keeps the whole sending engine including the take-on wish, so sections 9 and 11 stay with one worker; T11 adds Create and the start and open hooks on top. T7 and T8 now wait for T11.
+- 2026-12-31 — Choice: T5, settings answer: the followed team or project is returned as `followed`, because every hub response drops a key named `follow` as private. Requests keep `follow`. T5 may change that one line in `linear-board/index.js`.
