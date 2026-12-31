@@ -1,6 +1,6 @@
 ---
 slug: linear-board
-status: approved
+status: implementing
 created: 2026-12-30
 ---
 
