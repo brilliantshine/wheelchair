@@ -1,0 +1,54 @@
+'use strict';
+
+const { appError } = require('../state');
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const string = value => typeof value === 'string' && value.length > 0;
+const keys = (value, allowed) => object(value) && Object.keys(value).every(key => allowed.includes(key));
+const laneNames = ['active', 'up_next', 'backlog', 'someday'];
+function validSettings(input) {
+  return keys(input, ['machine', 'project', 'rev', 'on', 'follow', 'lanes']) &&
+    string(input.machine) && string(input.project) && Number.isSafeInteger(input.rev) && input.rev >= 0 &&
+    typeof input.on === 'boolean' && (input.follow === null || keys(input.follow, ['kind', 'id']) &&
+    ['team', 'project'].includes(input.follow.kind) && string(input.follow.id)) &&
+    (input.lanes === undefined || object(input.lanes) && Object.values(input.lanes).every(map =>
+      keys(map, laneNames) && laneNames.every(name => Object.hasOwn(map, name) && (map[name] === null || string(map[name])))));
+}
+async function dispatch(hub, request, response, url, bits, body, send) {
+  const action = bits[1], method = request.method;
+  if (method === 'GET') {
+    const allowed = ['machine', 'project', ...(action === 'issues' && bits.length === 2 ? ['text'] : []), ...(action === 'people' ? ['issue'] : [])];
+    if ([...url.searchParams.keys()].some(key => !allowed.includes(key)) || !string(url.searchParams.get('machine')) || !string(url.searchParams.get('project'))) throw appError(400, 'Invalid request');
+    const input = { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') };
+    if (bits.length === 2 && ['settings', 'choices'].includes(action)) return send(response, 200, await hub.linearBoard[action](input));
+    if (bits.length === 2 && action === 'issues') return send(response, 200, await hub.linearBoard.search({ ...input, text: url.searchParams.get('text') || '' }));
+    if (bits.length === 3 && action === 'issues' && string(bits[2])) return send(response, 200, await hub.linearBoard.oneIssue({ ...input, issue: decodeURIComponent(bits[2]) }));
+    if (bits.length === 2 && action === 'people' && string(url.searchParams.get('issue'))) return send(response, 200, await hub.linearBoard.people({ ...input, issue: url.searchParams.get('issue') }));
+    throw appError(404, 'Not found');
+  }
+  if (bits.length !== 2) throw appError(404, 'Not found');
+  if (action === 'settings' && method === 'PUT') {
+    if (!validSettings(body)) throw appError(400, 'Invalid request');
+    return send(response, 200, await hub.linearBoard.saveSettings(body));
+  }
+  if (['link', 'unlink'].includes(action) && method === 'POST') {
+    const fields = action === 'link' ? ['machine', 'project', 'thread', 'issue'] : ['machine', 'project', 'thread'];
+    if (!keys(body, fields) || !fields.every(key => string(body[key]))) throw appError(400, 'Invalid request');
+    return send(response, 200, await hub.linearBoard[action](body));
+  }
+  throw appError(405, 'Method not allowed');
+}
+async function handle(...args) {
+  try { return await dispatch(...args); }
+  catch (error) {
+    const [, , response, , , , send] = args;
+    if (['ended', 'signed-out'].includes(error.kind)) return send(response, 409, { error: 'linear-ended', detail: 'The Linear sign-in has ended.' });
+    if (['offline', 'busy', 'linear-error'].includes(error.kind)) return send(response, 503, { error: 'linear-offline', detail: 'Linear is unavailable.' });
+    throw error;
+  }
+}
+async function thread(hub, id, clean, response, send) {
+  const value = await clean(await hub.threadSnapshot(id));
+  const issue = await hub.linearBoard.issueOf(id);
+  return send(response, 200, issue ? { ...value, issue } : value);
+}
+module.exports = { handle, thread };

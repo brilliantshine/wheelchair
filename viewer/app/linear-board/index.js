@@ -1,0 +1,230 @@
+'use strict';
+
+const { Store, emptyEntry } = require('./store');
+const match = require('./match');
+const { defaultLanes } = match;
+const { appError } = require('../state');
+const settings = require('../settings');
+
+async function allPages(read) {
+  const items = [];
+  let after = null;
+  do {
+    const page = await read(after);
+    items.push(...page.items);
+    after = page.next;
+  } while (after);
+  return items;
+}
+
+class LinearBoard {
+  constructor(hub) {
+    this.hub = hub;
+    this.store = new Store(hub);
+    this.interval = hub.linearBoardInterval ?? 3600000;
+    this.sync = new (require('./sync').Sync)(this);
+  }
+
+  async project(input) {
+    return this.hub.linear.projects.key({ machine: input.machine, path: input.project });
+  }
+
+  async on(item, entry) {
+    return Boolean(entry?.on && entry.workspace_id &&
+      this.hub.linear.projects.current(item.key) === entry.workspace_id &&
+      !settings.isDisconnected(await settings.load(this.hub), item.machine, item.path));
+  }
+
+  async handle(item) {
+    try {
+      return await this.hub.linear.forProject({ machine: item.machine, project: item.path });
+    } catch (error) {
+      if (error.kind === 'not-connected') return null;
+      throw error;
+    }
+  }
+
+  issueView(entry, saved, groups) {
+    const record = saved.record;
+    const state = entry.states.find(row => row.id === record.state_id);
+    const person = entry.people.find(row => row.id === record.assignee_id);
+    const matching = match.matchingLabels(groups, entry.labels, record.team_id);
+    const change = entry.changes[record.id];
+    return {
+      id: record.id, identifier: record.identifier, url: record.url, title: record.title,
+      assignee: record.assignee_id ? { id: record.assignee_id, name: person?.name || '', me: record.assignee_id === entry.read_person } : null,
+      status: match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
+      problem: entry.problems[record.id]?.[0] || null,
+      seen: { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) }
+    };
+  }
+
+  async join(input, board) {
+    let item;
+    try { item = await this.project(input); }
+    catch (error) { if (error.status === 400) return { ...board, linear: { on: false } }; throw error; }
+    const entry = await this.store.get(item.key);
+    if (!await this.on(item, entry)) { this.sync.inactive.add(item.key); this.sync.last.delete(item.key); return { ...board, linear: { on: false } }; }
+    if (this.sync.inactive.has(item.key)) this.sync.fresh.add(item.key);
+    const linear = await this.handle(item);
+    const identity = linear?.identity();
+    const state = linear?.status().state;
+    const current = identity && identity.person.id === entry.read_person && identity.workspace.id === entry.read_workspace && !this.sync.fresh.has(item.key);
+    const groups = board.groups.map(group => {
+      const missing = match.missingLabels([group], entry.labels, entry.teams)[0];
+      return { ...group, missing_label_in: missing.missing_label_in, missing_everywhere: missing.missing_everywhere };
+    });
+    const items = board.items.map(row => {
+      const id = entry.links[row.id]?.issue_id;
+      return current && id && entry.issues[id] ? { ...row, issue: this.issueView(entry, entry.issues[id], groups) } : row;
+    });
+    if (current) for (const [id, placement] of Object.entries(entry.placements)) {
+      const saved = entry.issues[id];
+      if (saved && !items.some(row => entry.links[row.id]?.issue_id === id)) items.push({ id: `linear:${id}`, is_issue: true, title: saved.record.title, lane: placement.lane, group: placement.group, stage: 'Linear issue', issue: this.issueView(entry, saved, groups) });
+    }
+    if (current) for (const link of Object.values(entry.links)) {
+      const saved = entry.issues[link.issue_id];
+      if (!saved || items.some(row => row.issue?.id === link.issue_id)) continue;
+      const record = saved.record, state = entry.states.find(row => row.id === record.state_id);
+      if (!match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow })) continue;
+      const lanes = entry.lanes[record.team_id] || defaultLanes(entry.states.filter(row => row.team_id === record.team_id));
+      const matching = match.matchingLabels(groups, entry.labels, record.team_id);
+      items.push({ id: `linear:${record.id}`, is_issue: true, title: record.title, lane: match.laneForState(state, lanes), group: match.groupForNewCard({ now: record.label_ids, matching }), stage: 'Linear issue', issue: this.issueView(entry, saved, groups) });
+    }
+    const waiting = Object.values(entry.changes).reduce((count, change) => count + Number(Boolean(change?.sending)) + Number(Boolean(change?.waiting)), 0);
+    return { ...board, groups, items, linear: { on: true, state: state === 'ended' || state === 'signing-out' ? 'ended' : state === 'trouble' ? 'offline' : 'ok', waiting, followed_name: entry.follow?.name, me: identity?.person } };
+  }
+
+  async scoped(input) {
+    const item = await this.project(input);
+    const entry = await this.store.get(item.key);
+    if (!await this.on(item, entry)) throw appError(409, 'Linear board is off');
+    const linear = await this.handle(item);
+    return { item, entry, linear };
+  }
+
+  async search(input) {
+    const { entry, linear } = await this.scoped(input);
+    const filter = { [entry.follow.kind === 'team' ? 'team_id' : 'project_id']: entry.follow.id, text: input.text || '' };
+    const records = await allPages(after => linear.issues({ filter, after }));
+    const board = await require('../boards').getLocalBoard(this.hub, input);
+    const items = records.map(record => {
+      const threadId = Object.keys(entry.links).find(id => entry.links[id].issue_id === record.id && board.items.some(row => row.id === id));
+      const linked = board.items.find(row => row.id === threadId);
+      const issue = this.issueView(entry, { record }, board.groups);
+      return { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url, assignee: issue.assignee, status: issue.status, linked_to: linked ? { thread_id: linked.id, title: linked.title } : null };
+    });
+    items.sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1));
+    return { items, more: false };
+  }
+
+  async boardIssue(input, id) {
+    const board = await require('../boards').getBoard(this.hub, input);
+    const item = board.items.find(row => row.issue?.id === id);
+    if (!item) throw appError(404, 'Issue not found on this board');
+    return item;
+  }
+
+  async oneIssue(input) {
+    let boardItem = await this.boardIssue(input, input.issue);
+    const { item, entry, linear } = await this.scoped(input);
+    let record = entry.issues[input.issue]?.record;
+    try {
+      record = await linear.issue(input.issue);
+      await this.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: entry.workspace_id, current: () => true });
+      boardItem = await this.boardIssue(input, input.issue);
+    } catch (error) { if (!['offline', 'ended', 'signed-out', 'busy'].includes(error.kind)) throw error; }
+    return { item: boardItem, description: record?.description || '' };
+  }
+
+  async people(input) {
+    await this.boardIssue(input, input.issue);
+    const { entry, linear } = await this.scoped(input);
+    const teamId = entry.issues[input.issue].record.team_id;
+    const people = await allPages(after => linear.people({ teamId, after }));
+    return { items: people.map(person => ({ id: person.id, name: person.name, me: person.id === entry.read_person })) };
+  }
+
+  async forget(project) {
+    const key = settings.projectKey(project.machine, project.path);
+    await this.store.change(key, () => Store.DELETE);
+    this.sync.last.delete(key);
+    this.sync.watched.delete(key);
+  }
+
+  async issueOf(threadId) {
+    const thread = await this.hub.threadSnapshot(threadId);
+    if (!thread) return null;
+    const input = { machine: thread.machine, project: thread.project };
+    const board = await require('../boards').getBoard(this.hub, input);
+    return board.items.find(row => row.id === threadId)?.issue || null;
+  }
+
+  link(input) { return require('./actions').link(this, input); }
+  unlink(input) { return require('./actions').unlink(this, input); }
+
+  async choices(input) {
+    const item = await this.project(input);
+    const linear = await this.handle(item);
+    if (!linear) throw appError(409, 'Linear is not connected');
+    const [teams, projects] = await Promise.all([
+      allPages(after => linear.teams({ after })),
+      allPages(after => linear.projects({ after }))
+    ]);
+    return { teams, projects };
+  }
+
+  async selection(linear, follow) {
+    if (!follow) return { follow: null, teams: [], states: [] };
+    const choices = await allPages(after => follow.kind === 'team' ? linear.teams({ after }) : linear.projects({ after }));
+    const choice = choices.find(row => row.id === follow.id);
+    if (!choice) throw appError(400, 'Unknown Linear choice');
+    const teams = follow.kind === 'team' ? [choice] : await allPages(after => linear.projectTeams(choice.id, { after }));
+    const states = (await Promise.all(teams.map(team => allPages(after => linear.workflowStates({ teamId: team.id, after }))))).flat();
+    return { follow: { kind: follow.kind, id: choice.id, name: choice.name }, teams, states };
+  }
+
+  async settings(input) {
+    const item = await this.project(input);
+    const entry = await this.store.get(item.key) || emptyEntry(item);
+    const linear = await this.handle(item);
+    const status = linear?.status().state;
+    if (await this.on(item, entry)) this.sync.schedule(item);
+    return {
+      available: Boolean(linear), on: await this.on(item, entry), rev: entry.rev,
+      state: status === 'ended' || status === 'signing-out' ? 'ended' : status === 'trouble' ? 'offline' : 'ok',
+      follow: entry.follow,
+      teams: entry.teams.map(team => ({ ...team, states: entry.states.filter(state => state.team_id === team.id).map(({ team_id, ...state }) => state), lanes: entry.lanes[team.id] || defaultLanes(entry.states.filter(state => state.team_id === team.id)) }))
+    };
+  }
+
+  async saveSettings(input) {
+    const item = await this.project(input);
+    const linear = await this.handle(item);
+    if (!linear) throw appError(409, 'Linear is not connected');
+    if (input.on && !input.follow) throw appError(400, 'Choose a team or project');
+    const saved = await this.store.get(item.key);
+    const sameChoice = saved && saved.follow?.kind === input.follow?.kind && saved.follow?.id === input.follow?.id;
+    const selected = !input.on && sameChoice ? { follow: saved.follow, teams: saved.teams, states: saved.states } : await this.selection(linear, input.follow);
+    const lanes = {};
+    for (const team of selected.teams) {
+      const states = selected.states.filter(state => state.team_id === team.id);
+      const map = input.lanes?.[team.id] || (!input.on && sameChoice ? saved.lanes[team.id] : null) || defaultLanes(states);
+      const ids = Object.values(map).filter(Boolean);
+      if (ids.length !== new Set(ids).size || ids.some(id => !states.some(state => state.id === id))) throw appError(400, 'Invalid lane matching');
+      lanes[team.id] = map;
+    }
+    if (input.lanes && Object.keys(input.lanes).some(id => !selected.teams.some(team => team.id === id))) throw appError(400, 'Invalid team');
+    const workspace = linear.identity()?.workspace.id;
+    await this.store.change(item.key, entry => {
+      if (entry.rev !== input.rev) throw appError(409, 'Settings changed');
+      if (this.hub.linear.projects.current(item.key) !== workspace) throw appError(409, 'Workspace changed');
+      Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
+    });
+    this.sync.last.delete(item.key);
+    await this.sync.tick();
+    return this.settings(input);
+  }
+}
+
+module.exports = { LinearBoard, allPages };
