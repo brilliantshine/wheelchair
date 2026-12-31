@@ -427,7 +427,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker | linear-writes, linear-guarded-writes | done |
-| T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | in_progress |
+| T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | done |
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-3 | card-receipt, protocol-rules, machine suite | in_progress |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard | | linear-board-create, -changes, -take-on, -sync | pending |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard | | project-linear.spec, app-board-linear.spec | pending |
@@ -444,3 +444,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T1, linear-writes.test.js: also covers a null and an invalid parent, and a refused queued parent
 - 2026-12-31 — Choice: T1, linear-guarded-writes.test.js: also covers empty strings and invalid text types
 - 2026-12-31 — Choice: T1, helpers/linear.js: the parent uses the fake's existing relation mapping and failure hook
+- 2026-12-31 — T2 accepted (band: bigger-scout): Saved records, their helpers and the wording of updates. T4 narrows tracked issues to earlier runs and strengthens that test.
+- 2026-12-31 — Choice: T2, store.js: tracked issues also included the current run (T4 changes this to earlier runs only)
+- 2026-12-31 — Choice: T2, steps.js: one address per line, with the package count right after
+- 2026-12-31 — Choice: T2, steps.js: plural wording when there are no addresses; an empty description gives an empty string
+- 2026-12-31 — Choice: T2, steps.js: the blocked reason shows only when the step is Blocked, so a stopped or merged run shows its summary
+- 2026-12-31 — Choice: T2, steps.js: the parts line shows whenever a count is passed, so callers leave it out before a roadmap exists
