@@ -84,9 +84,10 @@ class LinearUpdates {
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
       try {
-        if (!thread.project) continue;
+        const key = await entryKey(this.hub, thread);
+        if (!enabled.has(key)) continue;
         const item = await owner.project({ machine: thread.machine, project: thread.project });
-        if (enabled.has(item.key)) await this.visit(thread, item, boards);
+        await this.visit(thread, item, boards);
       } catch { console.error('Linear updates: thread pass failed'); }
     }
   }
