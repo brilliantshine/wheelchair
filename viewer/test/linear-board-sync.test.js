@@ -770,6 +770,7 @@ test('full read retains earlier runs and parts without placing their issues', as
   const owner = ctx.hub.linearBoard, item = await owner.project(project);
   ctx.fake.data.issues.push(issue('earlier', 'team-a', 'open-a', null, 'person'));
   ctx.fake.data.issues.push(issue('part', 'team-a', 'open-a', null, 'person'));
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
   await owner.store.change(item.key, draft => {
     draft.updates.runs.thread = { 1: { ...emptyRun(), issue_id: 'earlier' }, 2: emptyRun() };
     draft.updates.parts.package = { part: { ...emptyPart(), issue_id: 'part' } };
