@@ -26,3 +26,11 @@
 .board-linear-attention { border-color: var(--warn-line); }
 .board-linear-note.attention { color: var(--warn); }
 .board-linear-dialog button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.view .board-foot .board-select-group select { width: 50px; }
+@media (max-width: 600px) { .view .board-foot .board-select-group select { width: 65px; } }
+.board-linear-owner[role="button"] { cursor: pointer; }
+.board-linear-dialog label { display: block; margin-top: 14px; font-weight: 600; }
+.board-linear-dialog textarea, .board-linear-dialog select { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 8px; font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 7px; }
+.board-linear-dialog textarea { min-height: 100px; resize: vertical; }
+.board-linear-dialog label input, .board-linear-dialog label textarea, .board-linear-dialog label select { font-weight: 400; }
