@@ -9,7 +9,7 @@ function fixture() {
   const local = { name: 'host' }, remote = { name: 'remote' };
   const machines = { host: local, remote };
   const threads = [], forgotten = [];
-  const hub = { linear: { projects: { forget: async project => { forgotten.push({ project, catalogPresent: value.multi_repo_projects.some(item => `multi:${item.id}` === project.path), removing: hub.removingProjects.has(settings.projectKey(project.machine, project.path)) }); } } }, now: () => Date.parse('2026-12-15T12:00:00Z'), removingProjects: new Set(), state: {
+  const hub = { linearBoard: { forget: async () => {} }, linear: { projects: { forget: async project => { forgotten.push({ project, catalogPresent: value.multi_repo_projects.some(item => `multi:${item.id}` === project.path), removing: hub.removingProjects.has(settings.projectKey(project.machine, project.path)) }); } } }, now: () => Date.parse('2026-12-15T12:00:00Z'), removingProjects: new Set(), state: {
     machines: async () => machines,
     resolveMachine: async (registry, name) => registry[name === 'hub' ? 'host' : name],
     settingsPath: 'settings', settings: async () => value,

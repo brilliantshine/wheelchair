@@ -2,7 +2,7 @@
 
 const { LinearError } = require('./client');
 const PAGE = 'pageInfo { hasNextPage endCursor }';
-const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
+const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } creator { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
 const COMMENT = 'id issueId parentId user { id name } body createdAt updatedAt';
 const DOCUMENTS = {
   Viewer: 'query Viewer { viewer { id name } organization { id name urlKey } }',
@@ -15,8 +15,9 @@ const DOCUMENTS = {
   TeamPeople: `query TeamPeople($id: String!, $after: String, $first: Int!) { team(id: $id) { members(first: $first, after: $after) { nodes { id name } ${PAGE} } } }`,
   Teams: `query Teams($filter: TeamFilter, $after: String) { teams(first: 50, after: $after, filter: $filter) { nodes { id name key } ${PAGE} } }`,
   Projects: `query Projects($filter: ProjectFilter, $after: String) { projects(first: 50, after: $after, filter: $filter) { nodes { id name } ${PAGE} } }`,
-  Labels: `query Labels($filter: IssueLabelFilter, $after: String) { issueLabels(first: 50, after: $after, filter: $filter) { nodes { id name color team { id } } ${PAGE} } }`,
-  WorkflowStates: `query WorkflowStates($filter: WorkflowStateFilter, $after: String) { workflowStates(first: 50, after: $after, filter: $filter) { nodes { id name type team { id } } ${PAGE} } }`,
+  ProjectTeams: `query ProjectTeams($id: String!, $after: String) { project(id: $id) { teams(first: 50, after: $after) { nodes { id name key } ${PAGE} } } }`,
+  Labels: `query Labels($filter: IssueLabelFilter, $after: String) { issueLabels(first: 50, after: $after, filter: $filter) { nodes { id name color isGroup team { id } } ${PAGE} } }`,
+  WorkflowStates: `query WorkflowStates($filter: WorkflowStateFilter, $after: String) { workflowStates(first: 50, after: $after, filter: $filter) { nodes { id name type position team { id } } ${PAGE} } }`,
   CreateIssue: `mutation CreateIssue($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { ${ISSUE} } } }`,
   UpdateIssue: `mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${ISSUE} } } }`,
   CreateComment: `mutation CreateComment($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { ${COMMENT} } } }`,
@@ -37,13 +38,22 @@ function convert(input, fields) {
   return out;
 }
 function issueFilter(filter = {}) {
-  const out = {};
+  const out = {}, groups = [];
   for (const [key, value] of Object.entries(filter)) {
     if (key === 'ids') out.id = { in: value };
     else if (key === 'updated_since') out.updatedAt = { gte: value };
     else if (['team_id', 'project_id', 'assignee_id', 'state_id'].includes(key)) out[key.slice(0, -3)] = { id: { eq: value } };
-    else throw new LinearError('invalid');
+    else if (key === 'creator_id') out.creator = { id: { eq: value } };
+    else if (key === 'mine') groups.push({ or: [{ assignee: { id: { eq: value } } }, { creator: { id: { eq: value } } }] });
+    else if (key === 'open' && value === true) groups.push({ state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } });
+    else if (key === 'text' && typeof value === 'string') {
+      const match = /^([a-z][a-z0-9]*)-(\d+)$/i.exec(value);
+      if (match) groups.push({ number: { eq: Number(match[2]) }, team: { key: { eq: match[1].toUpperCase() } } });
+      else if (/^\d+$/.test(value)) groups.push({ or: [{ number: { eq: Number(value) } }, { title: { containsIgnoreCase: value } }] });
+      else groups.push({ title: { containsIgnoreCase: value } });
+    } else throw new LinearError('invalid');
   }
+  if (groups.length) out.and = groups;
   return out;
 }
 function required(value) { if (value == null) throw new LinearError('linear-error', { sent: true }); return value; }
@@ -77,11 +87,12 @@ class LinearReads {
       ids.push(...connection(data.issue.labels).nodes.map(label => label.id));
       cursor = next(data.issue.labels);
     }
-    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
+    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, creator_id: row.creator?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
   }
   commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
-  async issues({ filter = {}, after = null } = {}) {
-    const data = await this.send('Issues', { filter: issueFilter(filter), after, archived: false });
+  async issues({ filter = {}, after = null, archived = false } = {}) {
+    if (archived && !Array.isArray(filter.ids)) throw new LinearError('invalid');
+    const data = await this.send('Issues', { filter: issueFilter(filter), after, archived });
     return { items: await Promise.all(connection(data.issues).nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
   }
   async changedIssues({ since = null, after = null, first = 50 } = {}) {
@@ -113,7 +124,12 @@ class LinearReads {
     const filter = !teamId ? undefined : name === 'Teams' ? { id: { eq: teamId } } : name === 'Projects' ? { accessibleTeams: { some: { id: { eq: teamId } } } } : name === 'Labels' ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : { team: { id: { eq: teamId } } };
     const variables = name === 'People' ? { after } : { filter, after };
     const result = (await this.send(name, variables))[root];
-    return { items: connection(result).nodes.map(row => { const { team, ...rest } = row; return team === undefined ? rest : { ...rest, team_id: team?.id || null }; }), next: next(result) };
+    const items = connection(result).nodes.map(row => {
+      const { team, isGroup, ...rest } = row;
+      const result = team === undefined ? rest : { ...rest, team_id: team?.id || null };
+      return name === 'Labels' ? { ...result, is_group: Boolean(isGroup) } : result;
+    });
+    return { items, next: next(result) };
   }
   async people({ teamId, after = null } = {}) {
     if (!teamId) return this.list('People', 'users', { after });
@@ -127,6 +143,13 @@ class LinearReads {
       cursor = next(result);
     } while (cursor && items.length < 50);
     return { items, next: cursor };
+  }
+  async projectTeams(id, { after = null } = {}) {
+    validId(id);
+    const data = await this.send('ProjectTeams', { id, after });
+    if (!data.project) throw new LinearError('not-found');
+    const result = connection(data.project.teams);
+    return { items: result.nodes, next: next(result) };
   }
   teams(options) { return this.list('Teams', 'teams', options); }
   projects(options) { return this.list('Projects', 'projects', options); }

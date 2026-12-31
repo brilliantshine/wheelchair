@@ -70,12 +70,65 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   };
   const idMatch = (id, comparator) => !comparator || (comparator.eq === undefined || id === comparator.eq) && (!comparator.in || comparator.in.includes(id));
   function issueNode(row) { return { ...row, trashed: row.trashed === true ? true : null, labels: page((row.labelIds || []).map(id => ({ id })), null, 20) }; }
-  function matches(row, filter = {}) {
-    return (!filter.or || filter.or.some(part => matches(row, part))) && idMatch(row.id, filter.id) && (!filter.accessibleTeams || (row.teamIds || []).some(id => idMatch(id, filter.accessibleTeams.some?.id))) && (!filter.issue || idMatch(row.issueId, filter.issue.id)) && (!filter.team || (filter.team.null === true ? !row.team : !!row.team && idMatch(row.team.id, filter.team.id))) && (!filter.project || idMatch(row.project?.id, filter.project.id)) && (!filter.assignee || idMatch(row.assignee?.id, filter.assignee.id)) && (!filter.state || idMatch(row.state?.id, filter.state.id)) && (!filter.updatedAt?.gte || row.updatedAt >= filter.updatedAt.gte);
+  const comparators = {
+    id: { eq: true, in: true },
+    date: { gte: true },
+    number: { eq: true },
+    title: { containsIgnoreCase: true },
+    key: { eq: true },
+    type: { nin: true }
+  };
+  const relation = { id: comparators.id };
+  const teamRelation = { id: comparators.id, key: comparators.key, null: true };
+  const stateRelation = { id: comparators.id, type: comparators.type };
+  const filterTypes = {
+    issue: { id: comparators.id, team: teamRelation, project: relation, assignee: relation, creator: relation, state: stateRelation, updatedAt: comparators.date, number: comparators.number, title: comparators.title },
+    comment: { id: comparators.id, issue: relation, updatedAt: comparators.date },
+    project: { id: comparators.id, accessibleTeams: { some: relation } },
+    team: { id: comparators.id },
+    label: { id: comparators.id, team: teamRelation },
+    state: { id: comparators.id, team: teamRelation }
+  };
+  function validateFilter(filter = {}, type) {
+    const schema = filterTypes[type];
+    function check(value, allowed, groups = false) {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        if (groups && (key === 'and' || key === 'or')) {
+          for (const part of child) check(part, schema, true);
+        } else {
+          if (!Object.hasOwn(allowed, key)) throw new Error('Unknown filter');
+          if (allowed[key] !== true) check(child, allowed[key]);
+        }
+      }
+    }
+    check(filter, schema, true);
   }
+  function matches(row, filter = {}) {
+    const team = row.team && { ...row.team, ...firstTeam(row.team.id) };
+    const state = row.state && { ...row.state, ...firstState(row.state.id) };
+    return (!filter.and || filter.and.every(part => matches(row, part))) &&
+      (!filter.or || filter.or.some(part => matches(row, part))) && idMatch(row.id, filter.id) &&
+      (!filter.accessibleTeams || (row.teamIds || []).some(id => idMatch(id, filter.accessibleTeams.some?.id))) &&
+      (!filter.issue || idMatch(row.issueId, filter.issue.id)) &&
+      (!filter.team || (filter.team.null === true ? !team : !!team && idMatch(team.id, filter.team.id) && (!filter.team.key || team.key === filter.team.key.eq))) &&
+      (!filter.project || idMatch(row.project?.id, filter.project.id)) &&
+      (!filter.assignee || idMatch(row.assignee?.id, filter.assignee.id)) &&
+      (!filter.creator || idMatch(row.creator?.id, filter.creator.id)) &&
+      (!filter.state || idMatch(state?.id, filter.state.id) && (!filter.state.type?.nin || !filter.state.type.nin.includes(state?.type))) &&
+      (!filter.number || row.number === filter.number.eq) &&
+      (!filter.title || (row.title || '').toLowerCase().includes(filter.title.containsIgnoreCase.toLowerCase())) &&
+      (!filter.updatedAt?.gte || row.updatedAt >= filter.updatedAt.gte);
+  }
+  let activeData;
+  function firstTeam(id) { return activeData.teams.find(team => team.id === id); }
+  function firstState(id) { return activeData.states.find(state => state.id === id); }
   function graph(operation, variables, owner, person, document) {
     const data = owner.data, workspace = { id: owner.id, name: owner.name, urlKey: owner.urlKey };
+    activeData = data;
     const { filter, after, archived } = variables;
+    const filterType = { Issues: 'issue', ChangedIssues: 'issue', Comments: 'comment', ChangedComments: 'comment', Projects: 'project', Teams: 'team', Labels: 'label', WorkflowStates: 'state' }[operation];
+    if (filterType) validateFilter(filter, filterType);
     if (operation === 'Viewer') return { viewer: person, organization: workspace };
     if (operation === 'ChangedIssues' || operation === 'ChangedComments') {
       const root = operation === 'ChangedIssues' ? 'issues' : 'comments';
@@ -106,6 +159,10 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       const row = data.issues.find(item => item.id === variables.id);
       return { issue: row && { labels: page((row.labelIds || []).map(id => ({ id })), after, 20) } };
     }
+    if (operation === 'ProjectTeams') {
+      const project = data.projects.find(row => row.id === variables.id);
+      return { project: project ? { teams: page(data.teams.filter(team => (project.teamIds || []).includes(team.id)), after) } : null };
+    }
     if (operation === 'TeamPeople') {
       const members = data.people.filter(row => (row.teamIds || []).includes(variables.id));
       return { team: data.teams.some(team => team.id === variables.id) ? { members: page(members.map(({ teamIds, ...row }) => row), after, variables.first) } : null };
@@ -113,7 +170,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const lists = { People: ['people', 'users'], Teams: ['teams', 'teams'], Projects: ['projects', 'projects'], Labels: ['labels', 'issueLabels'], WorkflowStates: ['states', 'workflowStates'] };
     if (lists[operation]) {
       const [source, root] = lists[operation];
-      return { [root]: page(data[source].filter(row => matches(row, filter)), after) };
+      const rows = data[source].filter(row => matches(row, filter));
+      return { [root]: page(operation === 'Labels' ? rows.map(row => ({ isGroup: false, ...row })) : rows, after) };
     }
     const mutations = { CreateIssue: ['issues', 'issueCreate', 'issue'], UpdateIssue: ['issues', 'issueUpdate', 'issue'], CreateComment: ['comments', 'commentCreate', 'comment'], UpdateComment: ['comments', 'commentUpdate', 'comment'] };
     if (!mutations[operation]) return null;
@@ -123,8 +181,13 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     if (!create && !row) return { error: 'ENTITY_NOT_FOUND' };
     const time = new Date(clock()).toISOString();
     if (create) {
-      row = source === 'issues' ? { id: input.id, identifier: `EX-${data.issues.length + 1}`, url: 'https://example.invalid/issue', title: '', description: null, priority: 0, team: null, project: null, assignee: null, state: null, labelIds: [], archivedAt: null, createdAt: time } : { id: input.id, issueId: input.issueId, parentId: input.parentId || null, user: person, body: '', createdAt: time, archivedAt: null };
+      row = source === 'issues' ? { id: input.id, identifier: `EX-${data.issues.length + 1}`, number: data.issues.length + 1, creator: person, url: 'https://example.invalid/issue', title: '', description: null, priority: 0, team: null, project: null, assignee: null, state: null, labelIds: [], archivedAt: null, createdAt: time } : { id: input.id, issueId: input.issueId, parentId: input.parentId || null, user: person, body: '', createdAt: time, archivedAt: null };
       data[source].push(row);
+    }
+    // Linear gives an issue its team's default state when none is named.
+    if (create && source === 'issues' && !input.stateId) {
+      const state = data.states.filter(value => value.team.id === input.teamId).sort((a, b) => a.position - b.position)[0];
+      if (state) row.state = { id: state.id };
     }
     for (const [key, value] of Object.entries(input)) {
       const relation = { teamId: 'team', projectId: 'project', assigneeId: 'assignee', stateId: 'state' }[key];

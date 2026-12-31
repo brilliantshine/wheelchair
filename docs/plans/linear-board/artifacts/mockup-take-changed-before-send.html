@@ -1,0 +1,198 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e; --band: #161a20;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a;
+  --accent-hover: #a9cdf0; --accent-hover-ink: #0e1114; --accent-vis: #5b9dd9;
+  --good: #4ea87b; --good-ink: #0c1410; --good-bg: #172019; --good-line: #3f7a5c;
+  --good-soft: #1d2a23; --good-text: #8fd0ad;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+  --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+  --human: #23303f; --figure: #111316; --code-bg: #23262d; --term-bg: #0c0e10; --idle: #6b7280;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --nav-h: 64px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--sans); overflow-x: clip; }
+html { color-scheme: dark; }
+html[data-theme-mode="light"], html[data-theme-mode="light"] body { color-scheme: light; }
+[hidden] { display: none !important; }
+a { color: var(--accent-text); }
+a:hover { color: var(--accent-hi); }
+h1, h2, h3 { margin: 0; }
+h1 { font-size: 18px; }
+h2 { font-size: 18px; font-weight: 600; }
+code, .mono { font-family: var(--mono); }
+
+/* ---- header ---- */
+#app-nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 16px; min-height: 64px; padding: 10px 24px; background: var(--panel);
+  border-bottom: 1px solid var(--line); }
+#app-nav a { text-decoration: none; }
+#app-nav .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+#app-nav .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; flex: none; }
+#app-nav .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+#app-nav .hubline { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim); white-space: nowrap; }
+#app-nav .hubline .mono { color: var(--ink-2); }
+#app-nav .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
+#app-nav .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+#app-nav .seg a { padding: 6px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; }
+#app-nav .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+#app-nav .seg .count { color: var(--dim); }
+#app-nav .seg .gear { display: none; }
+#app-nav .spacer { flex: 1 1 20px; }
+#app-nav .needs-count { color: var(--warn); font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); white-space: nowrap; }
+#app-nav .needs-count.none { color: var(--dim); font-weight: 400; background: transparent; border-color: var(--line); }
+
+main.app-main { max-width: 860px; margin: 0 auto; padding: 14px; }
+
+/* ---- controls ---- */
+button, .btn { font: inherit; font-size: 13px; min-height: 36px; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button:hover, .btn:hover { border-color: var(--line-2); color: var(--ink); }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.primary:hover, .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
+button.go, .btn.go { background: var(--good); border-color: var(--good); color: var(--good-ink); font-weight: 600; }
+button.go:hover, .btn.go:hover { background: var(--good-text); border-color: var(--good-text); color: var(--good-ink); }
+button.danger { color: var(--bad-text); border-color: var(--line); background: transparent; }
+button.danger:hover { border-color: var(--bad); color: var(--bad-text); }
+button.small, .btn.small { min-height: 30px; padding: 5px 11px; font-size: 12px; border-radius: 6px; }
+button.link { border: 0; background: transparent; min-height: 0; padding: 0; color: var(--accent-text); }
+button.link:hover { color: var(--accent-hi); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.md-code-block { display: flex; flex-direction: column; max-width: 100%; margin: 0 0 10px;
+  background: var(--term-bg); border: 1px solid var(--line); border-radius: 8px; }
+li > .md-code-block { margin: 6px 0; }
+.md-code-controls { align-self: flex-end; margin: 6px 6px 0; }
+.md-code-controls::part(copy) { font: inherit; font-size: 12px; min-height: 32px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink-2);
+  cursor: pointer; user-select: none; }
+.md-code-controls::part(copy):hover { border-color: var(--line-2); color: var(--ink); }
+.md-code-controls::part(copy):focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
+.md-code-block > .md-code { margin: 0; padding: 10px 12px; overflow: auto; background: var(--term-bg); border-radius: inherit; }
+.md-code-block > .md-code > code { font: 12px var(--mono); background: none; padding: 0; white-space: pre; }
+input, select, textarea { font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; min-height: 38px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink); max-width: 100%; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent-vis); outline-offset: 1px; }
+label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+
+/* The New thread screen. Tokens come from app.css. */
+.new-screen { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
+#new-form > h1 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+.new-screen h2 { font-size: 15px; font-weight: 600; }
+#new-form { display: flex; flex-direction: column; gap: 14px; }
+#new-form .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#new-form .field label { margin: 0; }
+#new-form select, #new-form textarea, #new-form input { width: 100%; min-width: 0; }
+#new-form .hint, .saved .hint, .folder-browser .hint { font-size: 12px; color: var(--dim); line-height: 1.5; }
+#new-form .hint.warn { color: var(--warn); }
+#nt-verification-hint + a { text-decoration: none; }
+#nt-path { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+#nt-go { align-self: flex-start; }
+#nt-attach { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+#attachment-error:empty { display: none; }
+/* Drawn dropdown arrows, matching the branch picker's. */
+.new-screen select { appearance: none; padding-right: 34px; background-repeat: no-repeat;
+  background-position: right 10px center; background-size: 16px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b929e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+/* Start from: one picker, or one per repository of a multi-repo project. */
+#nt-base-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Duplicate notice, directly below the Project field. */
+.dup-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 12px; font-size: 13px;
+  border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-bg); scroll-margin-top: calc(var(--nav-h) + 8px); }
+.dup-notice strong { color: var(--warn); }
+.dup-notice code { font-size: 12px; overflow-wrap: anywhere; max-width: 100%; margin: 2px 0; }
+#nt-project { scroll-margin-top: calc(var(--nav-h) + 40px); }
+
+/* Add or set up a project. The outer .saved block carries the background-image surface. */
+.saved { min-width: 0; }
+.setup { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; min-width: 0; }
+.setup-title { margin: 0; }
+#setup-toggle { width: 100%; justify-content: space-between; gap: 12px; padding: 14px; border: 0; border-radius: 0;
+  text-align: left; color: var(--ink); }
+#setup-toggle:focus-visible { outline-offset: -2px; }
+.setup-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setup-name { font-size: 15px; font-weight: 600; }
+.setup .hint { font-weight: 400; }
+.setup .chevron { flex: none; font-size: 18px; color: var(--dim); }
+.setup-body { border-top: 1px solid var(--line); padding: 14px; }
+.setup-tabs { display: flex; gap: 4px; padding: 3px; margin-bottom: 16px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 9px; }
+.setup-tabs [role="tab"] { flex: 1; min-width: 0; padding: 8px 5px; min-height: 38px; border: 0; border-radius: 6px;
+  font-size: 12px; text-align: center; }
+.setup-tabs [role="tab"][aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
+.setup .intro { margin: 0 0 14px; }
+.setup-form { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.setup .field { display: flex; flex-direction: column; gap: 6px; align-self: stretch; min-width: 0; }
+.setup .field label { margin: 0; }
+.setup .field input, .setup .field select { width: 100%; min-width: 0; }
+#clone-hint { overflow-wrap: anywhere; }
+#clone-hint code { color: var(--ink-2); }
+.path-row { display: flex; gap: 8px; min-width: 0; }
+.setup .path-row input { flex: 1; width: auto; }
+.path-row button { flex: none; }
+.setup .error-banner { margin: 12px 0 0; overflow-wrap: anywhere; }
+
+/* Inline folder browser, placed under the path row that opened it. */
+.folder-browser { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.fb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+#fb-path { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
+.fb-head button { flex: none; }
+.folder-browser .error-banner { margin: 0; overflow-wrap: anywhere; }
+#fb-status { margin: 0; }
+#fb-list { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#fb-list button { width: 100%; justify-content: space-between; text-align: left; flex-shrink: 0; }
+#fb-list .fb-name { min-width: 0; overflow-wrap: anywhere; }
+#fb-use { align-self: flex-start; }
+
+#saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#saved-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); min-width: 0; }
+#saved-list .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+#saved-list .what .p { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+#saved-list .row-error { flex: 1 0 100%; font-size: 12px; color: var(--bad-text); overflow-wrap: anywhere; }
+#saved-list button { flex: none; min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.add-row { margin-top: 12px; }
+#saved-empty { margin: 0; }
+.add-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; }
+.add-row input { min-width: 0; width: 100%; }
+@media (max-width: 899px) {
+  .new-screen { max-width: none; }
+  .add-row { grid-template-columns: minmax(0, 1fr); }
+  .add-row button, #nt-go, .setup-action, #fb-use { width: 100%; }
+  .new-screen select, .new-screen input, .new-actions > button, #nt-attach, .setup button, .folder-browser button,
+  #saved-list button { min-height: 44px; }
+}
+
+.new-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 899px) { .new-actions > button { flex: 1 1 160px; } }
+@media (max-width: 899px) { .new-actions > button { flex-basis: 100%; } }
+
+#new-form .field[hidden] { display: none; }
+.draft-warn {
+  padding: 8px 11px; border-radius: 10px; margin-top: 6px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.draft-warn-head { font-size: 12.5px; font-weight: 600; color: var(--warn); }
+.draft-warn-body { font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+.draft-warn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.draft-warn-actions button.warn-action {
+  min-height: 30px; padding: 3px 10px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--warn-line); color: var(--ink); border-radius: 8px; cursor: pointer;
+}
+textarea.has-cred-warn { border-color: var(--warn-line) !important; }
+
+@media(max-width:600px){#app-nav{padding:8px 14px;gap:8px}#app-nav .hubline,#app-nav .brand-name{display:none}#app-nav .seg a{padding:6px 9px}} .issue-hint{margin-top:0}.branch{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--ink-2);font-size:13px}.overlay{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}.dialog{width:480px;max-width:100%;background:#1c1f25;border:1px solid #3a3f48;border-radius:9px;padding:20px}.dialog h3{font-size:16px;margin:1em 0}.dialog p{line-height:1.5}.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}</style></head><body><header id="app-nav"><a class="brand"><span class="logo">◉</span><span class="brand-name">wheelchair</span></a><span class="hubline"><span class="dot"></span><span class="mono">studio</span></span><nav class="seg"><a>Projects</a><a aria-current="page">Threads</a><a>Agents</a></nav><span class="spacer"></span><span class="needs-count none">Needs you 0</span></header><main class="new-screen"><form id="new-form"><h1>New thread</h1><div class="field"><label>Machine</label><select><option>studio</option></select></div><div class="field"><label>Project</label><select><option>Acme Store</option></select><code id="nt-path">~/projects/acme-store</code></div><div class="field"><label>Start from</label><div class="branch">main <span style="float:right">⌄</span></div><span class="hint">The thread starts here and merges its work back here.</span></div><div class="field"><label>Group</label><select><option>Checkout</option></select></div><div class="field"><label>Verification</label><select><option>Project default (Full)</option></select><span class="hint">Full verification. <a>Project verification settings</a></span></div><div class="field"><label for="nt-message">First message (optional)</label><textarea id="nt-message" rows="4">Add payment retry
+
+Let customers retry a failed payment without starting checkout again.</textarea><span class="hint issue-hint">ENG-157 · Maya Chen has this now. Starting assigns it to you. Saving for later leaves it with Maya.</span><button type="button" id="nt-attach">⌕ Attach files</button></div><span class="hint">The first message starts the lead. Small fixes it just does. When something grows into a feature, it asks before starting the plan workflow, and the thread gets a card on Projects. Save for later keeps the message as a stub in the thread list; its lead doesn't start until you open it.</span><div class="new-actions"><button type="button" class="primary" id="nt-go">Start</button><button type="button">Save for later</button><button type="button">Import a handoff</button></div></form><div class="saved"><section class="setup"><h2 class="setup-title"><button id="setup-toggle"><span class="setup-words"><span class="setup-name">Add or set up a project</span><span class="hint">Create, clone, save a folder, or group repos on this machine.</span></span><span class="chevron">⌄</span></button></h2></section></div></main><div class="overlay"><div class="dialog"><h3>Noah Patel has ENG-157 now</h3><p>Someone took this issue while you were writing. Take it anyway and start your thread?</p><div class="actions"><button>Go back</button><button class="primary">Take it anyway</button></div></div></div></body></html>

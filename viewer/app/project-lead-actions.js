@@ -459,10 +459,16 @@ async function runAction(hub, input, source, deps = {}) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };
     const cleanGroups = async groups => Promise.all(groups.map(async g => ({ id: g.id, name: (await clean(g.name)) ?? '[redacted]' })));
-    const cleanItems = async items => Promise.all(items.map(async item => ({ ...await clean(item), title: (await clean(item.title)) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null })));
+    const cleanItems = async items => Promise.all(items.map(async item => {
+      // Only the fields named here leave the hub: an issue card's own id is Linear's internal one.
+      const { issue, create_failed: _createFailed, id, ...rest } = item;
+      const publicIssue = issue && { number: issue.identifier, title: issue.title, url: issue.url, owner: issue.assignee?.name || null, status: issue.status, waiting: Boolean(issue.waiting), problem: Boolean(issue.problem) };
+      return { ...(item.is_issue ? {} : { id }), ...await clean(rest), title: (await clean(item.title)) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null, ...(publicIssue ? { issue: await clean(publicIssue) } : {}) };
+    }));
     if (input.action === 'board') {
       const result = await boards.getBoard(hub, scope);
-      return { ok: true, ...result, groups: await cleanGroups(result.groups), items: await cleanItems(result.items) };
+      const publicBoard = { ...result }; delete publicBoard.linear;
+      return { ok: true, ...publicBoard, groups: await cleanGroups(result.groups), items: await cleanItems(result.items) };
     }
     if (input.action === 'board-group') {
       const methods = { create: boards.createGroup, rename: boards.renameGroup, delete: boards.deleteGroup };
@@ -471,7 +477,23 @@ async function runAction(hub, input, source, deps = {}) {
       return { ok: true, ...result, groups: await cleanGroups(result.groups), ...(result.group ? { group: (await cleanGroups([result.group]))[0] } : {}) };
     }
     if (input.action === 'board-move') {
-      const { updated } = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      if (Array.isArray(input.moves) && input.moves.some(move => typeof move?.thread === 'string' && move.thread.startsWith('linear:'))) {
+        throw appError(403, 'issue cards cannot be moved by the project lead');
+      }
+      await boards.checkMoves(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      const linked = await hub.linearBoard.linkedItems(scope);
+      const local = input.moves.filter(move => !linked.has(move.thread));
+      const localResults = local.length ? (await boards.moveItems(hub, { ...scope, moves: local, allowedIds: allowed })).updated : [];
+      let localIndex = 0;
+      const updated = [];
+      for (const move of input.moves) {
+        if (!linked.has(move.thread)) updated.push(localResults[localIndex++]);
+        else {
+          const selected = { thread: move.thread, ...(Object.hasOwn(move, 'lane') ? { lane: move.lane } : {}),
+            ...(Object.hasOwn(move, 'group') ? { group: move.group } : {}), ...(move.if_auto === true ? { if_auto: true } : {}) };
+          updated.push(await hub.linearBoard.move({ ...scope, ...selected }, { allowAuto: true }));
+        }
+      }
       return { ok: true, updated };
     }
     if (typeof input.message !== 'string' || !input.message.trim()) throw appError(400, 'message is required');

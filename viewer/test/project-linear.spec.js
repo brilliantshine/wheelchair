@@ -445,3 +445,258 @@ test('an unreadable sign-in with intact registration reconnects in one press', a
   await expect(page.getByLabel('Client ID')).toHaveCount(0); await page.getByRole('button', { name: 'Reconnect' }).click();
   await expect(page.locator('#project-linear')).toContainText('● Connected'); await expect(page.getByLabel('Client ID')).toHaveCount(0);
 });
+
+function boardFixtures() {
+  fake.data.teams.push({ id: 'one', name: 'Orchard', key: 'ORC' }, { id: 'two', name: 'Lagoon', key: 'LAG' });
+  fake.data.projects.push({ id: 'both', name: 'Voyage', teamIds: ['one', 'two'] });
+  for (const team of ['one', 'two']) for (const [id, name, type] of [['doing', 'Doing', 'started'], ['todo', 'Todo', 'unstarted'], ['backlog', 'Backlog', 'backlog'], ['review', 'Review', 'started']]) {
+    fake.data.states.push({ id: `${team}-${id}`, name, type, position: id === 'review' ? 4 : 1, team: { id: team } });
+  }
+}
+async function connectBoard(page) {
+  await open(page);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toBeVisible();
+}
+async function followBoard(page, name) {
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
+  await page.getByRole('dialog', { name: 'Choose what to follow' }).getByRole('button', { name }).click();
+  await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toHaveAttribute('aria-checked', 'true');
+}
+
+test('board starts off and saves a followed team', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/off-desktop.png' }); await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/off-phone.png' }); }
+  await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toHaveAttribute('aria-checked', 'false');
+  await followBoard(page, 'Team: Orchard'); await page.reload();
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+});
+
+test('board project shows each team and saves a lane', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Project: Voyage');
+  await expect(page.locator('.linear-board-team')).toHaveText(['Orchard', 'Lagoon']);
+  if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/multiple-desktop.png' }); }
+  const active = page.locator('.linear-board-mapping').first().getByLabel('Active');
+  for (const [index, team] of ['one', 'two'].entries()) {
+    const mapping = page.locator('.linear-board-mapping').nth(index);
+    for (const [lane, value] of [['active', 'doing'], ['up_next', 'todo'], ['backlog', 'backlog'], ['someday', '']]) {
+      await expect(mapping.locator(`[data-board-key="${team}:${lane}"]`)).toHaveValue(value ? `${team}-${value}` : '');
+    }
+  }
+  const saved = page.waitForResponse(r => r.url().endsWith('/linear-board/settings') && r.request().method() === 'PUT');
+  await active.selectOption('one-review'); await saved;
+  await expect(active).toHaveValue('one-review'); await page.reload();
+  await expect(page.locator('.linear-board-mapping').first().getByLabel('Active')).toHaveValue('one-review');
+});
+
+test('board states already matched to another lane are unavailable', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/on-desktop.png' }); await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/on-phone.png' }); }
+  await expect(page.getByLabel('Up next').locator('option[value="one-doing"]')).toHaveAttribute('disabled', '');
+});
+
+test('board picker searches all pages and keeps text and focus on refresh', async ({ page }) => {
+  boardFixtures();
+  for (let i = 0; i < 55; i++) fake.data.teams.push({ id: `extra-${i}`, name: `Garden ${i}`, key: `G${i}` });
+  await connectBoard(page); await page.clock.install();
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
+  const search = page.getByLabel('Search teams and projects');
+  await search.evaluate(element => { element.testMarker = true; });
+  await search.fill('Garden 54');
+  expect(await search.evaluate(element => element.testMarker)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Team: Garden 54' })).toBeVisible();
+  const refresh = page.waitForResponse(r => r.url().includes('/linear-board/settings?'));
+  await page.clock.runFor(5000); await refresh;
+  await expect(search).toHaveValue('Garden 54'); await expect(search).toBeFocused();
+  expect(await search.evaluate(element => element.testMarker)).toBe(true);
+});
+
+test('board off and on retains choice and lane', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  await page.getByLabel('Active').selectOption('one-review');
+  await expect(page.getByLabel('Active')).toHaveValue('one-review');
+  const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' });
+  await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false'); await toggle.click();
+  await expect(page.getByLabel('Active')).toHaveValue('one-review');
+});
+
+test('board retains saved choices when Linear is offline', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard'); fake.fail('Viewer', { status: 503, times: 100 });
+  await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
+  await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/linear-board/settings?machine=hub&project=%2Ftmp%2Fharbor')).json()).state), { intervals: [50] }).toBe('offline');
+  await page.reload(); await expect(page.getByText('Linear is unreachable. You can turn this off, but other changes have to wait.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+  for (const [lane, value] of [['active', 'one-doing'], ['up_next', 'one-todo'], ['backlog', 'one-backlog'], ['someday', '']]) {
+    await expect(page.locator(`[data-board-key="one:${lane}"]`)).toHaveValue(value);
+    await expect(page.locator(`[data-board-key="one:${lane}"]`)).toBeDisabled();
+  }
+});
+
+test('board settings fit a phone', async ({ page }) => {
+  boardFixtures(); await page.setViewportSize({ width: 390, height: 844 }); await connectBoard(page); await followBoard(page, 'Project: Voyage');
+  await expect(page.locator('.linear-board-mapping')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Project: Voyage' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('board can be enabled and mapped with keyboard', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' }); await toggle.focus(); await page.keyboard.press('Enter');
+  const search = page.getByLabel('Search teams and projects'); await expect(search).toBeFocused(); await search.fill('Orchard');
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+  const active = page.getByLabel('Active'); await expect(active).toBeVisible();
+  await page.keyboard.press('Tab'); await expect(active).toBeFocused();
+  await page.keyboard.press('End'); await page.keyboard.press('Enter');
+  await expect(active).toHaveValue('one-review'); await expect(active).toBeFocused();
+});
+
+test('board picker closes on Escape and restores the switch', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' });
+  await toggle.click(); const search = page.getByLabel('Search teams and projects'); await expect(search).toBeFocused();
+  await page.getByRole('heading', { name: 'Choose what to follow' }).click();
+  await page.keyboard.press('Escape'); await expect(toggle).toBeFocused(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
+});
+
+
+test('board reports a stale settings revision and reloads the choice', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const status = await page.evaluate(async () => {
+    const url = '/wheelchair/api/linear-board/settings';
+    const current = await (await fetch(url + '?machine=hub&project=%2Ftmp%2Fharbor')).json();
+    const response = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: '/tmp/harbor', rev: current.rev, on: true, follow: { kind: 'project', id: 'both' } }) });
+    return response.status;
+  });
+  expect(status).toBe(200);
+  await page.getByLabel('Active').selectOption('one-review');
+  await expect(page.getByText('Settings changed while you were looking. Check them and try again.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Project: Voyage' })).toBeVisible();
+});
+
+test('board reads once on opening and not on later checks', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const reads = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/linear-board/settings') && request.method() === 'GET') reads.push(url.searchParams.get('read'));
+  });
+  await page.clock.install();
+  await page.reload();
+  await expect(page.getByLabel('Active')).toBeVisible();
+  await expect.poll(() => reads.filter(value => value === '1').length).toBe(1);
+  const check = page.waitForResponse(response => response.url().includes('/linear-board/settings?') && !response.url().includes('read=1'));
+  await page.clock.runFor(60000); await check;
+  expect(reads.filter(value => value === '1')).toHaveLength(1);
+});
+
+test('unchanged board refresh preserves the focused lane and dialog scroll', async ({ page }) => {
+  boardFixtures();
+  for (let i = 0; i < 40; i++) fake.data.teams.push({ id: `extra-${i}`, name: `Garden ${i}`, key: `G${i}` });
+  await connectBoard(page); await followBoard(page, 'Team: Orchard'); await page.clock.install();
+  const active = page.getByLabel('Active');
+  await active.focus(); await active.evaluate(element => { element.testMarker = true; });
+  let refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.clock.runFor(60000); await refresh;
+  expect(await active.evaluate(element => element.testMarker)).toBe(true); await expect(active).toBeFocused();
+  const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' });
+  await toggle.focus(); await active.evaluate(element => { element.testMarker = 'unfocused'; });
+  refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await (await refresh).finished(); await page.clock.runFor(100);
+  expect(await active.evaluate(element => element.testMarker)).toBe('unfocused');
+  await page.getByRole('button', { name: 'Team: Orchard' }).click();
+  const dialog = page.getByRole('dialog');
+  const option = dialog.getByRole('button', { name: 'Team: Garden 39' });
+  await option.evaluate(element => { element.testMarker = true; });
+  const position = await dialog.evaluate(element => { element.testMarker = true; element.scrollTop = 200; return element.scrollTop; });
+  refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
+  expect(await dialog.evaluate(element => element.testMarker)).toBe(true);
+  expect(await dialog.evaluate(element => element.scrollTop)).toBe(position);
+  expect(await option.evaluate(element => element.testMarker)).toBe(true);
+});
+
+test('board choices wait for a slow save and show its error in the dialog', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
+  const dialog = page.getByRole('dialog'), choice = dialog.getByRole('button', { name: 'Team: Orchard' });
+  await expect(choice).toBeEnabled();
+  fake.fail('Teams', { status: 503, times: 1 });
+  const hold = fake.hold('Teams');
+  try {
+    await choice.click();
+    await expect(choice).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  } finally { hold.release(); }
+  await expect(dialog.getByText('Linear is unavailable.')).toBeVisible();
+  const refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await (await refresh).finished();
+  await dialog.getByLabel('Search teams and projects').fill('Orch');
+  await expect(dialog.getByText('Linear is unavailable.')).toBeVisible();
+  await choice.click(); await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+});
+
+test('failed board choices show a retry inside the dialog', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); fake.fail('Teams', { status: 503, times: 100 });
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Linear is unavailable.')).toBeVisible();
+  fake.fail('Teams', { status: 503, times: 0 });
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+});
+
+test('ended sign-in shows saved board settings and disables changes', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  fake.fail('Viewer', { status: 401, times: 100 });
+  await page.evaluate(async () => {
+    const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json();
+    await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) });
+  });
+  await page.reload();
+  await expect(page.getByText('The Linear sign-in ended. Reconnect to change these settings.')).toBeVisible();
+  await expect(page.getByLabel('Active')).toHaveValue('one-doing');
+  await expect(page.getByLabel('Active')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeDisabled();
+});
+
+test('a failed reload after a stale board save releases the controls', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  await page.evaluate(async () => {
+    const url = '/wheelchair/api/linear-board/settings';
+    const current = await (await fetch(url + '?machine=hub&project=%2Ftmp%2Fharbor')).json();
+    await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: '/tmp/harbor', rev: current.rev, on: true, follow: { kind: 'project', id: 'both' } }) });
+  });
+  await page.evaluate(() => {
+    const original = window.fetch;
+    let failReload = false;
+    window.fetch = async (...args) => {
+      if (failReload && String(args[0]).includes('/linear-board/settings?')) throw new TypeError('Network unavailable');
+      const response = await original(...args);
+      if (String(args[0]).endsWith('/linear-board/settings') && response.status === 409) failReload = true;
+      return response;
+    };
+  });
+  await page.getByLabel('Active').selectOption('one-review');
+  await expect(page.locator('.linear-board-settings .v-error')).toContainText('Network unavailable');
+  await expect(page.getByLabel('Active')).toBeEnabled();
+});
+
+test('a changed board refresh lets the focused lane open the picker next', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const active = page.getByLabel('Active'); await active.focus();
+  await page.evaluate(async () => {
+    const url = '/wheelchair/api/linear-board/settings';
+    const current = await (await fetch(url + '?machine=hub&project=%2Ftmp%2Fharbor')).json();
+    await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: '/tmp/harbor', rev: current.rev, on: true, follow: { kind: 'team', id: 'one' }, lanes: { one: { active: 'one-review', up_next: 'one-todo', backlog: 'one-backlog', someday: null } } }) });
+  });
+  const refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
+  await page.getByRole('button', { name: 'Team: Orchard' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Team: Lagoon' })).toBeVisible();
+});

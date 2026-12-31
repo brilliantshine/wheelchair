@@ -6,7 +6,7 @@ A machine is a computer that runs agents, the AI sessions working on your reques
 
 Choose a machine and project on **New thread**. On that screen, choose the machine and a project available on it. The project choices refresh for the selected machine. See [first time setup](../../README.md#first-time) and [installation](../../README.md#install).
 
-Source: `viewer/pages/new.js:581`, `viewer/pages/new.js:588`, `viewer/pages/new.js:646`
+Source: `viewer/pages/new.js:294`, `viewer/pages/new.js:301`, `viewer/pages/new.js:359`
 
 ### What does the Ready check check?
 

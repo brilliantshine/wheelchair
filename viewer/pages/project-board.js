@@ -4,44 +4,45 @@
   let root, identity, data, seq = 0, mode = 'priority', filter = 'all', expanded = {}, creating = false, managing = false, error = '';
   let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0, pickRelease = null;
   const pendingMoves = new Map(), pendingVisibility = new Map();
-  let visTicket = 0, refocusVisLane = null;
+  let visTicket = 0, refocusVisLane = null, pickedSeen = null;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   function button(text, cls, action) { const n = el('button', cls, text); n.type = 'button'; n.addEventListener('click', action); return n; }
   async function request(path, method = 'GET', body) {
     const response = await fetch('/wheelchair/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-    const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed'); return result;
+    const result = await response.json(); if (!response.ok) { const error = new Error(result.error || 'Request failed'); error.detail = result.detail; throw error; } return result;
   }
+  const words = problem => window.WCBoardLinear.words(problem);
   const query = () => new URLSearchParams(identity).toString();
   async function refresh() {
     if (!root) return;
     const ticket = ++seq;
     try { const next = await request('/boards?' + query()); if (!root || ticket !== seq) return; data = next; if (pickedId && !data.items.some(i => i.id === pickedId)) pickedId = null; if (mode === 'priority' && filter !== 'all' && filter !== 'none' && !data.groups.some(g => g.id === filter)) filter = 'all'; redraw(true); }
-    catch (e) { if (root && ticket === seq) { error = e.message; redraw(true); } }
+    catch (e) { if (root && ticket === seq) { error = words(e); redraw(true); } }
   }
   async function mutate(path, method, payload, done) {
     const ticket = seq, current = identity;
     try { await request(path, method, { ...current, ...payload }); if (!root || current !== identity || ticket > seq) return; error = ''; if (done) done(); redraw(false); await refresh(); }
-    catch (e) { if (root && current === identity) { error = e.message; redraw(false); } }
+    catch (e) { if (root && current === identity) { error = words(e); redraw(false); } }
   }
   function redraw(background) { if (gesture) { deferred = deferred === false ? false : background; return; } render(background); }
   function flush() { if (deferred !== null) { const b = deferred; deferred = null; render(b); } }
   function placement(item) { return mode === 'topic' ? (item.group || 'none') : item.lane; }
   function status(item) { return item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage; }
   function pill(item) { const label = status(item); return el('span', 'board-pill' + (item.needs_you ? ' warn' : label === 'Building' ? ' blue' : ''), label); }
-  async function move(itemId, field, value, optimistic) {
+  async function move(itemId, field, value, optimistic, seen) {
     if (pendingMoves.has(itemId)) return;
     const item = data.items.find(i => i.id === itemId); if (!item) return;
     const entry = { field, value, prevValue: item[field], ticket: ++moveTicket, optimistic }, current = identity;
     pendingMoves.set(itemId, entry); redraw(false);
     try {
-      await request('/boards/items/' + encodeURIComponent(itemId), 'PUT', { ...current, [field]: value });
+      await request('/boards/items/' + encodeURIComponent(itemId), 'PUT', { ...current, [field]: value, ...(seen ? { seen } : {}) });
       if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
       const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = value;
       pendingMoves.delete(itemId); error = ''; redraw(false); refresh();
     } catch (e) {
       if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
       const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = entry.prevValue;
-      pendingMoves.delete(itemId); error = e.message; redraw(false); refresh();
+      pendingMoves.delete(itemId); error = words(e); redraw(false); refresh();
     }
   }
   function focusVisibility(id) {
@@ -69,7 +70,7 @@
       if (!pendingVisibility.size) refresh();
     } catch (e) {
       if (!root || identity !== current || pendingVisibility.get(id) !== entry) return;
-      pendingVisibility.delete(id); error = e.message; redraw(true); focusVisibility(id);
+      pendingVisibility.delete(id); error = words(e); redraw(true); focusVisibility(id);
     }
   }
   function teardown(clearPicked = true) {
@@ -109,20 +110,20 @@
   function pointerUp(e) {
     if (!gesture || e.pointerId !== gesture.pointerId) return;
     const g = gesture; teardown(false);
-    if (!g.phone && g.dragging && g.target) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.target === 'none' ? null : g.target, true); }
+    if (!g.phone && g.dragging && g.target) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.target === 'none' ? null : g.target, true, g.seen); }
     flush();
   }
   function pointerCancel(e) { if (gesture && e.pointerId === gesture.pointerId) { teardown(false); flush(); } }
   function beginGesture(e, node, itemId, col, phone, placing) {
     if (gesture || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (!phone) e.preventDefault();
-    gesture = { node, itemId, col, phone, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY };
+    gesture = { node, itemId, col, phone, seen: placing ? pickedSeen : data.items.find(i => i.id === itemId)?.issue?.seen, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY };
     window.addEventListener('pointermove', pointerMove); window.addEventListener('pointerup', pointerUp); window.addEventListener('pointercancel', pointerCancel); window.addEventListener('scroll', updateTarget, true);
     if (phone) {
       node.classList.add('holding'); gesture.timer = setTimeout(() => {
         const g = gesture; if (!g) return; teardown(false);
-        if (placing) { const item = data.items.find(i => i.id === g.itemId); clearPickRelease(); pickedId = null; if (item && placement(item) !== g.col) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.col === 'none' ? null : g.col, true); } }
-        else { pickedId = g.itemId; armPickRelease(g.pointerId); }
+        if (placing) { const item = data.items.find(i => i.id === g.itemId); clearPickRelease(); pickedId = null; if (item && placement(item) !== g.col) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.col === 'none' ? null : g.col, true, g.seen); } }
+        else { pickedId = g.itemId; pickedSeen = g.seen; armPickRelease(g.pointerId); }
         deferred = null; render(true);
       }, 400);
     }
@@ -130,6 +131,93 @@
   function keydown(e) { if (e.key === 'Escape' && (gesture || pickedId)) { teardown(); deferred = null; render(true); } }
   function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
+  // Send one change from a card's note. A failure shows above the board, where a refresh keeps it.
+  async function act(action, payload) {
+    const current = identity;
+    try {
+      await request('/linear-board/' + action, 'POST', { ...current, ...payload });
+      error = '';
+    } catch (e) { error = words(e); }
+    if (!root || current !== identity) return;
+    redraw(true);
+    await refresh();
+  }
+  // The same control in the redrawn board, so a refresh does not take the keyboard away.
+  function cardControl() {
+    const active = document.activeElement;
+    const card = root.contains(active) && active.closest('.board-card');
+    const bannerButton = root.contains(active) && active.matches('.board-linear-banner button[data-item-id][data-focus-selector]');
+    if (!card && !bannerButton) return null;
+    if (bannerButton) {
+      const { itemId, focusSelector } = active.dataset;
+      return () => {
+        const button = root.querySelector(focusSelector);
+        if (button?.dataset.itemId === itemId) button.focus({ preventScroll: true });
+      };
+    }
+    const name = node => node.tagName + (node.getAttribute('aria-label') || node.textContent);
+    const wanted = name(active);
+    return () => [...root.querySelectorAll(`.board-card[data-item-id="${CSS.escape(card.dataset.itemId)}"] :is(a, button, select, [tabindex])`)]
+      .find(node => name(node) === wanted)?.focus({ preventScroll: true });
+  }
+  function linearContext() {
+    return {
+      act,
+      refresh,
+      me: data.linear?.me,
+      post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }),
+      search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })),
+      people: issue => request('/linear-board/people?' + new URLSearchParams({ ...identity, issue })),
+      settings: () => request('/linear-board/settings?' + query()),
+      description: async id => {
+        const answer = await request('/threads/' + encodeURIComponent(id) + '/chat');
+        return answer.thread.stub_text ?? answer.thread.context ?? '';
+      }
+    };
+  }
+  function buildCard(item, id) {
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || (item.issue?.waiting && item.issue.status !== 'creating') || item.create_failed || (item.issue?.problem && item.issue.problem.kind !== 'taken') ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
+          if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
+          card.append(el('div', 'board-title', item.title));
+          const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
+          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
+          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, opener => window.WCBoardLinear.unlink(item, linearContext(), opener), linearContext()));
+          if (item.create_failed) card.append(window.WCBoardLinear.failed(item, linearContext()));
+          const href = item.is_issue ? '/wheelchair/app/new?' + new URLSearchParams({ ...identity, linear_issue: item.issue.id }) : '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+          const foot = el('div', 'board-foot');
+          const a = el('a', '', item.is_issue ? 'Start →' : 'Open →');
+          a.href = href;
+          a.dataset.itemId = item.id;
+          a.dataset.focusSelector = '.board-foot a';
+          if (item.is_issue && item.issue.assignee && !item.issue.assignee.me) {
+            a.addEventListener('click', event => {
+              event.preventDefault();
+              window.WCBoardLinear.takeOn({
+                title: `Take on ${item.issue.identifier}?`,
+                text: `${item.issue.assignee.name} has this issue. It becomes yours when you start the new thread. Nothing changes in Linear yet.`,
+                opener: a,
+                proceed: () => { location.href = href; }
+              });
+            });
+          }
+          foot.append(a);
+          for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
+            const control = el('div', 'board-select board-select-' + field);
+            const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
+            const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
+            for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
+            select.value = '__choose';
+            select.disabled = pendingMoves.has(item.id);
+            let seen;
+            select.addEventListener('pointerdown', () => { seen = item.issue?.seen; });
+            select.addEventListener('focus', () => { seen = item.issue?.seen; });
+            select.addEventListener('change', () => move(item.id, field, select.value || null, false, seen));
+            control.append(select); foot.append(control);
+          }
+          if (data.linear?.on) { const menu = window.WCBoardLinear.menu(item, linearContext()); if (menu) foot.append(menu); }
+          card.append(foot); return card;
+  }
   function render(background) {
     if (!root) return;
     const focused = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
@@ -171,6 +259,9 @@
     }
     root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
+    const banner = window.WCBoardLinear.banner(data?.linear, identity, data?.items || [], data?.linear?.on ? linearContext() : null);
+    if (banner) nodes.push(banner);
+    if (searchNode) { const input = searchNode.querySelector('input'); input.placeholder = data?.linear?.on ? 'Search threads and issues…' : 'Search threads…'; }
     const picked = data && data.items.find(i => i.id === pickedId);
     if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', e => { if (pickRelease && e.detail !== 0) return; clearPickRelease(); pickedId = null; render(true); }); selected.addEventListener('pointerdown', e => { if (pickRelease && (pickRelease.ended || e.pointerId !== pickRelease.pointerId)) clearPickRelease(); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
     if (quick) { const noun = mode === 'topic' ? 'group' : 'lane'; const hint = media.matches ? (picked ? `Hold a ${noun} to place the selected card there.` : `Hold a card to pick it, then hold a ${noun} to place it.`) : `Drag a thread to another ${noun} to move it.`; nodes.push(el('p', 'board-qm-hint', hint)); }
@@ -183,7 +274,7 @@
       for (const [id, name] of columns) {
         const all = data.items.filter(i => mode === 'priority' ? i.lane === id : (i.group || 'none') === id);
         const q = searchQuery.trim().toLowerCase();
-        const items = all.filter(i => i.id !== pickedId && (filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter)) && (!q || [i.title, data.groups.find(g => g.id === i.group)?.name || 'Ungrouped', lanes.find(l => l[0] === i.lane)?.[1] || i.lane, status(i)].some(v => String(v || '').toLowerCase().includes(q))));
+        const items = all.filter(i => i.id !== pickedId && (filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter)) && (!q || [i.title, data.groups.find(g => g.id === i.group)?.name || 'Ungrouped', lanes.find(l => l[0] === i.lane)?.[1] || i.lane, status(i), i.issue?.identifier, i.issue?.assignee?.name, i.issue?.assignee?.me ? 'You' : ''].some(v => String(v || '').toLowerCase().includes(q))));
         const key = mode + ':' + id; if (!(key in expanded)) expanded[key] = mode === 'priority' ? id === 'active' : id === firstNonempty;
         const open = media.matches && q ? (key in searchExpanded ? searchExpanded[key] : items.length > 0) : expanded[key];
         const section = el('section', 'board-lane'); section.dataset.colId = id; section.dataset.colName = name;
@@ -210,32 +301,19 @@
           label.append(input, document.createTextNode('Show in list')); head.append(label);
         }
         section.append(head);
+        const group = mode === 'topic' && data.linear?.on && data.groups.find(g => g.id === id);
+        if (group?.missing_everywhere) section.append(el('p', 'board-linear-group-note', 'On this board only · no matching Linear label'));
+        else if (group?.missing_label_in?.length) section.append(el('p', 'board-linear-group-note', 'No matching Linear label in ' + group.missing_label_in.join(', '))); 
         const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
-        if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : 'No threads'));
-        for (const item of items) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
-          card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
-          if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); content.append(card); continue; }
-          card.append(el('div', 'board-title', item.title));
-          const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
-          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
-          const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
-          const a = el('a', '', 'Open →'); a.href = href; foot.append(a);
-          for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
-            const control = el('div', 'board-select');
-            const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
-            const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
-            for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
-            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false));
-            control.append(select); foot.append(control);
-          }
-          card.append(foot); content.append(card);
-        }
+        if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : data.linear?.on ? 'No threads or issues' : 'No threads'));
+        for (const item of items) content.append(buildCard(item, id));
         section.append(content); grid.append(section);
       }
       nodes.push(grid);
     }
+    const refocus = cardControl();
     root.replaceChildren(...nodes);
+    refocus?.();
     if (focused && root.contains(focused)) { focused.focus(); if (cursor) focused.setSelectionRange(...cursor); }
     if (focusedVisLane) { const input = root.querySelector(`input[data-vis-lane="${focusedVisLane}"]`); if (input && !input.disabled) input.focus(); }
   }

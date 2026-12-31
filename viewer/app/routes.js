@@ -146,8 +146,7 @@ function errorBody(error, body = { error: error.message }) {
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
-  const suffix = url.pathname.slice('/wheelchair/api/'.length);
-  const bits = suffix.split('/').filter(Boolean);
+  const bits = url.pathname.slice('/wheelchair/api/'.length).split('/').filter(Boolean);
   let restartBody;
   const settingsRoutes = { theme: () => require('./theme.js'), background: () => require('./background.js'), linear: () => require('./linear/routes.js') };
   if (bits[0] === 'settings' && Object.hasOwn(settingsRoutes, bits[1])) return settingsRoutes[bits[1]]().handle(hub, request, response, url, bits, send);
@@ -195,6 +194,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   const write = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
   const typingWrite = request.method === 'POST' && bits.length === 3 && bits[0] === 'sessions' && bits[2] === 'typing';
   const body = restartBody !== undefined ? restartBody : write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
+  if (bits[0] === 'linear-board') return require('./linear-board/routes.js').handle(hub, request, response, url, bits, body, send);
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
@@ -203,10 +203,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'items' && bits.length === 3 && request.method === 'PUT') {
-      const { machine, project, lane, group } = body;
-      const move = { thread: decodeURIComponent(bits[2]), ...(Object.hasOwn(body, 'lane') ? { lane } : {}), ...(Object.hasOwn(body, 'group') ? { group } : {}) };
-      const result = await boards.moveItems(hub, { machine, project, moves: [move] });
-      return send(response, 200, result.updated[0]);
+      return send(response, 200, await hub.linearBoard.move({ ...body, thread: decodeURIComponent(bits[2]) }));
     }
   }
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'project-tools' &&
@@ -295,7 +292,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
           require('./consultation.js').projectRemoving(hub, key);
         }));
         try {
-          await hub.linear.projects.forget({ machine: canonical, path: project }); await settings.deleteMultiRepoProject(hub, existing.id);
+          await hub.linearBoard.forget({ machine: canonical, path: project }); await hub.linear.projects.forget({ machine: canonical, path: project }); await settings.deleteMultiRepoProject(hub, existing.id);
           const registry = await hub.machines();
           const machine = await projectLead.machineKey(hub, registry, existing.machine);
           for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === project)) {
@@ -1386,7 +1383,6 @@ async function listThreads(hub, lean = true, options = {}) {
       return { ...summary, ...handoffFields, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     }));
 }
-
 // Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
 // `text_bytes` in the hub only. Returns the fields to spread over a response copy.
 function withoutSentRefs(thread) {
@@ -1394,7 +1390,6 @@ function withoutSentRefs(thread) {
   const entries = thread.sent.filter(entry => entry?.source !== 'consultation');
   return { sent: require('./follow-through-publication.js').publicEntries(entries, thread) };
 }
-
 async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const threads = await listThreads(hub, url.searchParams.get('view') === 'list');
@@ -1403,8 +1398,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, ...browserInput } = body;
-    const thread = await hub.createThread(browserInput);
+    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, _linear_context, ...browserInput } = body;
+    const checked = Object.hasOwn(browserInput, 'linear') ? await hub.linearBoard.checkStart(browserInput) : null;
+    if (checked?.failure) return send(response, 409, checked.failure);
+    const thread = await hub.createThread({ ...browserInput, _linear_context: checked });
     return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
   if (!bits[1]) throw appError(404, 'route not found');
@@ -1820,10 +1817,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   const clean = async (thread) => {
     const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
-    delete copy._assistant_notices;
-    delete copy._assistant_notice_episodes;
-    delete copy._live_restart;
-    delete copy._live_restart_history;
+    delete copy._assistant_notices; delete copy._assistant_notice_episodes;
+    delete copy._live_restart; delete copy._live_restart_history;
     delete copy._ended_restart_identities;
     delete copy._project_follow_recovery;
     delete copy.local_run_id;
@@ -1835,13 +1830,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
     for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
     return threadsModule.publishBases(hub, require('./chat-comparisons.js').publicSnapshot(copy));
   };
+  if (request.method === 'GET' && bits.length === 2) return require('./linear-board/routes.js').thread(hub, id, clean, response, send);
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'base') {
     return send(response, 200, await clean(await hub.withThread(id, async () => threadsModule.retryBase(hub, id, body))));
   }
   if (request.method === 'POST' && bits[2] === 'open') {
-    if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
-    const result = await hub.openStub(id, { start_now: body?.start_now });
-    return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
+    return require('./linear-board/routes.js').openThread(hub, id, body, clean, response, send);
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
@@ -1959,8 +1953,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const opts = body && Object.hasOwn(body, 'quota_pool') ? { quota_pool: body.quota_pool } : undefined;
     return send(response, 201, publicSession(opts ? await hub.restartLead(id, undefined, opts) : await hub.restartLead(id)));
   }
-  // The second tap of the Archive confirmation. Its own route: nothing else (an action name, a card,
-  // an agent argument, bulk disconnect) carries this authority. An old hub answers 404.
+  // The second Archive confirmation tap is the only route carrying this authority.
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'archive-confirmed') {
     const confirmed = await require('./archive-confirmed.js').confirm(hub, id, body);
     return send(response, confirmed.status, confirmed.body);

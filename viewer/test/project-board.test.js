@@ -27,12 +27,21 @@ test('board reads defaults, exact schema, ordering and status without writes', a
   await seed(c, { id: 'c', updated_at: '2021', archived: true });
   await seed(c, { id: 'd', updated_at: '2021', assistant: true });
   const result = await api(c, '/boards' + query);
-  assert.equal(result.status, 200); assert.deepEqual(result.body.items.map(i => i.id), ['b', 'e', 'a']);
+  assert.equal(result.status, 200); assert.deepEqual(result.body.linear, { on: false }); assert.deepEqual(result.body.items.map(i => i.id), ['b', 'e', 'a']);
   assert.deepEqual(Object.keys(result.body.items[0]).sort(), ['id','title','lane','group','group_explicit','is_stub','package_of','saving_files','stage','needs_you','waiting_on_parent','depends_on_parent','ready','updated_at','created_at'].sort());
   assert.equal(result.body.items[0].lane, 'active');
   assert.deepEqual([result.body.items[2].lane, result.body.items[2].stage, result.body.items[2].package_of, result.body.items[2].saving_files], ['backlog', 'Saved for later', 'parent', true]);
   await assert.rejects(fs.stat(path.join(c.state, 'boards.json')), { code: 'ENOENT' });
   assert.equal(JSON.parse(await fs.readFile(path.join(c.state, 'threads', a.id + '.json'))).updated_at, '2020');
+});
+
+test('a relative board project remains readable with Linear off', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const hub = await hubFor(c); t.after(() => hub.close());
+  const board = await boards.getBoard(hub, { machine: 'hub', project: 'relative-project' });
+  assert.equal(board.project, 'relative-project');
+  assert.deepEqual(board.linear, { on: false });
+  assert.deepEqual(board.items, []);
 });
 
 test('group CRUD and atomic board moves through HTTP and store', async t => {
@@ -298,4 +307,15 @@ test('auto-only moves validate their flag and group combinations', async t => {
   for (const fields of [{ group: 'Topic', if_auto: 'true' }, { if_auto: true }, { group: 'Topic', lane: 'active', if_auto: true }, ...[null, '', '  ', 'none', ' NoNe ', 'ungrouped', 'Ungrouped'].map(group => ({ group, if_auto: true }))]) {
     await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: thread.id, ...fields }] }), { status: 400, message: 'invalid moves' });
   }
+});
+
+test('checking board moves validates a batch without writing placement', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const hub = await hubFor(c); t.after(() => hub.close());
+  const item = await seed(c);
+  const file = path.join(c.state, 'boards.json');
+  await boards.checkMoves(hub, { project, moves: [{ thread: item.id, lane: 'someday' }] });
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  await assert.rejects(boards.checkMoves(hub, { project, moves: [{ thread: item.id, group: 'missing' }] }), { status: 404 });
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });
