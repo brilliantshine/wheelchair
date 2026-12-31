@@ -397,6 +397,17 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | mechanics | minor | §3, §11: conflict result has no issue | upheld | §3 `record` |
 | mechanics | minor | §9, §14: description missing from the read route | upheld | §14 |
 
+### Round 3 — 2026-12-30
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `402f6519b7286a77f7a8c18a72a2776ca214b573`. **State:** reserved.
+
+**Changed since Round 2** (`git diff 97f545923 402f6519b -- docs/plans/linear-board/PLAN.md`): sections 2, 3, 6 to 9, 11, 12, 14 and 18, Decision D26 and one Accepted Risk. Main changes: an issue is taken on when its thread is saved or its idea opened, so nothing is held for the agent's start; one ordered check before a start; a change is judged against where Linear is heading; the write queue checks the person; stricter label success; start-up recovery; full reads never undo newer saves; archived linked issues are found.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
