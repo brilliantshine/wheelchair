@@ -6,7 +6,6 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const boards = require('../app/boards');
 const items = require('../app/linear-setup/items');
-const labels = require('../app/linear-setup/labels');
 const { setup, idea, key, job, edit, start, project, boardRoute, until, deadline, thread } = require('./helpers/linear-setup');
 
 async function setActions(ctx, action = 'leave') {
@@ -16,12 +15,13 @@ async function setActions(ctx, action = 'leave') {
 test('start lists unlinked local items and counts linked items without reading Linear', async t => {
   const ctx = await setup(t);
   await idea(ctx, 'idea-one'); await idea(ctx, 'idea-linked');
-  await ctx.hub.linearBoard.store.change(await key(ctx), entry => { entry.links['idea-linked'] = { issue_id: 'first' }; });
-  const before = ctx.fake.requests('ActiveIssueIds').length;
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea-linked', issue: 'first' });
+  const before = ctx.fake.allRequests().length;
   const saved = await start(ctx);
   assert.deepEqual(saved.rows.map(row => row.item), ['idea-one']);
   assert.equal(saved.already_linked, 1);
-  assert.equal(ctx.fake.requests('ActiveIssueIds').length, before);
+  assert.equal(ctx.fake.allRequests().length, before);
+  assert.deepEqual((await ctx.hub.linearSetup.view(project)).merge_targets, [{ item: 'idea-linked', title: 'idea-linked' }]);
 });
 
 test('actions reflect unopened ideas, attachments, package parts, saving files and opened threads', async t => {
@@ -29,6 +29,8 @@ test('actions reflect unopened ideas, attachments, package parts, saving files a
   await idea(ctx, 'plain');
   await idea(ctx, 'file', { context: 'Text\n\n[attached: /test/file]', stub_attachments: ['/test/file'] });
   await idea(ctx, 'saving', { saving_files: true });
+  await thread(ctx, 'package', { package: { rev: 1, confirmed_rev: 1, items: [{ id: 'part', title: 'Part', scope: 'Work', needs: [], thread: 'package-item' }] } });
+  await idea(ctx, 'package-item', { package_of: 'package', package_item: 'part' });
   await thread(ctx, 'opened', { title: 'opened', sessions: [{ name: 'test' }] });
   await start(ctx);
   const rows = (await job(ctx)).rows;
@@ -37,14 +39,13 @@ test('actions reflect unopened ideas, attachments, package parts, saving files a
   assert.deepEqual(actions('file'), ['create', 'link', 'drop', 'leave']);
   assert.deepEqual(actions('saving'), ['create', 'link', 'leave']);
   assert.deepEqual(actions('opened'), ['create', 'link', 'leave']);
-  const packageRow = items.kindOf({ package_of: 'parent', hub: ctx.hub }, await ctx.hub.thread('plain'));
-  assert.deepEqual(items.allowedActions(packageRow), ['create', 'link', 'leave']);
+  assert.deepEqual(actions('package-item'), ['create', 'link', 'leave']);
 });
 
 test('start reports the exact message when every board item has an issue', async t => {
   const ctx = await setup(t);
   await idea(ctx, 'linked');
-  await ctx.hub.linearBoard.store.change(await key(ctx), entry => { entry.links.linked = { issue_id: 'first' }; });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
   await assert.rejects(start(ctx), { status: 409, message: 'Every board item already has an issue.' });
 });
 
@@ -60,21 +61,25 @@ test('comparison becomes ready only after every row has an action', async t => {
 });
 
 test('tick and view remove archived and linked items but keep a pending create', async t => {
-  const ctx = await setup(t);
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine });
   for (const id of ['archived', 'linked', 'pending', 'viewed']) await idea(ctx, id);
   await start(ctx);
-  const archived = await ctx.hub.thread('archived'); archived.archived = true; await ctx.hub.save(archived);
-  await ctx.hub.linearBoard.store.change(await key(ctx), entry => {
-    entry.links.linked = { issue_id: 'first' };
-    entry.links.pending = { issue_id: 'reserved' };
-    entry.changes.reserved = { sending: { wishes: { create: {} } } };
-  });
-  await ctx.hub.linearSetup.tick();
-  let ids = (await job(ctx)).rows.map(row => row.item);
-  assert(!ids.includes('archived')); assert(!ids.includes('linked')); assert(ids.includes('pending'));
-  const viewed = await ctx.hub.thread('viewed'); viewed.archived = true; await ctx.hub.save(viewed);
-  ids = (await ctx.hub.linearSetup.view(project)).job.rows.map(row => row.item);
-  assert(!ids.includes('viewed')); assert(ids.includes('pending'));
+  await ctx.hub.archive('archived', 'user');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'pending', title: 'Pending', description: 'Text' });
+  await deadline(held.waitUntilHeld);
+  try {
+    await ctx.hub.linearSetup.tick();
+    let ids = (await job(ctx)).rows.map(row => row.item);
+    assert(!ids.includes('archived')); assert(!ids.includes('linked')); assert(ids.includes('pending'));
+    const newListing = await items.list(ctx.hub.linearSetup, project);
+    assert.equal(newListing.already_linked, 2); assert(!newListing.rows.some(row => row.item === 'pending'));
+    await ctx.hub.archive('viewed', 'user');
+    ids = (await ctx.hub.linearSetup.view(project)).job.rows.map(row => row.item);
+    assert(!ids.includes('viewed')); assert(ids.includes('pending'));
+  } finally { held.release(); }
 });
 
 test('new items join while comparing and are counted after ready', async t => {
@@ -99,17 +104,28 @@ test('labels follow used teams, retain choices, refuse emoji, and freeze on appr
   await edit(ctx, draft => { draft.labels[0].wanted = false; });
   await ctx.hub.linearSetup.refresh(await key(ctx));
   assert.equal((await job(ctx)).labels[0].wanted, false);
-  const entry = structuredClone(await ctx.hub.linearBoard.store.get(await key(ctx)));
-  const board = { groups: [group, emoji] };
-  entry.teams.push({ id: 'team-b', name: 'Beta' });
-  const derived = labels.derive({ ...saved, labels: [], rows: [{ action: 'create', category: group.id, team_id: 'team-b' }, { action: 'create', category: emoji.id, team_id: 'team-a' }] }, board, entry);
-  assert.equal(derived[0].team_id, null); assert.deepEqual(derived[1].result, { status: 'refused', text: "Can't be a Linear label" });
-  await edit(ctx, draft => { draft.approved_at = '2026-01-01T00:00:00Z'; });
-  await ctx.hub.linearBoard.store.change(await key(ctx), draft => { draft.labels.push({ id: 'bug-label', name: 'Bugs', team_id: 'team-a' }); });
+  await idea(ctx, 'emoji-idea');
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'emoji-idea', group: emoji.id }] });
+  ctx.fake.data.projects.push({ id: 'both', name: 'Both', teamIds: ['team-a', 'team-b'] });
+  ctx.fake.data.labels.push({ id: 'team-bugs', name: 'Bugs', isGroup: false, color: '#123456', team: { id: 'team-a' } });
+  const settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'both' } });
+  await ctx.hub.linearBoard.addLabel(project, { id: 'team-bugs', name: 'Bugs', team_id: 'team-a' });
+  await start(ctx);
+  await edit(ctx, draft => { for (const row of draft.rows) Object.assign(row, { action: 'create', team_id: 'team-a' }); });
   await ctx.hub.linearSetup.refresh(await key(ctx));
-  assert.equal((await job(ctx)).labels.length, 1);
+  assert(!(await job(ctx)).labels.some(row => row.category === group.id));
+  await edit(ctx, draft => { draft.rows.find(row => row.item === 'first-idea').team_id = 'team-b'; });
+  await ctx.hub.linearSetup.refresh(await key(ctx));
+  saved = await job(ctx);
+  assert.equal(saved.labels.find(row => row.category === group.id).team_id, null);
+  assert.deepEqual(saved.labels.find(row => row.category === emoji.id).result, { status: 'refused', text: "Can't be a Linear label" });
+  assert.equal(saved.labels.find(row => row.category === emoji.id).wanted, false);
+  await edit(ctx, draft => { draft.approved_at = '2026-01-01T00:00:00Z'; });
+  await ctx.hub.linearBoard.addLabel(project, { id: 'bug-label', name: 'Bugs', team_id: null });
+  await ctx.hub.linearSetup.refresh(await key(ctx));
+  assert.equal((await job(ctx)).labels.length, 2);
 });
-
 async function signIn(ctx) {
   const startAuth = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
   const response = await fetch(startAuth.url, { redirect: 'manual' });

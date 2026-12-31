@@ -15,7 +15,7 @@ function scheduleCount(owner, key, job, context) {
   const run = Promise.resolve().then(() => context.linear.activeIssueCount(251)).then(count => owner.store.change(key, draft => {
     if (!draft || draft.id !== job.id || !['comparing', 'ready'].includes(draft.state) || draft.active_issues === count) return Store.NO_CHANGE;
     draft.active_issues = count;
-  })).catch(() => {}).finally(() => owner.countRunning.delete(key));
+  })).catch(error => { if (!error.kind && !Number.isInteger(error.status)) console.error('linear setup count: internal'); }).finally(() => owner.countRunning.delete(key));
   owner.countRunning.set(key, run);
 }
 

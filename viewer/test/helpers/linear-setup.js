@@ -1,8 +1,8 @@
 'use strict';
 const board = require('./linear-board');
 
-async function setup(t) {
-  const ctx = await board.linkedSetup(t);
+async function setup(t, options) {
+  const ctx = await board.linkedSetup(t, options);
   clearInterval(ctx.hub.linearTimer);
   if (ctx.hub.linearPromise) await ctx.hub.linearPromise;
   return ctx;
@@ -34,6 +34,17 @@ async function checkAppend(hub, id, addCard) {
   assert.deepEqual(parsed.attachments, ['/invented/file.txt']);
   assert.match(parsed.text, /Extra note/);
   assert(current.context.indexOf('Extra note') < current.context.indexOf('[attached:'));
+  for (const [change, message] of [
+    [{ _proposal: { parent: 'missing', proposal: 'pending' } }, 'this follow-up is not yet available'],
+    [{ handed_off: true }, 'handed off'],
+    [{ package_of: 'package' }, 'package parts are managed by the coordinator'],
+    [{ sessions: [{ role: 'lead' }] }, 'this thread is not an unopened stub']
+  ]) {
+    const before = await hub.thread(id);
+    await hub.save({ ...before, ...change });
+    await assert.rejects(append(hub, id, { ...note, source: 'guard-test' }), { status: 409, message });
+    await hub.save(before);
+  }
   const credential = 'sk-' + 'ABcde12345'.repeat(3);
   const addition = await addCard(credential);
   assert.equal(addition.status, 202);
