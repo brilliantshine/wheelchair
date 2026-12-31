@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const settings = require('../settings');
 const { LinearError } = require('./client');
+const { findExisting } = require('./resources');
 const { Registration } = require('./registration');
 const { Workspace, WORKSPACE_ID } = require('./workspace');
 const { Projects } = require('./projects');
@@ -90,6 +91,9 @@ class Linear {
       add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
     } };
     for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    handle.findExisting = (resource, input) => findExisting(handle, resource, input);
+    handle.role = () => { check(); return workspace.reads.role(); };
+    handle.activeIssueCount = max => { check(); return workspace.reads.activeIssueCount(max); };
     return handle;
   }
   async watch({ machine, project, name }, handler) {
