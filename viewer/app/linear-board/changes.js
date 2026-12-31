@@ -44,6 +44,10 @@ function promote(entry, id) {
   const waiting = state.waiting;
   state.waiting = null;
   const input = {}, expect = {};
+  if (waiting.wishes.owner) {
+    input.assignee_id = waiting.wishes.owner.value;
+    expect.assignee_id = waiting.expect.assignee_id;
+  }
   if (waiting.wishes.lane) {
     input.state_id = waiting.wishes.lane.value;
     expect.state_id = waiting.expect.state_id;
@@ -151,6 +155,7 @@ async function resolve(owner, input, retrying) {
         place.group = match.groupForNewCard({ now: problem.wish.value, matching: saved.matching });
       }
       wish(draft, id, { [input.field]: problem.wish.value }, seen, place);
+      if (draft.changes[id].waiting?.wishes[input.field]) draft.changes[id].waiting.expect[fields[input.field]] = seen[fields[input.field]];
       await save();
       if (row.is_issue) draft.placements[id] = { lane: place.lane ?? row.lane, group: Object.hasOwn(place, 'group') ? place.group : row.group };
       else if (place.lane !== undefined || Object.hasOwn(place, 'group')) await boards.moveItems(owner.hub, { ...input, moves: [place] });

@@ -331,3 +331,51 @@ test('an issue card leaving the followed set stays for a problem until dismissed
   await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'first', field: 'lane' });
   assert.equal((await read()).items.length, 0);
 });
+
+test('assigns linked and issue cards to a teammate, nobody and me', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async id => (await boards.getBoard(ctx.hub, project)).items.find(row => row.issue?.id === id);
+  for (const target of ['other', null, 'person']) {
+    const seen = (await read('first')).issue.seen;
+    assert.deepEqual(await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: target, seen }), { ok: true });
+    await until(async () => !(await read('first')).issue.waiting);
+    assert.equal(ctx.fake.data.issues[0].assignee?.id || null, target);
+  }
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 3);
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'linked' });
+  assert.equal((await read('first')).id, 'linear:first');
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'other' });
+  await until(async () => !(await read('first')).issue.waiting);
+  assert.equal((await read('first')).id, 'linear:first');
+  assert.equal((await read('first')).issue.assignee.id, 'other');
+
+  ctx.fake.data.issues.push(issue('theirs', 'team-a', 'open-a', 'person', 'other'));
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  assert.ok(await read('theirs'));
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'theirs', assignee_id: 'other' });
+  await until(async () => !(await read('theirs')));
+  assert.equal(ctx.fake.data.issues.find(row => row.id === 'theirs').assignee.id, 'other');
+});
+
+test('owner conflicts show the current owner or nobody and can be retried', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.issue?.id === 'first');
+  for (const current of ['other', null]) {
+    const seen = (await read()).issue.seen;
+    ctx.fake.data.issues[0].assignee = current && { id: current };
+    const desired = current === 'other' ? null : 'other';
+    await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: desired, seen });
+    await until(async () => Boolean((await read()).issue.problem));
+    assert.equal((await read()).issue.assignee?.id || null, current);
+    assert.equal((await read()).issue.problem.name, current === 'other' ? 'Other' : null);
+    await boardRoute(ctx, 'POST', 'retry', { ...project, issue: 'first', field: 'owner' });
+    await until(async () => !(await read()).issue.waiting);
+    assert.equal(ctx.fake.data.issues[0].assignee?.id || null, desired);
+    await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'person' });
+    await until(async () => !(await read()).issue.waiting);
+  }
+});

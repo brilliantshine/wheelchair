@@ -63,13 +63,17 @@ async function unlink(owner, input) {
 }
 module.exports = { link, unlink };
 
-async function move(owner, input) {
-  const { project, thread, seen } = input;
-  const machine = input.machine || 'hub';
+function checkSeen(seen) {
   if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
       Object.keys(seen).sort().join() !== 'assignee_id,label_ids,state_id' ||
       !['assignee_id', 'state_id'].every(key => seen[key] === null || typeof seen[key] === 'string' && seen[key].length > 0) ||
       !Array.isArray(seen.label_ids) || seen.label_ids.some(id => typeof id !== 'string' || !id))) throw appError(400, 'Invalid seen values');
+}
+
+async function move(owner, input) {
+  const { project, thread, seen } = input;
+  const machine = input.machine || 'hub';
+  checkSeen(seen);
   if (Object.hasOwn(input, 'lane') && !boards.LANES.includes(input.lane)) throw appError(400, 'invalid lane');
   const place = { thread, ...(Object.hasOwn(input, 'lane') ? { lane: input.lane } : {}),
     ...(Object.hasOwn(input, 'group') ? { group: input.group } : {}) };
@@ -138,3 +142,30 @@ async function move(owner, input) {
 }
 
 module.exports.move = move;
+
+async function assign(owner, input) {
+  checkSeen(input.seen);
+  await owner.boardIssue(input, input.issue);
+  const { item, entry } = await owner.scoped(input);
+  const local = await boards.getLocalBoard(owner.hub, input);
+  const board = await owner.join(input, local);
+  if (!board.items.some(row => row.issue?.id === input.issue)) throw appError(404, 'Issue not found on this board');
+  const changes = require('./changes');
+  owner.sync.touch(item.key, input.issue);
+  await owner.store.change(item.key, async (draft, exists) => {
+    const saved = draft.issues[input.issue];
+    if (!exists || draft.rev !== entry.rev || !saved || !await owner.on(item, draft)) throw appError(409, 'Board changed');
+    const record = saved.record;
+    const seen = input.seen || { assignee_id: record.assignee_id, state_id: record.state_id,
+      label_ids: match.seenLabelIds(record, match.matchingLabels(local.groups, draft.labels, record.team_id)) };
+    changes.wish(draft, input.issue, { owner: input.assignee_id }, seen, null);
+    if (draft.problems[input.issue]) {
+      draft.problems[input.issue] = draft.problems[input.issue].filter(problem => problem.field !== 'owner');
+      if (!draft.problems[input.issue].length) delete draft.problems[input.issue];
+    }
+    changes.promote(draft, input.issue);
+  });
+  await changes.handOver(owner, item, input.issue);
+  return { ok: true };
+}
+module.exports.assign = assign;

@@ -30,6 +30,12 @@ async function dispatch(hub, request, response, url, bits, body, send) {
     if (!validSettings(body)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard.saveSettings(body));
   }
+  if (action === 'assign' && method === 'POST') {
+    if (!keys(body, ['machine', 'project', 'issue', 'assignee_id', 'seen']) ||
+        !['machine', 'project', 'issue'].every(key => string(body[key])) ||
+        !(body.assignee_id === null || string(body.assignee_id))) throw appError(400, 'Invalid request');
+    return send(response, 200, await hub.linearBoard.assign(body));
+  }
   if (['retry', 'dismiss'].includes(action) && method === 'POST') {
     if (!keys(body, ['machine', 'project', 'issue', 'field']) ||
         !['machine', 'project', 'issue'].every(key => string(body[key])) ||
