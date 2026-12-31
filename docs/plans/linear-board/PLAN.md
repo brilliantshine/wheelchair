@@ -10,15 +10,10 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q1: Where do Linear issues nobody has started here appear?
-- **Context:** Today every board card is a thread or saved idea (`viewer/app/boards.js:52`). An issue with no thread has no place yet.
-- **Options:** as cards in the normal lanes; in a separate "From Linear" section; only when searched for.
-- **Recommendation:** cards in the normal lanes.
-
-### Q2: What does taking on an issue do?
-- **Context:** An issue card needs an action that starts work here and shows teammates who has it.
-- **Options:** assign it to the user and open a thread; save it as an idea without assigning; ask each time.
-- **Recommendation:** assign it to the user, then open a thread linked to it.
+### Q2: What does Start on an issue do?
+- **Context:** An issue card needs an action that starts work here and shows teammates who has it. Issue text may be written by teammates.
+- **Options:** open the New thread screen filled in from the issue, assigning it when the user sends; start a thread straight away; only assign it.
+- **Recommendation:** the filled-in New thread screen.
 
 ### Q3: What happens when the issue already belongs to someone else?
 - **Context:** Linear keeps the last assignment and offers no "only if still free" write (MAP.md, Linear surface). A fresh read just before the write narrows the gap but does not close it.
@@ -55,10 +50,11 @@ created: 2026-12-30
 |---|----------|-----------|--------|
 | D1 | Plan mode is thorough | Later parts build on these links | user |
 | D2 | IDEA.md confirmed as written | | user |
+| D3 | Open issues assigned to or created by the user, with no thread here, appear as cards in the normal lanes, marked with issue number and who has them | One place to see all work | user |
 
 ## Spec
 
-Not written yet. Grows as decisions land.
+- An issue with no thread here is a board card of its own, in the normal lanes. Only open issues (not finished or cancelled) assigned to or created by the signed-in person, within the chosen team or project, appear this way. When an issue is linked to a thread or saved idea on this board, only that item's card shows, never two.
 
 ## Accepted Risks
 
