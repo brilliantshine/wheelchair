@@ -424,22 +424,37 @@ test('saved update records track holders and issues across states', () => {
   assert.deepEqual(updatesOf(old), emptyUpdates());
   assert.equal(updatesOf(old), old.updates);
   assert.deepEqual(emptyEntry({ machine: 'm', path: 'p' }).updates, emptyUpdates());
-  const run = { ...emptyRun(), issue_id: 'shared' };
+  const run = { ...emptyRun(), issue_id: 'earlier' };
   const part = { ...emptyPart(), issue_id: 'shared' };
-  old.links.t = { issue_id: 'shared', round: 2 };
+  old.links.t = { issue_id: 'earlier', round: 2 };
   old.updates.runs.t = { 1: run, 2: { ...emptyRun(), issue_id: 'finished', finished: { state_id: 'done' } },
-    3: { ...emptyRun(), issue_id: 'unlinked', unlinked: true }, 4: emptyRun() };
+    3: { ...emptyRun(), issue_id: 'unlinked', unlinked: true }, 4: { ...emptyRun(), issue_id: 'current' } };
   old.updates.parts.c = { one: part, two: { ...emptyPart(), issue_id: 'cancelled', cancelled: true }, three: emptyPart() };
   assert.equal(runOf(old, 't', 1), run);
   assert.equal(runOf(old, 't', 9), null);
   assert.equal(partOf(old, 'c', 'one'), part);
   assert.equal(partOf(old, 'c', 'missing'), null);
-  assert.deepEqual(holdersOf(old, 'shared'), [{ kind: 'link', thread: 't' },
-    { kind: 'run', thread: 't', round: 1, record: run }, { kind: 'part', coordinator: 'c', item: 'one', record: part }]);
-  assert.deepEqual(trackedIssues(old), new Set(['shared']));
+  assert.deepEqual(holdersOf(old, 'earlier'), [{ kind: 'link', thread: 't' },
+    { kind: 'run', thread: 't', round: 1, record: run }]);
+  assert.deepEqual(trackedIssues(old), new Set(['earlier', 'shared']));
   assert.deepEqual(unstartedPart(old, 'shared'), { coordinator: 'c', item: 'one' });
   assert.equal(unstartedPart(old, 'cancelled'), null);
   assert.equal(unstartedPart(old, 'missing'), null);
   assert.notEqual(emptyRun().told.ready, emptyRun().told.ready);
   assert.notEqual(emptyPart().text, emptyPart().text);
+});
+
+test('link and unlink mark an existing current run', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'marked');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyRun } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => { draft.updates.runs.marked = { 1: { ...emptyRun(), unlinked: true } }; });
+  await owner.link({ ...project, thread: 'marked', issue: 'first' });
+  let entry = await owner.store.get(item.key);
+  assert.deepEqual(entry.links.marked, { issue_id: 'first', round: 1 });
+  assert.equal(entry.updates.runs.marked[1].unlinked, false);
+  await owner.unlink({ ...project, thread: 'marked' });
+  entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs.marked[1].unlinked, true);
 });

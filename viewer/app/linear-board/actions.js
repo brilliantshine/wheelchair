@@ -5,6 +5,8 @@ const crypto = require('node:crypto');
 const boards = require('../boards');
 const match = require('./match');
 const { applyIssue } = require('./sync');
+const { runOf, partOf, unstartedPart } = require('./store');
+const rounds = require('../rounds');
 
 async function link(owner, input) {
   const item = await owner.project(input);
@@ -16,12 +18,14 @@ async function link(owner, input) {
   const board = await boards.getLocalBoard(owner.hub, input);
   const target = board.items.find(row => row.id === input.thread);
   if (!target) throw appError(404, 'Thread not found on this board');
+  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
   const snapshots = new Map();
   for (const id of Object.keys(entry.links)) snapshots.set(id, await owner.hub.threadSnapshot(id));
   owner.sync.touch(item.key, record.id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
     if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
+    if (unstartedPart(draft, record.id)) throw appError(409, "The package's coordinator starts this part.");
     for (const [id, link] of Object.entries(draft.links)) {
       if (link.issue_id !== record.id) continue;
       const existing = snapshots.get(id);
@@ -29,7 +33,9 @@ async function link(owner, input) {
       delete draft.links[id];
     }
     clearCreateFailure(draft, input.thread);
-    draft.links[input.thread] = { issue_id: record.id };
+    draft.links[input.thread] = { issue_id: record.id, round };
+    const run = runOf(draft, input.thread, round);
+    if (run) run.unlinked = false;
     delete draft.placements[record.id];
     await applyIssue(owner.hub, draft, record, board, { baseline: true });
     if (target.is_stub) {
@@ -52,11 +58,14 @@ async function unlink(owner, input) {
   const board = await boards.getLocalBoard(owner.hub, input);
   if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
   const id = entry.links[input.thread]?.issue_id;
+  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
   if (!id) throw appError(404, 'Issue not linked');
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
     delete draft.links[input.thread];
+    const run = runOf(draft, input.thread, round);
+    if (run) run.unlinked = true;
     if (draft.changes[id]) draft.changes[id].waiting = null;
     const saved = draft.issues[id];
     if (saved) await applyIssue(owner.hub, draft, saved.record, board, { baseline: true });
@@ -212,33 +221,49 @@ async function create(owner, input) {
   if (!target) throw appError(404, 'Thread not found on this board');
   const team = input.team_id || (entry.teams.length === 1 ? entry.teams[0].id : null);
   if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
-  const id = crypto.randomUUID();
-  owner.sync.touch(item.key, id);
+  let id;
+  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
   await owner.store.change(item.key, async (draft, exists) => {
     if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
-    if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
     const currentBoard = await boards.getLocalBoard(owner.hub, input);
-    const current = currentBoard.items.find(row => row.id === input.thread);
-    if (!current) throw appError(404, 'Thread not found on this board');
-    const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
-    const state = match.stateForLane(current.lane, lanes);
-    const group = currentBoard.groups.find(row => row.id === current.group);
-    const label = group && match.labelForCategory(group.name, draft.labels, team);
-    const fields = { team_id: team, title: input.title, description: input.description,
-      assignee_id: current.is_stub ? null : draft.read_person };
-    if (draft.follow.kind === 'project') fields.project_id = draft.follow.id;
-    if (state) fields.state_id = state;
-    if (label) fields.label_ids = [label.id];
-    clearCreateFailure(draft, input.thread);
-    draft.links[input.thread] = { issue_id: id };
-    draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
-      wishes: { create: { thread: input.thread, id, title: input.title, description: input.description, team_id: team } },
-      expect: {}, request: { op: 'createIssue', input: fields, by_user: true }, place: null }, waiting: null, settled: {} };
+    id = reserveCreate(owner, draft, currentBoard, { target: { thread: input.thread, round },
+      team_id: team, title: input.title, description: input.description, by_user: true });
+    owner.sync.touch(item.key, id);
   });
   await require('./changes').handOver(owner, item, id);
   return { ok: true };
 }
 module.exports.create = create;
+
+function reserveCreate(owner, draft, board, options) {
+  const { target, team_id: team, title, description, parent_id, by_user } = options;
+  const part = target.coordinator !== undefined;
+  const current = part ? null : board.items.find(row => row.id === target.thread);
+  if (!part && !current) throw appError(404, 'Thread not found on this board');
+  const record = part && partOf(draft, target.coordinator, target.item);
+  if (part && (!record || record.issue_id) || !part && draft.links[target.thread])
+    throw appError(409, 'This item already has an issue.');
+  const id = crypto.randomUUID();
+  const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
+  const state = match.stateForLane(part ? 'backlog' : current.lane, lanes);
+  const group = !part && board.groups.find(row => row.id === current.group);
+  const label = group && match.labelForCategory(group.name, draft.labels, team);
+  const fields = { team_id: team, title, description, assignee_id: part || current.is_stub ? null : draft.read_person };
+  if (draft.follow.kind === 'project') fields.project_id = draft.follow.id;
+  if (state) fields.state_id = state;
+  if (label) fields.label_ids = [label.id];
+  if (parent_id) fields.parent_id = parent_id;
+  if (part) record.issue_id = id;
+  else {
+    clearCreateFailure(draft, target.thread);
+    draft.links[target.thread] = { issue_id: id, round: target.round };
+  }
+  const info = { ...(part ? { coordinator: target.coordinator, item: target.item } : { thread: target.thread }), id, title, description, team_id: team };
+  draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
+    wishes: { create: info }, expect: {}, request: { op: 'createIssue', input: fields, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
+  return id;
+}
+module.exports.reserveCreate = reserveCreate;
 
 function queueTakeOn(changes, draft, id, seen, category, board) {
   const value = category === undefined ? {} : { category: { value: category } };
@@ -261,6 +286,7 @@ async function checkStart(owner, input) {
   const { item, entry, linear } = await owner.scoped(input);
   const board = await boards.getLocalBoard(owner.hub, input);
   const id = linearInput.issue_id;
+  if (unstartedPart(entry, id)) throw appError(409, "The package's coordinator starts this part.");
   const saved = entry.issues[id]?.record;
   let record, offline = false;
   try { record = await linear.issue(id); }
@@ -311,7 +337,7 @@ async function start(owner, thread, checked, category) {
       if (board.items.some(value => value.id === id)) return;
       delete draft.links[id];
     }
-    draft.links[thread.id] = { issue_id: record.id };
+    draft.links[thread.id] = { issue_id: record.id, round: rounds.number(thread) };
     delete draft.placements[record.id];
     clearCreateFailure(draft, thread.id);
     await applyIssue(owner.hub, draft, record, board, { baseline: true });
@@ -360,7 +386,6 @@ async function checkOpen(owner, id, linearInput) {
       await owner.sync.event(item, { type: 'change', kind: 'issue', record: { ...saved, trashed: true }, workspace_id: entry.workspace_id, current: () => true });
       return { click: true, skip: true };
     }
-    if (!['offline', 'busy', 'ended', 'signed-out'].includes(error.kind)) throw error;
     record = saved;
     offline = true;
   }

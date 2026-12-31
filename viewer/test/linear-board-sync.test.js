@@ -331,6 +331,7 @@ test('a different person sees no saved issues before a fresh read', async t => {
     entry.changes.first = { waiting: { secret: 'old-change' } };
     entry.problems.first = [{ kind: 'old-problem' }];
     entry.placements.first = { lane: 'someday', group: null };
+    entry.updates.outbox = [{ key: 'updates:old' }];
   });
   const out = await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [key] });
   assert.equal(out.revoked, true);
@@ -346,6 +347,7 @@ test('a different person sees no saved issues before a fresh read', async t => {
   const disk = JSON.parse(await fs.readFile(ctx.hub.linearBoard.store.file, 'utf8')).projects[key];
   for (const field of ['issues', 'placements', 'changes', 'problems']) assert.deepEqual(disk[field], {});
   assert.deepEqual(disk.people, []);
+  assert.deepEqual(disk.updates.outbox, []);
   assert(!JSON.stringify(disk).includes('Issue first'));
   assert.equal(disk.on, true);
   assert.equal(disk.follow.id, 'team-a');
@@ -760,4 +762,28 @@ test('more than fifty linked issues are all read again', async t => {
   await ctx.hub.linearBoard.sync.request(item);
   const saved = await ctx.hub.linearBoard.store.get(item.key);
   assert.equal(ids.filter(id => saved.issues[id] && !saved.issues[id].record.trashed).length, 55);
+});
+
+test('full read retains earlier runs and parts without placing their issues', async t => {
+  const ctx = await linkedSetup(t);
+  const { emptyRun, emptyPart } = require('../app/linear-board/store');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  ctx.fake.data.issues.push(issue('earlier', 'team-a', 'open-a', null, 'person'));
+  ctx.fake.data.issues.push(issue('part', 'team-a', 'open-a', null, 'person'));
+  await owner.store.change(item.key, draft => {
+    draft.updates.runs.thread = { 1: { ...emptyRun(), issue_id: 'earlier' }, 2: emptyRun() };
+    draft.updates.parts.package = { part: { ...emptyPart(), issue_id: 'part' } };
+    draft.changes.earlier = { sending: null, waiting: null, settled: { owner: { from: null, to: 'person' } } };
+    draft.changes.part = { sending: null, waiting: null, settled: { owner: { from: null, to: 'person' } } };
+  });
+  await owner.sync.request(item);
+  const entry = await owner.store.get(item.key);
+  assert.ok(entry.issues.earlier);
+  assert.ok(entry.issues.part);
+  assert.ok(entry.changes.earlier);
+  assert.ok(entry.changes.part);
+  assert.equal(entry.placements.earlier, undefined);
+  assert.equal(entry.placements.part, undefined);
+  const board = await require('../app/boards').getBoard(ctx.hub, project);
+  assert.ok(!board.items.some(row => ['earlier', 'part'].includes(row.issue?.id)));
 });

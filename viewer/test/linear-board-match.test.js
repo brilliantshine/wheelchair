@@ -126,3 +126,13 @@ test('12 issue status covers state types, archive and trash', () => {
   assert.equal(m.issueStatus({ archived_at: 'date' }, { type: 'duplicate' }), 'cancelled');
   assert.equal(m.issueStatus({ trashed: true }, { type: 'completed' }), 'deleted');
 });
+
+test('finish selects the first matching state and prefers the configured active state', () => {
+  const choices = [...states, { id: 'done-late', type: 'completed', position: 5 },
+    { id: 'done-first', type: 'completed', position: 1 }, { id: 'cancel', type: 'canceled', position: 1 }];
+  assert.equal(m.finishState(choices, { ...lanes, active: 's2' }, 'started'), 's2');
+  assert.equal(m.finishState(choices, { ...lanes, active: 'missing' }, 'started'), 's1');
+  assert.equal(m.finishState(choices, lanes, 'completed'), 'done-first');
+  assert.equal(m.finishState(choices, lanes, 'canceled'), 'cancel');
+  assert.equal(m.finishState(states, lanes, 'completed'), null);
+});

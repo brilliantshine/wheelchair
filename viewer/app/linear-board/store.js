@@ -64,8 +64,9 @@ function holdersOf(entry, issueId) {
 function trackedIssues(entry) {
   const ids = new Set();
   for (const rounds of Object.values(entry.updates?.runs || {})) {
-    for (const record of Object.values(rounds)) {
-      if (record.issue_id && !record.finished && !record.unlinked) ids.add(record.issue_id);
+    const latest = Math.max(...Object.keys(rounds).map(Number));
+    for (const [round, record] of Object.entries(rounds)) {
+      if (Number(round) < latest && record.issue_id && !record.finished && !record.unlinked) ids.add(record.issue_id);
     }
   }
   for (const items of Object.values(entry.updates?.parts || {})) {
