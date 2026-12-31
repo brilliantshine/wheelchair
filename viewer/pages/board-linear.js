@@ -112,7 +112,7 @@
     actions.append(button('Cancel', view.close), confirm); view.box.append(message, actions); view.focus();
   }
   function link(item, context, opener) {
-    const view = dialog('Link an existing issue', opener);
+    const view = dialog('Link an issue', opener);
     const input = el('input'); input.placeholder = 'Search by title or issue number'; input.setAttribute('aria-label', 'Search issues');
     const results = el('div', 'board-linear-results');
     const actions = el('div', 'board-linear-actions'); actions.append(button('Cancel', view.close));
