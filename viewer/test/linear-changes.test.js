@@ -578,3 +578,20 @@ test('an ended sign-in catches up after reconnecting the same person without res
   await changes.tick(); await changes.ticking; await until(() => events.length === 2);
   assert.equal(events[1].record.id, 'away'); assert.equal(events.filter(event => event.type === 'reset').length, 1);
 });
+
+test('sign-out fences a held check before another person signs in', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1);
+  ctx.advance(1000); await ctx.service.items.get('first').reads.createIssue({ id: 'old-person', team_id: 'team', title: 'Old' });
+  const hold = ctx.workspace.hold('ChangedIssues'); t.after(() => hold.release());
+  ctx.advance(59000); await changes.tick(); await until(() => ctx.workspace.requests('ChangedIssues').length === 2);
+  await ctx.service.items.get('first').signin.signout({ waiting: 0, projects: [JSON.stringify(['hub', '/first'])] });
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'); await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  hold.release(); await until(() => !changes.ticking);
+  ctx.fake.identity({ id: 'next', name: 'Next' }, { id: 'first', name: 'first', url_key: 'first' });
+  const outcome = await approveAttempt(ctx.service, { project: { machine: 'hub', path: '/first' }, client_id: 'client-first', from: null, waiting: 0 });
+  assert.equal(outcome.outcome, 'connected');
+  await until(() => !ctx.service.items.get('first').ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  assert.equal(events[1].type, 'reset'); assert.equal(events.some(event => event.record?.id === 'old-person'), false);
+});
