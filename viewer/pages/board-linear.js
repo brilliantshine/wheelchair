@@ -41,16 +41,21 @@
     document.addEventListener('keydown', keys, true);
     return { box, close, focus: () => box.querySelector('input, button')?.focus() };
   }
-  function problemText(problem, owner) {
+  function problemText(problem, owner, identifier) {
     if (!problem) return '';
     const about = problem.about || problem.field;
     let text;
-    if (problem.kind === 'refused') text = 'Linear refused this change.';
+    if (problem.kind === 'refused') {
+      text = identifier ? `Linear refused this change for ${identifier}.` : 'Linear refused this change.';
+      if (identifier && (about === 'owner' || problem.field === 'take-on')) {
+        text += owner ? ` It still belongs to ${owner.me ? 'you' : owner.name}.` : ' Nobody has it.';
+      }
+    }
     else if (problem.kind === 'taken') text = `${problem.name} has this now.`;
-    else if (about === 'lane') text = "This moved in Linear. Your change wasn't sent.";
-    else if (about === 'category') text = "Its labels changed in Linear. Your change wasn't sent.";
-    else text = `${problem.name ? problem.name + ' has' : 'Nobody has'} this now. Your change wasn't sent.`;
-    if (problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
+    else if (about === 'lane') text = `${identifier || 'This'} moved in Linear. Your change wasn't sent.`;
+    else if (about === 'category') text = `${identifier ? identifier + "'s" : 'Its'} labels changed in Linear. Your change wasn't sent.`;
+    else text = `${problem.name ? problem.name + ' has' : 'Nobody has'} ${identifier || 'this'} now. Your change wasn't sent.`;
+    if (!identifier && problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
     return text;
   }
   function noteActions(first, second) {
@@ -119,9 +124,27 @@
     if (issue.waiting && issue.status !== 'creating') row.append(el('div', 'board-linear-note attention', '◷ Change waiting'));
     return row;
   }
-  function banner(linear, identity, items) {
+  function banner(linear, identity, items, context) {
     if (!linear?.on) return null;
     if (linear.state === 'ok') {
+      const problems = items.filter(item => item.issue?.problem && item.issue.problem.kind !== 'taken');
+      if (problems.length) {
+        const item = problems[0];
+        const problem = item.issue.problem;
+        const node = el('div', 'board-linear-banner board-linear-problem');
+        node.append(document.createTextNode(problemText(problem, item.issue.assignee, item.issue.identifier)));
+        if (problems.length > 1) {
+          const count = problems.length - 1;
+          node.append(document.createTextNode(` ${count} more ${count === 1 ? 'change needs' : 'changes need'} a look.`));
+        }
+        if (problem.kind === 'refused' && context) {
+          const retry = button('Try again', () => context.act('retry', { issue: item.issue.id, field: problem.field }));
+          retry.dataset.itemId = item.id;
+          retry.dataset.focusSelector = '.board-linear-banner button';
+          node.append(' ', retry);
+        }
+        return node;
+      }
       const deleted = items.find(item => !item.is_issue && item.issue?.status === 'deleted');
       return deleted ? el('div', 'board-linear-banner', `${deleted.issue.identifier} was deleted in Linear. The thread is still here.`) : null;
     }
@@ -297,7 +320,9 @@
     view.focus();
     try {
       const settings = await context.settings();
-      if (settings.teams.length > 1) {
+      const needsConnection = settings.teams.length > 1 && settings.state !== 'ok';
+      if (needsConnection) message.textContent = words({ message: `linear-${settings.state}` });
+      if (settings.teams.length > 1 && !needsConnection) {
         for (const option of settings.teams) {
           const node = el('option', '', option.name);
           node.value = option.id;
@@ -310,7 +335,7 @@
         description.value = await context.description(item.id);
         description.disabled = false;
       }
-      submit.disabled = false;
+      submit.disabled = needsConnection;
     } catch (error) { message.textContent = words(error); }
   }
   function failed(item, context) {

@@ -96,7 +96,7 @@ Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match
 
 **Change waiting** means a change has not settled. If Linear changed in the meantime or refused a change, the card explains what happened and offers **Try again** or **Dismiss**. If someone takes an issue after you start, the thread keeps running; choose **Take it back** or **Dismiss**. A finished or cancelled issue is marked on its linked card. A deleted issue, or one you can no longer access, has an **Unlink issue** option. If creation is refused, try again with the text you entered.
 
-If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
+If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search, choosing a team for a new issue and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
 
 Source: `viewer/pages/board-linear.js:44-62`, `viewer/pages/board-linear.js:89-135`, `viewer/pages/board-linear.js:316-322`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:162-221`, `viewer/app/linear-board/changes.js:223-261`
 

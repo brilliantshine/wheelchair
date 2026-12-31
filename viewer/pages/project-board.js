@@ -146,7 +146,15 @@
   function cardControl() {
     const active = document.activeElement;
     const card = root.contains(active) && active.closest('.board-card');
-    if (!card) return null;
+    const bannerButton = root.contains(active) && active.matches('.board-linear-banner button[data-item-id][data-focus-selector]');
+    if (!card && !bannerButton) return null;
+    if (bannerButton) {
+      const { itemId, focusSelector } = active.dataset;
+      return () => {
+        const button = root.querySelector(focusSelector);
+        if (button?.dataset.itemId === itemId) button.focus({ preventScroll: true });
+      };
+    }
     const name = node => node.tagName + (node.getAttribute('aria-label') || node.textContent);
     const wanted = name(active);
     return () => [...root.querySelectorAll(`.board-card[data-item-id="${CSS.escape(card.dataset.itemId)}"] :is(a, button, select, [tabindex])`)]
@@ -251,7 +259,7 @@
     }
     root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
-    const banner = window.WCBoardLinear.banner(data?.linear, identity, data?.items || []);
+    const banner = window.WCBoardLinear.banner(data?.linear, identity, data?.items || [], data?.linear?.on ? linearContext() : null);
     if (banner) nodes.push(banner);
     if (searchNode) { const input = searchNode.querySelector('input'); input.placeholder = data?.linear?.on ? 'Search threads and issues…' : 'Search threads…'; }
     const picked = data && data.items.find(i => i.id === pickedId);
