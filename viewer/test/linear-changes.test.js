@@ -468,3 +468,34 @@ test('failed changes retry on the clock without blocking others and reset blocks
     await until(() => attempts.filter(item => item.event.record?.id === 'bad').length === count + 1);
   }
 });
+
+test('a failed older handler yields to the newer version', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let reject; const held = new Promise((_, fail) => { reject = fail; }); t.after(() => reject(new Error('released')));
+  const changes = await watching(ctx, event => { events.push(event); if (event.record?.title === 'Old') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'edited-failing', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  await reads.updateIssue('edited-failing', { title: 'New' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking; reject(new Error('failed'));
+  await until(() => events.length === 3 && !changes.running.size);
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  assert.deepEqual(events.slice(1).map(event => event.record.title), ['Old', 'New']);
+});
+
+test('a failed confirmation save does not replay a handled older version', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.record?.title === 'Old') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'confirmation', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state); let failing = true;
+  ctx.hub.state.queued = (file, work) => file === changes.file && failing ? Promise.reject(new Error('save failed')) : queued(file, work);
+  t.after(() => { ctx.hub.state.queued = queued; });
+  release(); await until(() => !changes.running.size && changes.handled.size > 0 && !changes.flushQueued);
+  failing = false; await reads.updateIssue('confirmation', { title: 'New' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking; await until(() => events.length === 3);
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  assert.deepEqual(events.slice(1).map(event => event.record.title), ['Old', 'New']);
+});
