@@ -22,6 +22,7 @@ async function step(owner, key) {
   if (!job || !['running', 'paused'].includes(job.state)) return false;
   const context = await owner.context(state.input(key));
   if (context.hold || !context.on) return false;
+  if (job.state === 'running') await state.waiting(owner, key, job, context.linear.status().state === 'trouble' ? 'Waiting for Linear.' : null);
   const selected = select(job);
   if (!selected) {
     if (job.state !== 'running') return false;

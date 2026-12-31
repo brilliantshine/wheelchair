@@ -93,3 +93,44 @@ function holdBoardRead() {
   return { read: board.deadline(read), release };
 }
 module.exports.holdBoardRead = holdBoardRead;
+
+async function propose(ctx, proposals) {
+  const saved = await start(ctx);
+  const result = await ctx.hub.linearSetup.saveProposals({ ...board.project, id: saved.id,
+    rows: proposals.map(row => ({ reason: 'Reviewed', ...row })) });
+  if (result.rows.some(row => !row.saved)) throw new Error(JSON.stringify(result.rows));
+  const current = await job(ctx);
+  await ctx.hub.linearSetup.approve({ ...board.project, id: saved.id, rev: current.rev });
+  return saved;
+}
+async function drive(ctx, condition) {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    ctx.hub.linear.tick();
+    await ctx.hub.linearBoard.sync.tick();
+    await ctx.hub.linearSetup.tick();
+    const current = await job(ctx);
+    if (await condition(current)) return current;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error('setup condition not reached');
+}
+module.exports.propose = propose;
+module.exports.drive = drive;
+
+async function restart(t, ctx, held) {
+  const old = ctx.hub, dir = old.stateDir, now = old.now;
+  const closing = old.close();
+  if (held) held.release();
+  await closing;
+  const { Hub } = require('../../app/hub');
+  const hub = new Hub({ stateDir: dir, origins: { loopback: board.ORIGIN }, codeVersion: old.codeVersion, now, linearTickInterval: 600000 });
+  hub.linear.baseUrl = ctx.fake.url;
+  hub.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = hub;
+  t.after(() => hub.close());
+  await hub.init();
+  clearInterval(hub.linearTimer);
+  if (hub.linearPromise) await hub.linearPromise;
+}
+module.exports.restart = restart;
