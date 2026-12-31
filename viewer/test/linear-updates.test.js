@@ -779,3 +779,26 @@ test('two rewordings settle in order without conflicting with each other', async
   const titles = ctx.fake.requests('UpdateIssue').map(request => request.body.variables.input.title).filter(Boolean);
   assert.deepEqual(titles.slice(-2), ['First edit', 'Second edit']);
 });
+
+test('ready and merged comments accompany the final status and Done', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  const url = 'https://github.com/o/r/pull/1';
+  await liveThread(ctx, 'lifecycle', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'lifecycle', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs.lifecycle[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  let thread = await ctx.hub.thread('lifecycle');
+  thread.cards.push({ id: 'done-1', kind: 'done', pr_url: url, created_at: '2026-03-01T00:00:00Z' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.ready.includes(url); });
+  thread = await ctx.hub.thread('lifecycle');
+  thread.cards.push({ id: 'merged-1', kind: 'merged', pr_url: url, created_at: '2026-03-02T00:00:00Z' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.finished?.state_id === 'done-a' && value.status.body.startsWith('**Merged**') && value.told.merged; });
+  await until(() => ctx.fake.data.comments.length === 3);
+  const comments = ctx.fake.data.comments;
+  assert.equal(comments.filter(value => value.body.includes('ready for review')).length, 1);
+  assert.equal(comments.filter(value => value.body.includes('was merged')).length, 1);
+  assert.equal(comments.filter(value => value.body.startsWith('**Merged**')).length, 1);
+});
