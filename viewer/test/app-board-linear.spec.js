@@ -76,3 +76,47 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+async function refreshLinear(page) {
+  await page.evaluate(async projectPath => {
+    const query = new URLSearchParams({ machine: 'hub', project: projectPath });
+    const current = await (await fetch('/wheelchair/api/linear-board/settings?' + query)).json();
+    await fetch('/wheelchair/api/linear-board/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: projectPath, rev: current.rev, on: true, follow: { kind: 'team', id: 'team-a' } }) });
+  }, project);
+}
+test('finished and deleted linked issues keep their notes', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
+  await expect(card).toContainText('LNT-41');
+  fake.data.issues[0].state = { id: 'done-a' };
+  await refreshLinear(page);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Done in Linear');
+  fake.data.states.push({ id: 'cancel-a', name: 'Cancelled', type: 'canceled', position: 3, team: { id: 'team-a' } });
+  fake.data.issues[0].state = { id: 'cancel-a' };
+  await refreshLinear(page);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Cancelled in Linear');
+  fake.data.issues.splice(0, 1);
+  await refreshLinear(page);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Deleted in Linear, or you no longer have access');
+  await expect(card.getByRole('button', { name: 'Unlink issue' })).toBeVisible();
+});
+
+test('local groups and the off switch change the board presentation', async ({ page }) => {
+  await page.getByRole('button', { name: '+ New group' }).click();
+  await page.getByLabel('New group name').fill('Sketches');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sketches (0)' })).toBeVisible();
+  await page.getByRole('button', { name: 'By topic' }).click();
+  await expect(page.locator('.board-lane[data-col-name="Sketches"]')).toContainText('On this board only');
+  await page.evaluate(async projectPath => {
+    const query = new URLSearchParams({ machine: 'hub', project: projectPath });
+    const current = await (await fetch('/wheelchair/api/linear-board/settings?' + query)).json();
+    await fetch('/wheelchair/api/linear-board/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: projectPath, rev: current.rev, on: false, follow: { kind: 'team', id: 'team-a' } }) });
+  }, project);
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(page.locator('.board-card')).toHaveCount(2);
+  await expect(page.locator('.board-lanes')).not.toContainText('Linear');
+  await expect(page.locator('.board-linear-menu-button')).toHaveCount(0);
+});
