@@ -430,7 +430,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | done |
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | in_progress |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
-| T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | in_progress |
+| T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
 | T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard | | linear-updates | pending |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
@@ -460,3 +460,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T4, linear-board-changes.test.js: a small direct store fixture covers separate waiting changes
 - 2026-12-31 — Choice: T4, changes.js: tried text is the built description, its added last line included
 - 2026-12-31 — Choice: T4, match.js: finishState chooses the state for each target
+- 2026-12-31 — T5 accepted (band: scout): The project setting: Give new threads an issue, and which team new issues go to.
+- 2026-12-31 — Choice: T5, linear-board.test.js: a stand-in that fails every Linear request while reporting good health
+- 2026-12-31 — Choice: T5, index.js: the team is saved whenever it is sent, even with the switch off, and comes back if that team is followed again
+- 2026-12-31 — Choice: T5, project-linear-board.js: the switch and team save at once, like the board's other controls
+- 2026-12-31 — Choice: T5, app-board-linear.spec.js: restarts the isolated server after writing the saved board file
+- 2026-12-31 — Choice: T5, Screenshots: the switched-off picture is phone width only
