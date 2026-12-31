@@ -82,6 +82,7 @@ class LinearSetup {
     this.closed = true;
     require('./runner').close();
     if (this.ticking) await this.ticking;
+    await Promise.allSettled(this.wakeRunning?.values() || []);
     await Promise.allSettled([...this.upkeepQueue.values()].map(({ run }) => run));
     await Promise.allSettled(this.countRunning.values());
   }
