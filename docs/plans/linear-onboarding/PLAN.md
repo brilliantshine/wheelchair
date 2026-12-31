@@ -426,6 +426,21 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | mechanics | minor | Hand-off from board settings and frozen edits unclear | upheld | S13 |
 | mechanics | minor | No test joins turning Linear on to the lead's save | upheld | S11: planned automated test |
 
+### Round 2 — 2026-12-31
+
+**Input:** `26b1ff026`. **State:** reserved.
+
+**Changed since Round 1** (`git diff ed04ebfa6 26b1ff026 -- docs/plans/linear-onboarding/PLAN.md`):
+- S1: writes carry the approved person and workspace; no queue dependencies; refusal wording.
+- S2: pause at once; unapproved jobs keep their state; job id with `rev`; row `rev`; list kept current; Compare them.
+- S3: starting text for create; merge into linked ideas; labels fixed at Approve.
+- S4: how a create row's outcome is found; editing rows when paused or stopped.
+- S5: message limits, restart on resend. S6: the card is the only record; `#n`; one item at a time.
+- S7, S8, S9, S11, S12, S13: matching texts, routes, tests and ownership. Two new Accepted Risks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
