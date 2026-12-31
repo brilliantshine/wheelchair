@@ -14,7 +14,7 @@ Every claim below names code or a test. "Read in code" means no test asserts it.
 
 ## Spec coverage
 
-The plan has no Prior Work, so every row is from this run. Line numbers are for `256043a76`.
+The plan has no Prior Work, so every row is from this run. Line numbers are for the commit after Remediation 1.
 
 Key to paths, all under `viewer/`: `lb/` = `app/linear-board/`; `lin/` = `app/linear/`; `bl` = `pages/board-linear.js`;
 `pb` = `pages/project-board.js`; `plb` = `pages/project-linear-board.js`; `nl` = `pages/new-linear.js`;
@@ -441,7 +441,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 
 ## Validation evidence
 
-Run on `256043a76d83c1b13f6e9764c3a569fd7e9dbf05`.
+Run on `256043a76d83c1b13f6e9764c3a569fd7e9dbf05`, before the first verification. Later runs are under Remediation rounds.
 
 ```
 $ npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js test/linear-client.test.js test/linear-changes.test.js test/linear-fake.test.js
