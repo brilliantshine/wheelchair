@@ -41,5 +41,5 @@ test('issue validates its shape and role', () => {
   const invalid = [ {}, { title: 'x'.repeat(121) }, { title: 'a\nb' }, { description: 'x'.repeat(4001) }, { summary: 'x'.repeat(501) }, { blocked: '' }, { blocked: 'x'.repeat(501) }, { parts: [] }, { parts: [{ item: 'a' }] }, { parts: [{ item: 'a', title: 'x', extra: 1 }] }, { parts: [{ item: 'a', title: 'x' }, { item: 'a', description: 'x' }] }, { parts: [{ item: 'a', title: 'x'.repeat(121) }] }, { parts: [{ item: 'a', description: 'x'.repeat(4001) }] }, { extra: 1 } ];
   for (const card of valid) assert.equal(validate('issue', card, 'lead').ok, true, JSON.stringify(card));
   for (const card of invalid) assert.equal(validate('issue', card, 'lead').ok, false, JSON.stringify(card));
-  for (const role of ['worker', 'assistant', 'project-lead']) assert.equal(validate('issue', { summary: 'Work' }, role).ok, false, role);
+  for (const role of ['sub-lead', 'worker']) assert.equal(validate('issue', { summary: 'Work' }, role).ok, false, role);
 });

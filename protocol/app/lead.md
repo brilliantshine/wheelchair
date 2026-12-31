@@ -220,7 +220,12 @@ Use `node <root>/viewer/app/wc.js session start --role <role> --tier top --brief
 <path> --attempt <id> --title "<a few words saying what this agent does, in the user's
 terms>"`, and `session stop <name>`, `session list`. The title is what the Agents screen
 shows on the agent's box. The list output is
-`{ sessions, review_families }`. When the project's Linear switch is on, a thread lead also gets `linear: { issue, needs, parts_missing, blocked }`: `issue` is null or `{identifier, url, made_here}`, `needs` names missing issue text, `parts_missing` names roadmap items missing text or refused by Linear, and `blocked` is the saved blockage. The hub chooses the provider and account. Workers, reviewers and verifiers may pass `--provider <claude|gpt|gemini|kimi|openrouter>`
+`{ sessions, review_families }`. When the project's Linear switch is on, a thread lead also
+gets `linear: { issue, needs, parts_missing, blocked }`: `issue` is null or
+`{identifier, url, made_here}`, and `needs` names missing issue text. `parts_missing` lists
+roadmap items without a thread that lack a title or description, or whose issue Linear
+refused. `blocked` is the saved reason. The hub chooses the provider and account. Workers,
+reviewers and verifiers may pass `--provider <claude|gpt|gemini|kimi|openrouter>`
 or `--not-provider <claude|gpt|gemini|kimi|openrouter>`; leads, sub-leads, mappers, designers and researchers may not. Never pass `--round` for a researcher. The hub checks the
 rules and refuses anything else with the reason. A refusal is final: change the request
 rather than resending it.

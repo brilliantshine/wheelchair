@@ -4,6 +4,7 @@
 // origin, identity and delivery IDs. Only locally enrolled coordinators have a shell.
 const { digest, validId } = require('./journal');
 const special = require('./special');
+const { projectLeadCardResult } = require('./card-result');
 const string = { type: 'string' };
 const decision = { type: 'object', properties: { record: string, proof: string },
   required: ['record', 'proof'], additionalProperties: false };
@@ -703,20 +704,6 @@ function sessionInfo(session) {
   return info;
 }
 
-// A project lead's card reports only what the answer proves. A queued, repeated
-// or unproven close never claims that the card closed.
-function projectLeadCardResult(body, value) {
-  const close = body.kind === 'resolve' || body.kind === 'retract';
-  const pending = { card: close ? body.card : null, delivery_id: body.delivery_id };
-  if (value?.duplicate === true) return { ok: true, status: 'already-recorded', ...pending };
-  if (value?.spooled) return close ? { ok: true, status: 'queued', ...pending } : { ok: true, status: 'queued', id: value.id };
-  if (close) {
-    const outcome = body.kind === 'resolve' ? 'resolved' : 'retracted';
-    return value?.[outcome] === body.card ? { ok: true, status: outcome, card: body.card } : { ok: true, status: 'unconfirmed', ...pending };
-  }
-  return typeof value?.id === 'string' && value.id ? { ok: true, status: 'posted', id: value.id } : { ok: true, status: 'unconfirmed', ...pending };
-}
-
 // A project lead's card may have reached the hub even when its answer did not
 // come back: a 5xx, the request deadline, or an oversize or unreadable answer.
 // Report that as unconfirmed instead of a broken tool. Refusals keep their own
@@ -855,7 +842,8 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
       return JSON.stringify({ ok: true });
     }
-    if (route === 'cards' && body.kind === 'issue') return JSON.stringify({ ok: true, linear: value.linear }); if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
+    if (route === 'cards' && body.kind === 'issue') return JSON.stringify({ ok: true, linear: value.linear });
+    if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
     if (route === 'cards') return JSON.stringify({
       id: value.id, queued: !!value.spooled,
       ...(typeof value.head === 'string' ? { head: value.head } : {}),
@@ -876,7 +864,8 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     }
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
-      ...(value.base_branch ? { base_branch: value.base_branch } : {}), ...(config.agentTools === 'lead' && value.linear ? { linear: value.linear } : {}), 
+      ...(value.base_branch ? { base_branch: value.base_branch } : {}),
+      ...(available(config.agentTools, config.buildRepos).some(t => t.name === 'wheelchair_card' && t.inputSchema.properties.kind.enum.includes('issue')) && value.linear !== undefined ? { linear: value.linear } : {}),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
       const result = { session: sessionInfo(value.session), ...(typeof value.session.note === 'string' ? { note: safeReason(value.session.note, 'Placement note unavailable.') } : {}) };

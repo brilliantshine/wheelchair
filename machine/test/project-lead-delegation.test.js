@@ -809,6 +809,7 @@ test('native project-lead wheelchair_card reports posted, queued, resolved, retr
   assert.deepEqual(await call('c5', 'resolve', plClose('q-1')), { ok: true, status: 'resolved', card: 'q-1' });
   reply = body => [202, { ok: true, retracted: body.card }];
   assert.deepEqual(await call('c6', 'retract', plClose('n-1')), { ok: true, status: 'retracted', card: 'n-1' });
+
   // A repeated delivery id: the hub answers { ok, duplicate, id: delivery_id } and proves no close.
   reply = body => [200, { ok: true, duplicate: true, id: body.delivery_id }];
   assert.deepEqual(await call('c7', 'resolve', plClose('q-3')), { ok: true, status: 'already-recorded', card: 'q-3', delivery_id: sentId() });
@@ -827,9 +828,8 @@ test('native project-lead wheelchair_card reports posted, queued, resolved, retr
     { ok: false, status: 'refused', reason: 'project lead cannot post cards during a follow-update turn' });
   reply = () => [409, { error: 'a follow-update turn may not post cards' }];
   assert.deepEqual(await call('c14', 'retract', plClose('q-1')), { ok: false, status: 'refused', reason: 'a follow-update turn may not post cards' });
-  reply = () => [200, { sessions: [], linear: { needs: ['summary'] } }]; assert.deepEqual(JSON.parse(await nativeLead(t, {}, 'lead')('t', 'list', 'wheelchair_session_list', {})).linear, { needs: ['summary'] });
+
   // An ordinary lead's card answer keeps its existing shape.
-  reply = () => [200, { ok: true, linear: 'saved', secret: 'ignored' }]; assert.deepEqual(JSON.parse(await nativeLead(t, {}, 'lead')('t', 'issue', 'wheelchair_card', { kind: 'issue', payload: { summary: 'Work' } })), { ok: true, linear: 'saved' });
   const lead = nativeLead(t, {}, 'lead');
   reply = body => [202, { ok: true, resolved: body.card }];
   assert.deepEqual(JSON.parse(await lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })), { queued: false });

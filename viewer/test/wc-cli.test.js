@@ -224,11 +224,15 @@ test('round command validates arguments, sends exact scope and prints replies', 
 
 test('session list output keeps the base, compact and full', async () => {
   const base_branch = { app: 'dev', lib: 'main' };
-  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => res.end(JSON.stringify({ sessions: [], base_branch }))); });
+  let linear;
+  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => res.end(JSON.stringify({ sessions: [], base_branch, ...(linear === undefined ? {} : { linear }) }))); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'session', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', code => code ? reject(new Error(`exit ${code}`)) : resolve(JSON.parse(out))); });
   try {
     assert.deepEqual((await run(['list'])).base_branch, base_branch);
+    assert.equal(Object.hasOwn(await run(['list']), 'linear'), false);
+    linear = { needs: ['summary'], parts_missing: ['one'] };
+    assert.deepEqual((await run(['list'])).linear, linear);
     assert.deepEqual((await run(['list', '--full'])).base_branch, base_branch);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
