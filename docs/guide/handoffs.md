@@ -23,7 +23,7 @@ Source: `viewer/app/handoff.js:167`, `viewer/app/handoff.js:176`, `viewer/app/ha
 
 Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage; for a package coordinator, the stopping point is `package` rather than a plan stage.
 
-Source: `viewer/pages/new.js:1050`, `viewer/pages/new.js:1056`, `viewer/pages/new.html:59`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/app/handoff-import.js:45`
+Source: `viewer/pages/new.js:766`, `viewer/pages/new.js:772`, `viewer/pages/new.html:63`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/app/handoff-import.js:45`
 
 ### What does “On another machine” mean in a package?
 

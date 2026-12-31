@@ -247,6 +247,19 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
 - [How do I connect Linear?](linear.md#how-do-i-connect-linear) Project setup, shared workspaces, reconnecting and signing out.
 
+## Linear board
+
+- [How do I show Linear issues on a board?](linear.md#how-do-i-show-linear-issues-on-a-board)
+- [How do board lanes match Linear states?](linear.md#how-do-board-lanes-match-linear-states)
+- [What Linear issues does the board show?](linear.md#what-linear-issues-does-the-board-show)
+- [How do I link, create or unlink an issue?](linear.md#how-do-i-link-create-or-unlink-an-issue)
+- [How do I start work on an issue?](linear.md#how-do-i-start-work-on-an-issue)
+- [How do I reassign an issue?](linear.md#how-do-i-reassign-an-issue)
+- [What changes reach Linear?](linear.md#what-changes-reach-linear)
+- [How do categories match Linear labels?](linear.md#how-do-categories-match-linear-labels)
+- [What do the Linear notes and banners mean?](linear.md#what-do-the-linear-notes-and-banners-mean)
+- [What can the project lead see and do with Linear?](linear.md#what-can-the-project-lead-see-and-do-with-linear)
+
 ## How do I approach…
 
 - [How do I fix something small?](recipes.md#how-do-i-fix-something-small)

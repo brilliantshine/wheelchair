@@ -4,46 +4,102 @@
 
 Open **Projects**, select the project, and open its **Settings** tab. Under **Linear**, choose **Sign in to a workspace**, or **Sign in to another workspace** if one is already signed in here. In **Set up Linear**, switch to the right workspace in Linear, open **Open the prefilled Linear app form ↗**, and save it. Copy the client ID into **Client ID**, choose **Sign in**, and finish in Linear. Only a workspace admin can register the app; ask one for the client ID if needed.
 
-Source: `viewer/pages/projects.html:109-113`, `viewer/pages/project-linear.js:37-45`, `viewer/pages/project-linear.js:56-58`, `viewer/pages/project-linear.js:65`
+Source: `viewer/pages/projects.html:112-116`, `viewer/pages/project-linear.js:43-51`, `viewer/pages/project-linear.js:62-64`, `viewer/pages/project-linear.js:71`
 
 ### Can projects share a sign-in or use different workspaces?
 
 Yes. Under **Choose a workspace**, press **Choose** beside a workspace already signed in. Projects using it share that person's sign-in. To use a different workspace, choose **Sign in to another workspace** and complete its setup. Different projects can use different workspaces.
 
-Source: `viewer/pages/project-linear.js:33-35`, `viewer/pages/project-linear.js:59-65`, `viewer/pages/project-linear.js:67`, `viewer/app/linear/projects.js:67-70`
+Source: `viewer/pages/project-linear.js:39-41`, `viewer/pages/project-linear.js:65-71`, `viewer/pages/project-linear.js:73`, `viewer/app/linear/projects.js:67-70`
 
 ### How do I change or stop using a workspace?
 
 In the project's **Linear workspace** section, choose **Change workspace** or **Stop using Linear here**, then follow the confirmation. The page tells you how many posts are waiting. Changing or stopping drops that project's unfinished posts; a post already being sent may still reach Linear. Other projects keep their connection, and the person stays signed in.
 
-Source: `viewer/pages/project-linear.js:59-68`, `viewer/pages/project-linear.js:79`, `viewer/app/linear/projects.js:67-70`, `viewer/app/linear/writes.js:95-99`
+Source: `viewer/pages/project-linear.js:65-74`, `viewer/pages/project-linear.js:85`, `viewer/app/linear/projects.js:67-70`, `viewer/app/linear/writes.js:132-136`
 
 ### What if a sign-in ends or the return address changes?
 
 Choose **Reconnect** in the project's settings or under **Settings → Linear**. If needed, the page asks for a client ID. If another person signs in to a workspace already signed in here, Wheelchair refuses the new sign-in and tells you to sign out of that workspace first. If reconnecting returns to another workspace, the notice names both. If **Linear is unreachable**, Wheelchair keeps trying. For a changed return address, add the shown address in Linear, then choose **I added it** under **Settings → Linear**.
 
-Source: `viewer/pages/project-linear.js:73-78`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:24-25`, `viewer/app/linear/attempts.js:119-126`
+Source: `viewer/pages/project-linear.js:79-84`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:24-25`, `viewer/app/linear/attempts.js:119-126`
 
 ### What happens when I sign out?
 
 In main **Settings → Linear**, **Signed-in workspaces** lists each workspace and its projects. Choose **Sign out** for one workspace and confirm. The confirmation names projects that will lose their connection, including disconnected projects, and shows waiting posts. Signing out drops unfinished posts; a post already being sent may still reach Linear. If Linear could not be told to revoke access, Wheelchair says how to remove it in Linear's settings.
 
-Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:102-129`, `viewer/app/linear/writes.js:95-99`
+Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:102-129`, `viewer/app/linear/writes.js:132-136`
 
 ### What happened to my sign-in from before the update?
 
 An earlier readable sign-in moves to the workspace list, but no project is connected to it automatically. Choose it in a project's settings. Posts that had not gone out yet were dropped by the update. An unused earlier client ID is offered as **From before the update** when setting up a workspace.
 
-Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:35`, `viewer/app/linear/index.js:23-30`, `viewer/app/linear/index.js:69-74`, `viewer/pages/project-linear.js:41`
+Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:41`, `viewer/app/linear/index.js:23-30`, `viewer/app/linear/index.js:69-74`, `viewer/pages/project-linear.js:47`
 
 ### What stays on this computer?
 
 Wheelchair keeps each workspace's registration, sign-in and posts, and the projects' workspace choices in its local state. Settled post receipts are kept for 30 days. An agent that can read your files directly could open the saved sign-in. See [how to report a problem](threads.md#how-do-i-report-a-problem) for what problem reports filter and how to review one.
 
-Source: `viewer/app/linear/workspace.js:17-23`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:9`, `viewer/app/linear/signin.js:25`
+Source: `viewer/app/linear/workspace.js:17-20`, `viewer/app/linear/workspace.js:31-32`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:9`, `viewer/app/linear/signin.js:25`
 
-### Can I see Linear issues here?
+### How do I show Linear issues on a board?
 
-Not yet. This connection provides the groundwork for later features; it does not show Linear issues or notice changes in Linear.
+Connect a workspace in the project's settings. Under **Linear**, turn on **Show Linear issues on the board**, then choose a team or Linear project to follow. You can search the list. Turning it off hides issues and notes but keeps your links and choices. A change already being sent can still finish.
 
-Source: `viewer/app/linear/routes.js:20-31`, `viewer/pages/project-linear.js:56-79`, `viewer/pages/linear-settings.js:29-42`
+Source: `viewer/pages/project-linear-board.js:110-135`, `viewer/app/linear-board/index.js:241-252`
+
+### How do board lanes match Linear states?
+
+In the same settings, choose a state for each lane, for each team. By default Active uses the first started state, Up next the first unstarted state, and Backlog the first backlog state. Someday starts unmatched. One state can match only one lane. An unmatched lane keeps moves on this board. Changing the matching sends nothing to Linear.
+
+Source: `viewer/pages/project-linear-board.js:138-164`, `viewer/app/linear-board/match.js:7-27`, `viewer/app/linear-board/index.js:255-283`
+
+### What Linear issues does the board show?
+
+The board shows open issues you created or are assigned in the team or project you follow, alongside threads and saved ideas. A linked thread or idea takes the place of its issue card. Cards show the issue number and owner; the number opens Linear. Search can find an issue number or owner. Issue cards do not appear in the Threads list.
+
+Source: `viewer/app/linear-board/match.js:37-46`, `viewer/app/linear-board/index.js:67-104`, `viewer/pages/board-linear.js:65-83`, `viewer/pages/project-board.js:269`
+
+### How do I link, create or unlink an issue?
+
+Open a thread or saved idea's card menu. Choose **Link an existing issue** and search by title or number. Or choose **Create an issue**, edit its title and description, and choose a team if asked. Creation sends the text you approve. A started thread's new issue is assigned to you; a saved idea's is unassigned. To remove a link, choose **Unlink** and confirm. Linking and unlinking do not change the issue in Linear.
+
+Source: `viewer/pages/board-linear.js:137-153`, `viewer/pages/board-linear.js:168-212`, `viewer/pages/board-linear.js:266-314`, `viewer/app/linear-board/actions.js:9-66`, `viewer/app/linear-board/actions.js:208-240`
+
+### How do I start work on an issue?
+
+Choose **Start** on its card. If a teammate has it, the board names them and asks you to continue. The new thread opens with the issue title and description, which you can edit. Starting assigns the issue to you and may move its state forward. If the owner changed while you were writing, you can go back or choose **Take it anyway**. If the issue is no longer available, your text stays and you can start without it. **Save for later** makes a linked idea without changing Linear. Opening a linked idea also warns before taking a teammate's issue.
+
+Source: `viewer/pages/project-board.js:179-195`, `viewer/pages/new-linear.js:20-88`, `viewer/pages/thread/stub.js:280-335`, `viewer/app/linear-board/actions.js:249-332`
+
+### How do I reassign an issue?
+
+Choose its owner or **Reassign issue** in the card menu. Search the people picker and choose a teammate, yourself or Nobody. A linked thread stays on the board. An issue card can leave after reassignment if you did not create it and it is no longer yours.
+
+Source: `viewer/pages/board-linear.js:65-83`, `viewer/pages/board-linear.js:137-145`, `viewer/pages/board-linear.js:229-264`, `viewer/app/linear-board/match.js:43-46`
+
+### What changes reach Linear?
+
+Moving a linked card to a matched lane can change the issue's state. Moving it to a category can change matching labels. Reassigning, starting work and creating an issue also send changes. Changes are checked against what you saw, so a teammate's later edit can stop a send. A finished or deleted issue is not reopened by moving its card. Moving to an unmatched lane, setting up the board, linking, unlinking, saving for later, and creating, renaming or deleting categories send nothing. Finishing, merging or archiving a thread also sends nothing.
+
+Source: `viewer/app/linear-board/match.js:97-127`, `viewer/app/linear-board/actions.js:75-152`, `viewer/app/linear-board/actions.js:298-332`, `viewer/app/linear-board/changes.js:122-141`, `viewer/app/linear-board/index.js:255-283`
+
+### How do categories match Linear labels?
+
+A category matches a label with the same name, ignoring case and spaces around it. A team label wins over a workspace label; label groups do not match. Moving a card between categories removes labels that match board categories and adds the new match, leaving other labels alone. A category marked **On this board only** has no matching label for the teams in use. The board names teams missing a label when only some lack it. Renaming a category does not move cards or change Linear.
+
+Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match.js:103-117`, `viewer/app/linear-board/match.js:129-137`, `viewer/pages/project-board.js:296-298`
+
+### What do the Linear notes and banners mean?
+
+**Change waiting** means a change has not settled. If Linear changed in the meantime or refused a change, the card explains what happened and offers **Try again** or **Dismiss**. If someone takes an issue after you start, the thread keeps running; choose **Take it back** or **Dismiss**. A finished or cancelled issue is marked on its linked card. A deleted issue, or one you can no longer access, has an **Unlink issue** option. If creation is refused, try again with the text you entered.
+
+If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
+
+Source: `viewer/pages/board-linear.js:44-62`, `viewer/pages/board-linear.js:89-135`, `viewer/pages/board-linear.js:316-322`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:122-141`
+
+### What can the project lead see and do with Linear?
+
+The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can move a linked thread or idea, which can change its issue's state or labels. It cannot move an issue card or assign, link, create or unlink issues. Issue descriptions reach an agent when you send them or save them in an idea. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
+
+Source: `viewer/app/project-lead-actions.js:458-493`, `viewer/app/linear-board/index.js:48-64`, `viewer/app/linear-board/actions.js:75-98`, `viewer/test/linear-privacy.test.js:185-217`
