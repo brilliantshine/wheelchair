@@ -1,0 +1,89 @@
+'use strict';
+
+const boards = require('../boards');
+const threads = require('../threads');
+
+function kindOf(boardItem, thread) {
+  return {
+    kind: threads.isUnopenedStub(boardItem.hub || {}, thread) ? 'idea' : 'thread',
+    attachments: threads.stubParts(thread).attachments.length,
+    package_part: Boolean(boardItem.package_of || boardItem.saving_files)
+  };
+}
+
+function allowedActions(row) {
+  if (row.kind !== 'idea' || row.package_part) return ['create', 'link', 'leave'];
+  return row.attachments ? ['create', 'link', 'drop', 'leave'] : ['create', 'link', 'merge', 'drop', 'leave'];
+}
+
+async function list(owner, input) {
+  const item = await owner.hub.linearBoard.project(input);
+  const entry = await owner.hub.linearBoard.store.get(item.key);
+  const board = await boards.getLocalBoard(owner.hub, input);
+  const rows = [], linked = [];
+  for (const boardItem of board.items) {
+    if (entry?.links[boardItem.id]) { linked.push(boardItem); continue; }
+    const thread = await owner.hub.thread(boardItem.id);
+    const kind = kindOf({ ...boardItem, hub: owner.hub }, thread);
+    rows.push({ item: boardItem.id, title: boardItem.title, ...kind, category: boardItem.group, action: null,
+      original_action: null, reason: null, issue: null, team_id: null, title_new: null, description: null,
+      into: null, rev: 1, user_edited: false, issue_id: null, attempt: 0, step: null, result: null });
+  }
+  return { board, rows, linked, already_linked: linked.length };
+}
+
+function counts(job) {
+  const result = { create: 0, link: 0, merge: 0, drop: 0, leave: 0, missing: 0 };
+  for (const row of job.rows) result[row.action || 'missing']++;
+  return result;
+}
+
+async function checkRow(owner, key, job, row) {
+  const [machine, project] = JSON.parse(key);
+  const { board } = await list(owner, { machine, project });
+  const entry = await owner.hub.linearBoard.store.get(key);
+  const link = entry?.links[row.item];
+  if (link && owner.hub.linearBoard.sendingCreate(entry, row.item)) return { wait: true };
+  if (link) {
+    const issue = entry.issues[link.issue_id]?.record;
+    return { status: 'done', text: `Already has ${issue?.identifier || 'an issue'}.` };
+  }
+  const item = board.items.find(candidate => candidate.id === row.item);
+  if (!item) return { status: 'skipped', text: 'This item is no longer on the board.' };
+  if (['merge', 'drop'].includes(row.action)) {
+    const thread = await owner.hub.thread(row.item);
+    if (!threads.isUnopenedStub(owner.hub, thread)) return { status: 'skipped', text: 'This idea was opened, so it was kept.' };
+  }
+  if (row.action === 'merge') {
+    const target = board.items.find(candidate => candidate.id === row.into);
+    const targetRow = job.rows.find(candidate => candidate.item === row.into);
+    const targetThread = target && await owner.hub.thread(target.id);
+    if (!target || !threads.isUnopenedStub(owner.hub, targetThread) || target.package_of || target.saving_files || targetRow && !['create', 'link', 'leave'].includes(targetRow.action)) {
+      return { status: 'skipped', text: `${target?.title || 'This item'} can no longer take this idea's text.` };
+    }
+  }
+  if (row.action === 'link') {
+    const other = Object.entries(entry.links).find(([id, value]) => id !== row.item && value.issue_id === row.issue?.id && board.items.some(candidate => candidate.id === id));
+    if (other) return { status: 'skipped', text: `${row.issue.identifier} is already linked to ${board.items.find(candidate => candidate.id === other[0]).title}.` };
+    const linear = await owner.hub.linearBoard.handle(await owner.hub.linearBoard.project({ machine, project }));
+    let issue;
+    try { issue = await linear.issue(row.issue.id); }
+    catch (error) { if (error.kind !== 'not-found') throw error; }
+    const match = require('../linear-board/match');
+    const state = issue && entry.states.find(value => value.id === issue.state_id);
+    if (!issue || !match.isInScope(issue, entry.follow) || match.issueStatus(issue, state) !== 'open') {
+      return { status: 'skipped', text: `${row.issue.identifier} is no longer open in ${entry.follow.name}.` };
+    }
+  }
+  return null;
+}
+
+function validateRow(row, entry) {
+  if (!allowedActions(row).includes(row.action)) return false;
+  if (row.action === 'create') return entry.teams.some(team => team.id === row.team_id) && typeof row.title_new === 'string' && row.title_new.trim().length > 0 && row.title_new.length <= 200 && typeof row.description === 'string' && row.description.trim().length > 0 && row.description.length <= 4000;
+  if (row.action === 'link') return Boolean(row.issue?.id);
+  if (row.action === 'merge') return Boolean(row.into && row.into !== row.item);
+  return true;
+}
+
+module.exports = { kindOf, allowedActions, list, counts, checkRow, validateRow };
