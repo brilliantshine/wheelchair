@@ -40,6 +40,7 @@ test('issue cards show owners and support number and owner search', async ({ pag
   await capture(page, 'board-desktop');
   const alpha = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
   await expect(alpha).toContainText('Linear issue'); await expect(alpha).toContainText('You');
+  await expect(alpha.getByRole('link', { name: 'Start →' })).toHaveAttribute('href', /linear_issue=alpha/);
   await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('target', '_blank');
   await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('.board-card').filter({ hasText: 'Invented beta' })).toContainText('Ari Moss');
@@ -72,6 +73,8 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await dialog.getByLabel('Search issues').fill('LNT-41');
   await dialog.getByRole('button', { name: /LNT-41/ }).click();
   await expect(card).toContainText('LNT-41');
+  await expect(card).toContainText('You');
+  await expect(card.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
   await page.locator('.board-card').filter({ hasText: 'Second thread' }).getByRole('button', { name: 'Actions for Second thread' }).click();
   await page.getByRole('button', { name: 'Link an existing issue' }).click();
   await dialog.getByLabel('Search issues').fill('LNT-41');
