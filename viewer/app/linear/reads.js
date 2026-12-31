@@ -127,7 +127,7 @@ class LinearReads {
     const items = connection(result).nodes.map(row => {
       const { team, isGroup, ...rest } = row;
       const result = team === undefined ? rest : { ...rest, team_id: team?.id || null };
-      return isGroup === undefined ? result : { ...result, is_group: isGroup };
+      return name === 'Labels' ? { ...result, is_group: Boolean(isGroup) } : result;
     });
     return { items, next: next(result) };
   }

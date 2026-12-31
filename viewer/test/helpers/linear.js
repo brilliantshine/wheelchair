@@ -170,7 +170,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const lists = { People: ['people', 'users'], Teams: ['teams', 'teams'], Projects: ['projects', 'projects'], Labels: ['labels', 'issueLabels'], WorkflowStates: ['states', 'workflowStates'] };
     if (lists[operation]) {
       const [source, root] = lists[operation];
-      return { [root]: page(data[source].filter(row => matches(row, filter)), after) };
+      const rows = data[source].filter(row => matches(row, filter));
+      return { [root]: page(operation === 'Labels' ? rows.map(row => ({ isGroup: false, ...row })) : rows, after) };
     }
     const mutations = { CreateIssue: ['issues', 'issueCreate', 'issue'], UpdateIssue: ['issues', 'issueUpdate', 'issue'], CreateComment: ['comments', 'commentCreate', 'comment'], UpdateComment: ['comments', 'commentUpdate', 'comment'] };
     if (!mutations[operation]) return null;
