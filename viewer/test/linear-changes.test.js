@@ -659,3 +659,28 @@ test('close stops held checks and handlers without later writes', async t => {
     assert.deepEqual(await fs.readFile(file), before);
   });
 });
+
+test('a refused change check renews once and continues', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1); ctx.advance(1000);
+  await ctx.service.items.get('first').reads.createIssue({ id: 'renew-check', team_id: 'team', title: 'Renew' });
+  ctx.workspace.fail('ChangedIssues', { status: 401 });
+  const before = ctx.fake.requests('refresh').length, requests = ctx.workspace.requests('ChangedIssues').length;
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.some(event => event.record?.id === 'renew-check'));
+  assert.equal(ctx.fake.requests('refresh').length, before + 1);
+  assert.equal(ctx.workspace.requests('ChangedIssues').length, requests + 2);
+});
+
+test('a limited check pauses posts until the shared pause expires', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1); const workspace = ctx.service.items.get('first');
+  ctx.workspace.limit({ retryAfter: 20 }); ctx.advance(60000);
+  await changes.tick(); await changes.ticking; assert(workspace.client.pausedUntil() > ctx.hub.now());
+  const key = JSON.stringify(['hub', '/first']);
+  await workspace.writes.add(key, { key: 'after-limit', op: 'createIssue', input: { team_id: 'team', title: 'After limit' } });
+  await workspace.tick(); assert.equal(ctx.workspace.requests('CreateIssue').length, 0);
+  ctx.advance(20000); await workspace.tick();
+  await until(() => workspace.writes.get(key, 'after-limit')?.status === 'settled');
+  assert.equal(ctx.workspace.requests('CreateIssue').length, 1);
+});
