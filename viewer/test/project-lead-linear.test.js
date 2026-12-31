@@ -39,3 +39,23 @@ test('lead saves record activity; refused proposals and user edits preserve it u
   current = await job(ctx);
   assert.equal(current.state, 'ready'); assert.equal(current.wake.saved_at, savedAt); assert.equal(current.wake.problem, null);
 });
+
+test('setup turn permits only proposal saves after a follow update', () => {
+  const delivery = require('../app/project-follow-delivery');
+  const { checkScope } = require('../app/project-lead-actions');
+  const session = { name: 'lead', role: 'lead', live: true, _follow_update_turn: { state: 'ended' } };
+  const leadThread = { project_lead: true, sessions: [session] };
+  delivery.markPlacingTurn(session, { linear_setup: true });
+  const scope = delivery.followTurnScope(leadThread, 'lead');
+  assert.equal(scope.linear_setup, true);
+  assert.doesNotThrow(() => checkScope(scope, { action: 'linear-setup-save' }));
+  assert.throws(() => checkScope(scope, { action: 'board-group' }), /read-only/);
+  delivery.markPlacingTurn(session, {});
+  assert.throws(() => checkScope(delivery.followTurnScope(leadThread, 'lead'), { action: 'linear-setup-save' }), /read-only/);
+});
+
+test('pending Linear creation blocks placement but the setup notice does not', () => {
+  const pending = require('../app/project-lead').hasPendingUserDecision;
+  assert.equal(pending({ cards: [{ kind: 'linear_create' }] }), true);
+  assert.equal(pending({ cards: [{ kind: 'needs', reason: 'linear_setup' }] }), false);
+});
