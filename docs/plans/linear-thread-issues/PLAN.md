@@ -431,11 +431,11 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | done |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
-| T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-9 | linear-updates | in_progress |
+| T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | in_progress |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
-| T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard | | linear-updates, app-rounds | pending |
+| T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | in_progress |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 
 ## Log
@@ -477,3 +477,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Clarification (lead): in Spec 5 an empty description means the lead left the field out. The `issue` card still refuses `""`; an issue made from title and summary alone uses the summary and the agent line as its description.
 - 2026-12-31 — T1's acceptance missed two tests in `linear-client.test.js` that expect issue records without `parent_id` (found by worker-9). A run of every Linear test on the merged code gave 499 pass, 3 fail: those two, and one sync test that passes alone. T11 corrects all three.
 - 2026-12-31 — T11 accepted (band: scout): Two Linear client tests expect parent_id, and one sync test waits for the setup's read.
+- 2026-12-31 — T6's second attempt (worker-9, 40c073c58) is merged but not accepted. It stopped over an empty description, which the lead has settled. Checked on the merged code (band: self): 1271 pass, 2 fail, both the stale tests T11 corrects. Left for T10's step 0: four tests, moving unrelated done-card code out of the Linear card file, and lighter passes. T6 is done when those are.
+- 2026-12-31 — Choice: T6, runs.js: a board is found by its saved key, so a project that is no longer registered still answers cleanly
+- 2026-12-31 — Choice: T6, index.js: a thread write counts as a change when its first lead's start time appears or changes
+- 2026-12-31 — Choice: T6, tests: the done-card tests replace the pull request check with a stand-in
