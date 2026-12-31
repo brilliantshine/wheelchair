@@ -12,15 +12,10 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: When does a saved idea or follow-up get its issue?
-- **Context:** Ideas and follow-ups are saved long before anyone works on them; this project has dozens unopened. Their text is the user's own note or one agent's brief to another, and may quote private chat. No lead exists yet to write text for teammates.
-- **Options:** when it is started; when it is saved.
-- **Recommendation:** when it is started. Create an issue on the board still covers a single idea the user wants visible sooner.
-
 ### Q2: What do teammates see as work moves on?
 - **Context:** Eight major steps. Each comment notifies the issue's subscribers. The shared service can create and update comments and issues.
-- **Options:** a comment per step; one comment rewritten in place; only the issue's state.
-- **Recommendation:** to settle after Q1.
+- **Options:** one status comment kept current, plus a new comment only when teammates should notice (pull request ready, blocked, merged); a new comment per step; one status comment only.
+- **Recommendation:** the first.
 
 ### Q3: Who writes the issue's title and description, and when is the issue created?
 - **Context:** The first message is private chat, so the app cannot copy it. The lead can write both on its first working turn.
@@ -56,10 +51,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D2 | IDEA.md confirmed as written | | user |
 | D3 | No separate mockups | The visible part here is one more switch in the project's existing Linear section; the wording teammates see is agreed through questions | defaulted |
 | D4 | Overlap with 2b3878b37f0c: keep the plan as it is. That thread creates or links issues for items already on the board and adds label, team, state and project creation; this one covers threads started after the switch is on, and progress updates. It was doing its share when this was logged. Both use the board's one reserved create step, so an item never gets two issues | The package split and the confirmed IDEA.md (Not doing) already settle who does what | user |
+| D5 | A saved idea or follow-up gets its issue when it is started, not when it is saved. One already linked keeps its issue. Create an issue on the board stays for sharing an idea sooner | Linear shows only real work; about 50 unopened ideas would be noise, and no lead exists yet to write for teammates | user |
 
 ## Spec
 
 Grows as decisions land.
+
+- Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5).
 
 ## Accepted Risks
 
