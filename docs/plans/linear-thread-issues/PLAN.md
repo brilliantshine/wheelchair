@@ -473,3 +473,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T3, machine/lib/native/card-result.js: result shaping moved out to make room in the frozen tools file
 - 2026-12-31 — Choice: T3, coordinator.md: part texts are sent after every roadmap save, changes included
 - 2026-12-31 — T6's first attempt (worker-8) reported after only the three board corrections. Those are taken (476169ee9, 2534f264e, c9119aae0; 67 tests pass). T6 is split: rounds, imports, the plan and reminders become T10, which runs before T7. The second attempt gets a rewritten brief, holding the worker's draft and its known faults, and starts at high effort.
+- 2026-12-31 — Clarification (lead): in Spec 5 an empty description means the lead left the field out. The `issue` card still refuses `""`; an issue made from title and summary alone uses the summary and the agent line as its description.
