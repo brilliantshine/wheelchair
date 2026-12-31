@@ -18,7 +18,9 @@ PR observation -> completion evidence -> merged card -> list status resolved
 | PLAN `verifying` | Same `views.js:160`, `:195` | Same latest-value limitation. |
 | PLAN `done` | Same `views.js:160`, `:195` | Same latest-value limitation; displayed stage need not be done. |
 | Start building accepted | `threads.js:1580`, `:1591`, `:1663`: press plus revision binding | Answered card and revision binding guard repeat; reconcile saved press after restart, not callback alone. |
-| Progress build / review / verify | `cards.js:300`, `:357`, `:827`; `status.js:80` | Multiple updates are expected; progress is a singleton replaced by later card (`cards.js:20`, `:101`); saved cards survive restart. |
+| Progress build | `cards.js:300`, `:357`, `:827`; `status.js:80` | Multiple updates expected; later progress replaces the pin (`cards.js:20`, `:101`); saved cards survive restart. |
+| Progress review | `cards.js:300`, `:357`, `:827`; `status.js:89` | Multiple passes expected; pin replaced; saved cards survive restart. |
+| Progress verify | `cards.js:300`, `:357`, `:827`; `status.js:89` | Multiple updates expected; pin replaced; saved cards survive restart. |
 | Done accepted | `cards.js:300`, `:740`, `:827` | Equal done payload replays existing ID (`:741`); new completions are possible. Saved card survives restart. |
 | PR merged | `threads.js:1789`, `:1803` merge sweep and completion evidence | Sweep repeats; completion identity and historical merged card guard duplicates. Restart can delay observation, later sweep recovers it. |
 | PR closed unmerged | `threads.js:1735`, `:1782` observes GitHub; `round-start.js:31`, `:530` handles a saved next round | Several readers; no universal closed-event card here, observations can change or be unavailable. Reconcile against PR evidence. |
