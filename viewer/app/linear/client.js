@@ -14,7 +14,7 @@ class LinearError extends Error {
     super(MESSAGES[kind] || MESSAGES['linear-error']);
     this.name = 'LinearError';
     this.kind = kind;
-    for (const key of ['sent', 'server', 'answered', 'retry_at', 'oauth', 'unauthorized']) {
+    for (const key of ['sent', 'server', 'answered', 'retry_at', 'oauth', 'unauthorized', 'renewed']) {
       if (Object.hasOwn(details, key)) this[key] = details[key];
     }
   }
@@ -143,7 +143,7 @@ class LinearClient {
   async queryWith(accessToken, name, document, variables = {}, { check } = {}) {
     return this.request('/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ operationName: name, query: document, variables }) }, { graphql: true, check });
   }
-  async query(name, document, variables = {}, { check } = {}) {
+  async query(name, document, variables = {}, { check, noResendAfterRenewal = false, alreadyRenewed = false } = {}) {
     const unavailable = this.unavailable();
     if (unavailable) throw unavailable;
     if (!this.signin) throw new LinearError('signed-out');
@@ -152,7 +152,9 @@ class LinearClient {
     try { result = await this.queryWith(token, name, document, variables, { check }); }
     catch (error) {
       if (!(error instanceof LinearError) || !error.unauthorized) throw error;
+      if (alreadyRenewed) await this.signin.rejected(token, { final: true });
       token = await this.signin.rejected(token);
+      if (noResendAfterRenewal) throw new LinearError('linear-error', { sent: false, renewed: true });
       try { result = await this.queryWith(token, name, document, variables, { check }); }
       catch (retryError) {
         if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }

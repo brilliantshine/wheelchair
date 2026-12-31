@@ -74,3 +74,11 @@ test('change operations return only the authenticated workspace rows', async t =
     assert.deepEqual(await get(a, operation, root), ['a']); assert.deepEqual(await get(b, operation, root), ['b']);
   }
 });
+
+test('fake rejects unknown issue filters', async t => {
+  const fake = await startFakeLinear();
+  t.after(() => fake.close());
+  const token = fake.grant().access_token;
+  const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'Issues', query: 'query Issues($filter: IssueFilter) { issues(filter: $filter) { nodes { id } } }', variables: { filter: { invented: { eq: 'x' } } } }) });
+  assert.equal(response.ok, false);
+});
