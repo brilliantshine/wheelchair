@@ -468,6 +468,7 @@ test('a teammate taking a linked issue can be taken back or dismissed', async ({
     fake.data.issues.find(issue => issue.id === 'alpha').updatedAt = new Date(Date.now() + ++revision * 100).toISOString();
     await page.evaluate(async projectPath => { await fetch('/wheelchair/api/linear-board/settings?' + new URLSearchParams({ machine: 'hub', project: projectPath, read: '1' })); }, project);
     await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Ari Moss has this now.');
+    await expect(card).not.toHaveClass(/board-linear-attention/);
     if (action === 'Take it back') await capture(page, 'take-changed');
     await card.getByRole('button', { name: action }).click();
     if (action === 'Take it back') await expect.poll(() => fake.data.issues.find(issue => issue.id === 'alpha').assignee?.id, { intervals: [50] }).toBe('person');

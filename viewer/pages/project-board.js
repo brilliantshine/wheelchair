@@ -145,7 +145,7 @@
     };
   }
   function buildCard(item, id) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting || item.issue?.problem ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting || (item.issue?.problem && item.issue.problem.kind !== 'taken') ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
           card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
           if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
           card.append(el('div', 'board-title', item.title));
