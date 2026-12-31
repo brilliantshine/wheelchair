@@ -542,3 +542,20 @@ test('unwatch retries a failed save and restart stays idle until a fresh watch',
   await changes.tick(); await changes.ticking; await until(() => events.length === 1);
   assert.equal(events[0].type, 'reset'); assert.equal(changes.data.watchers[0].waiting.length, 0);
 });
+
+test('disconnect stops checks, unreadable settings preserve watchers, reconnect resets', async t => {
+  const ctx = await setup(t), events = [], settings = require('../app/settings');
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  await settings.update(ctx.hub, value => { value.disconnected_projects.push({ machine: 'hub', path: '/first' }); });
+  const original = ctx.hub.state.settings.bind(ctx.hub.state);
+  ctx.hub.state.settings = async () => { throw new Error('settings unavailable'); };
+  const before = ctx.workspace.requests('ChangedIssues').length;
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  assert.equal(changes.data.watchers.length, 1); assert.equal(ctx.workspace.requests('ChangedIssues').length, before);
+  ctx.hub.state.settings = original;
+  await changes.tick(); await changes.ticking;
+  assert.equal(changes.data.watchers.length, 0); assert.equal(ctx.workspace.requests('ChangedIssues').length, before);
+  await settings.update(ctx.hub, value => { value.disconnected_projects = []; });
+  await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  assert.equal(events[1].type, 'reset'); assert.notEqual(events[0].key, events[1].key);
+});
