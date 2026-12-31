@@ -10,7 +10,7 @@ const decision = { type: 'object', properties: { record: string, proof: string }
 const consent = { type: 'object', properties: { ...decision.properties,
   actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } } },
   required: ['record', 'proof', 'actions'], additionalProperties: false };
-const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract'];
+const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract', 'issue'];
 const projectLeadCardKinds = ['question', 'needs', 'resolve', 'retract'];
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties, required = Object.keys(properties)) {
@@ -217,7 +217,7 @@ function profileTools(mode, repos) {
       ['tool_id', 'revision', 'why']),
     tool('permit', 'Post a permit card asking the user to allow pushing to someone else’s pull request.',
       { pr_url: string, why: string }),
-    tool('card', 'Post a Wheelchair lead card (done, post_verify, package_done, idea, offer, deferred, needs, stub, progress, check, artifact, diagram, lesson, title, resolve, retract). Pass kind and the card JSON object in payload.',
+    tool('card', 'Post a Wheelchair lead card (done, post_verify, package_done, idea, offer, deferred, needs, stub, progress, check, artifact, diagram, lesson, title, resolve, retract, issue). Pass kind and the card JSON object in payload.',
       { kind: { ...string, enum: leadCardKinds }, payload: { type: 'object' } }),
     tool('git', 'Run a Wheelchair-authorized Git or gh operation on this thread checkout (fetch, commit, merge, cherry-pick, revert, push, pr, worktree-remove). Pass paths and message for commit, args for other operations, and optional repo alias in multi-repo threads.',
       { operation: { ...string, enum: ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'] },
@@ -781,7 +781,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     const specialLong = ['project-lead', 'assistant', 'package'].includes(route)
       && ['start', 'restart', 'live-restart', 'refresh', 'open-stub', 'open', 'archive', 'consult'].includes(body.action);
     const ioLong = ['private-tool', 'tools/run', 'screen', 'win'].includes(route);
-    const cardLong = route === 'cards' && ['sudo', 'private_secret', 'done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(body.kind);
+    const cardLong = route === 'cards' && ['sudo', 'private_secret', 'done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition', 'issue'].includes(body.kind);
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
@@ -855,7 +855,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
       return JSON.stringify({ ok: true });
     }
-    if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
+    if (route === 'cards' && body.kind === 'issue') return JSON.stringify({ ok: true, linear: value.linear }); if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
     if (route === 'cards') return JSON.stringify({
       id: value.id, queued: !!value.spooled,
       ...(typeof value.head === 'string' ? { head: value.head } : {}),
@@ -876,7 +876,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     }
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
-      ...(value.base_branch ? { base_branch: value.base_branch } : {}),
+      ...(value.base_branch ? { base_branch: value.base_branch } : {}), ...(config.agentTools === 'lead' && value.linear ? { linear: value.linear } : {}), 
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
       const result = { session: sessionInfo(value.session), ...(typeof value.session.note === 'string' ? { note: safeReason(value.session.note, 'Placement note unavailable.') } : {}) };

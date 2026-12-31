@@ -646,3 +646,15 @@ Renames the thread. It is not stored and may be posted again when the name needs
 |---|---|---|---|
 | `title` | string | yes | The short thread name; it is trimmed and cut to 80 characters |
 
+
+### `issue`
+
+Send teammate-facing text for the thread's Linear issue. At least one field is required; omitted fields keep their value. Only a thread lead may post it. The hub refuses credentials, parts from a non-coordinator, and unknown roadmap items. A receipt other than `saved` stores nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | string | Non-empty, one line, at most 120 characters |
+| `description` | string | Non-empty, at most 4,000 characters |
+| `summary` | string | Non-empty, at most 500 characters |
+| `blocked` | string or null | Non-empty, at most 500 characters; null clears it |
+| `parts` | array | Non-empty array of `{item, title?, description?}`; each item is named once and has a title or description, subject to the same limits above |
