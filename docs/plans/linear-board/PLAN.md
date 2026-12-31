@@ -511,6 +511,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | T9 | Guide, API docs, routers and test map (section 17) | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `test-support/test-map.json` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-18 | Test map, code checks | done |
 | T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-6 | Section 3 suites | done |
 | T11 | Creating issues, and starting or opening work from an issue (sections 8 Create, 9, 14). tricky. C4 | `linear-board/actions.js`, thread create and open hooks, same two test files as T4 | standard at xhigh effort (split from T4, which came back empty twice at lower effort), gpt-6.1-terra | wc-989eb50506d9-worker-15 | Board suites, New thread suites | done |
+| R1 | Say on the board when a change was refused or not sent, and that Create's team list needs Linear (`REMEDIATION-1.md`) | `pages/board-linear.*`, `app-board-linear.spec.js`, one sentence in `docs/guide/linear.md` | standard, gpt-6.1-terra | | `app-board-linear.spec.js`, `app-project-board.spec.js` | pending |
 
 ## Log
 
@@ -601,3 +602,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: sub-lead, Create: the team list comes from the saved settings, so the form also works while Linear cannot be reached and the new issue waits like any other change. Section 11 says the list needs Linear.
 - 2026-12-31 — Choice: sub-lead, project lead: issue cards reach it without an id, because the only id they have is Linear's; it cannot act on them anyway.
 - 2026-12-31 — Choice: sub-lead, tests: the scenarios section 18 lists for `linear-board.test.js` are spread over five `linear-board*.test.js` files, and the screen checks are in `app-board-linear.spec.js` and `app-new-thread-linear.spec.js`, to keep each file a readable size.
+- 2026-12-31 — Verification 1 failed with three gaps, all in `board-linear.js`: Create's team list works without Linear, and two agreed mockups show a message above the lanes that was not built. All three go to R1. The earlier choice to leave Create's team list as a deviation is withdrawn.
