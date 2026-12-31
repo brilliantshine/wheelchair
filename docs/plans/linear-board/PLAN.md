@@ -159,19 +159,19 @@ Rules:
 
 ### 9. Taking on an issue
 
-Taking on means one combined change: assign to me, and the Active lane's state unless the issue is already in Active. It is guarded by owner and state together, so if a teammate took the issue, neither part is applied. It is saved when the thread is saved or the idea is opened, whether or not its agent then starts: the user has taken the work, and a failed start is retried on the thread as today without sending again.
+Taking on means one combined change: assign to me, and the state of the lane the thread is placed in (Active, or Up next for a package member) unless the issue is already in that lane or the lane is not matched. It is guarded by owner and state together, so if a teammate took the issue, neither part is applied. It is saved when the thread is saved or the idea is opened, whether or not its agent then starts: the user has taken the work, and a failed start is retried on the thread as today without sending again.
 
 **Before a user's start or open** (every click on Start, Open and start or Start now anyway, also after a parent has merged), the hub reads the issue from Linear, before taking any thread lock, saves that record as a watcher event would be, and checks in this order:
 1. For a new thread, the issue is not in the followed team or project as just read, is finished or deleted, or is linked to another item that is not archived: 409 `{ error: 'issue-unavailable', reason }`. The page gives the reason, keeps the typed text and offers Start without the issue. An idea whose issue is finished or deleted opens, and nothing is sent.
 2. The owner is neither me nor the seen owner: 409 `{ error: 'owner-changed', owner, seen }`. Nothing is created or opened. The page offers Go back, or Take it anyway, which sends again with the new `seen`.
 
-The take-on is then guarded by the owner and state just read, so an unrelated edit made while the user was typing does not stop it. A category chosen on the page is sent only if the issue's matching labels are still the seen ones; otherwise Linear's labels stay. If Linear cannot be reached, the start goes ahead for an issue already on this board, guarded by the values the browser sent.
+The take-on is then guarded by the owner and state just read, so an unrelated edit made while the user was typing does not stop it. A category chosen on the page is sent only if the issue's matching labels are still the seen ones; otherwise Linear's labels stay and the thread is placed in the category they give, as in section 7. If Linear cannot be reached, the start goes ahead for an issue already on this board, guarded by the values the browser sent.
 
-**How a take-on is queued.** It always asks for me as owner, whatever is saved, and the write queue settles it without sending if that is already so. It replaces a waiting change's owner and state. It keeps its own guard and never takes over an earlier change's; if an earlier change being sent succeeds, the fields that one set are expected at their new values. It carries no placement: `createThread` and `openStub` place the thread as today.
+**How a take-on is queued.** The store keeps it as a wish, "take on, in this lane", with the category if one was chosen, not as fixed values. What to send is worked out from the saved issue each time it is handed to the write queue: first time, after an earlier change settles, or on Try again. So it always asks for me as owner, and sends a state only if the issue is not in that lane at that point. Its guard is the owner, state and labels last read before the start; an earlier change that succeeds updates the fields it set, and one that fails changes nothing. It replaces a waiting change's owner and state. It carries no placement: `createThread` and `openStub` place the thread as today.
 
 **Start on an issue card**
 - Opens `/wheelchair/app/new?machine&project&linear_issue=<id>`, filled in with the title, a blank line and the description, and the card's category. Machine and project are fixed in this mode. The page's normal saved draft is not read, replaced or cleared. If a teammate has the issue, the board first names them, with Cancel and Continue.
-- Sending posts the usual create call with `linear: { issue_id, seen }`. `createThread` saves and places the thread, then calls `hub.linearBoard` once to save the link and the combined change in one store step, then starts the agent. If another item was linked to the issue in that moment, the thread starts without the link.
+- Sending posts the usual create call with `linear: { issue_id, seen }`. `createThread` saves and places the thread, then calls `hub.linearBoard` once to save the link, the issue just read and the combined change in one store step, then starts the agent. If another item was linked to the issue in that moment, the thread starts without the link.
 - Choosing another category on that page adds its label change to the same combined change.
 - **Save for later** creates the linked idea in the issue's lane and the category shown on the page, and sends nothing.
 
@@ -199,9 +199,9 @@ The take-on is then guarded by the owner and state just read, so an unrelated ed
 - One `onSettled('board:')` handler settles changes. A key the store no longer holds is ignored, so a repeated result does nothing. A returned record older than the saved one does not replace it.
 - **Success**: the waiting change behind it now expects the value just set, and is handed over.
 - **Conflict**: the issue in the result is saved and Linear's value shown, with Try again and Dismiss and one of: "<name> has this now. Your change wasn't sent."; "Nobody has this now. Your change wasn't sent."; for a lane, "This moved in Linear. Your change wasn't sent."; for a category, "Its labels changed in Linear. Your change wasn't sent." The card moves to Linear's lane or category.
-- **A take-on that conflicts or is refused** leaves the thread in its lane and category, and records Linear's state and labels as already applied, so running work does not drop out of sight then or at the next read. It is one problem: Try again resends the whole take-on, guarded by the values now shown, and Dismiss clears it. Its note adds "This issue wasn't assigned to you." unless it is already mine.
+- **A take-on that conflicts or is refused** leaves the thread in its lane and category, and records Linear's state and labels as already applied, so running work does not drop out of sight then or at the next read. It is one problem, with `field: 'take-on'` in section 5 and the routes: Try again works the take-on out again from the values now shown and is guarded by them, and Dismiss clears it. Its note adds "This issue wasn't assigned to you." unless it is already mine.
 - **Refused** (`not-allowed`, `invalid`, `linear-error`): the issue is read again and its value shown, with "Linear refused this change", Try again and Dismiss. The card moves as for a conflict.
-- After a conflict or refusal, a waiting change behind it keeps the failed change's expectation for the fields they share, and is handed over; if it covers the same fields, only its own outcome is reported.
+- After a conflict or refusal, a waiting change behind it (other than a take-on, which has its own guard) keeps the failed change's expectation for the fields they share, and is handed over; if it covers the same fields, only its own outcome is reported.
 - **Try again** sends the same value, expecting the value now shown.
 - **Deleted**: a trashed record, or an issue Linear cannot find, marks a linked item "Deleted in Linear, or you no longer have access" with Unlink issue. The item keeps its lane, category and work; unsent changes are dropped. If it is found again, the mark goes. An issue card for it leaves.
 - **Unreachable**: the last known issues stay, a banner gives the number of waiting changes, and the board still works. Link search and Create's team list need Linear and say so.
@@ -270,9 +270,9 @@ Extend the Linear fake in `viewer/test/helpers/linear*.js` with creators, state 
 | Size and lint | `node test-support/code-checks.js` |
 | Test map | `node --test test-support/test/*.test.js` |
 
-`linear-board.test.js` must include: a move from a stale tab after the hub already saw the teammate's edit; exactly one send for Start and for opening an idea; no send for Save for later, linking, renaming or deleting a category, and moves of finished issues; a restart before a change is handed over, with one change being sent, one waiting and a newer local-only move; a first start that fails and is retried, sending one take-on; moving away and back while the first change is unsent; a take-on after an unrelated state or label edit, and one that conflicts, leaving the thread in Active; taking an issue that left my followed set while I typed; Take it anyway while the saved owner is still me; a take-on behind an earlier lane change that conflicts; the next event after a conflicted take-on, leaving the thread in place; a take-on tried again as a whole; an account switch while a hand-over waits for the queue; an extra matching label added by a teammate; a watcher event that changes one issue and one that removes a card, both during a paused full read; a linked issue that is archived beside one permanently deleted; a refused change with a newer one waiting; an applied send whose reply was lost; a settings change during a full read; another person signing in to the same workspace; an issue from another team refused; and a permanently deleted issue card.
+`linear-board.test.js` must include: a move from a stale tab after the hub already saw the teammate's edit; exactly one send for Start and for opening an idea; no send for Save for later, linking, renaming or deleting a category, and moves of finished issues; a restart before a change is handed over, with one change being sent, one waiting and a newer local-only move; a first start that fails and is retried, sending one take-on; moving away and back while the first change is unsent; a take-on after an unrelated state or label edit, and one that conflicts, leaving the thread in Active; taking an issue that left my followed set while I typed; Take it anyway while the saved owner is still me; a take-on behind an earlier lane change that conflicts, which still sends, and behind one that moves the issue out of Active, which still ends in Active; the next event after a conflicted take-on, leaving the thread in place; a take-on tried again when Linear shows In Review, which assigns me and keeps In Review; an account switch while a hand-over waits for the queue; an extra matching label added by a teammate; a watcher event that changes one issue and one that removes a card, and a settled change, all during a paused full read; a linked issue that is archived beside one permanently deleted; a refused change with a newer one waiting; an applied send whose reply was lost; a settings change during a full read; another person signing in to the same workspace; an issue from another team refused; and a permanently deleted issue card.
 
-`app-new-thread.spec.js` checks the filled-in title and description, and that typed text survives owner-changed and issue-unavailable, with Start without the issue.
+`app-new-thread.spec.js` checks the filled-in title and description, and that typed text survives owner-changed and issue-unavailable, with Start without the issue. That check uses the real create route with the Linear fake, shows the reason it returns, and ends with one unlinked thread holding the typed text.
 
 Real Linear is not used by any automated check.
 
@@ -318,6 +318,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | A teammate assigning an issue in the instant between the last read and the send can be overwritten | Linear offers no "only if unchanged" write; both people then see the final owner | planning |
 | A crash in the instant between saving a new thread and saving its link leaves the thread without its issue | Nothing is sent or lost; the user can link the issue from the card's menu | review-round-2 |
 | If writing the board file fails, a card can show its old lane while Linear has the new one | Needs a failing disk; the user can move the card again | review-round-3 |
+| If a teammate takes an issue, its card leaves, and Linear then becomes unreachable before the user sends, the start is refused as `issue-unavailable` | Two unlikely things together; the text is kept and the user can start without the issue | review-round-4 |
 
 ## Check Once Built
 
@@ -425,14 +426,26 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 ### Round 4 — 2026-12-30
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `825f178908a4eb03ea538f789d89887d46026afe`. **State:** reserved.
+**Input:** `825f178908a4eb03ea538f789d89887d46026afe`. **Outcome:** unclean.
 
 **Changed since Round 3** (`git diff 402f6519b 825f17890 -- docs/plans/linear-board/PLAN.md`): sections 9, 11, 12 and 18, one Accepted Risk, Check Once Built C3. Main changes: the read before a start is saved and checks the followed team or project first; a take-on always asks for me, keeps its own guard and is one problem; a conflicted take-on records Linear's values as applied; a full read leaves alone every issue touched while it runs.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | §9: a chosen category dropped without a word | upheld | §9: placed by Linear's labels |
+| intent | minor | §9, §12: linked issue may not be saved | upheld | §9: saved with the link |
+| intent | minor | §11, §14: no field name for a take-on problem | upheld | §11 `take-on` |
+| intent | minor | §9, §11: failed-guard rule lacks the take-on exception | upheld | §11 |
+| intent | minor | §9: package members sit in Up next but send Active's state | upheld | §9: the lane the thread is placed in |
+| intent | minor | §9: a start during an earlier move out of Active | upheld | §9: kept as a wish, worked out at hand-over |
+| intent | minor | §9: card gone and Linear unreachable at send | accepted-risk | Rare path |
+| mechanics | major | §9, §11: two rules for a take-on's guard after a failed move | downgraded | minor: §9 already said a take-on never takes over an earlier guard. §11 now says so too |
+| mechanics | major | §9, §11: a take-on can end outside Active after an earlier move lands | downgraded | minor: needs a start within the seconds a move out of Active is being sent. Fixed by the same §9 change |
+| mechanics | major | §11: Try again can push In Review back to In Progress | upheld | §9, §11: worked out again from current values |
+| mechanics | minor | §12, §18: settled change during a full read untested | upheld | §18 |
+| mechanics | minor | §18: `issue-unavailable` check can pass with a fake response | upheld | §18 |
 
 ## Implementation Tasks
 
