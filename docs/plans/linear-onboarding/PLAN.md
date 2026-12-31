@@ -527,8 +527,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard | – | S11 row S1; existing linear tests | pending |
-| T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard | – | `linear-board-create.test.js`, board tests | pending |
+| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker | S11 row S1; existing linear tests | in_progress |
+| T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-2 | `linear-board-create.test.js`, board tests | in_progress |
 | T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard | – | `linear-setup.test.js` | pending |
 | T4 | Setup runner and the ready/stopped notice | `linear-setup/runner.js`, `notice.js`, `linear-setup-runner.test.js` | Standard | – | `linear-setup-runner.test.js`; Check Once Built 1 | pending |
 | T5 | Project lead: wake, actions, turn limits, restart | `linear-setup/wake.js`, `project-lead*.js`, `project-follow-delivery.js`, `sessions/`, `wc.js`, `machine/`, `project-lead-linear.test.js` | Standard | – | `project-lead-linear.test.js`, native tests; Check Once Built 2 | pending |
