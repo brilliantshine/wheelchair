@@ -426,7 +426,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker | linear-writes, linear-guarded-writes | in_progress |
+| T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker | linear-writes, linear-guarded-writes | done |
 | T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | in_progress |
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-3 | card-receipt, protocol-rules, machine suite | in_progress |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard | | linear-board-create, -changes, -take-on, -sync | pending |
@@ -440,3 +440,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
 - Ready check 2026-12-31: hub and machine service answer; claude, codex and gh installed; GitHub signed in; Codex preflight passes. Ready.
 - 2026-12-31 — Build split into T1 to T9. Shared names are in `INTERFACES.md`. Check Once Built 1 is owned by T8.
+- 2026-12-31 — T1 accepted (band: scout): Issues can be created under a parent, and title and description edits are guarded.
+- 2026-12-31 — Choice: T1, linear-writes.test.js: also covers a null and an invalid parent, and a refused queued parent
+- 2026-12-31 — Choice: T1, linear-guarded-writes.test.js: also covers empty strings and invalid text types
+- 2026-12-31 — Choice: T1, helpers/linear.js: the parent uses the fake's existing relation mapping and failure hook
