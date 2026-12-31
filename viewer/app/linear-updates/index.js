@@ -268,7 +268,7 @@ class LinearUpdates {
   keyMoments(draft, thread, run, state, round = rounds.number(thread)) {
     const { step, prs } = state, told = run.told;
     if (step !== 'Blocked') told.blocked = false;
-    const ready = step === 'Pull request ready' ? prs.filter(url => !told.ready.includes(url)) : [];
+    const ready = prs.filter(url => !told.ready.includes(url));
     const blocked = step === 'Blocked' && !told.blocked;
     const merged = step === 'Merged' && !told.merged;
     if (!ready.length && !blocked && !merged) return;

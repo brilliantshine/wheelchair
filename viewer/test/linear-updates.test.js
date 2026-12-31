@@ -658,6 +658,7 @@ test('a frozen earlier run is brought to Done after the next round starts', asyn
   });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['earlier-done'][1].finished?.state_id === 'done-a'; });
   assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'done-a');
+  assert.deepEqual((await owner.store.get(item.key)).updates.runs['earlier-done'][1].told.ready, ['https://github.com/o/r/pull/1']);
 });
 
 test('unlink removes waiting outbox rows in the same board change', async t => {
