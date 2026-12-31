@@ -430,7 +430,7 @@
     const project = projectEl.value;
     const level = Object.hasOwn(map, project) && LEVELS[map[project]] ? map[project] : 'full';
     verifyEl.options[0].textContent = 'Project default (' + LEVELS[level] + ')';
-    $('nt-verification-hint').textContent = LEVEL_WORDS[verifyEl.value || level];
+    $('nt-verification-hint').textContent = linear ? LEVELS[verifyEl.value || level] + ' verification.' : LEVEL_WORDS[verifyEl.value || level];
     // state.machine is already canonical: /new-thread lists the hub only as 'hub'.
     const query = state && state.machine && project
       ? '?' + new URLSearchParams({ machine: state.machine, project, tab: 'settings' }) : '';
@@ -450,9 +450,9 @@
     show($('nt-path'), path);
     syncGroup(picked);
     syncBase(picked ? picked.repos.map((r) => ({ alias: r.alias, path: r.path })) : path ? [{ alias: 'primary', path }] : []);
-    show($('nt-note'), state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
+    show($('nt-note'), !linear && state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
     show($('nt-found-error'), state.found_error || '');
-    $('nt-no-folder').hidden = !!state.default_folder;
+    $('nt-no-folder').hidden = Boolean(linear || state.default_folder);
     syncVerification();
     syncSetup();
     syncCloneHint();
@@ -478,7 +478,7 @@
       await load(MR.key(project.id));
     },
   }));
-  function projectCount() { return projectEl.disabled ? 0 : projectEl.options.length; }
+  function projectCount() { return projectEl.disabled && !linear ? 0 : projectEl.options.length; }
   function setupExpanded() { return !$('setup-body').hidden; }
   function showSetup(open) {
     $('setup-body').hidden = !open;
@@ -904,7 +904,7 @@
   }
   $('new-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    if (syncMessageGuard()) return;
+    if (syncMessageGuard() || linear && !linear.issue) return;
     if (goEl.disabled || sending || started) return;
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
@@ -917,9 +917,9 @@
     linear?.add(body);
     if (message && !files.length) body.message = message;
     if (message && files.length) body.title = message;
-    goEl.disabled = true; setSending(true);
     let data;
     async function create() {
+      if (sending || started) return;
       goEl.disabled = true; setSending(true);
       try { data = await call('/threads', json('POST', body)); }
       catch (e) {
@@ -948,7 +948,7 @@
     await create();
   });
   saveEl.addEventListener('click', async () => {
-    if (syncMessageGuard()) return;
+    if (syncMessageGuard() || linear && !linear.issue) return;
     if (saveEl.disabled || !state || state.machine !== machineEl.value) return;
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();

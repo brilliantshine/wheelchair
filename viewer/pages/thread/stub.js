@@ -221,7 +221,7 @@ export function renderStub() {
     issueLoading = true;
     fetch(T).then(response => { if (!response.ok) throw new Error('Could not load issue'); return response.json(); })
       .then(value => { ideaIssue = value.issue || null; renderStub(); })
-      .catch(() => { ideaIssue = null; renderStub(); });
+      .catch(() => { showError('Could not load the linked issue. Reload to try again.'); });
   }
   dropFields(stubFields); stubFields = [];
   stubEl.hidden = !unopened && !stubRecovery;
@@ -285,21 +285,24 @@ function requestOpen(startNow, opener) {
     confirmOpen(issue.identifier, issue.assignee, opener, proceed);
   } else proceed();
 }
-function confirmOpen(identifier, owner, opener, proceed) {
-  window.WCBoardLinear.takeOn({ title: 'Take on ' + identifier,
+function confirmOpen(identifier, owner, opener, proceed, changed = false) {
+  window.WCBoardLinear.takeOn({ title: 'Take on ' + identifier + '?',
     text: (owner?.name || 'Nobody') + ' has this. Starting it assigns it to you.',
-    opener, proceed, cancelText: 'Go back', confirmText: 'Take it anyway' });
+    opener, proceed, cancelText: changed ? 'Go back' : 'Cancel', confirmText: changed ? 'Take it anyway' : 'Continue' });
 }
 async function openStub(startNow, opener, seen) {
   if (opening) return;
   opening = true;
   try {
-    await post(T + '/open', { ...(startNow ? { start_now: true } : {}), ...(seen ? { linear: { seen } } : {}) });
+    const response = await fetch(T + '/open', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...(startNow ? { start_now: true } : {}), ...(seen ? { linear: { seen } } : {}) }) });
+    const body = await response.json();
+    if (!response.ok) { const error = new Error(body.detail || body.error); error.body = body; throw error; }
     sigs.stub = null;
     await poll();
   } catch (e) {
     if (e.body?.error === 'owner-changed') {
-      confirmOpen(e.body.identifier, e.body.owner, opener, () => openStub(startNow, opener, e.body.seen));
+      confirmOpen(e.body.identifier, e.body.owner, opener, () => openStub(startNow, opener, e.body.seen), true);
     } else {
       await poll(true);
       if (!thread().base_problem) showError('Could not open: ' + e.message);

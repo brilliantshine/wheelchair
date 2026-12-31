@@ -32,7 +32,7 @@
         category = answer.item.group || 'none';
         message.value = [issue.title, answer.description].filter(Boolean).join('\n\n');
         const owner = issue.assignee;
-        hint.textContent = issue.identifier + ' · ' + (owner?.me ? 'You have this now.' : owner ? owner.name + ' has this now. Starting assigns it to you. Saving for later leaves it with ' + owner.name + '.' : 'Nobody has this now. Starting assigns it to you.');
+        hint.textContent = issue.identifier + ' · ' + (owner?.me ? 'You have this now.' : owner ? owner.name + ' has this now. Starting assigns it to you. Saving for later leaves it with ' + owner.name.split(/\s+/)[0] + '.' : 'Nobody has this now. Starting assigns it to you.');
         this.selectCategory();
         message.dispatchEvent(new Event('input'));
       } catch (error) { ordinary('Could not load this issue: ' + error.message + '.'); }
@@ -41,7 +41,7 @@
     failure(error, body, opener, retry) {
       const answer = error.body || {};
       if (answer.error === 'owner-changed') {
-        window.WCBoardLinear.takeOn({ title: 'Take on ' + answer.identifier, text: (answer.owner?.name || 'Nobody') + ' has this now. Starting assigns it to you.', opener, cancelText: 'Go back', confirmText: 'Take it anyway', proceed: () => { body.linear.seen = answer.seen; retry(); } });
+        window.WCBoardLinear.takeOn({ title: (answer.owner?.name || 'Nobody') + ' has ' + answer.identifier + ' now', text: 'Someone took this issue while you were writing. Take it anyway and start your thread?', opener, cancelText: 'Go back', confirmText: 'Take it anyway', proceed: () => { body.linear.seen = answer.seen; retry(); } });
         return true;
       }
       if (answer.error === 'issue-unavailable') {
