@@ -632,3 +632,15 @@ test('browser input cannot supply checked Linear context', async t => {
   assert.equal(row.issue, undefined);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('starting a permanently deleted issue removes its card and reports deletion', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  ctx.fake.data.issues.splice(0, 1);
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.reason, 'deleted');
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.some(row => row.issue?.id === 'first'), false);
+});

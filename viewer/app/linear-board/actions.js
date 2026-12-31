@@ -265,7 +265,10 @@ async function checkStart(owner, input) {
   let record, offline = false;
   try { record = await linear.issue(id); }
   catch (error) {
-    if (error.kind === 'not-found') return { failure: unavailable('deleted') };
+    if (error.kind === 'not-found') {
+      if (saved) await owner.sync.event(item, { type: 'change', kind: 'issue', record: { ...saved, trashed: true }, workspace_id: entry.workspace_id, current: () => true });
+      return { failure: unavailable('deleted') };
+    }
     if (!['offline', 'busy', 'ended', 'signed-out'].includes(error.kind)) throw error;
     if (!saved || !(await owner.join(input, board)).items.some(row => row.issue?.id === id)) return { failure: unavailable('deleted') };
     record = saved;
