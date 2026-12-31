@@ -361,4 +361,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
-- Pending review decision after round 3 (three unclean rounds): check-in `needs` card, keep going or talk about it.
+- Pending review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
