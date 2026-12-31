@@ -273,7 +273,8 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker | client and fake suites, the other linear suites, code-checks | done |
-| T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker-2 | every Spec validation command | in_progress |
+| T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard (gpt-6.1-terra), then effort high: the first attempt stopped at a skeleton | — | every Spec validation command | in_progress |
+| T4 | tricky: Prove sign-out, retries, backlogs, held requests and closing, and fix what the tests find | same as T2 | standard | — | every Spec validation command | pending |
 | T3 | Document the service and fix shifted references | `viewer/app/API.md`, `viewer/AGENTS.md`, `docs/maps/linear-runtime.md`, `Source:` lines in `docs/guide/` | standard | — | cited lines checked, code-checks | pending |
 
 ## Log
@@ -285,3 +286,4 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 - 2026-12-30 — Choice: T1, `linear-client.test.js`: the handle test runs `Linear.forProject` on a small stub.
 - 2026-12-30 — Choice: T1, `linear-fake.test.js`: literal `first` and `includeArchived` are checked as well as variables.
 - 2026-12-30 — T1 accepted (band: scout): Linear suites 248 of 248 and code checks pass on my own run.
+- 2026-12-30 — T2 attempt 1 came back unfinished (an uncommitted 72-line skeleton). Brief rewritten and split: T2 builds the whole module with tests 1–17 and 37, T4 adds the rest. Effort raised from medium to high. Order: T1, T2, T4, T3.
