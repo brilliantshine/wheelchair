@@ -159,6 +159,7 @@ test('a changed owner on a saved idea must be confirmed before opening', async (
 });
 
 test('a teammate owner is shown before opening an idea', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await savedIdea(page, 'beta');
   const link = page.locator('#stub-open').getByRole('link', { name: 'LNT-42' });
   await expect(link).toHaveAttribute('target', '_blank');
@@ -167,6 +168,14 @@ test('a teammate owner is shown before opening an idea', async ({ page }) => {
   await page.getByRole('button', { name: 'Open and start' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Ari Moss has this. Starting it assigns it to you.');
+  if (process.env.T8_CAPTURE) {
+    await page.screenshot({ path: process.env.T8_CAPTURE + '/idea-dialog-built.png' });
+    const mockup = await page.context().newPage();
+    await mockup.setViewportSize({ width: 390, height: 844 });
+    await mockup.goto('file://' + path.resolve(__dirname, '../../docs/plans/linear-board/artifacts/mockup-take-warning-v3.html'));
+    await mockup.screenshot({ path: process.env.T8_CAPTURE + '/mockup-take-warning-v3.png' });
+    await mockup.close();
+  }
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Open and start' })).toBeFocused();
 });
