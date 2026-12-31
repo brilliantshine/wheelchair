@@ -417,3 +417,30 @@ test('retry state is discarded when a watcher leaves or an item is replaced', as
   await ctx.service.unwatch({ machine: 'hub', project: '/first', name: 'board' });
   assert.equal(changes.retries.size, 0);
 });
+
+test('a held handler does not block other watchers or later checks', async t => {
+  const ctx = await setup(t), heldEvents = [], other = [];
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { heldEvents.push(event); return held; });
+  await until(() => heldEvents.length === 1);
+  await ctx.service.watch({ machine: 'hub', project: '/first', name: 'other' }, event => other.push(event));
+  await changes.tick(); await changes.ticking; await until(() => other.length === 1);
+  ctx.advance(1000); await ctx.service.items.get('first').reads.createIssue({ id: 'independent', team_id: 'team', title: 'Independent' });
+  ctx.advance(59000); const before = ctx.workspace.requests('ChangedIssues').length;
+  await changes.tick(); await changes.ticking; await until(() => other.length === 2);
+  assert.equal(ctx.workspace.requests('ChangedIssues').length, before + 1);
+  assert.equal(other[1].record.id, 'independent'); assert.equal(heldEvents.length, 1);
+});
+
+test('replacing a handler keeps a running event current and delivers the next to the replacement', async t => {
+  const ctx = await setup(t), old = [], replacement = [];
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { old.push(event); return held; });
+  await until(() => old.length === 1);
+  await ctx.service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => replacement.push(event));
+  assert.equal(old[0].current(), true);
+  ctx.advance(1000); await ctx.service.items.get('first').reads.createIssue({ id: 'replacement', team_id: 'team', title: 'Next' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; release();
+  await until(() => replacement.length === 1);
+  assert.equal(replacement[0].record.id, 'replacement'); assert.equal(old.length, 1);
+});
