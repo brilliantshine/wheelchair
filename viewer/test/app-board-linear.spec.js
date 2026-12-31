@@ -695,3 +695,39 @@ test('creating from a saved idea pre-fills its text', async ({ page }) => {
   await capture(page, 'create-issue');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('every board dialog fits the phone viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  const dialog = page.getByRole('dialog');
+  const check = async () => {
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const box = await dialog.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  };
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await check();
+  await dialog.getByRole('button', { name: 'Link an existing issue' }).click();
+  await check();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await dialog.getByRole('button', { name: 'Create an issue' }).click();
+  await check();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await dialog.getByRole('button', { name: 'Link an existing issue' }).click();
+  await dialog.getByRole('button', { name: /LNT-41/ }).click();
+  await expect(card).toContainText('LNT-41');
+  await card.getByRole('button', { name: 'Reassign Lantern thread' }).click();
+  await check();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await dialog.getByRole('button', { name: 'Unlink LNT-41' }).click();
+  await check();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Up next', exact: true }).click();
+  await page.locator('.board-card').filter({ hasText: 'Invented beta' }).getByRole('link', { name: 'Start →' }).click();
+  await check();
+});
