@@ -528,7 +528,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker | S11 row S1; existing linear tests | in_progress |
-| T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-2 | `linear-board-create.test.js`, board tests | in_progress |
+| T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-2 | `linear-board-create.test.js`, board tests | done |
 | T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard | – | `linear-setup.test.js` | pending |
 | T4 | Setup runner and the ready/stopped notice | `linear-setup/runner.js`, `notice.js`, `linear-setup-runner.test.js` | Standard | – | `linear-setup-runner.test.js`; Check Once Built 1 | pending |
 | T5 | Project lead: wake, actions, turn limits, restart | `linear-setup/wake.js`, `project-lead*.js`, `project-follow-delivery.js`, `sessions/`, `wc.js`, `machine/`, `project-lead-linear.test.js` | Standard | – | `project-lead-linear.test.js`, native tests; Check Once Built 2 | pending |
@@ -547,3 +547,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - Ready check before approval: hub and machine service answer; Codex preflight run. Result is on the approval card.
 - 2026-12-31 — Build decomposition: S13's T3 is split in two (saved state and rules, then the runner and notice), so S13 T4–T7 are T5–T8 here. T3 also lands empty seams for `runner`, `wake`, `notice` and `creations`. T1 and T2 run first together; T4, T5 and T7 after T3; T6 after T5; T8 last. Check Once Built 1 is in T4, 2 is in T5.
 - 2026-12-31 — main (`a88a57a5b`) has no `reserveIssue`; T2 adds it.
+- 2026-12-31 — T2 accepted (band: scout): board tests rerun by the sub-lead, 152 of 152 passed. `linear-privacy.test.js:166` failed once under load in the worker's run and passed in both reruns; the diff does not touch it.
+- 2026-12-31 — Choice: T2, reserve step: `reserveIssue` takes the settings `rev` inside `fields`, returns the issue id and leaves `changes.handOver` to its caller; 2ab380abd9d0 needs to know this if it adopts it.
+- 2026-12-31 — Choice: T2, reserve step: the write key check sits in `reserveIssue`, not in `create`.
+- 2026-12-31 — Choice: T2, turned-on hook: handlers run in order, each awaited; a failure is logged without its details.
+- 2026-12-31 — Choice: T2, tests: hook tests are in a new `linear-board-on.test.js`; several numbered cases share one test.
