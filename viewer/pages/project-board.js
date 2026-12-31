@@ -131,7 +131,7 @@
   function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
   function linearContext() {
-    return { refresh, me: data.linear?.me, post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }), search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })), people: issue => request('/linear-board/people?' + new URLSearchParams({ ...identity, issue })), settings: () => request('/linear-board/settings?' + query()), description: async id => { const answer = await request('/threads/' + encodeURIComponent(id)); return answer.thread.stub_text ?? answer.thread.context ?? ''; } };
+    return { refresh, me: data.linear?.me, post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }), search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })), people: issue => request('/linear-board/people?' + new URLSearchParams({ ...identity, issue })), settings: () => request('/linear-board/settings?' + query()), description: async id => { const answer = await request('/threads/' + encodeURIComponent(id) + '/chat'); return answer.thread.stub_text ?? answer.thread.context ?? ''; } };
   }
   function buildCard(item, id) {
           const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting || item.issue?.problem ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
