@@ -172,3 +172,36 @@ test('topic view names teams missing a category label', async ({ page }) => {
   await page.getByRole('button', { name: 'By topic' }).click();
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-lane[data-col-name="Sketches"]').textContent(); }, { intervals: [50] }).toContain('No matching Linear label in Beta');
 });
+
+test('quick manage moves an issue card by desktop drag and phone hold', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
+  await page.getByRole('button', { name: 'Quick manage' }).click();
+  const from = await card.boundingBox();
+  const destination = page.locator('.board-lane[data-col-id="someday"]');
+  const to = await destination.boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + 65, { steps: 8 });
+  await page.mouse.up();
+  await expect(card).toHaveAttribute('data-col-id', 'someday');
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(card).toHaveAttribute('data-col-id', 'someday');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Someday', exact: true }).click();
+  await card.scrollIntoViewIfNeeded();
+  const source = await card.boundingBox();
+  await page.mouse.move(source.x + 20, source.y + 20);
+  await page.mouse.down();
+  await expect(page.locator('.board-picked-bar')).toBeVisible();
+  await page.mouse.up();
+  const target = page.locator('.board-lane[data-col-id="backlog"] .board-lane-head');
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  await page.mouse.move(box.x + 80, box.y + 20);
+  await page.mouse.down();
+  await expect(page.locator('.board-picked-bar')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(card).toHaveAttribute('data-col-id', 'backlog');
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(card).toHaveAttribute('data-col-id', 'backlog');
+});
