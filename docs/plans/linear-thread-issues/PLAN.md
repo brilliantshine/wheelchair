@@ -452,3 +452,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T2, steps.js: the parts line shows whenever a count is passed, so callers leave it out before a roadmap exists
 - 2026-12-31 — T3 sent back (new brief, same tier): `session list` lost the `linear` field in the shell and in some lead modes, code was packed onto one line to fit a size limit, and two protocol sentences were unclear.
 - 2026-12-31 — T5 sent back (new brief, same tier): turning the switch off depended on a cached health reading. Its second attempt starts once T4 is merged, so its unstarted-part test can pass.
+- 2026-12-31 — T3's boundary now includes a new `machine/test/native-tools.test.js`, because the existing native tool tests are at their size limit (lead). T9 gives it a test map entry.
