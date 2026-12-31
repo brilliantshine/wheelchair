@@ -759,3 +759,23 @@ test('a refused status body waits for a different body', async t => {
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('Different'); });
   assert.equal(ctx.fake.requests('UpdateComment').length, count + 1);
 });
+
+test('two rewordings settle in order without conflicting with each other', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until, deadline } = require('./helpers/linear-board');
+  await liveThread(ctx, 'two-edits', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'two-edits', { title: 'Initial', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['two-edits'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).linear.title); });
+  const hold = ctx.fake.hold('UpdateIssue');
+  await postIssue(ctx, 'two-edits', { title: 'First edit' });
+  await ctx.hub.linearUpdates.tick();
+  await deadline(hold.waitUntilHeld);
+  await postIssue(ctx, 'two-edits', { title: 'Second edit' });
+  await ctx.hub.linearUpdates.tick();
+  hold.release();
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).linear.title === 'Second edit'; });
+  assert.equal((await run()).hands_off.includes('title'), false);
+  const titles = ctx.fake.requests('UpdateIssue').map(request => request.body.variables.input.title).filter(Boolean);
+  assert.deepEqual(titles.slice(-2), ['First edit', 'Second edit']);
+});
