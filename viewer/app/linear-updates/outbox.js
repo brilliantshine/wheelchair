@@ -37,9 +37,14 @@ async function handOver(updates, item, row) {
 
 async function settle(updates, result) {
   const board = updates.hub.linearBoard;
-  const item = await board.project({ machine: result.machine, project: result.project });
+  let item;
+  try { item = await board.project({ machine: result.machine, project: result.project }); }
+  catch (error) { if (error.status === 404) return; throw error; }
+  const entry = await board.store.get(item.key);
+  if (!entry?.updates?.outbox.some(row => row.key === result.key)) return;
   let thread;
-  await board.store.change(item.key, draft => {
+  await board.store.change(item.key, (draft, exists) => {
+    if (!exists) return Store.NO_CHANGE;
     const index = draft.updates?.outbox.findIndex(row => row.key === result.key) ?? -1;
     if (index < 0) return Store.NO_CHANGE;
     const [row] = draft.updates.outbox.splice(index, 1);

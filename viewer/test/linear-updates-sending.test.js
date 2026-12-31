@@ -402,3 +402,21 @@ test('current and earlier runs share status and moment scheduling', async t => {
   finally { updates.updateRun = original; }
   assert.deepEqual([...new Set(seen)].sort(), [1, 2]);
 });
+
+test('settling a row for a removed board does not recreate it', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { Store } = require('../app/linear-board/store');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, () => Store.DELETE);
+  const change = owner.store.change;
+  owner.store.change = async () => { throw Error('removed board was changed'); };
+  try {
+    await require('../app/linear-updates/outbox').settle(ctx.hub.linearUpdates, {
+      key: 'updates:removed', machine: item.machine, project: item.path, ok: false, kind: 'workspace-changed'
+    });
+  } finally { owner.store.change = change; }
+  assert.equal(await owner.store.get(item.key), null);
+  await require('../app/linear-updates/outbox').settle(ctx.hub.linearUpdates, {
+    key: 'updates:removed', machine: item.machine, project: 'multi:removed', ok: false, kind: 'workspace-changed'
+  });
+});
