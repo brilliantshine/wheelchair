@@ -24,12 +24,13 @@ function ensureRun(entry, thread) {
     run = records[round] = emptyRun();
     const earlier = link && (link.round || 1) < round ? link.issue_id : records[round - 1]?.issue_id;
     if (earlier) run.suffix = followsSuffix(entry.issues[earlier]?.record?.url);
+    if (link && (link.round || 1) < round) delete entry.links[thread.id];
   }
   const current = entry.links[thread.id];
   if (current && (current.round || 1) === round && current.issue_id !== run.issue_id) {
     const old = run.issue_id;
-    const { text, summary, blocked, told } = run;
-    Object.assign(run, emptyRun(), { text, summary, blocked, told, issue_id: current.issue_id });
+    const { text, summary, blocked, told, reminded } = run;
+    Object.assign(run, emptyRun(), { text, summary, blocked, told, reminded, issue_id: current.issue_id });
     if (old) updates.outbox = updates.outbox.filter(row => !(row.issue_id === old && row.owner?.thread === thread.id && row.owner?.round === round));
   }
   return run;

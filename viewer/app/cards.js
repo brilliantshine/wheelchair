@@ -163,7 +163,7 @@ function visibleDone(card) {
   return card.kind === 'done' && !card.retracted_at && !card.replaced;
 }
 
-const { legacyDoneRowLookup, doneRowPress } = require('./linear-updates/card');
+const { legacyDoneRowLookup, doneRowPress } = require('./done-rows');
 
 // A build result is the sub-lead's saved verified-build claim. Bind the exact
 // missed commits to it and to the approval under which the lead started that build.
@@ -248,7 +248,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
-    require('./linear-updates/card').refuseSpecial(thread, payload.kind);
+    require('./card-admission').refuseSpecial(thread, payload.kind);
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
     if (['command', 'sudo'].includes(payload.kind) && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');

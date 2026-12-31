@@ -33,7 +33,7 @@ class LinearUpdates {
     if (!entry?.on || !entry.updates?.since) return undefined;
     const run = runOf(entry, thread.id, rounds.number(thread));
     const link = entry.links[thread.id];
-    const id = run?.issue_id || ((link?.round || 1) === rounds.number(thread) && link?.issue_id);
+    const id = run?.unlinked && !link ? null : ((link?.round || 1) === rounds.number(thread) && link?.issue_id) || run?.issue_id;
     const saved = id && require('../linear-board/changes').savedIssue(entry, id)?.record;
     return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.made_here) } : null,
       needs: needs(entry, thread, run), parts_missing: [], blocked: run?.blocked || null };
@@ -84,9 +84,10 @@ class LinearUpdates {
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
       try {
-        if (!thread.project) continue;
+        const key = await entryKey(this.hub, thread);
+        if (!enabled.has(key)) continue;
         const item = await owner.project({ machine: thread.machine, project: thread.project });
-        if (enabled.has(item.key)) await this.visit(thread, item, boards);
+        await this.visit(thread, item, boards);
       } catch { console.error('Linear updates: thread pass failed'); }
     }
   }
@@ -106,7 +107,14 @@ class LinearUpdates {
     const hub = this.hub, owner = hub.linearBoard;
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
+    const views = require('../views');
+    snapshot = await views.noticePlan(hub, snapshot);
+    const planStatus = await views.currentStatus(hub, snapshot, { list: true });
     const existing = runOf(initial, snapshot.id, rounds.number(snapshot));
+    const link = initial.links[snapshot.id];
+    const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
+    const reminderDue = this.reminderDue(snapshot, initial, existing, planStatus);
+    if (existing && (existing.issue_id || null) === (matching || null) && !this.due(snapshot, initial, existing) && !reminderDue) return;
     let local = null;
     if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
@@ -114,7 +122,7 @@ class LinearUpdates {
     }
     let created;
     await hub.withThread(snapshot.id, async () => {
-      const thread = await hub.threadSnapshot(snapshot.id);
+      const thread = await hub.thread(snapshot.id);
       await owner.store.change(item.key, draft => {
         if (scope(draft, thread) !== 'saved') return Store.NO_CHANGE;
         const before = JSON.stringify(draft.updates);
@@ -132,8 +140,40 @@ class LinearUpdates {
         }
         if (!created && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
       });
+      await this.remind(thread, item, planStatus);
     });
     if (created) await require('../linear-board/changes').handOver(owner, item, created);
+  }
+
+  reminderDue(thread, entry, run, planStatus) {
+    if (run?.reminded.issue) return false;
+    const round = rounds.number(thread);
+    if (thread._linear_issue_reminders?.[round]) return true;
+    const lead = require('../lead-recipient').currentLiveLead(thread);
+    const stage = require('../packages').memberStage(thread, planStatus).key;
+    const step = require('./steps').stepOf({ stage, archived: thread.archived, blocked: run?.blocked });
+    return Boolean(lead && step && needs(entry, thread, run).length);
+  }
+
+  async remind(thread, item, planStatus) {
+    const hub = this.hub, store = hub.linearBoard.store;
+    const entry = await store.get(item.key), round = rounds.number(thread);
+    const run = runOf(entry, thread.id, round);
+    if (!run || !this.reminderDue(thread, entry, run, planStatus)) return;
+    const lead = require('../lead-recipient').currentLiveLead(thread);
+    if (!thread._linear_issue_reminders?.[round]) {
+      if (!lead) return;
+      const fields = needs(entry, thread, run);
+      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { save: false, deliver: false });
+      (thread._linear_issue_reminders ||= {})[round] = true;
+      await hub.save(thread);
+    }
+    await store.change(item.key, draft => {
+      const current = runOf(draft, thread.id, round);
+      if (!current || current.reminded.issue) return Store.NO_CHANGE;
+      current.reminded.issue = true;
+    });
+    if (lead) await hub.deliver(thread, lead.name);
   }
 
   async clearBlocked(thread) {

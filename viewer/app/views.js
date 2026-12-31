@@ -47,11 +47,7 @@ async function features(hub) {
     let thread = listed;
     const needs = collectNeeds(thread);
     if (await remotePlan.isRemote(hub, thread)) remotePlan.refresh(hub, thread);
-    if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
-      const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
-      const slug = require('./rounds.js').ownSlug(thread, names);
-      if (slug) { thread = { ...thread }; await recordSlug(hub, thread, slug, { list: true }); }
-    }
+    thread = await noticePlan(hub, thread);
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
     if (!thread.slug && !thread.round) return { needs };
@@ -65,6 +61,15 @@ async function features(hub) {
     if (row) output[group].push(row);
   }
   return output;
+}
+
+async function noticePlan(hub, thread) {
+  if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await remotePlan.isRemote(hub, thread)) {
+    const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
+    const slug = require('./rounds.js').ownSlug(thread, names);
+    if (slug) { thread = { ...thread }; await recordSlug(hub, thread, slug, { list: true }); }
+  }
+  return thread;
 }
 
 async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true, list = returnRecord } = {}) {
@@ -261,4 +266,4 @@ async function findSessionMachine(hub, name) {
   return group?.machine || null;
 }
 
-module.exports = { recordSlug, readStatus, readStatusLocked, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
+module.exports = { noticePlan, recordSlug, readStatus, readStatusLocked, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
