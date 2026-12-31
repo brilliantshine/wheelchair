@@ -774,12 +774,14 @@ test('full read retains earlier runs and parts without placing their issues', as
     draft.updates.runs.thread = { 1: { ...emptyRun(), issue_id: 'earlier' }, 2: emptyRun() };
     draft.updates.parts.package = { part: { ...emptyPart(), issue_id: 'part' } };
     draft.changes.earlier = { sending: null, waiting: null, settled: { owner: { from: null, to: 'person' } } };
+    draft.changes.part = { sending: null, waiting: null, settled: { owner: { from: null, to: 'person' } } };
   });
   await owner.sync.request(item);
   const entry = await owner.store.get(item.key);
   assert.ok(entry.issues.earlier);
   assert.ok(entry.issues.part);
   assert.ok(entry.changes.earlier);
+  assert.ok(entry.changes.part);
   assert.equal(entry.placements.earlier, undefined);
   assert.equal(entry.placements.part, undefined);
   const board = await require('../app/boards').getBoard(ctx.hub, project);
