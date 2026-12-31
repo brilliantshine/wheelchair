@@ -10,11 +10,6 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q3: What happens when the issue already belongs to someone else?
-- **Context:** Linear keeps the last assignment and offers no "only if still free" write (MAP.md, Linear surface). A fresh read just before the write narrows the gap but does not close it.
-- **Options:** warn, then let the user take it over; also offer starting while it stays theirs; block until the person gives it up.
-- **Recommendation:** warn, then let the user take it over. In every case, read the issue again just before assigning, and tell the user if someone else ends up with it.
-
 ### Q4: How do lanes and Linear states follow each other?
 - **Context:** The board has Active, Up next, Backlog and Someday. Each Linear team has its own named states, each with a type.
 - **Options:** match automatically with a per-lane choice in project settings; one way only; keep lanes local.
@@ -48,11 +43,14 @@ created: 2026-12-30
 | D3 | Open issues assigned to or created by the user, with no thread here, appear as cards in the normal lanes, marked with issue number and who has them | One place to see all work | user |
 | D4 | Start on an issue opens the New thread screen filled in with its title and description; sending it links the issue and assigns it to the user | Issues are often short or written by someone else, so the user checks before an agent acts | user |
 | D5 | Saving that filled-in screen for later links the issue without changing who has it | Saving an idea is not taking the work on; it matches "assigned when you send" | defaulted |
+| D6 | Starting an issue a teammate has shows who has it, then lets the user take it over; there is no "start but leave it theirs" choice | Stops accidental grabs without blocking, and the name in Linear matches who is working | user |
+| D7 | The issue is read again when the user sends. If its owner changed since the user looked, nothing starts until they choose Go back or Take it anyway. If someone else ends up with it afterwards, the thread keeps running and the card says who has it | Linear has no "only if still free" assignment, so a small gap remains and must be visible | defaulted |
 
 ## Spec
 
 - An issue with no thread here is a board card of its own, in the normal lanes. Only open issues (not finished or cancelled) assigned to or created by the signed-in person, within the chosen team or project, appear this way. When an issue is linked to a thread or saved idea on this board, only that item's card shows, never two.
 - Start on an issue card opens the New thread screen filled in with the issue's title and description, both editable. Nothing changes in Linear until the user sends. Sending starts the thread, links it to the issue and assigns the issue to the signed-in person. Saving for later instead links the saved idea and leaves the assignee alone; opening that idea later then takes the issue on the same way. Leaving the screen changes nothing.
+- If a teammate has the issue, Start first names them and offers Cancel or Continue. On send, the issue is read again; if its owner is not the one the user was shown, nothing starts and nothing is written until the user picks Go back or Take it anyway. If someone else ends up with it after the thread started, the thread keeps running and its card shows the new owner with a dismissible note and a way to take it back.
 
 ## Accepted Risks
 
