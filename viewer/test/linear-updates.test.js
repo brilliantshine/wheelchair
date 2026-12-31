@@ -4,15 +4,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { emptyEntry, emptyRun } = require('../app/linear-board/store');
 const { scope, ensureRun } = require('../app/linear-updates/runs');
-const { accept } = require('../app/linear-updates/card');
 
 function fixture() {
   const entry = emptyEntry({ machine: 'hub', path: '/project' });
   entry.on = true;
   entry.updates.since = '2026-01-01T00:00:00Z';
   const thread = { id: 't', machine: 'hub', project: '/project', sessions: [{ role: 'lead', created_at: '2026-02-01T00:00:00Z' }] };
-  const hub = { linearBoard: { project: async () => ({ key: 'x' }), store: { change: async (_, fn) => fn(entry) } } };
-  return { entry, thread, hub };
+  return { entry, thread };
 }
 
 test('scope follows start time and keeps existing runs after switching back on', () => {
@@ -48,11 +46,11 @@ test('the hub reserves one issue from the lead text', async t => {
   const ctx = await linkedSetup(t);
   const owner = ctx.hub.linearBoard, item = await owner.project(project);
   await owner.store.change(item.key, draft => { draft.updates.since = '2020-01-01T00:00:00Z'; });
-  const thread = await addThread(ctx, 'new-run', { sessions: [{ role: 'lead', created_at: '2026-01-01T00:00:00Z', live: false }], cards: [] });
-  await accept(ctx.hub, thread, { title: 'Public title' });
+  await addThread(ctx, 'new-run', { sessions: [{ name: 'new-run-lead', role: 'lead', created_at: '2026-01-01T00:00:00Z', live: true }], cards: [] });
+  await postIssue(ctx, 'new-run', { title: 'Public title' });
   await ctx.hub.linearUpdates.tick();
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
-  await accept(ctx.hub, thread, { summary: 'Public summary', description: '' });
+  await postIssue(ctx, 'new-run', { summary: 'Public summary' });
   await ctx.hub.linearUpdates.tick();
   await until(() => ctx.fake.requests('CreateIssue').length === 1);
   const request = ctx.fake.requests('CreateIssue')[0].body.variables.input;
