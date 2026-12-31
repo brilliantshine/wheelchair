@@ -2,12 +2,14 @@
 
 const { LinearError } = require('./client');
 const PAGE = 'pageInfo { hasNextPage endCursor }';
-const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt`;
+const ISSUE = `id identifier url title description priority team { id } project { id } assignee { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
 const COMMENT = 'id issueId parentId user { id name } body createdAt updatedAt';
 const DOCUMENTS = {
   Viewer: 'query Viewer { viewer { id name } organization { id name urlKey } }',
   Issues: `query Issues($filter: IssueFilter, $after: String, $archived: Boolean) { issues(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${ISSUE} } ${PAGE} } }`,
   Comments: `query Comments($filter: CommentFilter, $after: String, $archived: Boolean) { comments(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${COMMENT} } ${PAGE} } }`,
+  ChangedIssues: `query ChangedIssues($first: Int!, $after: String, $filter: IssueFilter) { issues(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${ISSUE} } ${PAGE} } }`,
+  ChangedComments: `query ChangedComments($first: Int!, $after: String, $filter: CommentFilter) { comments(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${COMMENT} } ${PAGE} } }`,
   IssueLabels: `query IssueLabels($id: String!, $after: String) { issue(id: $id) { labels(first: 20, after: $after) { nodes { id } ${PAGE} } } }`,
   People: `query People($after: String) { users(first: 50, after: $after) { nodes { id name } ${PAGE} } }`,
   TeamPeople: `query TeamPeople($id: String!, $after: String, $first: Int!) { team(id: $id) { members(first: $first, after: $after) { nodes { id name } ${PAGE} } } }`,
@@ -55,7 +57,7 @@ class LinearReads {
   constructor({ client, isAgentWritten }) { this.client = client; this.isAgentWritten = isAgentWritten; }
   async send(name, variables, options) {
     const data = required(await this.client.query(name, DOCUMENTS[name], variables, options));
-    const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
+    const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], ChangedIssues: ['issues'], ChangedComments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
     for (const root of roots[name] || []) required(data[root]);
     return data;
   }
@@ -75,12 +77,20 @@ class LinearReads {
       ids.push(...connection(data.issue.labels).nodes.map(label => label.id));
       cursor = next(data.issue.labels);
     }
-    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, agent_written: this.isAgentWritten(row.description) };
+    return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
   }
   commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
   async issues({ filter = {}, after = null } = {}) {
     const data = await this.send('Issues', { filter: issueFilter(filter), after, archived: false });
     return { items: await Promise.all(connection(data.issues).nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
+  }
+  async changedIssues({ since = null, after = null, first = 50 } = {}) {
+    const data = await this.send('ChangedIssues', { first, after, ...(since === null ? {} : { filter: { updatedAt: { gte: since } } }) });
+    return { items: await Promise.all(connection(data.issues).nodes.map(row => this.issueRecord(row))), next: next(data.issues) };
+  }
+  async changedComments({ since = null, after = null, first = 50 } = {}) {
+    const data = await this.send('ChangedComments', { first, after, ...(since === null ? {} : { filter: { updatedAt: { gte: since } } }) });
+    return { items: connection(data.comments).nodes.map(row => this.commentRecord(row)), next: next(data.comments) };
   }
   async issue(id) {
     validId(id);

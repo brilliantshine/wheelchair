@@ -69,14 +69,34 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     return { nodes: slice, pageInfo: { hasNextPage: end < rows.length, endCursor: end < rows.length ? String(end) : null } };
   };
   const idMatch = (id, comparator) => !comparator || (comparator.eq === undefined || id === comparator.eq) && (!comparator.in || comparator.in.includes(id));
-  function issueNode(row) { return { ...row, labels: page((row.labelIds || []).map(id => ({ id })), null, 20) }; }
+  function issueNode(row) { return { ...row, trashed: row.trashed === true ? true : null, labels: page((row.labelIds || []).map(id => ({ id })), null, 20) }; }
   function matches(row, filter = {}) {
     return (!filter.or || filter.or.some(part => matches(row, part))) && idMatch(row.id, filter.id) && (!filter.accessibleTeams || (row.teamIds || []).some(id => idMatch(id, filter.accessibleTeams.some?.id))) && (!filter.issue || idMatch(row.issueId, filter.issue.id)) && (!filter.team || (filter.team.null === true ? !row.team : !!row.team && idMatch(row.team.id, filter.team.id))) && (!filter.project || idMatch(row.project?.id, filter.project.id)) && (!filter.assignee || idMatch(row.assignee?.id, filter.assignee.id)) && (!filter.state || idMatch(row.state?.id, filter.state.id)) && (!filter.updatedAt?.gte || row.updatedAt >= filter.updatedAt.gte);
   }
-  function graph(operation, variables, owner, person) {
+  function graph(operation, variables, owner, person, document) {
     const data = owner.data, workspace = { id: owner.id, name: owner.name, urlKey: owner.urlKey };
     const { filter, after, archived } = variables;
     if (operation === 'Viewer') return { viewer: person, organization: workspace };
+    if (operation === 'ChangedIssues' || operation === 'ChangedComments') {
+      const root = operation === 'ChangedIssues' ? 'issues' : 'comments';
+      const argument = name => {
+        const match = document.match(new RegExp(`\\b${root}\\s*\\([^)]*\\b${name}\\s*:\\s*(\\$[A-Za-z_][A-Za-z_0-9]*|[A-Za-z_0-9]+)`));
+        if (!match) return undefined;
+        return match[1].startsWith('$') ? variables[match[1].slice(1)] : match[1];
+      };
+      const ordered = argument('orderBy') === 'updatedAt';
+      const included = argument('includeArchived');
+      let rows = data[root].filter(row => (included === true || included === 'true' || !row.archivedAt) && matches(row, filter));
+      const compare = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      if (ordered) rows = rows.slice().sort(compare);
+      if (after) {
+        const position = JSON.parse(Buffer.from(after, 'base64url').toString());
+        rows = ordered ? rows.filter(row => compare(row, position) > 0) : rows.slice(rows.findIndex(row => row.id === position.id) + 1);
+      }
+      const size = Number(argument('first') ?? 50), slice = rows.slice(0, size), last = slice.at(-1);
+      const endCursor = last && rows.length > slice.length ? Buffer.from(JSON.stringify({ updatedAt: last.updatedAt, id: last.id })).toString('base64url') : null;
+      return { [root]: { nodes: root === 'issues' ? slice.map(issueNode) : slice, pageInfo: { hasNextPage: rows.length > slice.length, endCursor } } };
+    }
     if (operation === 'Issues' || operation === 'Comments') {
       const root = operation.toLowerCase();
       const rows = data[root].filter(row => (archived || !row.archivedAt) && matches(row, filter));
@@ -188,7 +208,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     for (const [key, arg] of [['filter', 'filter'], ['after', 'after'], ['archived', 'includeArchived']]) {
       if (!new RegExp(`\\b${arg}\\s*:\\s*\\$${key}\\b`).test(payload.query || '')) delete variables[key];
     }
-    const result = graph(op, variables, access.workspace, access.person);
+    const result = graph(op, variables, access.workspace, access.person, payload.query || '');
     if (!result) { answer(400, { errors: [{ extensions: { code: 'UNKNOWN' } }] }); return; }
     const afterHold = owner?.afterHolds.get(op);
     if (afterHold) { afterHold.arrive(); await afterHold.promise; }
