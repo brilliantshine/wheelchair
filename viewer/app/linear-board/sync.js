@@ -8,7 +8,7 @@ const { Store } = require('./store');
 function unsettled(entry, id, field) {
   const change = entry.changes[id];
   return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field] ||
-    (['lane', 'category'].includes(field) && (change?.sending?.wishes.take_on || change?.waiting?.wishes.take_on)));
+    (['lane', 'category', 'owner'].includes(field) && (change?.sending?.wishes.take_on || change?.waiting?.wishes.take_on)));
 }
 function stateOf(entry, record) { return entry.states.find(state => state.id === record.state_id); }
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }
@@ -24,6 +24,12 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
   const status = match.issueStatus(record, state);
   const followed = match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow });
   const pending = entry.changes[record.id];
+  if (!baseline && old && item && !item.is_stub && old.record.assignee_id === entry.read_person &&
+      record.assignee_id && record.assignee_id !== entry.read_person && !unsettled(entry, record.id, 'owner')) {
+    const problems = entry.problems[record.id] ||= [];
+    const name = entry.people.find(person => person.id === record.assignee_id)?.name || null;
+    if (!problems.some(problem => problem.field === 'owner')) problems.push({ field: 'owner', kind: 'taken', name, wish: null });
+  }
   if (status === 'deleted') {
     delete entry.changes[record.id];
     delete entry.problems[record.id];

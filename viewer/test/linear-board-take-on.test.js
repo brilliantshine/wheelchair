@@ -294,3 +294,25 @@ test('take-on leaves a newly changed matching label alone', async t => {
   assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
+
+test('a teammate taking a started item produces a dismissible note and it can be taken back', async t => {
+  const ctx = await started(t, 'open-a');
+  const item = await ctx.hub.linearBoard.project(project);
+  const row = ctx.fake.data.issues[0];
+  row.assignee = { id: 'person' };
+  row.updatedAt = '2026-02-01T00:00:00Z';
+  let record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  row.assignee = { id: 'other' };
+  row.updatedAt = '2026-02-02T00:00:00Z';
+  record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.deepEqual((await ctx.read()).issue.problem, { field: 'owner', kind: 'taken', name: 'Other' });
+  await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'first', field: 'owner' });
+  assert.equal((await ctx.read()).issue.problem, null);
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'person', seen: (await ctx.read()).issue.seen });
+  await until(async () => !(await ctx.read()).issue.waiting);
+  assert.equal(row.assignee.id, 'person');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal((await ctx.read()).issue.problem, null);
+});
