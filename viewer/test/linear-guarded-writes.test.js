@@ -304,3 +304,35 @@ test('caller-selected creation ids are checked and repeated hand-over stays idem
   await assert.rejects(writes.add(PROJECT, { ...issue('invalid-id'), id: 'invalid' }), { kind: 'invalid' });
   await assert.rejects(writes.add(PROJECT, { key: 'update-id', op: 'updateIssue', issueId: id, id, input: { title: 'Other' } }), { kind: 'invalid' });
 });
+
+test('guarded text edits preserve concurrent changes and compare admitted descriptions', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('text-base', { description: 'Original' }));
+  await settled(ctx, target.key);
+  const request = (key, input, expect) => ({ key, op: 'updateIssue', issueId: target.id, input, expect });
+  await writes.add(PROJECT, request('title-send', { title: 'New title' }, { title: 'Title' }));
+  assert.equal((await settled(ctx, 'title-send')).record.title, 'New title');
+  await writes.add(PROJECT, request('title-conflict', { title: 'Another' }, { title: null }));
+  assert.equal((await settled(ctx, 'title-conflict')).record.title, 'New title');
+  assert.equal((await settled(ctx, 'title-conflict')).kind, 'conflict');
+  writes.signin.record.ended = { reason: 'test' };
+  await writes.add(PROJECT, request('description-wait', { description: 'Desired' }, { description: line('Original') }));
+  assert.equal(queuedEntry(ctx, 'description-wait').input.description, line('Desired'));
+  ctx.fake.data.issues[0].description = 'Edited in Linear';
+  writes.signin.record.ended = null;
+  await ctx.tick();
+  const conflict = await settled(ctx, 'description-wait');
+  assert.equal(conflict.kind, 'conflict');
+  assert.equal(conflict.record.description, 'Edited in Linear');
+  await writes.add(PROJECT, request('description-send', { description: 'Desired' }, { description: 'Edited in Linear' }));
+  assert.equal((await settled(ctx, 'description-send')).record.description, line('Desired'));
+  const count = ctx.fake.requests('UpdateIssue').length;
+  await writes.add(PROJECT, request('description-already', { description: 'Desired' }, { description: null }));
+  assert.equal((await settled(ctx, 'description-already')).ok, true);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, count);
+  for (const expect of [{ title: 1 }, { description: false }]) {
+    await assert.rejects(writes.add(PROJECT, request('bad-text', { title: 'X' }, expect)), { kind: 'invalid' });
+  }
+  await writes.add(PROJECT, request('empty-expect-text', { title: 'Last' }, { title: '' }));
+  assert.equal((await settled(ctx, 'empty-expect-text')).kind, 'conflict');
+});

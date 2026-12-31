@@ -871,3 +871,37 @@ test('a late success stays dropped while the project remains away', async t => {
   assert.equal(w.get(PROJECT, 'late-away').kind, 'workspace-changed'); await ctx.tick();
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
 });
+
+test('issue parents are sent, read, and refused through the existing queue', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const parent = await writes.add(PROJECT, issue('parent-existing'));
+  await settled(ctx, parent.key);
+  const child = await writes.add(PROJECT, issue('child', { parent_id: parent.id }));
+  assert.equal((await settled(ctx, child.key)).record.parent_id, parent.id);
+  assert.equal(ctx.fake.requests('CreateIssue').at(-1).body.variables.input.parentId, parent.id);
+  assert.equal((await ctx.workspace.reads.issue(parent.id)).parent_id, null);
+  assert.equal((await ctx.workspace.reads.issue(child.id)).parent_id, parent.id);
+  assert.equal((await ctx.workspace.reads.issues()).items.find(row => row.id === child.id).parent_id, parent.id);
+  assert.equal((await ctx.workspace.reads.changedIssues()).items.find(row => row.id === child.id).parent_id, parent.id);
+  const root = await writes.add(PROJECT, issue('null-parent', { parent_id: null }));
+  assert.equal((await settled(ctx, root.key)).record.parent_id, null);
+  assert.equal(ctx.fake.requests('CreateIssue').at(-1).body.variables.input.parentId, null);
+  await assert.rejects(writes.add(PROJECT, { key: 'parent-update', op: 'updateIssue', issueId: child.id, input: { parent_id: parent.id } }), { kind: 'invalid' });
+  await assert.rejects(writes.add(PROJECT, issue('bad-parent', { parent_id: 42 })), { kind: 'invalid' });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await writes.add(PROJECT, issue('refused-child', { parent_id: parent.id }));
+  assert.equal((await settled(ctx, 'refused-child')).kind, 'not-allowed');
+  assert.equal(ctx.fake.requests('CreateIssue').at(-1).body.variables.input.parentId, parent.id);
+});
+
+test('a child issue follows a queued parent and fails when the parent is refused', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes, hold = ctx.fake.hold('CreateIssue');
+  const parent = await writes.add(PROJECT, issue('queued-parent'));
+  await held(hold);
+  const child = await writes.add(PROJECT, issue('queued-child', { parent_id: parent.id }));
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  hold.release();
+  assert.equal((await settled(ctx, parent.key)).kind, 'not-allowed');
+  assert.equal((await settled(ctx, child.key)).kind, 'parent-failed');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
