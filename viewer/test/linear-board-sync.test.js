@@ -185,11 +185,14 @@ test('slow full read does not undo a watcher update or a new link', async t => {
 
 test('a settings change fences a slow full read', async t => {
   const ctx = await linkedSetup(t);
+  await until(() => ctx.hub.linear.items.get('workspace').changes.data.positions !== null);
   await until(() => !ctx.hub.linearBoard.sync.running.size);
+  clearInterval(ctx.hub.linearTimer);
   const hold = ctx.fake.hold('Labels'); t.after(() => hold.release());
   const item = await ctx.hub.linearBoard.project(project);
   const reading = ctx.hub.linearBoard.sync.request(item); await deadline(hold.waitUntilHeld);
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: 1, on: true, follow: { kind: 'team', id: 'team-b' } });
+  assert.equal(ctx.hub.linearBoard.sync.running.get(item.key).again, true);
   const next = ctx.fake.hold('Issues'); t.after(() => next.release());
   hold.release(); await deadline(reading); await deadline(next.waitUntilHeld);
   const board = await require('../app/boards').getBoard(ctx.hub, project);

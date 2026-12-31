@@ -253,7 +253,9 @@ class LinearBoard {
       Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
     });
     this.sync.last.delete(item.key);
+    const running = this.sync.running.get(item.key);
     await this.sync.tick();
+    if (input.on && running && (!this.sync.running.has(item.key) || this.sync.running.get(item.key) === running)) this.sync.schedule(item);
     return this.settings(input, false);
   }
 }
