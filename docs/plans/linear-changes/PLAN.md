@@ -272,7 +272,7 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker | client and fake suites, the other linear suites, code-checks | in_progress |
+| T1 | Read what changed in Linear, and teach the fake Linear to answer it | `viewer/app/linear/reads.js`, `viewer/test/helpers/linear.js`, `viewer/test/linear-client.test.js`, `viewer/test/linear-fake.test.js` | standard (gpt-6.1-terra) | wc-dc7890ff630d-worker | client and fake suites, the other linear suites, code-checks | done |
 | T2 | tricky: Watch, check and deliver changes, with their tests | `viewer/app/linear/` except `reads.js`; `viewer/test/linear-changes.test.js`, `viewer/test/linear-hub.test.js`, `test-support/test-map.json` | standard | — | every Spec validation command | pending |
 | T3 | Document the service and fix shifted references | `viewer/app/API.md`, `viewer/AGENTS.md`, `docs/maps/linear-runtime.md`, `Source:` lines in `docs/guide/` | standard | — | cited lines checked, code-checks | pending |
 
@@ -280,3 +280,8 @@ Add `linear-changes.test.js` to the `viewer/app/linear/**` and `viewer/test/help
 
 - 2026-12-30: review clean after round 2. Ready check: machine service and hub answered, Claude Code 2.1.358 installed, Codex login fresh (26 h).
 - 2026-12-30: build started; three tasks in sequence (T1, T2, T3).
+- 2026-12-30 — Choice: T1, fake Linear: equal update times are ordered by ascending id; the cursor is the last row's time and id as base64url JSON.
+- 2026-12-30 — Choice: T1, fake Linear: without `orderBy` a page resumes after the named row in insertion order.
+- 2026-12-30 — Choice: T1, `linear-client.test.js`: the handle test runs `Linear.forProject` on a small stub.
+- 2026-12-30 — Choice: T1, `linear-fake.test.js`: literal `first` and `includeArchived` are checked as well as variables.
+- 2026-12-30 — T1 accepted (band: scout): Linear suites 248 of 248 and code checks pass on my own run.
