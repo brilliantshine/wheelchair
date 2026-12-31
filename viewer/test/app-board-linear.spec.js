@@ -276,7 +276,9 @@ test('teammate issue asks before going to the new thread', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText('Ari Moss has this issue.');
   await capture(page, 'take-warning');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.WCProjectBoard.refresh());
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.getByRole('link', { name: 'Start →' })).toBeFocused();
   await expect(page).toHaveURL(/tab=board/);
   await card.getByRole('link', { name: 'Start →' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();

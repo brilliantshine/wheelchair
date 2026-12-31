@@ -157,6 +157,8 @@
           const foot = el('div', 'board-foot');
           const a = el('a', '', item.is_issue ? 'Start →' : 'Open →');
           a.href = href;
+          a.dataset.itemId = item.id;
+          a.dataset.focusSelector = '.board-foot a';
           if (item.is_issue && item.issue.assignee && !item.issue.assignee.me) {
             a.addEventListener('click', event => {
               event.preventDefault();
