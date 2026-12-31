@@ -87,20 +87,29 @@ test('a frozen earlier run is brought to Done after the next round starts', asyn
   assert.deepEqual((await owner.store.get(item.key)).updates.runs['earlier-done'][1].told.ready, ['https://github.com/o/r/pull/1']);
 });
 
-test('unlink removes waiting outbox rows in the same board change', async t => {
-  const { ctx, owner, item } = await enabled(t);
-  const { boardRoute, project } = require('./helpers/linear-board');
-  await liveThread(ctx, 'unlink-rows');
+test('unlink removes waiting rows and a new link gets its own status comment', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  const { boardRoute, project, issue, until } = require('./helpers/linear-board');
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await liveThread(ctx, 'unlink-rows', { round: { n: 1, work: 'fix' } });
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'unlink-rows', issue: 'first' });
-  await owner.store.change(item.key, draft => {
-    const run = ensureRun(draft, { id: 'unlink-rows', sessions: [], round: { n: 1 } });
-    assert.equal(run.issue_id, 'first');
-    draft.updates.outbox.push({ key: 'updates:test', owner: { thread: 'unlink-rows', round: 1 }, slot: 'status', issue_id: 'first', request: {} });
-  });
+  await postIssue(ctx, 'unlink-rows', { summary: 'Initial status' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs['unlink-rows'][1].status.comment_id; });
+  const firstComment = (await entry()).updates.runs['unlink-rows'][1].status.comment_id;
+  ctx.fake.outage(true);
+  await postIssue(ctx, 'unlink-rows', { summary: 'Waiting update' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'status'); });
   await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'unlink-rows' });
-  const entry = await owner.store.get(item.key);
-  assert.equal(entry.updates.outbox.length, 0);
-  assert.equal(entry.updates.runs['unlink-rows'][1].unlinked, true);
+  assert.equal((await entry()).updates.outbox.length, 0);
+  assert.equal((await entry()).updates.runs['unlink-rows'][1].unlinked, true);
+  ctx.fake.outage(false); ctx.advance(300000);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'unlink-rows', issue: 'second' });
+  await postIssue(ctx, 'unlink-rows', { summary: 'New issue status' });
+  await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); const run = (await entry()).updates.runs['unlink-rows'][1]; return run.issue_id === 'second' && run.status.comment_id && run.status.body.includes('New issue status'); });
+  const secondComment = (await entry()).updates.runs['unlink-rows'][1].status.comment_id;
+  assert.notEqual(secondComment, firstComment);
+  assert.equal(ctx.fake.data.comments.filter(row => row.issueId === 'second' && row.body.includes('New issue status')).length, 1);
 });
 
 test('an archived unmerged run posts Stopped and leaves the issue state alone', async t => {
@@ -117,19 +126,31 @@ test('an archived unmerged run posts Stopped and leaves the issue state alone', 
   await ctx.hub.save(thread);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Stopped**'); });
   assert.equal(ctx.fake.data.issues.find(value => value.id === issue).state.id, before);
+  const count = ctx.fake.requests('CreateComment').length + ctx.fake.requests('UpdateComment').length;
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  await ctx.hub.linearUpdates.tick();
+  await owner.store.change(item.key, draft => { draft.updates.since = '2027-01-01T00:00:00Z'; });
+  ctx.hub.linearUpdates.soon('stopped');
+  await ctx.hub.linearUpdates.start(false);
+  assert.equal((await owner.store.get(item.key)).updates.outbox.length, 0);
+  assert.equal(ctx.fake.requests('CreateComment').length + ctx.fake.requests('UpdateComment').length, count);
+  assert.equal(ctx.fake.data.comments.filter(value => value.body.startsWith('**Stopped**')).length, 1);
 });
 
-test('a teammate title edit is kept while the description follows the lead', async t => {
-  const { ctx, owner, item } = await enabled(t);
+test('a teammate title edit during an outage is kept while the description follows the lead', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
   const { until } = require('./helpers/linear-board');
   await liveThread(ctx, 'conflict', { round: { n: 1, work: 'fix' } });
   await postIssue(ctx, 'conflict', { title: 'Initial', description: 'Original', summary: 'Summary' });
   const run = async () => (await owner.store.get(item.key)).updates.runs.conflict[1];
   await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).linear.title); });
   const issue = ctx.fake.data.issues.find(value => value.id === (owner.store.data.projects[item.key].updates.runs.conflict[1].issue_id));
-  issue.title = 'Teammate title';
+  ctx.fake.outage(true);
   await postIssue(ctx, 'conflict', { title: 'Lead title', description: 'Lead description' });
-  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.hands_off.includes('title') && value.tried.description === 'Lead description'; });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.outbox.some(row => row.slot === 'title' && row.handed); });
+  issue.title = 'Teammate title';
+  ctx.fake.outage(false); ctx.advance(300000);
+  await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); const value = await run(); return value.hands_off.includes('title') && value.tried.description === 'Lead description'; });
   assert.equal(issue.title, 'Teammate title');
   assert.match(issue.description, /Lead description/);
   await postIssue(ctx, 'conflict', { title: 'Another title' });
@@ -186,35 +207,38 @@ test('a refused status body waits for a different body', async t => {
   assert.equal(ctx.fake.requests('UpdateComment').length, count + 1);
 });
 
-test('two rewordings settle in order without conflicting with each other', async t => {
-  const { ctx, owner, item } = await enabled(t);
-  const { until, deadline } = require('./helpers/linear-board');
+test('two rewordings during an outage settle in order without conflicting with each other', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  const { until } = require('./helpers/linear-board');
   await liveThread(ctx, 'two-edits', { round: { n: 1, work: 'fix' } });
   await postIssue(ctx, 'two-edits', { title: 'Initial', summary: 'Summary' });
   const run = async () => (await owner.store.get(item.key)).updates.runs['two-edits'][1];
   await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).linear.title); });
-  const hold = ctx.fake.hold('UpdateIssue');
+  ctx.fake.outage(true);
   await postIssue(ctx, 'two-edits', { title: 'First edit' });
-  await ctx.hub.linearUpdates.tick();
-  await deadline(hold.waitUntilHeld);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.outbox.some(row => row.slot === 'title' && row.handed); });
   await postIssue(ctx, 'two-edits', { title: 'Second edit' });
   await ctx.hub.linearUpdates.tick();
-  hold.release();
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).linear.title === 'Second edit'; });
+  ctx.fake.outage(false); ctx.advance(300000);
+  await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return (await run()).linear.title === 'Second edit'; });
   assert.equal((await run()).hands_off.includes('title'), false);
   const titles = ctx.fake.requests('UpdateIssue').map(request => request.body.variables.input.title).filter(Boolean);
   assert.deepEqual(titles.slice(-2), ['First edit', 'Second edit']);
 });
 
-test('ready and merged comments accompany the final status and Done', async t => {
+test('planning through merge leaves one status and ready and merged comments', async t => {
   const { ctx, owner, item } = await enabled(t);
   const { until } = require('./helpers/linear-board');
   const url = 'https://github.com/o/r/pull/1';
-  await liveThread(ctx, 'lifecycle', { round: { n: 1, work: 'fix' } });
+  await liveThread(ctx, 'lifecycle', { round: { n: 1 } });
   await postIssue(ctx, 'lifecycle', { title: 'Public', summary: 'Summary' });
   const run = async () => (await owner.store.get(item.key)).updates.runs.lifecycle[1];
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body?.startsWith('**Planning**'); });
   let thread = await ctx.hub.thread('lifecycle');
+  thread.round.work = 'fix';
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body?.startsWith('**Building**'); });
+  thread = await ctx.hub.thread('lifecycle');
   thread.cards.push({ id: 'done-1', kind: 'done', pr_url: url, created_at: '2026-03-01T00:00:00Z' });
   await ctx.hub.save(thread);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.ready.includes(url); });
@@ -226,7 +250,10 @@ test('ready and merged comments accompany the final status and Done', async t =>
   const comments = ctx.fake.data.comments;
   assert.equal(comments.filter(value => value.body.includes('ready for review')).length, 1);
   assert.equal(comments.filter(value => value.body.includes('was merged')).length, 1);
-  assert.equal(comments.filter(value => value.body.startsWith('**Merged**')).length, 1);
+  const status = comments.filter(value => value.body.startsWith('**Merged**'));
+  assert.equal(status.length, 1);
+  assert.equal(status[0].body, `**Merged**\n\nSummary\n\n${url}\n\nWritten by an agent in Wheelchair.`);
+  assert.equal(ctx.fake.data.issues.find(value => value.id === (owner.store.data.projects[item.key].updates.runs.lifecycle[1].issue_id)).state.id, 'done-a');
 });
 
 test('a new pull request gets another ready comment but a fix to the same one does not', async t => {
@@ -277,6 +304,11 @@ test('a finished issue reopens only from its recorded finished state', async t =
   issue.state = { id: 'next' };
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await get()).finished === null; });
   assert.equal(issue.state.id, 'next');
+  const thread = await ctx.hub.thread('reopen');
+  thread.cards.push({ id: 'done-again', kind: 'done', pr_url: 'https://github.com/o/r/pull/2' }, { id: 'merged-again', kind: 'merged', pr_url: 'https://github.com/o/r/pull/2' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await get()).finished?.state_id === 'done-a'; });
+  assert.equal(issue.state.id, 'done-a');
 });
 
 test('a saved outbox row survives restart before handover', async t => {
@@ -311,7 +343,7 @@ test('a saved outbox row survives restart before handover', async t => {
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
 });
 
-test('a refused finish is not sent again after dismissal or without a card', async t => {
+test('a refused finish is not sent again while shown or after dismissal', async t => {
   const { ctx, owner, item } = await enabled(t);
   const { until, boardRoute, project } = require('./helpers/linear-board');
   await liveThread(ctx, 'finish-refusal', { round: { n: 1, work: 'fix' } });
@@ -463,9 +495,14 @@ test('blocked transitions while signed out coalesce into the latest unsent momen
   await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
   await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
   await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  let key;
   for (const blocked of ['First', null, 'Middle', null, 'Last']) {
     await postIssue(ctx, 'signed-out-moments', { blocked });
     await ctx.hub.linearUpdates.tick();
+    const row = (await owner.store.get(item.key)).updates.outbox.find(value => value.slot === 'moment');
+    if (!key) key = row.key;
+    assert.equal(row.key, key);
+    assert.equal(row.handed, false);
   }
   const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
   const response = await fetch(start.url, { redirect: 'manual' });
@@ -475,4 +512,202 @@ test('blocked transitions while signed out coalesce into the latest unsent momen
   const blocked = ctx.fake.data.comments.filter(row => row.body.includes('The work is blocked.'));
   assert.equal(blocked.length, 1);
   assert.match(blocked[0].body, /Last/);
+  const handle = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
+  assert.equal(handle.writes.get(key).id, blocked[0].id);
+});
+
+test('an earlier run whose finish is refused without a card is not retried', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'quiet-refusal', { round: { n: 2, work: 'fix', started_at: '2026-02-01T00:00:00Z' }, rounds: [{ n: 1, prs: [] }] });
+  await owner.store.change(item.key, draft => {
+    const prior = emptyRun(); prior.issue_id = 'first';
+    draft.updates.runs['quiet-refusal'] = { 1: prior, 2: emptyRun() };
+    delete draft.placements.first;
+  });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['quiet-refusal'][1].finish_refused; });
+  assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+  const count = ctx.fake.requests('UpdateIssue').length;
+  await ctx.hub.linearUpdates.tick();
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('UpdateIssue').length, count);
+});
+
+test('a refused issue create queues no comments', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'refused-no-comments', { round: { n: 1, work: 'fix' } });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'refused-no-comments', { title: 'Public', summary: 'Summary', blocked: 'Public reason' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['refused-no-comments'][1].create_refused; });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.outbox.length, 0);
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+});
+
+test('a deleted status comment is replaced after the next different body', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'deleted-comment', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'deleted-comment', { title: 'Public', summary: 'First' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['deleted-comment'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  const id = (await run()).status.comment_id;
+  const position = ctx.fake.data.comments.findIndex(row => row.id === id);
+  assert.notEqual(position, -1);
+  ctx.fake.data.comments.splice(position, 1);
+  await postIssue(ctx, 'deleted-comment', { summary: 'Second' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.status.body?.includes('Second') && !value.status.comment_id; });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.data.comments.length, 0);
+  await postIssue(ctx, 'deleted-comment', { summary: 'Third' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  assert.equal(ctx.fake.data.comments.length, 1);
+  assert.notEqual((await run()).status.comment_id, id);
+  assert.match(ctx.fake.data.comments[0].body, /Third/);
+});
+
+test('a settled send survives restart before the outbox records its result', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  const outbox = require('../app/linear-updates/outbox');
+  await liveThread(ctx, 'settlement-restart');
+  const settle = outbox.settle;
+  outbox.settle = async () => { throw Error('hold settlement'); };
+  try {
+    await owner.store.change(item.key, draft => {
+      const run = ensureRun(draft, { id: 'settlement-restart', sessions: [], round: { n: 1 } });
+      run.issue_id = 'first';
+      outbox.reserve(draft, { thread: 'settlement-restart', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'Sent before restart' } });
+    });
+    const key = (await owner.store.get(item.key)).updates.outbox[0].key;
+    const handle = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return handle.writes.get(key)?.status === 'settled'; });
+    assert.equal((await owner.store.get(item.key)).updates.outbox[0].key, key);
+    assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('Sent before restart')).length, 1);
+    const dir = ctx.hub.stateDir;
+    await ctx.hub.close();
+    outbox.settle = settle;
+    const { Hub } = require('../app/hub');
+    const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+    restarted.linear.baseUrl = ctx.fake.url; restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+    ctx.hub = restarted;
+    t.after(() => restarted.close());
+    await restarted.init();
+    await until(async () => { await restarted.linear.tick(); await restarted.linearUpdates.tick(); return !(await restarted.linearBoard.store.get(item.key)).updates.outbox.length; });
+    assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('Sent before restart')).length, 1);
+    assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  } finally { outbox.settle = settle; }
+});
+
+test('already done and missing completed state do not send a finish', async t => {
+  const { until, boardRoute, project } = require('./helpers/linear-board');
+  for (const mode of ['already-done', 'no-completed-state']) await t.test(mode, async t => {
+    const { ctx, owner, item } = await enabled(t);
+    await liveThread(ctx, mode, { round: { n: 1, work: 'fix' } });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: mode, issue: 'first' });
+    await postIssue(ctx, mode, { summary: 'Public' });
+    const run = async () => (await owner.store.get(item.key)).updates.runs[mode][1];
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+    await owner.store.change(item.key, draft => {
+      if (mode === 'already-done') draft.issues.first.record.state_id = 'done-a';
+      else draft.states = draft.states.filter(state => state.type !== 'completed');
+    });
+    if (mode === 'already-done') ctx.fake.data.issues.find(value => value.id === 'first').state = { id: 'done-a' };
+    const before = ctx.fake.requests('UpdateIssue').length;
+    const thread = await ctx.hub.thread(mode);
+    thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }, { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1' });
+    await ctx.hub.save(thread);
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).finished); });
+    assert.deepEqual((await run()).finished, { state_id: mode === 'already-done' ? 'done-a' : null });
+    assert.equal(ctx.fake.requests('UpdateIssue').length, before);
+  });
+});
+
+test('a handed-off thread sends no further updates', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'handed-away', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'handed-away', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['handed-away'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
+  const previous = (await run()).status.body;
+  const before = ctx.fake.requests('CreateComment').length + ctx.fake.requests('UpdateComment').length;
+  const thread = await ctx.hub.thread('handed-away');
+  thread.handed_off = { at: '2026-03-01T00:00:00Z' };
+  thread.archived = true;
+  await ctx.hub.save(thread);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.outbox.length, 0);
+  assert.equal((await run()).status.body, previous);
+  assert.equal(ctx.fake.requests('CreateComment').length + ctx.fake.requests('UpdateComment').length, before);
+});
+
+test('private thread and card text never reaches Linear through a full lifecycle', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  const url = 'https://github.com/o/r/pull/1';
+  await liveThread(ctx, 'privacy-lifecycle', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_STUB_MARKER',
+    round: { n: 1, title: 'PRIVATE_ROUND_MARKER' }, cards: [{ id: 'private', kind: 'idea', title: 'PRIVATE_CARD_MARKER', text: 'PRIVATE_TEXT_MARKER' }] });
+  await postIssue(ctx, 'privacy-lifecycle', { title: 'Public title', description: 'Public description', summary: 'Public summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['privacy-lifecycle'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body?.startsWith('**Planning**'); });
+  let thread = await ctx.hub.thread('privacy-lifecycle');
+  thread.round.work = 'fix';
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body?.startsWith('**Building**'); });
+  thread = await ctx.hub.thread('privacy-lifecycle');
+  thread.cards.push({ id: 'done', kind: 'done', title: 'PRIVATE_DONE_MARKER', can_do: ['PRIVATE_CAN_DO_MARKER'], pr_url: url });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.ready.includes(url); });
+  thread = await ctx.hub.thread('privacy-lifecycle');
+  thread.cards.push({ id: 'merged', kind: 'merged', title: 'PRIVATE_MERGED_MARKER', pr_url: url });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.finished && value.status.body?.startsWith('**Merged**') && value.told.merged; });
+  await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
+  const writes = ['CreateIssue', 'UpdateIssue', 'CreateComment', 'UpdateComment'].flatMap(op => ctx.fake.requests(op));
+  assert.ok(writes.length >= 4);
+  assert.doesNotMatch(JSON.stringify(writes.map(row => row.body.variables)), /PRIVATE_(THREAD|STUB|ROUND|CARD|TEXT|DONE|CAN_DO|MERGED)_MARKER/);
+});
+
+test('an earlier run interrupted by an outage finishes after the next round starts', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  const { until, boardRoute, project } = require('./helpers/linear-board');
+  const url = 'https://github.com/o/r/pull/1';
+  await liveThread(ctx, 'outage-earlier', { round: { n: 1, work: 'fix' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'outage-earlier', issue: 'first' });
+  await postIssue(ctx, 'outage-earlier', { summary: 'Public summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await entry()).updates.runs['outage-earlier'][1].status.comment_id); });
+  ctx.fake.outage(true);
+  let thread = await ctx.hub.thread('outage-earlier');
+  thread.cards.push({ id: 'done', kind: 'done', pr_url: url }, { id: 'merged', kind: 'merged', pr_url: url });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await entry()).changes.first?.sending?.wishes.finish); });
+  thread = await ctx.hub.thread('outage-earlier');
+  thread.rounds = [{ n: 1, prs: [{ pr_url: url }] }];
+  thread.round = { n: 2, work: 'fix', started_at: '2026-02-01T00:00:00Z' };
+  await ctx.hub.save(thread);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await entry()).updates.runs['outage-earlier'][1].finished, null);
+  ctx.fake.outage(false); ctx.advance(300000);
+  await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); const prior = (await entry()).updates.runs['outage-earlier'][1]; return prior.finished?.state_id === 'done-a' && prior.status.body?.startsWith('**Merged**') && prior.told.merged; });
+  assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'done-a');
+  assert.equal(ctx.fake.data.comments.filter(row => row.issueId === 'first' && row.body.startsWith('**Merged**')).length, 1);
+});
+
+test('two runs sharing an issue keep independent key moment slots', () => {
+  const { emptyEntry } = require('../app/linear-board/store');
+  const { reserve } = require('../app/linear-updates/outbox');
+  const entry = emptyEntry({ machine: 'hub', path: '/project' });
+  entry.issues.first = { record: { id: 'first' } };
+  const request = { op: 'createComment', input: { body: 'Moment' } };
+  const first = reserve(entry, { thread: 'thread', round: 1 }, 'moment', 'first', request);
+  const second = reserve(entry, { thread: 'thread', round: 2 }, 'moment', 'first', request);
+  assert.ok(first);
+  assert.ok(second);
+  assert.notEqual(first.key, second.key);
+  assert.equal(entry.updates.outbox.length, 2);
 });

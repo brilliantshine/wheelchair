@@ -11,7 +11,8 @@ function reserve(entry, owner, slot, issueId, request) {
   if (!entry.issues[issueId] || entry.changes[issueId]?.sending?.request.op === 'createIssue') return null;
   const rows = entry.updates.outbox;
   const existing = rows.find(row => row.issue_id === issueId && row.slot === slot &&
-    (slot !== 'status' || (row.owner.thread === owner.thread && row.owner.round === owner.round)));
+    (!['status', 'moment'].includes(slot) || (row.owner.thread === owner.thread && row.owner.round === owner.round &&
+      row.owner.coordinator === owner.coordinator && row.owner.item === owner.item)));
   if (existing) {
     if (!['status', 'moment'].includes(slot) || existing.handed !== false) return null;
     existing.request = request;
