@@ -4,6 +4,7 @@ const path = require('node:path');
 const { LinearClient, testBaseUrl } = require('./client');
 const { LinearReads } = require('./reads');
 const { Writes, isAgentWritten } = require('./writes');
+const { Changes } = require('./changes');
 const { Registration } = require('./registration');
 const { Signin } = require('./signin');
 const WORKSPACE_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -12,14 +13,15 @@ function workspaceDir(stateDir, id) {
   return path.join(stateDir, 'linear', 'workspaces', id);
 }
 class Workspace {
-  constructor(hub, id, origins, projects, handlers, changed, projectList, baseUrl) {
+  constructor(hub, id, origins, projects, handlers, changed, projectList, baseUrl, registrations, closing) {
     this.hub = hub; this.id = id; this.dir = workspaceDir(hub.stateDir, id); this.changed = changed;
     this.writes = new Writes(hub, { file: path.join(this.dir, 'writes.json'), workspaceId: id, projects, handlers });
+    this.changes = new Changes(hub, { file: path.join(this.dir, 'changes.json'), workspaceId: id, projects, registrations, closing });
     this.registration = new Registration(hub, origins, this.dir);
     this.client = new LinearClient({ baseUrl: baseUrl ?? testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, changed, this.dir, projects, id, projectList);
-    this.client.useSignin(this.signin); this.writes.attach(this.signin, this.reads, this.client, changed);
+    this.changes.attach(this.signin, this.reads); this.signin.changes = this.changes; this.client.useSignin(this.signin); this.writes.attach(this.signin, this.reads, this.client, changed);
     this.lastCheck = null; this.checkPromise = null; this.closed = false; this.ticking = null;
     const gap = Number(process.env.WHEELCHAIR_LINEAR_CHECK_GAP_MS ?? 30000); this.checkGap = Number.isFinite(gap) && gap >= 0 ? gap : 30000;
   }
@@ -29,7 +31,7 @@ class Workspace {
   }
   async init() {
     try { await this.privateFolders(); } catch { this.signin.folderUnreadable = true; }
-    await this.registration.init(); await this.writes.init(); await this.signin.init();
+    await this.registration.init(); await this.writes.init(); await this.changes.init(); await this.signin.init();
   }
   signedIn() { return this.signin.exists; }
   status() {
@@ -57,7 +59,8 @@ class Workspace {
     if (!this.signin.working()) return;
     try { await this.signin.renew(); } catch {}
     if (this.signin.since !== null && this.signin.retryAt <= this.hub.now() && !this.checkPromise) { this.lastCheck = null; await this.check(); }
+    this.changes.tick();
   }
-  async close() { this.closed = true; const closingWrites = this.writes.close(); await this.signin.close(); await closingWrites; if (this.checkPromise) await this.checkPromise; }
+  async close() { this.closed = true; const closingChanges = this.changes.close(); const closingWrites = this.writes.close(); await this.signin.close(); await closingWrites; await closingChanges; if (this.checkPromise) await this.checkPromise; }
 }
 module.exports = { WORKSPACE_ID, workspaceDir, Workspace };

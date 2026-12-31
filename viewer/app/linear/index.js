@@ -13,7 +13,7 @@ const noticeView = notice => notice && ({ kind: notice.kind, person: notice.pers
 
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
-    this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.items = new Map();
+    this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
     this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
@@ -34,7 +34,7 @@ class Linear {
     const existing = this.items.get(id); if (existing) return existing;
     if (this.creating.has(id)) return this.creating.get(id);
     const creating = (async () => {
-      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl);
+      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed);
       await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
       await workspace.init(); workspace.signin.onSignout = () => this.attempts.signedOut(id);
       this.items.set(id, workspace); return workspace;
@@ -42,7 +42,7 @@ class Linear {
     this.creating.set(id, creating);
     try { return await creating; } finally { this.creating.delete(id); }
   }
-  async dropLeft() { for (const workspace of this.items.values()) await workspace.writes.dropLeft(); }
+  async dropLeft() { for (const workspace of this.items.values()) { await workspace.writes.dropLeft(); await workspace.changes.dropLeft(); } }
   async finishDrops() { if (this.dropPending) { await this.dropLeft(); this.dropPending = false; } }
   async projectList(id) {
     const value = await settings.load(this.hub);
@@ -91,6 +91,22 @@ class Linear {
     } };
     for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
     return handle;
+  }
+  async watch({ machine, project, name }, handler) {
+    if (typeof name !== 'string' || !name || typeof handler !== 'function') throw new LinearError('invalid');
+    const item = await this.projects.key({ machine, path: project });
+    const key = JSON.stringify([item.key, name]);
+    const existing = this.registrations.get(key);
+    if (existing) existing.handler = handler;
+    else this.registrations.set(key, { project: item.key, name, handler, forgotten: false });
+  }
+  async unwatch({ machine, project, name }) {
+    if (typeof name !== 'string' || !name) throw new LinearError('invalid');
+    const item = await this.projects.key({ machine, path: project });
+    const key = JSON.stringify([item.key, name]), registration = this.registrations.get(key);
+    if (registration) registration.forgotten = true;
+    this.registrations.delete(key);
+    for (const workspace of this.items.values()) await workspace.changes.unwatch(item.key, name);
   }
   onSettled(prefix, handler) {
     if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');

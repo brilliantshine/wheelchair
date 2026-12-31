@@ -1,0 +1,359 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { State } = require('../app/state');
+const { runDir } = require('../../test-support/run-dir');
+const { startFakeLinear } = require('./helpers/linear');
+const { seedWorkspace, startService } = require('./helpers/linear-service');
+
+async function setup(t) {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-changes-'));
+  let time = Date.now(); const now = () => time;
+  const state = new State(dir, now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine });
+  state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
+  const fake = await startFakeLinear({ now });
+  const workspace = fake.workspace({ id: 'first', name: 'first', clientId: 'client-first', person: { id: 'person', name: 'Person' } });
+  await seedWorkspace(hub, workspace, { loopback: 'http://127.0.0.1:4567' });
+  const second = fake.workspace({ id: 'second', name: 'second', clientId: 'client-second', person: { id: 'other', name: 'Other' } });
+  await seedWorkspace(hub, second, { loopback: 'http://127.0.0.1:4567' });
+  const service = await startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
+  t.after(async () => { await service.close(); await fake.close(); });
+  return { dir, fake, hub, workspace, second, service, advance(ms) { time += ms; } };
+}
+async function until(check) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.fail('condition did not become true');
+}
+test('watch validates its arguments and joins when a project gains a workspace', async t => {
+  const { service } = await setup(t), target = { machine: 'hub', project: '/first', name: 'board' };
+  await assert.rejects(service.watch({ ...target, name: '' }, () => {}), { kind: 'invalid' });
+  await assert.rejects(service.watch(target, null), { kind: 'invalid' });
+  await assert.rejects(service.watch({ ...target, project: 'invalid' }, () => {}), { status: 400 });
+  const events = []; await service.watch(target, event => events.push(event));
+  service.tick(); await until(() => !service.items.get('first').ticking && !service.items.get('first').changes.ticking);
+  assert.equal(service.items.get('first').changes.data.watchers.length, 0);
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  await service.items.get('first').changes.tick(); await until(() => service.items.get('first').changes.data.watchers.length === 1);
+  await until(() => events.length === 1); assert.equal(events[0].type, 'reset');
+});
+
+test('without a watcher no change queries or state file are created', async t => {
+  const { service, fake, dir } = await setup(t);
+  await service.items.get('first').changes.tick();
+  assert.equal(fake.requests('ChangedIssues').length, 0);
+  assert.equal(fake.requests('ChangedComments').length, 0);
+  await assert.rejects(fs.stat(path.join(dir, 'linear/workspaces/first/changes.json')), { code: 'ENOENT' });
+});
+
+test('checks are spaced at least one minute apart', async t => {
+  const { service, fake, advance } = await setup(t);
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, () => {});
+  const changes = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 1);
+  advance(59999); await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 1);
+  advance(1); await changes.tick(); await changes.ticking;
+  assert.equal(fake.requests('ChangedIssues').length, 2);
+});
+
+test('an issue and comment arrive once after reset with the read records', async t => {
+  const { service, advance } = await setup(t);
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  const events = [], target = { machine: 'hub', project: '/first', name: 'board' };
+  await service.watch(target, event => events.push(event));
+  const changes = service.items.get('first').changes, reads = service.items.get('first').reads;
+  await until(() => !service.items.get('first').ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking; await until(() => events.length === 1);
+  assert.equal(events[0].type, 'reset'); assert.equal(events[0].workspace_id, 'first');
+  assert.equal(events[0].machine, 'hub'); assert.equal(events[0].project, '/first');
+  assert.equal(events[0].name, 'board'); assert.equal(events[0].current(), true);
+  advance(1000);
+  await reads.createIssue({ id: 'issue-one', team_id: 'team', title: 'One' });
+  await reads.createComment({ id: 'comment-one', issue_id: 'issue-one', body: 'Hello' });
+  advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 3);
+  const issue = events.find(e => e.kind === 'issue'), comment = events.find(e => e.kind === 'comment');
+  assert.deepEqual(issue.record, await reads.issue('issue-one'));
+  assert.deepEqual(comment.record, await reads.comment('comment-one'));
+  assert.equal(issue.type, 'change'); assert.equal(comment.type, 'change');
+  advance(60000); await changes.tick(); await changes.ticking;
+  assert.equal(events.length, 3);
+});
+
+async function watching(ctx, handler) {
+  const { service } = ctx;
+  await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, handler);
+  const w = service.items.get('first'), changes = w.changes;
+  await until(() => !w.ticking && !changes.ticking);
+  await changes.tick(); await changes.ticking;
+  return changes;
+}
+test('the first position is saved before reset and edits during reset are observed', async t => {
+  const ctx = await setup(t), events = [], file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
+  const reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, async event => {
+    events.push(event);
+    if (event.type === 'reset') {
+      assert.notEqual(JSON.parse(await fs.readFile(file, 'utf8')).positions, null);
+      await reads.createIssue({ id: 'during-reset', team_id: 'team', title: 'During reset' });
+    }
+  });
+  await until(() => !changes.running.size && events.length === 1);
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.some(e => e.record?.id === 'during-reset'));
+});
+
+test('equal times and late arrivals in the overlap are delivered once', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1);
+  ctx.advance(10000);
+  await reads.createIssue({ id: 'same-a', team_id: 'team', title: 'A' });
+  await reads.createIssue({ id: 'same-b', team_id: 'team', title: 'B' });
+  ctx.advance(50000); await changes.tick(); await changes.ticking;
+  await until(() => events.filter(e => e.kind === 'issue').length === 2);
+  await reads.createIssue({ id: 'late', team_id: 'team', title: 'Late' });
+  const late = ctx.workspace.data.issues.find(row => row.id === 'late');
+  late.updatedAt = new Date(Date.parse(ctx.workspace.data.issues[0].updatedAt) - 1000).toISOString();
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.filter(e => e.kind === 'issue').length === 3);
+  assert.deepEqual(events.filter(e => e.kind === 'issue').map(e => e.record.id).sort(), ['late', 'same-a', 'same-b']);
+});
+
+test('archived and trashed issues and agent posts arrive while comments without issues do not', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  ctx.advance(1000);
+  await reads.createIssue({ id: 'archive', team_id: 'team', title: 'Archived', description: 'Written by an agent in Wheelchair.' });
+  const issue = ctx.workspace.data.issues.find(row => row.id === 'archive'); issue.archivedAt = issue.updatedAt; issue.trashed = true;
+  ctx.workspace.data.comments.push({ id: 'orphan', issueId: null, body: 'orphan', updatedAt: issue.updatedAt, createdAt: issue.createdAt });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 2);
+  assert.equal(events[1].record.archived_at, issue.archivedAt); assert.equal(events[1].record.trashed, true);
+  assert.equal(events[1].record.agent_written, true); assert.equal(events.some(e => e.record?.id === 'orphan'), false);
+});
+
+test('the first issue and comment in an empty workspace arrive', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  assert.deepEqual(changes.data.positions, { issue: null, comment: null });
+  await reads.createIssue({ id: 'first-issue', team_id: 'team', title: 'First' });
+  await reads.createComment({ id: 'first-comment', issue_id: 'first-issue', body: 'First' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 3);
+  assert.deepEqual(events.slice(1).map(e => e.kind).sort(), ['comment', 'issue']);
+});
+
+test('newer edits replace an undelivered version of the same item', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'reset') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'edited', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await reads.updateIssue('edited', { title: 'New' });
+  ctx.advance(60000); await changes.tick(); await changes.ticking;
+  release(); await until(() => events.length === 2);
+  assert.equal(events[1].record.title, 'New');
+  await until(() => !changes.running.size); assert.equal(events.length, 2);
+});
+
+test('all watchers receive changes and handled changes leave the shared file', async t => {
+  const ctx = await setup(t), events = [[], [], []], service = ctx.service;
+  await service.projects.move({ machine: 'hub', path: '/second' }, { from: null, to: 'first', waiting: 0 });
+  await service.watch({ machine: 'hub', project: '/first', name: 'second' }, e => events[1].push(e));
+  await service.watch({ machine: 'hub', project: '/second', name: 'third' }, e => events[2].push(e));
+  const changes = await watching(ctx, e => events[0].push(e));
+  await until(() => events.every(list => list.length === 1));
+  ctx.advance(1000); await service.items.get('first').reads.createIssue({ id: 'everyone', team_id: 'team', title: 'Everyone' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.every(list => list.length === 2));
+  assert(events.every(list => list[1].record.id === 'everyone'));
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
+  await until(async () => Object.keys(JSON.parse(await fs.readFile(file, 'utf8')).changes).length === 0);
+});
+
+async function restart(t, ctx) {
+  await ctx.service.close();
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' });
+  t.after(() => service.close()); return service;
+}
+test('restart after a comment read failure preserves the issue position', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  const changes = await watching(ctx, event => events.push(event)); await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'restart-issue', team_id: 'team', title: 'Issue' });
+  await reads.createComment({ id: 'restart-comment', issue_id: 'restart-issue', body: 'Comment' });
+  ctx.workspace.fail('ChangedComments', { status: 503 });
+  ctx.advance(59000); await changes.tick(); await changes.ticking;
+  await until(() => events.length === 2 && !changes.running.size);
+  await until(() => !changes.handled.size && !changes.flushQueued);
+  const service = await restart(t, ctx), resumed = [];
+  await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking);
+  ctx.advance(60000); await next.tick(); await next.ticking;
+  await until(() => resumed.some(e => e.kind === 'comment'));
+  assert.equal(resumed.some(e => e.kind === 'issue' || e.type === 'reset'), false);
+});
+
+test('restart resumes waiting changes and collects before registration', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await reads.createIssue({ id: 'waiting', team_id: 'team', title: 'Waiting' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const service = await restart(t, ctx), next = service.items.get('first').changes;
+  await service.items.get('first').reads.createComment({ id: 'while-away', issue_id: 'waiting', body: 'Away' });
+  await until(() => !service.items.get('first').ticking && !next.ticking);
+  ctx.advance(60000); await next.tick(); await next.ticking;
+  assert(Object.values(next.data.changes).some(change => change.record.id === 'while-away'));
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  await next.tick(); await next.ticking;
+  await until(() => resumed.length === 2);
+  assert.deepEqual(resumed.map(e => e.record.id).sort(), ['waiting', 'while-away']);
+  assert(resumed.every(e => e.type === 'change'));
+});
+
+test('restart repeats the same key when the handler finished but its save failed', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'save-failed', team_id: 'team', title: 'Failed save' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const queued = ctx.hub.state.queued.bind(ctx.hub.state);
+  ctx.hub.state.queued = (file, work) => file.endsWith('/changes.json') ? Promise.reject(new Error('test save failure')) : queued(file, work);
+  release(); await until(() => !changes.running.size && changes.handled.size > 0 && !changes.flushQueued);
+  await ctx.service.close(); ctx.hub.state.queued = queued;
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
+  await until(() => resumed.length === 1); assert.equal(resumed[0].key, events[1].key);
+});
+
+test('an offline, limited, or broken workspace does not stop another workspace', async t => {
+  for (const failure of ['offline', 'limited', 'broken']) await t.test(failure, async t => {
+    const ctx = await setup(t), firstEvents = [], secondEvents = [];
+    const first = await watching(ctx, event => firstEvents.push(event)); await until(() => firstEvents.length === 1);
+    await ctx.service.projects.move({ machine: 'hub', path: '/second' }, { from: null, to: 'second', waiting: 0 });
+    await ctx.service.watch({ machine: 'hub', project: '/second', name: 'board' }, event => secondEvents.push(event));
+    let service = ctx.service, other = service.items.get('second').changes;
+    await until(() => !service.items.get('second').ticking && !other.ticking);
+    await other.tick(); await other.ticking; await until(() => secondEvents.length === 1);
+    if (failure === 'broken') {
+      const hold = ctx.workspace.hold('CreateIssue'); t.after(() => hold.release());
+      await service.items.get('first').writes.add(JSON.stringify(['hub', '/first']), { key: 'waiting-post', op: 'createIssue', input: { team_id: 'team', title: 'Pending' } });
+      await until(() => ctx.workspace.requests('CreateIssue').length === 1);
+      assert.equal(service.items.get('first').writes.waiting(), 1);
+      const signinFile = path.join(ctx.dir, 'linear/workspaces/first/signin.json');
+      const signinBefore = await fs.readFile(signinFile, 'utf8');
+      await service.close();
+      const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'); await fs.writeFile(file, '{broken');
+      service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+      const recovered = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => recovered.push(event));
+      await service.watch({ machine: 'hub', project: '/second', name: 'board' }, event => secondEvents.push(event));
+      const resumed = service.items.get('first');
+      assert.equal(resumed.status().state, 'connected'); assert.equal(resumed.writes.waiting(), 1);
+      assert.equal(await fs.readFile(signinFile, 'utf8'), signinBefore);
+      await until(() => !resumed.ticking && !resumed.changes.ticking);
+      await resumed.changes.tick(); await resumed.changes.ticking;
+      await until(() => recovered.some(e => e.type === 'reset'));
+      other = service.items.get('second').changes;
+    } else {
+      if (failure === 'offline') ctx.workspace.outage(true);
+      else ctx.workspace.limit({ retryAfter: 60 });
+      ctx.advance(60000); await first.tick(); await first.ticking;
+    }
+    const reads = service.items.get('second').reads;
+    await reads.createIssue({ id: `other-${failure}`, team_id: 'team', title: 'Unaffected' });
+    ctx.advance(60000); await until(() => !service.items.get('second').ticking && !other.ticking);
+    await other.tick(); await other.ticking;
+    await until(() => secondEvents.some(e => e.record?.id === `other-${failure}`));
+  });
+});
+
+async function waitingBeforeMove(t, ctx) {
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const events = [], first = await watching(ctx, event => { events.push(event); if (event.type === 'reset' && event.workspace_id === 'first') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await ctx.service.items.get('first').reads.createIssue({ id: 'old-waiting', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await first.tick(); await first.ticking;
+  assert.equal(first.data.watchers[0].waiting.length, 1);
+  return { events, first, release };
+}
+test('moving workspaces drops waiting changes and resets in the new workspace', async t => {
+  const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  assert.equal(events[0].current(), false); assert.equal(first.data.watchers.length, 0); release();
+  const next = ctx.service.items.get('second').changes;
+  await until(() => !ctx.service.items.get('second').ticking && !next.ticking);
+  await next.tick(); await next.ticking; await until(() => events.length === 2);
+  assert.equal(events[1].type, 'reset'); assert.equal(events[1].workspace_id, 'second');
+  assert.equal(events.some(e => e.record?.id === 'old-waiting'), false);
+});
+
+test('moving away and back creates a fresh reset without old waiting changes', async t => {
+  const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'second', to: 'first', waiting: 0 });
+  assert.equal(events[0].current(), false); release();
+  await until(() => !first.ticking); await first.tick(); await first.ticking;
+  await until(() => events.length === 2); assert.equal(events[1].type, 'reset');
+  assert.notEqual(events[0].key, events[1].key);
+  assert.equal(events.some(e => e.record?.id === 'old-waiting'), false);
+});
+
+test('disconnecting a project or forgetting it stops checks and discards waiting changes', async t => {
+  for (const action of ['move', 'forget']) await t.test(action, async t => {
+    const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+    if (action === 'move') await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: null, waiting: 0 });
+    else await ctx.service.projects.forget({ machine: 'hub', path: '/first' });
+    assert.equal(events[0].current(), false); assert.equal(first.data.watchers.length, 0); release();
+    const count = ctx.workspace.requests('ChangedIssues').length;
+    ctx.advance(60000); await first.tick(); await first.ticking;
+    assert.equal(ctx.workspace.requests('ChangedIssues').length, count);
+    assert.equal(first.data.watchers.length, 0); assert.equal(events.length, 1);
+  });
+});
+
+test('a malformed saved change is treated as absent and restarts with reset', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'malformed', team_id: 'team', title: 'Before' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  await ctx.service.close();
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), data = JSON.parse(await fs.readFile(file, 'utf8'));
+  delete Object.values(data.changes)[0].record.title; await fs.writeFile(file, JSON.stringify(data));
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
+  await until(() => resumed.length === 1); assert.equal(resumed[0].type, 'reset');
+});
+
+test('closing fences a save waiting behind another state operation', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1 && !changes.handled.size && !changes.flushQueued);
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), before = await fs.readFile(file, 'utf8');
+  let release, entered; const held = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { entered = resolve; });
+  t.after(release);
+  const blocker = ctx.hub.state.queued(file, async () => { entered(); await held; }); await ready;
+  const queuedBlocker = ctx.hub.state.writes.get(file);
+  await ctx.service.watch({ machine: 'hub', project: '/first', name: 'new' }, () => {});
+  changes.tick(); await until(() => ctx.hub.state.writes.get(file) !== queuedBlocker);
+  const closing = ctx.service.close(); release(); await blocker; await closing;
+  assert.equal(await fs.readFile(file, 'utf8'), before);
+});

@@ -363,3 +363,13 @@ test('route answers include saved setup, real workspace notice and return destin
   assert.deepEqual(view.setup, { client_id: 'invented-client' });
   assert.deepEqual(Object.keys(view).sort(), ['addresses', 'choices', 'notice', 'registration_url', 'remembered', 'setup', 'waiting', 'workspace']);
 });
+
+test('a watcher registered after the hub starts receives reset and later changes', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  const events = [];
+  await ctx.hub.linear.watch({ machine: 'hub', project: '/project', name: 'board' }, event => events.push(event));
+  await until(() => events.length === 1); assert.equal(events[0].type, 'reset');
+  await ctx.hub.linear.items.get('workspace').reads.createIssue({ id: 'hub-change', team_id: 'team', title: 'Hub change' });
+  ctx.advance(60000); await until(() => events.length === 2);
+  assert.equal(events[1].type, 'change'); assert.equal(events[1].record.id, 'hub-change');
+});
