@@ -352,3 +352,21 @@ test('a full read also records that a teammate took a started item', async t => 
   await ctx.hub.linearBoard.sync.request(item);
   assert.equal((await ctx.read()).issue.problem.kind, 'taken');
 });
+
+test('take-on uses the state freshly read after an earlier unrelated state edit', async t => {
+  const ctx = await started(t, 'open-a');
+  const initial = (await ctx.read()).issue.seen;
+  const item = await ctx.hub.linearBoard.project(project);
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  ctx.fake.data.issues[0].updatedAt = '2026-02-01T00:00:00Z';
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  await require('../app/boards').moveItems(ctx.hub, { ...project, moves: [{ thread: 'linked', lane: 'active' }] });
+  const fresh = (await ctx.read()).issue.seen;
+  assert.notEqual(initial.state_id, fresh.state_id);
+  await ctx.take(fresh);
+  await until(async () => !(await ctx.read()).issue.waiting);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
