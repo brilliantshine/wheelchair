@@ -9,7 +9,6 @@
   const count = (group) => `${group.repos.length} ${group.repos.length === 1 ? 'repo' : 'repos'}`;
   const primaryOf = (group) => group.repos.find((r) => r.alias === group.primary) || group.repos[0];
   window.MultiRepo = { shortHome, count, primaryOf, key: (id) => 'multi:' + id, isKey: (p) => typeof p === 'string' && p.startsWith('multi:') };
-
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -25,11 +24,10 @@
   async function call(route, init) {
     const res = await fetch(API + route, init);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || data.error || data.message || 'http ' + res.status);
+    if (!res.ok) { const error = new Error(data.detail || data.error || data.message || 'http ' + res.status); error.status = res.status; error.body = data; throw error; }
     return data;
   }
   const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-
   // The hub's own default for an unnamed repo: its folder name, suffixed on a clash.
   function aliasFor(path, taken) {
     let base = baseName(path.replace(/\/+$/, '')).replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
@@ -39,9 +37,7 @@
     for (let n = 2; used.has(alias.toLowerCase()); n++) alias = base.slice(0, 64 - String(n).length - 1) + '-' + n;
     return alias;
   }
-
   let current = null; // the open dialog
-
   function open(options) {
     if (current) return;
     const editing = options.project || null;
@@ -51,7 +47,6 @@
       primary: editing ? editing.primary : '',
       folder: '', known: [], saving: false, scanning: false, seq: 0,
     };
-
     const dialog = el('dialog', 'mr-sheet');
     dialog.setAttribute('aria-labelledby', 'mr-title');
     const form = el('form', 'mr-form');
@@ -62,7 +57,6 @@
     close.setAttribute('aria-label', 'Close');
     const top = el('div', 'mr-top');
     top.append(title, close);
-
     const nameField = el('div', 'mr-field');
     const nameLabel = el('label', '', 'Project name');
     nameLabel.htmlFor = 'mr-name';
@@ -70,7 +64,6 @@
     name.id = 'mr-name'; name.maxLength = 80; name.autocomplete = 'off';
     name.value = editing ? editing.name : '';
     nameField.append(nameLabel, name);
-
     const machineField = el('div', 'mr-field mr-machine');
     const machineWords = el('div');
     const machineLabel = el('label', '', 'Machine');
@@ -85,7 +78,6 @@
     setMachines(['hub']);
     machine.disabled = Boolean(editing);
     machineField.append(machineWords, machine);
-
     const repoHead = el('div', 'mr-repohead');
     const scanToggle = button('Scan folder', 'small', () => {
       scanRow.hidden = !scanRow.hidden;
@@ -94,7 +86,6 @@
     });
     scanToggle.setAttribute('aria-expanded', 'false');
     repoHead.append(el('h3', '', 'Repositories'), scanToggle);
-
     const scanRow = el('div', 'mr-addrow');
     scanRow.hidden = true;
     const folder = el('input');
@@ -102,10 +93,8 @@
     folder.autocomplete = 'off'; folder.spellcheck = false;
     const scan = button('Scan', 'small', () => runScan());
     scanRow.append(folder, scan);
-
     const list = el('ul', 'mr-list');
     list.setAttribute('aria-label', 'Repositories in this project');
-
     const addRow = el('div', 'mr-addrow');
     const path = el('input');
     path.setAttribute('aria-label', 'Repository path'); path.placeholder = 'Pick a repo or enter its full path';
@@ -115,12 +104,10 @@
     known.id = 'mr-known';
     const add = button('Add repo', 'small', () => addTyped());
     addRow.append(path, add, known);
-
     const error = el('p', 'mr-error');
     error.setAttribute('role', 'alert');
     error.hidden = true;
     const say = (text) => { error.textContent = text || ''; error.hidden = !text; if (text) error.scrollIntoView({ block: 'nearest' }); };
-
     const body = el('div', 'mr-body');
     body.append(
       el('p', 'mr-hint', 'Group repositories on one machine so a thread can work across them.'),
@@ -137,7 +124,6 @@
     foot.append(cancel, save);
     form.append(top, body, error, foot);
     dialog.append(el('div', 'mr-grab'), form);
-
     function renderList() {
       list.hidden = state.repos.length === 0;
       list.replaceChildren(...state.repos.map((repo, index) => {
@@ -175,7 +161,6 @@
         return row;
       }));
     }
-
     function addRepo(repoPath, wanted) {
       if (state.repos.some((r) => r.path.replace(/\/+$/, '') === repoPath.replace(/\/+$/, ''))) return false;
       const taken = state.repos.map((r) => r.alias);
@@ -184,7 +169,6 @@
       if (!state.primary) state.primary = alias;
       return true;
     }
-
     function addTyped() {
       const value = path.value.trim().replace(/(.)\/+$/, '$1');
       if (!value) return say('Enter a repository path.');
@@ -194,7 +178,6 @@
       path.value = '';
       renderList();
     }
-
     async function runScan() {
       const value = folder.value.trim();
       if (!value) return say('Enter a folder to scan.');
@@ -216,7 +199,6 @@
         state.scanning = false; scan.disabled = false; scan.textContent = 'Scan';
       }
     }
-
     // The machine list, and the repos already known on the picked machine.
     async function loadMachine() {
       const seq = ++state.seq;
@@ -232,7 +214,6 @@
         if (current === dialog && seq === state.seq) say('Could not list repos on this machine: ' + e.message);
       }
     }
-
     machine.addEventListener('change', () => {
       state.machine = machine.value;
       state.repos = []; state.primary = ''; folder.value = ''; path.value = '';
@@ -243,7 +224,6 @@
     for (const [input, action] of [[path, addTyped], [folder, runScan]]) {
       input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); action(); } });
     }
-
     function problem() {
       if (!name.value.trim()) return 'Give the project a name.';
       if (state.repos.length < 2) return 'Add at least 2 repos.';
@@ -257,7 +237,6 @@
       if (!state.repos.some((r) => r.alias === state.primary)) return 'Choose a primary repo.';
       return '';
     }
-
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (state.saving) return;
@@ -276,7 +255,6 @@
         state.saving = false; save.disabled = false;
       }
     });
-
     function finish() {
       if (current !== dialog) return;
       current = null;
@@ -285,7 +263,6 @@
       if (options.onClose) options.onClose();
     }
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); finish(); });
-
     current = dialog;
     document.body.append(dialog);
     renderList();
@@ -293,10 +270,8 @@
     name.focus();
     loadMachine();
   }
-
   window.MultiRepoSheet = { open };
 })();
-
 (function () {
   'use strict';
   // The New thread screen: pick a machine and a project, start a thread, and keep the saved
@@ -330,9 +305,9 @@
   let browseSeq = 0;      // the same for folder browser answers
   let setupBusy = false;  // a setup, clone or save is in flight
   const params = new URLSearchParams(location.search);
+  const linear = window.WCNewLinear;
   const wantedTab = ['new', 'clone', 'saved', 'multi'].includes(params.get('setup')) ? params.get('setup') : '';
   let setupOpen = null;   // null: open when the URL asks or the machine has no project
-
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -341,21 +316,18 @@
   }
   function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
   function show(node, text) { node.hidden = !text; node.textContent = text || ''; }
-
   async function call(route, init) {
     const res = await fetch(API + route, init);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || data.error || data.message || 'http ' + res.status);
+    if (!res.ok) { const error = new Error(data.detail || data.error || data.message || 'http ' + res.status); error.status = res.status; error.body = data; throw error; }
     return data;
   }
   const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-
   function option(path, label) {
     const o = el('option', '', label);
     o.value = path;
     return o;
   }
-
   async function loadGroups() {
     const seq = ++boardSeq;
     loadedBoard = null;
@@ -371,19 +343,17 @@
       loadedBoard = { machine, project, groups };
       groupEl.append(...groups.map((g) => option(g.id, g.name)), option('none', 'Ungrouped'));
       $('new-group-field').hidden = false;
+      linear?.selectCategory();
     } catch (_) { /* No picker when the board cannot be read. */ }
   }
-
   function addGroup(body) {
     if (!loadedBoard || loadedBoard.machine !== body.machine || loadedBoard.project !== body.project) return;
     const value = groupEl.value;
     if (value === 'none' || loadedBoard.groups.some((g) => g.id === value)) body.group = value;
   }
-
   // Start from: one branch picker per repository of the picked project (branch-picker.js).
   let basePickers = [];   // [{ alias, picker }]
   let baseKey = '';       // the machine and repositories the pickers are for
-
   // Another machine or project starts the choice again; anything else keeps it.
   function syncBase(members) {
     const machine = state && state.machine;
@@ -414,13 +384,11 @@
     });
     if (multi) $('nt-base-label').removeAttribute('for');
   }
-
   // Only branches the user picked are sent; the hub resolves the rest.
   function addBase(body) {
     const picked = basePickers.filter(({ picker }) => picker.value);
     if (picked.length) body.base_choice = Object.fromEntries(picked.map(({ alias, picker }) => [alias, picker.value]));
   }
-
   // Saved, then found in the default folder, then used before; each path once.
   function fillProjects(keep) {
     projectEl.textContent = '';
@@ -448,7 +416,6 @@
     syncProject(seen.size);
     loadGroups();
   }
-
   // A found path relative to the default folder, which may be written with ~; else the whole path.
   function underFolder(path) {
     const folder = String(state.default_folder || '').replace(/\/+$/, '');
@@ -457,24 +424,22 @@
     const at = folder.startsWith('~') ? path.indexOf(prefix) : path.startsWith(prefix) ? 0 : -1;
     return at < 0 ? path : path.slice(at + prefix.length);
   }
-
   // The first option names the picked project's default; the hint describes what is in effect.
   function syncVerification() {
     const map = (state && state.project_verification) || {};
     const project = projectEl.value;
     const level = Object.hasOwn(map, project) && LEVELS[map[project]] ? map[project] : 'full';
     verifyEl.options[0].textContent = 'Project default (' + LEVELS[level] + ')';
-    $('nt-verification-hint').textContent = LEVEL_WORDS[verifyEl.value || level];
+    $('nt-verification-hint').textContent = linear ? LEVELS[verifyEl.value || level] + ' verification.' : LEVEL_WORDS[verifyEl.value || level];
     // state.machine is already canonical: /new-thread lists the hub only as 'hub'.
     const query = state && state.machine && project
       ? '?' + new URLSearchParams({ machine: state.machine, project, tab: 'settings' }) : '';
     $('nt-verification-link').href = '/wheelchair/app/projects' + query;
   }
-
   function syncProject(count) {
     const empty = count === 0;
-    projectEl.disabled = empty;
-    goEl.disabled = empty || started || sending || hasCredential(messageEl.value);
+    projectEl.disabled = empty || Boolean(linear);
+    goEl.disabled = empty || started || sending || hasCredential(messageEl.value) || Boolean(linear && !linear.issue);
     const picked = empty ? null : pickedGroup();
     // A handoff file belongs to one repository.
     $('nt-import').disabled = empty || Boolean(picked) || started || sending;
@@ -485,14 +450,13 @@
     show($('nt-path'), path);
     syncGroup(picked);
     syncBase(picked ? picked.repos.map((r) => ({ alias: r.alias, path: r.path })) : path ? [{ alias: 'primary', path }] : []);
-    show($('nt-note'), state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
+    show($('nt-note'), !linear && state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
     show($('nt-found-error'), state.found_error || '');
-    $('nt-no-folder').hidden = !!state.default_folder;
+    $('nt-no-folder').hidden = Boolean(linear || state.default_folder);
     syncVerification();
     syncSetup();
     syncCloneHint();
   }
-
   // Under the picker: the picked group's repo count and members.
   const groupInfo = el('div', 'mr-picked');
   groupInfo.id = 'nt-group';
@@ -514,8 +478,7 @@
       await load(MR.key(project.id));
     },
   }));
-
-  function projectCount() { return projectEl.disabled ? 0 : projectEl.options.length; }
+  function projectCount() { return projectEl.disabled && !linear ? 0 : projectEl.options.length; }
   function setupExpanded() { return !$('setup-body').hidden; }
   function showSetup(open) {
     $('setup-body').hidden = !open;
@@ -536,7 +499,6 @@
     }
     closeBrowser();
   }
-
   // The repository name in a GitHub URL, as the machine accepts them; '' when it is not one.
   function repoName(input) {
     const match = /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i.exec(input.trim());
@@ -556,7 +518,6 @@
       hint.append('Set a default project folder in ', link, ', or enter a destination folder.');
     }
   }
-
   function fillSaved() {
     const list = $('saved-list');
     list.textContent = '';
@@ -574,14 +535,12 @@
       list.appendChild(li);
     }
   }
-
   function fillMachines() {
     const current = state.machine;
     machineEl.textContent = '';
     for (const m of state.machines) machineEl.appendChild(option(m, m));
     machineEl.value = current;
   }
-
   // Answers 'applied', 'superseded' (a later load or setup owns the screen) or 'failed'.
   async function load(keep, expectedSetupSeq) {
     const seq = ++loadSeq;
@@ -605,7 +564,6 @@
       return 'failed';
     }
   }
-
   async function removeSaved(name) {
     if (!state || state.machine !== machineEl.value) return;
     clearErrors();
@@ -621,12 +579,10 @@
       li.appendChild(line);
     }
   }
-
   function clearErrors() {
     for (const id of ['init-error', 'clone-error', 'add-error']) show($(id), '');
     for (const n of $('saved-list').querySelectorAll('.row-error')) n.remove();
   }
-
   machineEl.addEventListener('change', () => {
     ++boardSeq; loadedBoard = null;
     $('new-group-field').hidden = true;
@@ -647,9 +603,7 @@
   });
   projectEl.addEventListener('change', () => { hideDuplicate(); syncProject(projectEl.options.length); loadGroups(); });
   verifyEl.addEventListener('change', syncVerification);
-
   // ---- add or set up a project ----------------------------------------------------------
-
   function hideDuplicate() { $('nt-duplicate-notice').hidden = true; }
   function showDuplicate(machine, res) {
     $('nt-duplicate-text').textContent = res.reason === 'path'
@@ -661,12 +615,10 @@
     notice.hidden = false;
     notice.scrollIntoView({ block: 'nearest' });
   }
-
   function setSetupBusy(on) {
     setupBusy = on;
     for (const id of ['init-go', 'clone-go', 'add-go']) $(id).disabled = on;
   }
-
   // One setup, clone or save. Everything it would show is dropped once the machine has changed.
   async function runSetup({ errorEl, button, working, send, done }) {
     if (setupBusy || !state || state.machine !== machineEl.value) return;
@@ -689,7 +641,6 @@
       setSetupBusy(false);
     }
   }
-
   // Reload with `path` picked. False when stale; throws when the picker does not offer it.
   async function pick(path, { seq, stale }) {
     let outcome;
@@ -700,7 +651,6 @@
     }
     return true;
   }
-
   // Init and Clone answer { duplicate, reason?, project }.
   async function finishProject(res, ctx, clear) {
     if (!await pick(res.project.path, ctx)) return;
@@ -710,7 +660,6 @@
     showSetup(false);
     projectEl.scrollIntoView({ block: 'nearest' });
   }
-
   $('init-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const path = $('init-path').value.trim();
@@ -721,7 +670,6 @@
       done: (res, ctx) => finishProject(res, ctx, () => { $('init-path').value = ''; $('init-visibility').value = 'private'; }),
     });
   });
-
   $('clone-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const url = $('clone-url').value.trim();
@@ -732,7 +680,6 @@
       done: (res, ctx) => finishProject(res, ctx, () => { $('clone-url').value = ''; $('clone-folder').value = ''; syncCloneHint(); }),
     });
   });
-
   $('add-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const name = $('add-name').value.trim();
@@ -755,26 +702,21 @@
       },
     });
   });
-
   $('setup-toggle').addEventListener('click', () => { setupOpen = !setupExpanded(); showSetup(setupOpen); });
   for (const tab of document.querySelectorAll('.setup-tabs [role="tab"]')) {
     tab.addEventListener('click', () => selectTab(tab.dataset.tab));
   }
   $('clone-url').addEventListener('input', syncCloneHint);
-
   // ---- folder browser -------------------------------------------------------------------
-
   const browser = $('folder-browser');
   let browseFor = '';     // the id of the input the browser fills
   let browsed = null;     // the last listing shown
-
   function closeBrowser() {
     browseSeq++;
     browser.hidden = true;
     browseFor = '';
     for (const b of document.querySelectorAll('.browse-btn')) b.setAttribute('aria-expanded', 'false');
   }
-
   async function browse(path) {
     const seq = ++browseSeq;
     const machine = machineEl.value;
@@ -811,7 +753,6 @@
       $('fb-list').appendChild(li);
     }
   }
-
   for (const button of document.querySelectorAll('.browse-btn')) {
     button.addEventListener('click', () => {
       const same = browseFor === button.dataset.for;
@@ -832,7 +773,6 @@
     closeBrowser();
     input.focus();
   });
-
   // Attachments, as in the thread composer: picked, pasted or dropped, at most 25 MB each.
   let attachments = [];
   const chips = $('attachments');
@@ -888,6 +828,7 @@
     } catch (e) { return ''; }
   }
   function writeDraft(text) {
+    if (linear) return;
     text = stripCredentials(text);
     try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); }
     catch (e) { /* this page only */ }
@@ -920,12 +861,12 @@
     }
     if (blocked) {
       goEl.disabled = true;
-    } else if (projectEl && !projectEl.disabled) {
-      goEl.disabled = !projectEl.options.length || started || sending;
+    } else if (projectEl && (!projectEl.disabled || linear)) {
+      goEl.disabled = !projectEl.options.length || started || sending || Boolean(linear && !linear.issue);
     }
     return blocked;
   }
-  messageEl.value = readDraft();
+  if (!linear) messageEl.value = readDraft();
   syncMessageGuard();
   function syncSave() {
     const blocked = hasCredential(messageEl.value);
@@ -941,7 +882,6 @@
   messageEl.addEventListener('paste', (ev) => { if (ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); addFiles(ev.clipboardData.files, true); } });
   messageEl.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) ev.preventDefault(); });
   messageEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); addFiles(ev.dataTransfer.files, false); } });
-
   // Uploads need the thread's id, so with attachments the thread starts first (named from the
   // message), the files go up, and the message carrying their paths follows.
   async function uploadFile(id, file) {
@@ -957,16 +897,14 @@
     const text = [message, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
     await call('/threads/' + encodeURIComponent(id) + '/messages', json('POST', { text }));
   }
-
   function setSending(on) {
     sending = on;
     $('nt-attach').disabled = on;
     renderAttachments();
   }
-
   $('new-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    if (syncMessageGuard()) return;
+    if (syncMessageGuard() || linear && !linear.issue) return;
     if (goEl.disabled || sending || started) return;
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
@@ -976,17 +914,22 @@
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();
     const files = attachments.slice();
+    linear?.add(body);
     if (message && !files.length) body.message = message;
     if (message && files.length) body.title = message;
-    goEl.disabled = true; setSending(true);
     let data;
-    try {
-      data = await call('/threads', json('POST', body));
-    } catch (e) {
-      show($('form-error'), 'Could not start the thread: ' + e.message);
-      goEl.disabled = false; setSending(false);
-      return;
+    async function create() {
+      if (sending || started) return;
+      goEl.disabled = true; setSending(true);
+      try { data = await call('/threads', json('POST', body)); }
+      catch (e) {
+        goEl.disabled = false; setSending(false);
+        if (!linear?.failure(e, body, goEl, create)) show($('form-error'), 'Could not start the thread: ' + e.message);
+        return;
+      }
+      await finish();
     }
+    async function finish() {
     started = true;
     const where = '/wheelchair/app/thread?id=' + encodeURIComponent(data.id);
     if (files.length) {
@@ -999,12 +942,13 @@
         return;
       }
     }
-    if (messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
+    if (!linear && messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
     location.href = where;
+    }
+    await create();
   });
-
   saveEl.addEventListener('click', async () => {
-    if (syncMessageGuard()) return;
+    if (syncMessageGuard() || linear && !linear.issue) return;
     if (saveEl.disabled || !state || state.machine !== machineEl.value) return;
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();
@@ -1012,6 +956,7 @@
     const body = { project: projectEl.value, machine: state.machine, stub: true, message };
     addGroup(body);
     addBase(body);
+    linear?.add(body);
     if (verifyEl.value) body.verification = verifyEl.value;
     if (files.length) { body.files = files.length; if (!message) body.title = files[0].name; }
     goEl.disabled = true; setSending(true);
@@ -1023,7 +968,7 @@
       return;
     }
     started = true;
-    if (messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
+    if (!linear && messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
     const where = '/wheelchair/app/thread?id=' + encodeURIComponent(data.id);
     const route = '/threads/' + encodeURIComponent(data.id) + '/stub-attachments';
     const banner = (text) => {
@@ -1046,7 +991,6 @@
     }
     location.href = where;
   });
-
   $('nt-import').addEventListener('click', () => $('handoff-file').click());
   $('handoff-file').addEventListener('change', async (event) => {
     const file = event.target.files[0]; event.target.value = '';
@@ -1067,7 +1011,9 @@
   // A link from the Projects page names a machine; one the hub does not know falls back to its own.
   const wantedMachine = params.get('machine');
   if (wantedMachine) { machineEl.appendChild(option(wantedMachine, wantedMachine)); machineEl.value = wantedMachine; }
-  load('').then((outcome) => {
+  if (linear) machineEl.disabled = true;
+  load(linear?.project || '').then((outcome) => {
+    if (linear && outcome === 'applied') linear.load(call);
     if (outcome === 'failed' && wantedMachine && !state) { machineEl.textContent = ''; load(''); }
   });
 })();
