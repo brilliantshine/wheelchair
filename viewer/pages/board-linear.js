@@ -102,18 +102,28 @@
     return node;
   }
   function menu(item, context) {
-    if (item.is_issue) return null;
     const trigger = button('⋯', () => {
       const view = dialog(item.title, trigger);
-      const action = button(item.issue ? 'Unlink issue' : 'Link an existing issue', () => {
-        view.close();
-        if (item.issue) unlink(item, context, trigger); else link(item, context, trigger);
-      });
-      action.className = 'board-linear-result';
+      if (item.issue && item.issue.status !== 'creating' && item.issue.status !== 'deleted') {
+        const reassign = button('Reassign issue', () => { view.close(); assign(item, context, trigger); });
+        reassign.className = 'board-linear-result';
+        view.box.append(reassign);
+      }
+      if (!item.is_issue) {
+        const action = button(item.issue ? `Unlink ${item.issue.identifier || 'issue'}` : 'Link an existing issue', () => {
+          view.close();
+          if (item.issue) unlink(item, context, trigger); else link(item, context, trigger);
+        });
+        action.className = 'board-linear-result';
+        view.box.append(action);
+        if (!item.issue) {
+          const createAction = button('Create an issue', () => { view.close(); create(item, context, trigger); });
+          createAction.className = 'board-linear-result';
+          view.box.append(createAction);
+        }
+      }
       const actions = el('div', 'board-linear-actions');
       actions.append(button('Close', view.close));
-      view.box.append(action);
-      if (!item.issue) { const createAction = button('Create a new issue', () => { view.close(); create(item, context, trigger); }); createAction.className = 'board-linear-result'; view.box.append(createAction); }
       view.box.append(actions);
       view.focus();
     });
@@ -182,7 +192,7 @@
   }
   async function assign(item, context, opener) {
     const seen = item.issue.seen;
-    const view = dialog('Reassign issue', opener);
+    const view = dialog(`Assign ${item.issue.identifier}`, opener);
     const input = el('input'); input.placeholder = 'Search people'; input.setAttribute('aria-label', 'Search people');
     const results = el('div', 'board-linear-results');
     view.box.append(input, results);
@@ -193,7 +203,7 @@
       const draw = () => {
         results.replaceChildren();
         for (const person of people) {
-          const name = ownerName(person);
+          const name = person?.me ? `Me · ${person.name}` : ownerName(person);
           if (!name.toLowerCase().includes(input.value.toLowerCase()) && !person?.name.toLowerCase().includes(input.value.toLowerCase())) continue;
           const choice = button(name + ((person?.id || null) === (item.issue.assignee?.id || null) ? ' ✓' : ''), async () => {
             choice.disabled = true;
@@ -207,7 +217,7 @@
     } catch (error) { results.textContent = words(error); }
   }
   async function create(item, context, opener) {
-    const view = dialog('Create an issue', opener);
+    const view = dialog('Create issue in Linear', opener);
     const titleLabel = el('label', '', 'Title'); const title = el('input'); title.value = item.create_failed?.title || item.title; titleLabel.append(title);
     const descLabel = el('label', '', 'Description'); const description = el('textarea'); description.value = item.create_failed?.description || ''; descLabel.append(description);
     const teamLabel = el('label', '', 'Team'); const team = el('select'); teamLabel.append(team);
@@ -219,13 +229,13 @@
       catch (error) { submit.disabled = false; message.textContent = words(error); }
     });
     submit.className = 'primary'; submit.disabled = true;
-    actions.append(button('Cancel', view.close), submit); view.box.append(titleLabel, descLabel, message, actions); view.focus();
+    actions.append(button('Cancel', view.close), submit); view.box.append(el('p', '', 'Teammates will see this issue in Linear.'), titleLabel, descLabel, message, actions); view.focus();
     try {
       const settings = await context.settings();
       if (settings.teams.length > 1) {
         for (const option of settings.teams) { const node = el('option', '', option.name); node.value = option.id; team.append(node); }
         if (item.create_failed?.team_id) team.value = item.create_failed.team_id;
-        view.box.insertBefore(teamLabel, message);
+        view.box.insertBefore(teamLabel, titleLabel);
       }
       if (item.is_stub && !item.create_failed) description.value = await context.description(item.id);
       submit.disabled = false;
