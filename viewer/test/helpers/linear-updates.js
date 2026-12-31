@@ -19,9 +19,9 @@ function postIssue(ctx, id, fields) {
   return machineRoute(ctx, 'cards', { thread_id: id, session: `${id}-lead`, kind: 'issue', ...fields });
 }
 
-async function enabled(t) {
+async function enabled(t, options) {
   const { linkedSetup, project } = require('./linear-board');
-  const ctx = await linkedSetup(t), owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const ctx = await linkedSetup(t, options), owner = ctx.hub.linearBoard, item = await owner.project(project);
   await owner.store.change(item.key, draft => { draft.updates.since = '2025-01-01T00:00:00Z'; });
   return { ctx, owner, item };
 }

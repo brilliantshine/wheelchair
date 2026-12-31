@@ -420,3 +420,59 @@ test('settling a row for a removed board does not recreate it', async t => {
     key: 'updates:removed', machine: item.machine, project: 'multi:removed', ok: false, kind: 'workspace-changed'
   });
 });
+
+test('outage sends the first handed-over and newest status and blocked moment', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'outage-moments', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'outage-moments', { title: 'Public', summary: 'Initial' });
+  const entry = () => owner.store.get(item.key);
+  const run = async () => (await entry()).updates.runs['outage-moments'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  const initialUpdates = ctx.fake.requests('UpdateComment').length;
+  ctx.fake.outage(true);
+  for (const blocked of ['First', null, 'Middle', null, 'Last']) {
+    await postIssue(ctx, 'outage-moments', { blocked, summary: `Summary ${blocked}` });
+    await ctx.hub.linearUpdates.tick();
+  }
+  const pending = (await entry()).updates.outbox;
+  assert.equal(pending.filter(row => row.slot === 'moment').length, 1);
+  assert.equal(pending.filter(row => row.slot === 'status').length, 1);
+  ctx.fake.outage(false);
+  ctx.advance(300000);
+  await until(async () => {
+    await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick();
+    return (await run()).status.body?.includes('Last') && !(await entry()).updates.outbox.length;
+  });
+  const comments = ctx.fake.data.comments;
+  const blocked = comments.filter(row => row.body.includes('The work is blocked.'));
+  assert.equal(blocked.length, 2);
+  assert.match(blocked[0].body, /First/);
+  assert.match(blocked[1].body, /Last/);
+  assert.equal(comments.filter(row => row.body.startsWith('**Blocked**')).length, 1);
+  assert.match(comments.find(row => row.body.startsWith('**Blocked**')).body, /Last/);
+  assert.ok(ctx.fake.requests('UpdateComment').length - initialUpdates <= 2);
+});
+
+test('blocked transitions while signed out coalesce into the latest unsent moment', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'signed-out-moments', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'signed-out-moments', { title: 'Public', summary: 'Initial' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['signed-out-moments'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  for (const blocked of ['First', null, 'Middle', null, 'Last']) {
+    await postIssue(ctx, 'signed-out-moments', { blocked });
+    await ctx.hub.linearUpdates.tick();
+  }
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body?.includes('Last') && !(await owner.store.get(item.key)).updates.outbox.length; });
+  const blocked = ctx.fake.data.comments.filter(row => row.body.includes('The work is blocked.'));
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0].body, /Last/);
+});
