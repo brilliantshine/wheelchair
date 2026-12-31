@@ -253,3 +253,23 @@ test('teammate issue asks before going to the new thread', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/linear_issue=beta/);
 });
+
+test('creation waits for confirmation and preserves a refused form', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create a new issue' }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Title').fill('Invented creation');
+  await dialog.getByLabel('Description').fill('A description for the issue.');
+  expect(fake.requests('CreateIssue')).toHaveLength(0);
+  fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Linear refused to create');
+  await card.getByRole('button', { name: 'Try again' }).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Title')).toHaveValue('Invented creation');
+  await expect(dialog.getByLabel('Description')).toHaveValue('A description for the issue.');
+  await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+  await expect.poll(() => fake.requests('CreateIssue').length, { intervals: [50] }).toBe(2);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toMatch(/EX-\d+/);
+});
