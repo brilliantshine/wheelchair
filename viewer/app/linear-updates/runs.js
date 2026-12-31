@@ -24,6 +24,7 @@ function ensureRun(entry, thread) {
     run = records[round] = emptyRun();
     const earlier = link && (link.round || 1) < round ? link.issue_id : records[round - 1]?.issue_id;
     if (earlier) run.suffix = followsSuffix(entry.issues[earlier]?.record?.url);
+    if (link && (link.round || 1) < round) delete entry.links[thread.id];
   }
   const current = entry.links[thread.id];
   if (current && (current.round || 1) === round && current.issue_id !== run.issue_id) {

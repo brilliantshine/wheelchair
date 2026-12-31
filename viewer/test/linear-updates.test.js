@@ -29,14 +29,14 @@ test('scope follows start time and keeps existing runs after switching back on',
   assert.equal(scope(entry, thread), 'off');
 });
 
-test('a later run keeps the earlier link and follows its issue', () => {
+test('a later run releases the earlier link and follows its issue', () => {
   const { entry, thread } = fixture();
   entry.links.t = { issue_id: 'old' };
   entry.issues.old = { record: { url: 'https://example.invalid/old' } };
   entry.updates.runs.t = { 1: { ...emptyRun(), issue_id: 'old' } };
   thread.round = { n: 2, started_at: '2026-03-01T00:00:00Z' };
   const run = ensureRun(entry, thread);
-  assert.equal(entry.links.t.issue_id, 'old');
+  assert.equal(entry.links.t, undefined);
   assert.equal(entry.updates.runs.t[1].issue_id, 'old');
   assert.equal(run.suffix, 'Follows https://example.invalid/old');
 });
@@ -380,5 +380,36 @@ test('restart recovers a reserved automatic create before handover', async t => 
   await ctx.hub.linearUpdates.tick();
   const owner = ctx.hub.linearBoard, item = await owner.project(project);
   assert.equal((await owner.store.get(item.key)).links[result.body.id].issue_id, 'first');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('later runs release old links and create an issue following the earlier issue', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'later');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'later', issue: 'first' });
+  await ctx.hub.linearUpdates.tick();
+  await owner.store.change(item.key, draft => { delete draft.links.later.round; });
+  const thread = await ctx.hub.thread('later');
+  thread.rounds = [{ n: 1, prs: [] }];
+  thread.round = { n: 2, started_at: '2026-02-01T00:00:00Z' };
+  await ctx.hub.save(thread);
+  await postIssue(ctx, 'later', { title: 'New work', summary: 'New summary' });
+  await ctx.hub.linearUpdates.tick();
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs.later[1].issue_id, 'first');
+  assert.notEqual(entry.updates.runs.later[2].issue_id, 'first');
+  assert.match(ctx.fake.requests('CreateIssue')[0].body.variables.input.description, /Follows https:\/\/example.invalid\/first/);
+});
+
+test('a later run uses an issue linked by hand', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  await liveThread(ctx, 'later-hand', { round: { n: 2, started_at: '2026-02-01T00:00:00Z' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'later-hand', issue: 'first' });
+  await postIssue(ctx, 'later-hand', { summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.runs['later-hand'][2].issue_id, 'first');
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
