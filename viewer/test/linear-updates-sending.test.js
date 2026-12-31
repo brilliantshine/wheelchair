@@ -711,3 +711,21 @@ test('two runs sharing an issue keep independent key moment slots', () => {
   assert.notEqual(first.key, second.key);
   assert.equal(entry.updates.outbox.length, 2);
 });
+
+test('a refused finish marks only the run that requested it', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  const changes = require('../app/linear-board/changes');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    const first = emptyRun(), second = emptyRun();
+    first.issue_id = second.issue_id = 'first';
+    draft.updates.runs.shared = { 1: first, 2: second };
+    delete draft.placements.first;
+    changes.finish(draft, 'first', 'completed', { run: { thread: 'shared', round: 1 } });
+  });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await changes.handOver(owner, item, 'first');
+  await until(async () => (await owner.store.get(item.key)).updates.runs.shared[1].finish_refused);
+  assert.equal((await owner.store.get(item.key)).updates.runs.shared[2].finish_refused, undefined);
+});

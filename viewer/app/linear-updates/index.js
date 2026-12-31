@@ -204,7 +204,7 @@ class LinearUpdates {
     if (!state?.step) return;
     const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
     this.keyMoments(draft, thread, run, state, round);
-    if (this.finishRun(draft, run, state.step)) finishes.add(run.issue_id);
+    if (this.finishRun(draft, run, state.step, { thread: thread.id, round })) finishes.add(run.issue_id);
     if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round }, 'status', run.issue_id,
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
   }
@@ -245,7 +245,7 @@ class LinearUpdates {
     });
   }
 
-  finishRun(draft, run, step) {
+  finishRun(draft, run, step, owner) {
     const issue = draft.issues[run.issue_id]?.record;
     if (!issue) return false;
     const changes = require('../linear-board/changes');
@@ -259,7 +259,7 @@ class LinearUpdates {
       if (!target) { run.finished = { state_id: null }; return false; }
       const pending = draft.changes[run.issue_id];
       if (pending?.sending?.wishes.finish || pending?.waiting?.wishes.finish) return false;
-      changes.finish(draft, run.issue_id, 'completed');
+      changes.finish(draft, run.issue_id, 'completed', { run: owner });
       return true;
     }
     delete run.finish_refused;
