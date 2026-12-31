@@ -375,6 +375,15 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 ## Review Rounds
 
+### Round 1 — 2026-12-31
+
+**Input:** `ed04ebfa6`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
