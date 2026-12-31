@@ -19,3 +19,23 @@ test('a saved setup queues one hidden message for the live lead', async t => {
   await ctx.hub.linearSetup.tick();
   assert.equal((await ctx.hub.thread('wake-lead')).sessions[0].queue.length, 1);
 });
+
+test('one resend waits for an idle lead, then the stopped timer runs while busy', async t => {
+  const ctx = await setup(t); await idea(ctx, 'resend-idea');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'resend-lead', { project_lead: true, sessions: [{ name: 'resend-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  await start(ctx); await until(async () => (await job(ctx)).wake.attempts === 1);
+  ctx.advance(300000); await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 1);
+  await ctx.hub.withThread('resend-lead', async () => {
+    const lead = await ctx.hub.thread('resend-lead');
+    Object.assign(lead.sessions[0], { ready: true, turn_ended: true });
+    await ctx.hub.save(lead);
+  });
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 2);
+  ctx.advance(300000); await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 2);
+  ctx.advance(300000); await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, 'stopped');
+});

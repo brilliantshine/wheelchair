@@ -4,6 +4,7 @@ const { Store } = require('./store');
 const leads = require('../project-lead');
 const restart = require('../live-restart');
 const { scopeChanged } = require('./upkeep');
+const notice = require('./notice');
 
 const MESSAGE = '[wc:from app] Linear setup has started for this project. Read "Linear setup" in <root>/protocol/app/project-lead.md and follow it. Only save proposals: do not change the board, its categories or anything in Linear. Do not reply in chat.';
 
@@ -37,20 +38,40 @@ async function send(owner, key, job, thread, attempt) {
   await record(owner, key, job, { at, attempt });
 }
 
+async function stopped(owner, key, job) {
+  let changed = false;
+  await owner.store.change(key, draft => {
+    if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.cycle !== job.wake.cycle || draft.wake.problem === 'stopped') return Store.NO_CHANGE;
+    const last = Math.max(Date.parse(draft.wake.sent_at) || 0, Date.parse(draft.wake.saved_at) || 0);
+    if (!last || owner.hub.now() - last < 900000) return Store.NO_CHANGE;
+    draft.wake.problem = 'stopped'; changed = true;
+  });
+  if (changed) await notice.changed(owner, key);
+}
+
 async function run(owner, key) {
   const job = await owner.store.get(key);
-  if (!job || job.state !== 'comparing' || job.wake.attempts || !job.wake.cycle) return;
+  if (!job || job.state !== 'comparing' || !job.wake.cycle) return;
   const [machine, project] = JSON.parse(key);
   const context = await owner.context({ machine, project });
   if (context.hold || !context.on || scopeChanged(job, context) || !await leads.isOn(owner.hub)) return;
+  if (job.wake.sent_at && owner.hub.now() - Math.max(Date.parse(job.wake.sent_at), Date.parse(job.wake.saved_at) || 0) >= 900000) {
+    await stopped(owner, key, job);
+    return;
+  }
+  if (job.wake.attempts >= 2 || job.wake.saved_at || job.wake.attempts === 1 && owner.hub.now() - Date.parse(job.wake.sent_at) < 300000) return;
   const leadThread = await leads.ensure(owner.hub, { machine, path: project });
   await owner.hub.withThread(leadThread.id, async () => {
     const current = await owner.hub.thread(leadThread.id);
     if (restart.isPending(current)) return;
     await leads.guard(owner.hub, current);
     const latest = await owner.store.get(key);
-    if (!latest || latest.id !== job.id || latest.state !== 'comparing' || latest.wake.cycle !== job.wake.cycle || latest.wake.attempts) return;
-    await send(owner, key, latest, current, 1);
+    if (!latest || latest.id !== job.id || latest.state !== 'comparing' || latest.wake.cycle !== job.wake.cycle || latest.wake.attempts !== job.wake.attempts || latest.wake.saved_at) return;
+    const attempt = latest.wake.attempts + 1;
+    const receiptKey = `${job.id}:${job.wake.cycle}:${attempt}`;
+    const lead = [...current.sessions].reverse().find(item => item.role === 'lead' && item.live);
+    if (attempt === 2 && !current._linear_setup_wakes?.[receiptKey] && (!lead || !lead.ready || !lead.turn_ended)) return;
+    await send(owner, key, latest, current, attempt);
   });
 }
 
