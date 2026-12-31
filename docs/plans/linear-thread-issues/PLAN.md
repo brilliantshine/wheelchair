@@ -62,6 +62,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D25 | Sub-issue titles and descriptions are always written by the coordinator for teammates; the roadmap's own wording never goes to Linear | Roadmap titles are in the user's private words | review-round-1 |
 | D26 | A finished package closes its issue without a separate comment | Keeps to the three moments agreed in D6 | review-round-1 |
 | D27 | Issues for parts are created only once the package's own issue exists in Linear, instead of being reserved early and held | The holding rule drew findings in every review; without it a child cannot be sent early, released with the switch off, or created just to be cancelled. Parts still appear together (D14) | review-round-3 |
+| D28 | Keep reviewing after three unclean rounds | Pressed Keep going after round 3 (card 88684562-4e8d-89e0-0b2d-8116e72d4203) | user |
 
 ## Spec
 
@@ -355,10 +356,24 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | mechanics | major | Two rewordings in an outage make the app conflict with itself | upheld | Spec 5: one row per field |
 | mechanics | minor | The added last line is not saved with the member | upheld | Spec 3, 8: `suffix` |
 
+### Round 4 — 2026-12-31
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `6c9d177b9`. **State:** reserved.
+
+**Changed since Round 3** (`git diff ee78fe82e 6c9d177b9 -- docs/plans/linear-thread-issues/PLAN.md`):
+- Section 3: `suffix` on run and part records replaces `no_parent`.
+- Section 5: a member waits while its package's issue is being created; one outbox row per field; a refused part is listed instead of showing a note.
+- Section 6: nothing enters the outbox before the issue exists; rows are removed when a run changes issue; reopening only from the state this feature set.
+- Section 7: a conflict drops `started`.
+- Section 8 (D27): parts are reserved only once the package's issue exists, so the holding rule is gone; what moves with a part when it starts; a member whose package has no issue.
+- Sections 9, 10, 12: `parts_missing` contents and when it is empty; matching wording and tests.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
-- Pending review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
+- Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
