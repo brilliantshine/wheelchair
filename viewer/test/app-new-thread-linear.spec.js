@@ -8,7 +8,6 @@ const { startFakeLinear } = require('./helpers/linear');
 const { seedBoardWorkspace } = require('./helpers/linear-service');
 let ctx, fake;
 const project = '/tmp/lantern';
-async function capture(page, name) { if (process.env.BOARD_CAPTURES) await page.screenshot({ path: `${process.env.BOARD_CAPTURES}/${name}.png` }); }
 test.beforeEach(async ({ page }) => {
   fake = await startFakeLinear();
   fake.identity({ id: 'person', name: 'Rin Bell' }, { id: 'space', name: 'Lantern', urlKey: 'lantern' });
