@@ -83,3 +83,19 @@ PR observation -> completion evidence -> merged card -> list status resolved
 ## Not checked
 
 - Exact detection and restart guarantees for a stuck lead, closed PR and restore require further tracing.
+
+## Remaining creation paths
+
+| Path | Save/start and title/context | Entry |
+|---|---|---|
+| Done-row | Press records row; lead posts a stub with title and summary including row. Child is saved, unopened. | `threads.js:1615`, `cards.js:669`, `:885`, `threads.js:371` |
+| Split / replacement | Lead's stub card supplies title and summary; saved unopened child. | `cards.js:660`, `:875`, `threads.js:371` |
+| Two-part follow-up | Lead's title and summary become child title and context; saved unopened; a saved list can instead remain for a later round. | `cards.js:144`, `:697`, `:875`; `threads.js:371` |
+| Missed merge | A lead supplies `build_handoff` with matching build or missed-merge evidence, title and summary; saved unopened. | `cards.js:224`, `:660`, `:875` |
+| Package member | `start` synthesizes context from coordinator, part title/scope, roadmap and dependencies; `createStub` saves, then package management starts it. | `packages.js:659`, `:662`, `:693` |
+| Package coordinator | Existing ordinary thread becomes coordinator upon accepted package offer, rather than a second coordinator thread; its original creation uses `createThread`. | `threads.js:264`, `:1628`; `packages.js:613` |
+| Import | `createLocked` constructs and saves a record directly, preserving file ID/title and empty context, then runs operation and restarts lead; advancing an existing record is separate. | `handoff-ops.js:418`, `:435`, `:449` |
+| Archived reopen | Import advance/undo can reopen same record; it is not a new thread. | `handoff-ops.js:435`, `:465`, `:252` |
+| `adds_to` | Appends lead-supplied summary to an existing unopened stub's context and saves it; no new thread or start. | `cards.js:724` |
+
+`createThread` saves at `threads.js:323`, before optional link and start; `createStub` saves independently at `threads.js:415`; import saves independently at `handoff-ops.js:427`. Thus neither constructor is a universal new-thread hook. `hub.save` is shared but also writes existing records, so it cannot by itself distinguish first creation. Follow-up and package summaries are agent-directed context and may contain private conversation; do not copy them to an external issue merely because they are persisted (`threads.js:381`, `packages.js:660`, `cards.js:735`).
