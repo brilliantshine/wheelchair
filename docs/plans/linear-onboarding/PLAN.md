@@ -10,10 +10,6 @@ created: 2026-12-31
 
 ## Open Questions
 
-### Q3: Do the project lead's Linear setup tools need a confirmation each time?
-- **Context:** Labels, teams, workflow states and projects are visible to the whole workspace.
-- **Recommendation:** each one is confirmed by the user before it is created.
-
 ### Q4: Agree the mockups
 - **Context:** The designer is drafting the setup page (Decision 6), its progress and stopped states, and the settings row.
 
@@ -38,6 +34,7 @@ created: 2026-12-31
 | 6 | The proposal is a setup page: every item with its suggested action, any row changeable by the user, one approve button. The hub saves the approved list and carries it out | Easiest to scan and fix in one place, and shows progress after an interruption | user |
 | 7 | Only the user can approve on the setup page; the project lead can fill in and change a proposal but never approve it | An agent can press its own question card today, so a chat card would not prove approval | defaulted |
 | 8 | Only saved ideas that were never opened can be merged or dropped. A merge adds the idea's text to the item kept, then archives it; a drop archives it. Opened threads can get an issue, be linked or stay as they are. Existing Linear issues are never closed | Clears duplicates without a bulk approval ending real work; archive has no undo | user |
+| 9 | Every label, team, workflow state or project the project lead creates needs the user's press on a card showing exactly what will be created; one card can hold several. The hub creates them on that press, and only the user can press it | Teammates see the result and wheelchair has no undo for it | user |
 
 ## Spec
 
