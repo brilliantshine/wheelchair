@@ -42,7 +42,7 @@ class LinearSetup {
     const job = { id: crypto.randomUUID(), workspace_id: context.identity.workspace.id, person: context.identity.person,
       follow: context.entry.follow, state: 'comparing', reason: null, waiting: null, rev: 1,
       already_linked: listing.already_linked, new_items: 0, active_issues: null,
-      wake: { sent_at: null, attempts: 0, problem: null }, labels: [], rows: listing.rows,
+      wake: { sent_at: null, saved_at: null, attempts: 0, problem: null }, labels: [], rows: listing.rows,
       created_at: now, approved_at: null, finished_at: null };
     await this.store.change(context.key, current => {
       if (current && (current.state === 'running' || current.state === 'paused' && current.approved_at)) throw appError(409, 'This setup is already running or paused.');

@@ -402,7 +402,7 @@ async function recover(hub, threadId) {
 }
 
 function hasPendingUserDecision(thread) {
-  return (thread.cards || []).some((c) => !c.system && ['question', 'needs'].includes(c.kind) && !c.answered && !c.retracted_at && !c.replaced) || Object.values(thread.queues || {}).some((q) => Array.isArray(q) && q.some((entry) => entry.source === 'card'));
+  return (thread.cards || []).some((c) => !c.system && c.reason !== 'linear_setup' && ['question', 'needs', 'linear_create'].includes(c.kind) && !c.answered && !c.retracted_at && !c.replaced) || Object.values(thread.queues || {}).some((q) => Array.isArray(q) && q.some((entry) => entry.source === 'card'));
 }
 
 function scheduleAutoGroup(hub, stubThread) {

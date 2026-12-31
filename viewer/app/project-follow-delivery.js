@@ -314,8 +314,8 @@ function followTurnScope(thread, sessionName, submitId = null) {
   }
   const readOnly = { fenced: true, mode: 'read-only', allowedTargets: new Set() };
   if (!hasSubmitId && session.live === true && session._follow_update_turn?.state === 'ended'
-      && session._follow_update_turn.placing === true && !hasFollowTurnFence(thread, session, { ignoreEnded: true })) {
-    readOnly.placing = true;
+      && (session._follow_update_turn.placing === true || session._follow_update_turn.linear_setup === true) && !hasFollowTurnFence(thread, session, { ignoreEnded: true })) {
+    readOnly.placing = session._follow_update_turn.placing === true; readOnly.linear_setup = session._follow_update_turn.linear_setup === true;
   }
   if (!hasSubmitId || session.live === false) return readOnly;
 
@@ -385,8 +385,8 @@ function clearTurnAuthority(session) {
 function markPlacingTurn(session, entry) {
   const turn = session?._follow_update_turn;
   if (turn?.state !== 'ended') return;
-  if (entry?.auto_group === true) turn.placing = true;
-  else delete turn.placing;
+  if (entry?.auto_group === true) turn.placing = true; else delete turn.placing; if (entry?.linear_setup === true) turn.linear_setup = true;
+  else delete turn.linear_setup;
 }
 
 function upgradeRequiredText(source) {

@@ -92,7 +92,7 @@ function refreshRestartContextEntry(hub, thread, target, { threads = require('..
   return false;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked, _entry } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, linearSetup = false, restartContext = false, onEnqueued, followThrough: tracked, _entry } = {}) {
   const target = session(thread, name);
   if (require('../handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
@@ -102,7 +102,7 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
     dropUnpinnedRefusalFollowUps(thread, target);
     delete target._native_empty_turn_streak;
   }
-  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
+  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(linearSetup === true ? { linear_setup: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
   if (source !== 'follow_update') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
