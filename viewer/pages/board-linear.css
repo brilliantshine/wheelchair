@@ -25,3 +25,4 @@
 
 .board-linear-attention { border-color: var(--warn-line); }
 .board-linear-note.attention { color: var(--warn); }
+.board-linear-dialog button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
