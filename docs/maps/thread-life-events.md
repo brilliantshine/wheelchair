@@ -21,12 +21,12 @@ PR observation -> completion evidence -> merged card -> list status resolved
 | Progress build / review / verify | `cards.js:300`, `:357`, `:827`; `status.js:80` | Multiple updates are expected; progress is a singleton replaced by later card (`cards.js:20`, `:101`); saved cards survive restart. |
 | Done accepted | `cards.js:300`, `:740`, `:827` | Equal done payload replays existing ID (`:741`); new completions are possible. Saved card survives restart. |
 | PR merged | `threads.js:1789`, `:1803` merge sweep and completion evidence | Sweep repeats; completion identity and historical merged card guard duplicates. Restart can delay observation, later sweep recovers it. |
-| PR closed unmerged | `round-start.js:31`, `:530`; PR observations also feed `threads.js:1753` | Several readers; no universal closed-event card here, observations can change or be unavailable. Reconcile against PR evidence. |
+| PR closed unmerged | `threads.js:1735`, `:1782` observes GitHub; `round-start.js:31`, `:530` handles a saved next round | Several readers; no universal closed-event card here, observations can change or be unavailable. Reconcile against PR evidence. |
 | Waiting on user | `cards.js:300`, `status.js:8` | Each unanswered question, needs or approval is a separate durable card; `collectNeeds` excludes answered, replaced and retracted cards. Re-reading repeats. |
-| Dead / stuck lead | Session state and needs cards are separate sources (`status.js:48`, `:8`; `threads.js:864`, `:988`) | No single lifecycle callback follows from list stage; state is recoverable from saved sessions/cards but transient conditions can be missed. |
-| Archive confirmed | `archive-confirmed.js:366`, `:405` saves operation | Operation identity guards replay; cleanup may continue after restart (`archive-confirmed.js:832`). |
+| Dead / stuck lead | Machine stuck event `sessions/event-finish.js:59` invokes `quiet.js:46`; dead lead restart closes open needs cards (`threads.js:988`) | No single lifecycle callback follows from list stage; state is recoverable from saved sessions/cards but transient conditions can be missed. |
+| Archive confirmed | `archive-confirmed.js:366`, `:401` saves operation and marks archived before cleanup | Operation identity guards replay; cleanup may continue after restart (`archive-confirmed.js:832`). |
 | Archive finished | `threads.js:1140`, `:1174`; confirmed archive has separate advancement (`archive-confirmed.js:832`) | Multiple archive paths; success flag saved after cleanup, failures remain retryable. |
-| Restore | `archive-confirmed.js:441`, `:472` recognizes explicit restoration | Separate persisted incarnation; repeated observations are possible. |
+| Restore | `handoff-ops.js:388`, `:249` checks and saves explicit import/undo restoration; `archive-confirmed.js:441` protects incarnation | Separate persisted incarnation; repeated observations are possible. |
 | Round start | `round-start.js:110`, `:133`, `:193`, `:282` | Saved decision/receipt and startup sweep reconcile retries; each new round is distinct. |
 | Next round saved | `round-start.js:482`, `:526`, `:540` | Saved card/record and sweep survive restart; later replacement is a distinct state. |
 | Small fix without PLAN | `status.js:80`, `:89`, `:105` resolves progress, done and merged directly | Card-based progress works without a plan; repeated progress replaces prior pin. |
@@ -35,4 +35,4 @@ PR observation -> completion evidence -> merged card -> list status resolved
 
 ## Not checked
 
-- Exact detection and restart guarantees for a stuck lead, closed PR and restore require further tracing.
+- The timing of future external observations and failures cannot be determined from source.

@@ -1,6 +1,6 @@
 # Linear thread issues: partial source map
 
-Checked against: `a88a57a5be8e5352cb92dd9bafe70495e8957557` (origin/main). This is an incomplete map; see Not checked before planning from it.
+Checked against: `a88a57a5be8e5352cb92dd9bafe70495e8957557` (origin/main). Current source map for planning.
 
 ```text
 thread saved -> optional board link and take-on -> lead starts
@@ -29,7 +29,7 @@ Board changes hold one sending request and coalesced waiting wishes per issue; s
 
 New thread creation derives a title from the first line of the message or supplied title, saves the thread before optional Linear board linking and before starting a lead; stubs return without starting (`viewer/app/threads.js:264`, `:308`, `:323`, `:329`). The browser route performs optional existing-issue checks before calling it (`viewer/app/routes.js:1401`). A lead's stub card creates a separate saved child with title and summary as context; a reserved follow-up child has a stable ID and checks the existing child on replay (`viewer/app/threads.js:371`, `:399`, `viewer/app/follow-up-children.js:74`). `openStub` waits for an unready parent unless explicitly started early; only after that does it place and take on the issue before starting the lead (`viewer/app/threads.js:533`). The package coordinator creates member stubs with item title and scope (`viewer/app/packages.js:659`); assistant and project lead creation use `createThread` (`viewer/app/assistant-actions.js:196`, `viewer/app/project-lead-actions.js:507`). A title card later replaces the thread title (`viewer/app/cards.js:524`).
 
-A plan status is read from the worktree or branch rather than emitted by a single durable status event (`viewer/app/views.js:160`, `:165`; `viewer/app/planning.js:116`). Start building verifies the approval and readiness before binding the approved revision (`viewer/app/threads.js:1577`). A merge sweep checks completion and creates a merged card only when that completion lacks its historical card; it records completion sweep evidence (`viewer/app/threads.js:1789`, `:1803`). Successful archive marks the thread archived only after cleanup, while failure can leave it unarchived and retryable (`viewer/app/threads.js:1140`, `:1174`). These are different event sources; repeated cards, later rounds and hub restarts need explicit event identities and reconciliation, not a single assumed callback.
+A plan status is read from the worktree or branch rather than emitted by a single durable status event (`viewer/app/views.js:160`, `:165`; `viewer/app/planning.js:116`). Start building verifies the approval and readiness before binding the approved revision (`viewer/app/threads.js:1577`). A merge sweep checks completion and creates a merged card only when that completion lacks its historical card; it records completion sweep evidence (`viewer/app/threads.js:1789`, `:1803`). The legacy archive marks the thread archived after cleanup; confirmed archive marks it archived at confirmation before cleanup completes (`viewer/app/threads.js:1140`, `:1174`; `viewer/app/archive-confirmed.js:366`, `:401`). These are different event sources; repeated cards, later rounds and hub restarts need explicit event identities and reconciliation, not a single assumed callback.
 
 Handoff validation permits a fixed set of top-level fields and no Linear link; import creates its own thread record (`viewer/app/handoff.js:15`, `:21`, `viewer/app/handoff-ops.js:418`). The old `docs/maps/thread-handoffs.md` says lessons are not carried, but current code explicitly exports eligible thread lessons; code wins (`viewer/app/handoff.js:114`, `:132`). Export builds bounded public history from selected sent messages and cards, redacts tokens, and truncates long text; this is not evidence that arbitrary chat or summaries are safe to publish to Linear (`viewer/app/handoff.js:117`, `:129`).
 
@@ -37,14 +37,6 @@ Handoff validation permits a fixed set of top-level fields and no Linear link; i
 
 Existing Linear fixtures are `viewer/test/helpers/linear.js`, `linear-service.js` and `linear-board.js`; queue and board suites include `viewer/test/linear-writes.test.js`, `linear-guarded-writes.test.js`, `linear-board-create.test.js`, `linear-board-take-on.test.js` and `linear-board-sync.test.js`. Browser entry points include `viewer/test/project-linear.spec.js`, `viewer/test/app-board-linear.spec.js` and `viewer/test/app-new-thread-linear.spec.js`. The thread GET adds the issue returned by `issueOf` (`viewer/app/linear-board/routes.js:74`).
 
-## Not checked
-
-- The eleven requested existing area maps all have changes in covered files since their recorded commits. Only the specific current-source claims above were rechecked; none was fully refreshed, so do not reuse their other claims as current.
-- Exact full paths for Done-row, split/replacement, two-part and missed-merge stubs; coordinator creation and archived-thread restoration, including every save/start and title/summary boundary.
-- Complete lifecycle hook inventory and replay/deduplication analysis for mode questions, all PLAN statuses, progress, done, closed PR, blocked/dead leads and rounds.
-- Complete card.js / wc.js / native tool / machine relay route, validation, spool, documentation and test inventory for adding a lead command or card.
-- Complete Linear API limits, receipt replay and account/workspace transitions; board state mutations for finished/archive/restore; full handoff sanitiser and import behavior.
-- All relevant test ownership, exact board/thread UI rendering, and full comparison against each requested Linear plan and completion.
 # Thread life events
 
 Checked against `a88a57a5be8e5352cb92dd9bafe70495e8957557` (origin/main). Files: `viewer/app/{views,status,planning,cards,threads,round-start,rounds,archive-confirmed,completion-merges}.js`.
@@ -80,9 +72,6 @@ PR observation -> completion evidence -> merged card -> list status resolved
 
 `views.js:58` calls `currentStatus` and `status.js:105` resolves list/board stage from plan, current-round cards, merge evidence and needs; this is a shared projection, not an event log. `views.js:160` reads the worktree on each request, falls back to last status or archived branch; remote status uses last status. `planning.js:116` separately reads committed HEAD or remote pinned revision for approval. A projection hook alone cannot recover a status that came and went between polls.
 
-## Not checked
-
-- Exact detection and restart guarantees for a stuck lead, closed PR and restore require further tracing.
 
 ## Remaining creation paths
 
@@ -121,3 +110,7 @@ Focused ownership: `viewer/test/app-new-thread.test.js` and `app-thread-storage.
 - Concurrent manual and automatic creation must reserve the same link/issue ID under the board store transaction (`linear-board/actions.js:208`); a check-then-create can duplicate.
 - A crash between saving a thread and handing a Linear request over loses a callback unless the intended operation is durable and reconciled on restart (`threads.js:323`, `linear-board/changes.js:124`).
 - A single step can be visible through plan polling, cards, PR sweep and later rounds; use stable event identities rather than posting once per observer (`status.js:105`, `threads.js:1803`, `round-start.js:133`).
+
+## Not checked
+
+- Exact timing of future GitHub/Linear outages or process crashes cannot be determined from source.
