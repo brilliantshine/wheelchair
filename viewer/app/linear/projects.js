@@ -67,7 +67,7 @@ class Projects {
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
         if (this.onChoice) { this.onChoice(key); await this.changed(); }
-        if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } }
+        if (old) { try { await old.writes.drop(e => e.project === key); await old.changes.drop(key); } catch { this.dropFailed(); } }
       };
       return old ? old.writes.exclusive(change) : change();
     });
@@ -96,7 +96,7 @@ class Projects {
     return this.exclusive(async () => {
       if (!this.readable() || !this.entries[key]) return;
       const current = this.current(key), old = current && this.workspace(current);
-      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) { try { await old.writes.drop(e => e.project === key); } catch { this.dropFailed(); } } };
+      const remove = async () => { const entries = { ...this.entries }; delete entries[key]; await this.save(entries); if (old) { try { await old.writes.drop(e => e.project === key); await old.changes.drop(key); } catch { this.dropFailed(); } } };
       return old ? old.writes.exclusive(remove) : remove();
     });
   }

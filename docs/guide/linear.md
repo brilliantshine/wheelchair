@@ -28,7 +28,7 @@ Source: `viewer/pages/project-linear.js:73-78`, `viewer/pages/linear-settings.js
 
 In main **Settings → Linear**, **Signed-in workspaces** lists each workspace and its projects. Choose **Sign out** for one workspace and confirm. The confirmation names projects that will lose their connection, including disconnected projects, and shows waiting posts. Signing out drops unfinished posts; a post already being sent may still reach Linear. If Linear could not be told to revoke access, Wheelchair says how to remove it in Linear's settings.
 
-Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:101-127`, `viewer/app/linear/writes.js:95-99`
+Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:102-129`, `viewer/app/linear/writes.js:95-99`
 
 ### What happened to my sign-in from before the update?
 
@@ -40,7 +40,7 @@ Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:35
 
 Wheelchair keeps each workspace's registration, sign-in and posts, and the projects' workspace choices in its local state. Settled post receipts are kept for 30 days. An agent that can read your files directly could open the saved sign-in. See [how to report a problem](threads.md#how-do-i-report-a-problem) for what problem reports filter and how to review one.
 
-Source: `viewer/app/linear/workspace.js:16-21`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:9`, `viewer/app/linear/signin.js:25`
+Source: `viewer/app/linear/workspace.js:17-23`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:9`, `viewer/app/linear/signin.js:25`
 
 ### Can I see Linear issues here?
 

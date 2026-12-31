@@ -165,7 +165,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
 | `app/linear/index.js`, `app/linear/workspace.js`, `app/linear/projects.js`, `app/linear/attempts.js`, `app/linear/upgrade.js` | Linear service entrance, per-workspace services, project choices, sign-in attempts and earlier-layout upgrade. |
 | `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear registration, stored sign-ins and settings routes. |
-| `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js` | Linear transport and limits, reads, and durable write queue. |
+| `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js`, `app/linear/changes.js` | Linear transport and limits, reads, durable write queue and change checking and delivery. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
 | `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
@@ -246,7 +246,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
-| `test/linear-client.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-fake.test.js`, `test/linear-isolation.test.js`, `test/linear-upgrade.test.js`, `test/linear-workspaces.test.js`, `test/linear-settings.spec.js`, `test/project-linear.spec.js`, `test/helpers/linear.js`, `test/helpers/linear-service.js` | Linear service, isolation, upgrade, hub, privacy and browser tests and fake service fixtures. |
+| `test/linear-client.test.js`, `test/linear-changes.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-fake.test.js`, `test/linear-isolation.test.js`, `test/linear-upgrade.test.js`, `test/linear-workspaces.test.js`, `test/linear-settings.spec.js`, `test/project-linear.spec.js`, `test/helpers/linear.js`, `test/helpers/linear-service.js` | Linear service, isolation, upgrade, hub, privacy and browser tests and fake service fixtures. |
 | `test/` | The suites. See below |
 
 ## Thread page modules

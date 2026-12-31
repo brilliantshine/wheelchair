@@ -44,3 +44,33 @@ test('workspace isolation, controls and OAuth identities', async t => {
   const old = b.grant(); b.signInAs({ id: 'pb2', name: 'Bea' }); assert.equal((await (await viewer(old)).json()).data.viewer.id, 'pb');
   assert.ok(fake.allRequests().some(call => call.op === 'Viewer' && call.workspace === b.id && call.token === pb.access_token));
 });
+
+test('change documents control ordering, size and archived inclusion', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  fake.data.issues.push({ id: 'old', updatedAt: '2026-01-01' }, { id: 'archived', updatedAt: '2026-01-03', archivedAt: '2026-01-04' }, { id: 'new', updatedAt: '2026-01-02' });
+  const token = fake.grant().access_token;
+  const query = 'query ChangedIssues($size: Int!, $arch: Boolean!) { issues(first: $size, orderBy: updatedAt, includeArchived: $arch) { nodes { id } pageInfo { hasNextPage endCursor } } }';
+  async function send(doc, variables = { size: 2, arch: true }) {
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ operationName: 'ChangedIssues', query: doc, variables }) });
+    return (await response.json()).data.issues.nodes.map(row => row.id);
+  }
+  assert.deepEqual(await send(query), ['archived', 'new']);
+  assert.deepEqual(await send(query.replace('orderBy: updatedAt, ', '')), ['old', 'archived']);
+  assert.deepEqual(await send(query.replace('first: $size, ', '')), ['archived', 'new', 'old']);
+  assert.deepEqual(await send(query.replace('includeArchived: $arch', '')), ['new', 'old']);
+  assert.deepEqual(await send(query.replace('first: $size', 'first: 1').replace('includeArchived: $arch', 'includeArchived: true')), ['archived']);
+});
+
+test('change operations return only the authenticated workspace rows', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const a = fake.workspace({ name: 'A' }), b = fake.workspace({ name: 'B' });
+  for (const [w, id] of [[a, 'a'], [b, 'b']]) { w.data.issues.push({ id, updatedAt: '2026-01-01' }); w.data.comments.push({ id, updatedAt: '2026-01-01' }); }
+  async function get(w, operation, root) {
+    const query = `query ${operation} { ${root}(orderBy: updatedAt, includeArchived: true) { nodes { id } } }`;
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${w.grant().access_token}` }, body: JSON.stringify({ operationName: operation, query }) });
+    return (await response.json()).data[root].nodes.map(row => row.id);
+  }
+  for (const [operation, root] of [['ChangedIssues', 'issues'], ['ChangedComments', 'comments']]) {
+    assert.deepEqual(await get(a, operation, root), ['a']); assert.deepEqual(await get(b, operation, root), ['b']);
+  }
+});

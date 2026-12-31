@@ -129,6 +129,7 @@ class Attempts {
             await workspace.registration.forSignin({ client_id: a.clientId, workspace_name: identity.workspace.name }, () => workspace.signin.save({ ...identity, client_id: a.clientId, access_token: pair.access_token, refresh_token: pair.refresh_token, expires_at: this.hub.now() + pair.expires_in * 1000, scope: pair.scope, renewing_since: null, signing_out: false, ended: null, ...(!previous || workspace.writes.unreadable ? { cleaning_owner: true } : {}) }));
             if (workspace.writes.unreadable) await workspace.writes.clearWaiting();
             else if (!previous) await workspace.writes.drop(e => e.status !== 'settled' && e.owner?.person_id !== identity.person.id);
+            if (!previous) await workspace.changes.clear();
             if (workspace.signin.record.cleaning_owner) { const { cleaning_owner, ...record } = workspace.signin.record; await workspace.signin.save(record); }
             workspace.signin.resetRenewal(); workspace.signin.resetTrouble();
           });
