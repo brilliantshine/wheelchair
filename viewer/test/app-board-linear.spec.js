@@ -152,7 +152,7 @@ test('connection banners explain offline and ended sign-in', async ({ page }) =>
   fake.fail('Viewer', { status: 503, times: 10 });
   await check();
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-banner').textContent().catch(() => ''); }, { intervals: [50] }).toContain('Can’t reach Linear');
-  await expect(page.locator('.board-linear-banner')).toContainText('0 changes are waiting');
+  await expect(page.locator('.board-linear-banner')).toHaveText('Can’t reach Linear. The board still works. We’ll keep trying.');
   await capture(page, 'offline');
   await page.setViewportSize({ width: 390, height: 844 });
   fake.fail('Viewer', { status: 503, times: 0 });
@@ -224,4 +224,32 @@ test('Linear dialog follows the light theme', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(dialog.getByLabel('Search issues')).toBeVisible();
+});
+
+
+test('reassignment picker searches, traps focus and sends the selected owner', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
+  await card.getByRole('button', { name: 'Reassign Invented alpha' }).click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByLabel('Search people');
+  await search.fill('Ari');
+  await expect(dialog.getByRole('button', { name: 'Ari Moss' })).toBeVisible();
+  await search.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(card.getByRole('button', { name: 'Reassign Invented alpha' })).toBeFocused();
+  await card.getByRole('button', { name: 'Reassign Invented alpha' }).click();
+  await dialog.getByRole('button', { name: 'Ari Moss' }).click();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Ari Moss');
+});
+
+test('teammate issue asks before going to the new thread', async ({ page }) => {
+  const card = page.locator('.board-card').filter({ hasText: 'Invented beta' });
+  await card.getByRole('link', { name: 'Start →' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Ari Moss has this issue.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/tab=board/);
+  await card.getByRole('link', { name: 'Start →' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/linear_issue=beta/);
 });
