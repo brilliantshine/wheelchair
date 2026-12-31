@@ -373,3 +373,17 @@ test('a watcher registered after the hub starts receives reset and later changes
   ctx.advance(60000); await until(() => events.length === 2);
   assert.equal(events[1].type, 'change'); assert.equal(events[1].record.id, 'hub-change');
 });
+
+test('hub close fences a held check and handler without modifying changes afterwards', { timeout: 3000 }, async t => {
+  const ctx = await setup(t); await connect(ctx); const events = [];
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  await ctx.hub.linear.watch({ machine: 'hub', project: '/project', name: 'board' }, event => { events.push(event); return held; });
+  await until(() => events.length === 1); const hold = ctx.fake.hold('ChangedIssues'); t.after(() => hold.release());
+  const beforeCount = ctx.fake.requests('ChangedIssues').length; ctx.advance(60000);
+  await until(() => ctx.fake.requests('ChangedIssues').length > beforeCount);
+  const file = path.join(ctx.dir, 'linear/workspaces/workspace/changes.json');
+  const before = await fs.readFile(file), stat = await fs.stat(file);
+  await ctx.hub.close(); assert.equal(events[0].current(), false);
+  release(); hold.release(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(await fs.readFile(file), before); assert.equal((await fs.stat(file)).mtimeMs, stat.mtimeMs);
+});
