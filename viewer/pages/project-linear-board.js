@@ -4,7 +4,7 @@
     const query = new URLSearchParams({ machine: project.machine, project: project.path });
     const base = '/wheelchair/api/linear-board/';
     const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
-    let data = null, busy = false, alive = true, picker = false, choices = null, search = '', message = '', sequence = 0;
+    let data = null, busy = false, alive = true, picker = false, choices = null, search = '', message = '', sequence = 0, dirty = false;
     const node = (tag, text, cls) => {
       const element = document.createElement(tag);
       if (text != null) element.textContent = text;
@@ -36,7 +36,12 @@
           data = result; message = '';
           if (changed) {
             const active = document.activeElement;
-            if (host.contains(active) && active.tagName === 'SELECT') active.addEventListener('blur', () => draw(), { once: true });
+            if (host.contains(active) && active.tagName === 'SELECT') {
+              dirty = true;
+              active.addEventListener('blur', () => setTimeout(() => {
+                if (alive && dirty && !picker && !busy) { dirty = false; draw(); }
+              }, 0), { once: true });
+            }
             else draw();
           }
         }
@@ -75,7 +80,10 @@
     cancel.onclick = () => dialog.close();
     dialog.append(heading, input, results, cancel);
     document.body.append(dialog);
-    dialog.addEventListener('close', () => { picker = false; });
+    dialog.addEventListener('close', () => {
+      picker = false;
+      if (dirty && !busy) { dirty = false; draw(); }
+    });
     input.oninput = () => { search = input.value; updatePicker(); };
     function updatePicker() {
       if (!picker) return;

@@ -502,9 +502,11 @@ test('board picker searches all pages and keeps text and focus on refresh', asyn
   for (let i = 0; i < 55; i++) fake.data.teams.push({ id: `extra-${i}`, name: `Garden ${i}`, key: `G${i}` });
   await connectBoard(page); await page.clock.install();
   await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
-  const search = page.getByLabel('Search teams and projects'); await search.fill('Garden 54');
-  await expect(page.getByRole('button', { name: 'Team: Garden 54' })).toBeVisible();
+  const search = page.getByLabel('Search teams and projects');
   await search.evaluate(element => { element.testMarker = true; });
+  await search.fill('Garden 54');
+  expect(await search.evaluate(element => element.testMarker)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Team: Garden 54' })).toBeVisible();
   const refresh = page.waitForResponse(r => r.url().includes('/linear-board/settings?'));
   await page.clock.runFor(5000); await refresh;
   await expect(search).toHaveValue('Garden 54'); await expect(search).toBeFocused();
@@ -603,9 +605,10 @@ test('unchanged board refresh preserves the focused lane and dialog scroll', asy
   await page.getByRole('button', { name: 'Team: Orchard' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Team: Garden 39' })).toBeAttached();
-  const position = await dialog.evaluate(element => { element.scrollTop = 200; return element.scrollTop; });
+  const position = await dialog.evaluate(element => { element.testMarker = true; element.scrollTop = 200; return element.scrollTop; });
   refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
+  expect(await dialog.evaluate(element => element.testMarker)).toBe(true);
   expect(await dialog.evaluate(element => element.scrollTop)).toBe(position);
 });
 
@@ -653,4 +656,18 @@ test('a failed reload after a stale board save releases the controls', async ({ 
   await page.getByLabel('Active').selectOption('one-review');
   await expect(page.locator('.linear-board-settings .v-error')).toContainText('Network unavailable');
   await expect(page.getByLabel('Active')).toBeEnabled();
+});
+
+test('a changed board refresh lets the focused lane open the picker next', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const active = page.getByLabel('Active'); await active.focus();
+  await page.evaluate(async () => {
+    const url = '/wheelchair/api/linear-board/settings';
+    const current = await (await fetch(url + '?machine=hub&project=%2Ftmp%2Fharbor')).json();
+    await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: '/tmp/harbor', rev: current.rev, on: true, follow: { kind: 'team', id: 'one' }, lanes: { one: { active: 'one-review', up_next: 'one-todo', backlog: 'one-backlog', someday: null } } }) });
+  });
+  const refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
+  await page.getByRole('button', { name: 'Team: Orchard' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Team: Lagoon' })).toBeVisible();
 });
