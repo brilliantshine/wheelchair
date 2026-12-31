@@ -393,3 +393,24 @@ test('a settled automatic thread create records Linear text and attempted text o
   assert.deepEqual(run.tried, { title: 'Title', description: 'Text' });
   assert.deepEqual(run.linear, { title: 'Title', description: 'Text\n\nWritten by an agent in Wheelchair.' });
 });
+
+test('a refused unstarted part has no board failure note', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart } = require('../app/linear-board/store');
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  const changes = require('../app/linear-board/changes');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  let id;
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.c = { p: emptyPart() };
+    id = require('../app/linear-board/actions').reserveCreate(owner, draft, board, {
+      target: { coordinator: 'c', item: 'p' }, team_id: 'team-a', title: 'Part', description: 'Text' });
+  });
+  await changes.handOver(owner, item, id);
+  await until(async () => !(await owner.store.get(item.key)).changes[id]);
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.parts.c.p.issue_id, null);
+  assert.equal(entry.updates.parts.c.p.create_refused, true);
+  assert.equal(entry.problems[id], undefined);
+});
