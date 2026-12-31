@@ -331,6 +331,7 @@ test('a different person sees no saved issues before a fresh read', async t => {
     entry.changes.first = { waiting: { secret: 'old-change' } };
     entry.problems.first = [{ kind: 'old-problem' }];
     entry.placements.first = { lane: 'someday', group: null };
+    entry.updates.outbox = [{ key: 'updates:old' }];
   });
   const out = await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [key] });
   assert.equal(out.revoked, true);
@@ -346,6 +347,7 @@ test('a different person sees no saved issues before a fresh read', async t => {
   const disk = JSON.parse(await fs.readFile(ctx.hub.linearBoard.store.file, 'utf8')).projects[key];
   for (const field of ['issues', 'placements', 'changes', 'problems']) assert.deepEqual(disk[field], {});
   assert.deepEqual(disk.people, []);
+  assert.deepEqual(disk.updates.outbox, []);
   assert(!JSON.stringify(disk).includes('Issue first'));
   assert.equal(disk.on, true);
   assert.equal(disk.follow.id, 'team-a');
