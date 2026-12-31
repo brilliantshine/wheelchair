@@ -16,6 +16,19 @@ function needs(entry, thread, run) {
   return result;
 }
 
+function runStep(thread, round, planStatus, run) {
+  const steps = require('./steps');
+  if (round < rounds.number(thread)) {
+    const saved = (thread.rounds || []).find(value => value.n === round);
+    return saved ? { step: 'Merged', prs: (saved.prs || []).map(pr => pr.pr_url).filter(Boolean) } : null;
+  }
+  const status = require('../status');
+  const stage = require('../packages').memberStage(thread, planStatus).key;
+  const boundary = status.doneBoundary(thread);
+  const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
+  return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
+}
+
 class LinearUpdates {
   constructor(hub) {
     this.hub = hub;
@@ -150,8 +163,7 @@ class LinearUpdates {
   reminderDue(thread, entry, run, planStatus) {
     if (run?.reminded.issue) return false;
     const lead = require('../lead-recipient').currentLiveLead(thread);
-    const stage = require('../packages').memberStage(thread, planStatus).key;
-    const step = require('./steps').stepOf({ stage, archived: thread.archived, blocked: run?.blocked });
+    const { step } = runStep(thread, rounds.number(thread), planStatus, run);
     return Boolean(lead && step && needs(entry, thread, run).length);
   }
 
@@ -193,4 +205,4 @@ class LinearUpdates {
   }
 }
 
-module.exports = { LinearUpdates, needs };
+module.exports = { LinearUpdates, needs, runStep };
