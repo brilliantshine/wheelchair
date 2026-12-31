@@ -98,7 +98,7 @@ class LinearUpdates {
     for (const [key, entry] of Object.entries(data.projects)) {
       if (!enabled.has(key)) continue;
       const item = { key, machine: entry.machine, path: entry.path };
-      for (const row of entry.updates.outbox) await require('./outbox').handOver(this, item, row);
+      for (const row of entry.updates.outbox) await this.handOver(item, row);
     }
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
@@ -109,6 +109,11 @@ class LinearUpdates {
         await this.visit(thread, item, boards);
       } catch { console.error('Linear updates: thread pass failed'); }
     }
+  }
+
+  async handOver(item, row) {
+    try { await require('./outbox').handOver(this, item, row); }
+    catch { console.error('Linear updates: outbox handover failed'); }
   }
 
   waitForEarlierLink(thread, entry) {
@@ -186,7 +191,7 @@ class LinearUpdates {
       await this.remind(thread, item, planStatus);
     });
     const current = await owner.store.get(item.key);
-    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await require('./outbox').handOver(this, item, row);
+    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await this.handOver(item, row);
     if (created) finishes.add(created);
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }

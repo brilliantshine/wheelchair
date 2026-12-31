@@ -331,3 +331,23 @@ test('a refused finish is not sent again after dismissal or without a card', asy
   await ctx.hub.linearUpdates.tick();
   assert.equal(ctx.fake.requests('UpdateIssue').length, count);
 });
+
+test('a bad outbox row does not stop later rows or thread visits', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const updates = ctx.hub.linearUpdates, outbox = require('../app/linear-updates/outbox');
+  await updates.close();
+  await liveThread(ctx, 'pass-continues');
+  await owner.store.change(item.key, draft => {
+    draft.updates.outbox.push({ key: 'bad-private-marker' }, { key: 'good' });
+  });
+  const handOver = outbox.handOver, visit = updates.visit, log = console.error;
+  const seen = [], errors = [];
+  outbox.handOver = async (_updates, _item, row) => { if (row.key === 'bad-private-marker') throw Error(row.key); seen.push(row.key); };
+  updates.visit = async thread => { if (thread.id === 'pass-continues') seen.push(thread.id); };
+  console.error = (...args) => errors.push(args.join(' '));
+  try { await updates.pass(null); }
+  finally { outbox.handOver = handOver; updates.visit = visit; console.error = log; }
+  assert.deepEqual(seen, ['good', 'pass-continues']);
+  assert.ok(errors.length);
+  assert.ok(errors.every(line => !line.includes('bad-private-marker')));
+});
