@@ -16,12 +16,26 @@ function needs(entry, thread, run) {
   return result;
 }
 
+function runStep(thread, round, planStatus, run) {
+  const steps = require('./steps');
+  if (round < rounds.number(thread)) {
+    const saved = (thread.rounds || []).find(value => value.n === round);
+    return saved ? { step: 'Merged', prs: (saved.prs || []).map(pr => pr.pr_url).filter(Boolean) } : null;
+  }
+  const status = require('../status');
+  const stage = require('../packages').memberStage(thread, planStatus).key;
+  const boundary = status.doneBoundary(thread);
+  const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
+  return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
+}
+
 class LinearUpdates {
   constructor(hub) {
     this.hub = hub;
     this.pending = new Set();
     this.running = null;
     this.closed = false;
+    hub.linear.onSettled('updates:', result => require('./outbox').settle(this, result));
   }
 
   async sessionField(thread) {
@@ -81,6 +95,11 @@ class LinearUpdates {
     const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
     if (!enabled.size) return;
     const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => null))) : await this.hub.allThreads();
+    for (const [key, entry] of Object.entries(data.projects)) {
+      if (!enabled.has(key)) continue;
+      const item = { key, machine: entry.machine, path: entry.path };
+      for (const row of entry.updates.outbox) await require('./outbox').handOver(this, item, row);
+    }
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
       try {
@@ -107,6 +126,9 @@ class LinearUpdates {
     const hub = this.hub, owner = hub.linearBoard;
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
+    const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
+    const priorPending = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.finished && !run.unlinked);
+    if (snapshot.archived && !priorPending && (!archivedRun?.issue_id && !initial.links[snapshot.id] || archivedRun?.status.body?.startsWith('**Stopped**'))) return;
     const views = require('../views');
     snapshot = await views.noticePlan(hub, snapshot);
     const planStatus = await views.currentStatus(hub, snapshot, { list: true });
@@ -114,13 +136,15 @@ class LinearUpdates {
     const link = initial.links[snapshot.id];
     const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
     const reminderDue = this.reminderDue(snapshot, initial, existing, planStatus);
-    if (existing && (existing.issue_id || null) === (matching || null) && !this.due(snapshot, initial, existing) && !reminderDue) return;
+    const earlier = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.unlinked);
+    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !earlier && !this.due(snapshot, initial, existing) && !reminderDue) return;
     let local = null;
     if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
       local = await boards.get(item.key);
     }
     let created;
+    const finishes = new Set();
     await hub.withThread(snapshot.id, async () => {
       const thread = await hub.thread(snapshot.id);
       await owner.store.change(item.key, draft => {
@@ -138,20 +162,39 @@ class LinearUpdates {
             run.made_here = true;
           }
         }
-        if (!created && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
+        this.reword(draft, thread, run);
+        const state = runStep(thread, rounds.number(thread), planStatus, run);
+        if (state?.step && run.issue_id && !run.unlinked) {
+          const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
+          this.keyMoments(draft, thread, run, state);
+          if (this.finishRun(draft, run, state.step)) finishes.add(run.issue_id);
+          if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: rounds.number(thread) }, 'status', run.issue_id,
+            { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
+        }
+        for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
+          if (Number(n) >= rounds.number(thread) || !prior.issue_id || prior.unlinked) continue;
+          const priorState = runStep(thread, Number(n), planStatus, prior);
+          if (!priorState) continue;
+          this.keyMoments(draft, thread, prior, priorState, Number(n));
+          const body = require('./steps').statusBody({ ...priorState, summary: prior.summary });
+          if (body !== prior.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: Number(n) }, 'status', prior.issue_id,
+            { op: prior.status.comment_id ? 'updateComment' : 'createComment', input: { ...(prior.status.comment_id ? { comment_id: prior.status.comment_id } : {}), body } });
+          if (this.finishRun(draft, prior, priorState.step)) finishes.add(prior.issue_id);
+        }
+        if (!created && !finishes.size && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
       });
       await this.remind(thread, item, planStatus);
     });
-    if (created) await require('../linear-board/changes').handOver(owner, item, created);
+    const current = await owner.store.get(item.key);
+    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await require('./outbox').handOver(this, item, row);
+    if (created) finishes.add(created);
+    for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }
 
   reminderDue(thread, entry, run, planStatus) {
     if (run?.reminded.issue) return false;
-    const round = rounds.number(thread);
-    if (thread._linear_issue_reminders?.[round]) return true;
     const lead = require('../lead-recipient').currentLiveLead(thread);
-    const stage = require('../packages').memberStage(thread, planStatus).key;
-    const step = require('./steps').stepOf({ stage, archived: thread.archived, blocked: run?.blocked });
+    const { step } = runStep(thread, rounds.number(thread), planStatus, run);
     return Boolean(lead && step && needs(entry, thread, run).length);
   }
 
@@ -161,13 +204,9 @@ class LinearUpdates {
     const run = runOf(entry, thread.id, round);
     if (!run || !this.reminderDue(thread, entry, run, planStatus)) return;
     const lead = require('../lead-recipient').currentLiveLead(thread);
-    if (!thread._linear_issue_reminders?.[round]) {
-      if (!lead) return;
-      const fields = needs(entry, thread, run);
-      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { save: false, deliver: false });
-      (thread._linear_issue_reminders ||= {})[round] = true;
-      await hub.save(thread);
-    }
+    if (!lead) return;
+    const fields = needs(entry, thread, run);
+    await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
     await store.change(item.key, draft => {
       const current = runOf(draft, thread.id, round);
       if (!current || current.reminded.issue) return Store.NO_CHANGE;
@@ -188,6 +227,74 @@ class LinearUpdates {
     });
   }
 
+  finishRun(draft, run, step) {
+    const issue = draft.issues[run.issue_id]?.record;
+    if (!issue) return false;
+    const changes = require('../linear-board/changes');
+    const state = draft.states.find(value => value.id === issue.state_id);
+    const finished = ['completed', 'canceled'].includes(state?.type);
+    if (step === 'Merged') {
+      if (run.finished) return false;
+      if (finished) { run.finished = { state_id: issue.state_id }; return false; }
+      const target = draft.states.some(value => value.team_id === issue.team_id && value.type === 'completed');
+      if (!target) { run.finished = { state_id: null }; return false; }
+      const pending = draft.changes[run.issue_id];
+      if (pending?.sending?.wishes.finish || pending?.waiting?.wishes.finish) return false;
+      changes.finish(draft, run.issue_id, 'completed');
+      return true;
+    }
+    if (run.finished) {
+      const expected = run.finished.state_id;
+      run.finished = null;
+      if (expected && issue.state_id === expected) {
+        changes.finish(draft, run.issue_id, 'started', { state_id: expected });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  reword(draft, thread, run) {
+    if (!run.made_here || !run.issue_id || run.unlinked) return;
+    const owner = { thread: thread.id, round: rounds.number(thread) };
+    for (const field of ['title', 'description']) {
+      const value = field === 'title' ? run.text.title : require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix });
+      if (!value || run.hands_off.includes(field) || value === run.tried[field] || !Object.hasOwn(run.linear, field)) continue;
+      require('./outbox').reserve(draft, owner, field, run.issue_id,
+        { op: 'updateIssue', input: { [field]: value }, expect: { [field]: run.linear[field] } });
+    }
+  }
+
+  keyMoments(draft, thread, run, state, round = rounds.number(thread)) {
+    const { step, prs } = state, told = run.told;
+    if (step !== 'Blocked') told.blocked = false;
+    const ready = prs.filter(url => !told.ready.includes(url));
+    const blocked = step === 'Blocked' && !told.blocked;
+    const merged = step === 'Merged' && !told.merged;
+    if (!ready.length && !blocked && !merged) return;
+    const words = require('./steps');
+    const body = merged ? words.mergedBody({ prs }) : blocked ? words.blockedBody({ reason: run.blocked }) : words.readyBody({ prs, summary: run.summary });
+    const row = require('./outbox').reserve(draft, { thread: thread.id, round }, 'moment', run.issue_id,
+      { op: 'createComment', input: { body } });
+    if (!row) return;
+    told.ready.push(...ready);
+    if (blocked) told.blocked = true;
+    if (merged) told.merged = true;
+  }
+
+  recordResult(record, row, result) {
+    if (['title', 'description'].includes(row.slot)) {
+      record.tried[row.slot] = row.request.input[row.slot];
+      if (result.ok) record.linear[row.slot] = result.record[row.slot];
+      else if (result.kind === 'conflict' && !record.hands_off.includes(row.slot)) record.hands_off.push(row.slot);
+      return;
+    }
+    if (row.slot !== 'status') return;
+    record.status.body = row.request.input.body;
+    if (result.ok) record.status.comment_id = result.id;
+    else if (row.request.op === 'updateComment' && ['not-found', 'not-allowed'].includes(result.kind)) record.status.comment_id = null;
+  }
+
   waitForPackage() { return false; }
 
   async close() {
@@ -197,4 +304,4 @@ class LinearUpdates {
   }
 }
 
-module.exports = { LinearUpdates, needs };
+module.exports = { LinearUpdates, needs, runStep };

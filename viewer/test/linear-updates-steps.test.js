@@ -49,3 +49,13 @@ test('descriptions and suffixes use only available fields', () => {
   assert.equal(followsSuffix(null), null);
   assert.equal(partOfSuffix(), null);
 });
+
+test('run step uses the current stage and the frozen earlier round', () => {
+  const { runStep } = require('../app/linear-updates');
+  const thread = { id: 't', sessions: [], cards: [], round: { n: 2, work: 'fix' },
+    rounds: [{ n: 1, prs: [{ pr_url: 'https://example.invalid/pr/1' }] }] };
+  assert.deepEqual(runStep(thread, 1, null, {}), { step: 'Merged', prs: ['https://example.invalid/pr/1'] });
+  assert.deepEqual(runStep(thread, 2, null, {}), { step: 'Building', prs: [] });
+  assert.equal(runStep(thread, 2, null, { blocked: 'Waiting' }).step, 'Blocked');
+  assert.equal(runStep(thread, 0, null, {}), null);
+});
