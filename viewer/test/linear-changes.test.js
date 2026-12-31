@@ -34,11 +34,12 @@ test('watch validates its arguments and joins when a project gains a workspace',
   await assert.rejects(service.watch({ ...target, name: '' }, () => {}), { kind: 'invalid' });
   await assert.rejects(service.watch(target, null), { kind: 'invalid' });
   await assert.rejects(service.watch({ ...target, project: 'invalid' }, () => {}), { kind: 'invalid' });
-  await service.watch(target, () => {});
+  const events = []; await service.watch(target, event => events.push(event));
   service.tick(); await until(() => !service.items.get('first').ticking && !service.items.get('first').changes.ticking);
   assert.equal(service.items.get('first').changes.data.watchers.length, 0);
   await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
   await service.items.get('first').changes.tick(); await until(() => service.items.get('first').changes.data.watchers.length === 1);
+  await until(() => events.length === 1); assert.equal(events[0].type, 'reset');
 });
 
 test('without a watcher no change queries or state file are created', async t => {
@@ -251,13 +252,20 @@ test('an offline, limited, or broken workspace does not stop another workspace',
     await until(() => !service.items.get('second').ticking && !other.ticking);
     await other.tick(); await other.ticking; await until(() => secondEvents.length === 1);
     if (failure === 'broken') {
+      const hold = ctx.workspace.hold('CreateIssue'); t.after(() => hold.release());
+      await service.items.get('first').writes.add(JSON.stringify(['hub', '/first']), { key: 'waiting-post', op: 'createIssue', input: { team_id: 'team', title: 'Pending' } });
+      await until(() => ctx.workspace.requests('CreateIssue').length === 1);
+      assert.equal(service.items.get('first').writes.waiting(), 1);
+      const signinFile = path.join(ctx.dir, 'linear/workspaces/first/signin.json');
+      const signinBefore = await fs.readFile(signinFile, 'utf8');
       await service.close();
       const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'); await fs.writeFile(file, '{broken');
       service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
       const recovered = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => recovered.push(event));
       await service.watch({ machine: 'hub', project: '/second', name: 'board' }, event => secondEvents.push(event));
       const resumed = service.items.get('first');
-      assert.equal(resumed.status().state, 'connected'); assert.equal(resumed.writes.waiting(), 0);
+      assert.equal(resumed.status().state, 'connected'); assert.equal(resumed.writes.waiting(), 1);
+      assert.equal(await fs.readFile(signinFile, 'utf8'), signinBefore);
       await until(() => !resumed.ticking && !resumed.changes.ticking);
       await resumed.changes.tick(); await resumed.changes.ticking;
       await until(() => recovered.some(e => e.type === 'reset'));
