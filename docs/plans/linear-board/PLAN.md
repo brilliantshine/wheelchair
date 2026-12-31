@@ -557,3 +557,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice (seen in the diff, not reported): T6, wording: "Searching…", "No issues found.", two search error sentences, two-letter initials, and the deleted banner naming only the first deleted item.
 - 2026-12-31: T5 first try sent back: every settings request started a full read of Linear, so the open page read everything each minute; a refresh closed open menus; errors in the choice list were hidden behind it. New attempt from its files.
 - 2026-12-31 — Choice: T5, settings route: `GET /settings` starts a full read only with `read=1`, sent once when the Linear section opens (section 12).
+- 2026-12-31 — Choice: T4, project lead moves: a batch is checked as a whole before anything is applied, so one bad move changes nothing, as today. The checks in `boards.js` `moveItems` become one shared function, `checkMoves`.
