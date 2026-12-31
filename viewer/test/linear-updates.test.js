@@ -446,7 +446,6 @@ test('the pass notices and records a local plan without an open page', async t =
   const { execFileSync } = require('node:child_process');
   const root = await fs.mkdtemp(path.join(require('../../test-support/run-dir').runDir(), 'linear-plan-'));
   execFileSync('git', ['init', '-q', root]);
-  execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base']);
   await fs.mkdir(path.join(root, 'docs/plans/notice-me'), { recursive: true });
   await fs.writeFile(path.join(root, 'docs/plans/notice-me/PLAN.md'), 'status: implementing\n');
   const { ctx } = await enabled(t);
