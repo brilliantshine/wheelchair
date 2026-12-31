@@ -11,7 +11,7 @@ const { startFakeLinear } = require('./linear');
 const ORIGIN = 'http://127.0.0.1:4567';
 const project = { machine: 'hub', project: '/project' };
 
-async function setup(t, { machineName = 'hub' } = {}) {
+async function setup(t, { machineName = 'hub', outageWorkspace = false } = {}) {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-board-'));
   let time = Date.now();
   const now = () => time;
@@ -24,6 +24,12 @@ async function setup(t, { machineName = 'hub' } = {}) {
     return value;
   };
   fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  const clientId = outageWorkspace ? 'outage-client' : 'invented-client';
+  if (outageWorkspace) {
+    const workspace = fake.workspace({ id: 'workspace-outage', name: 'Workspace', urlKey: 'example', clientId, person: { id: 'person', name: 'Person' } });
+    fake.data = workspace.data;
+    fake.outage = workspace.outage;
+  }
   const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
   await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));
   await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
@@ -42,7 +48,7 @@ async function setup(t, { machineName = 'hub' } = {}) {
     await linearRoutes.handle(hub, req, {}, new URL(ORIGIN), ['settings', 'linear', action], (_, status, body) => { result = { status, body }; });
     return result.body;
   }
-  const start = await signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const start = await signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: clientId, from: null, waiting: 0 });
   const response = await fetch(start.url, { redirect: 'manual' });
   const redirect = new URL(response.headers.get('location'));
   await signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });

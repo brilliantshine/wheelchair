@@ -191,9 +191,7 @@ async function takeOn(owner, input) {
   await owner.store.change(item.key, async (draft, exists) => {
     if (!exists || draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id ||
         !draft.issues[id] || !await owner.on(item, draft)) throw appError(409, 'Link changed');
-    const value = input.category === undefined ? {} : { category: { value: input.category } };
-    changes.wish(draft, id, { take_on: value }, input.seen, null);
-    changes.promote(draft, id, board);
+    queueTakeOn(changes, draft, id, input.seen, input.category, board);
   });
   await changes.handOver(owner, item, id);
   return { ok: true };
@@ -241,3 +239,91 @@ async function create(owner, input) {
   return { ok: true };
 }
 module.exports.create = create;
+
+function queueTakeOn(changes, draft, id, seen, category, board) {
+  const value = category === undefined ? {} : { category: { value: category } };
+  changes.wish(draft, id, { take_on: value }, seen, null);
+  changes.promote(draft, id, board);
+}
+
+function unavailable(reason) {
+  const detail = { moved: 'This issue moved to another team or project.', finished: 'This issue is finished.',
+    deleted: 'This issue was deleted or is no longer accessible.', linked: 'This issue is already linked to another item.' }[reason];
+  return { error: 'issue-unavailable', reason, detail };
+}
+
+async function checkStart(owner, input) {
+  const linearInput = input.linear;
+  if (!linearInput || typeof linearInput !== 'object' || Array.isArray(linearInput) ||
+      Object.keys(linearInput).some(key => !['issue_id', 'seen'].includes(key)) ||
+      typeof linearInput.issue_id !== 'string' || !linearInput.issue_id) throw appError(400, 'Invalid Linear issue');
+  checkSeen(linearInput.seen);
+  const { item, entry, linear } = await owner.scoped(input);
+  const board = await boards.getLocalBoard(owner.hub, input);
+  const id = linearInput.issue_id;
+  const saved = entry.issues[id]?.record;
+  let record, offline = false;
+  try { record = await linear.issue(id); }
+  catch (error) {
+    if (error.kind === 'not-found') return { failure: unavailable('deleted') };
+    if (!['offline', 'busy', 'ended', 'signed-out'].includes(error.kind)) throw error;
+    if (!saved || !(await owner.join(input, board)).items.some(row => row.issue?.id === id)) return { failure: unavailable('deleted') };
+    record = saved;
+    offline = true;
+  }
+  if (!offline) await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: entry.workspace_id, current: () => true });
+  const state = entry.states.find(row => row.id === record.state_id);
+  if (!match.isInScope(record, entry.follow)) return { failure: unavailable('moved') };
+  const status = match.issueStatus(record, state);
+  if (status === 'deleted') return { failure: unavailable('deleted') };
+  if (status !== 'open') return { failure: unavailable('finished') };
+  if (Object.entries(entry.links).some(([thread, link]) => link.issue_id === id && board.items.some(row => row.id === thread))) return { failure: unavailable('linked') };
+  const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
+  const fresh = { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) };
+  const seen = linearInput.seen || (saved && { assignee_id: saved.assignee_id, state_id: saved.state_id,
+    label_ids: match.seenLabelIds(saved, matching) }) || fresh;
+  if (!offline && !input.stub && record.assignee_id !== entry.read_person && record.assignee_id !== seen.assignee_id) {
+    const person = entry.people.find(row => row.id === record.assignee_id);
+    return { failure: { error: 'owner-changed', owner: record.assignee_id ? { id: record.assignee_id, name: person?.name || '', me: false } : null,
+      seen: fresh, identifier: record.identifier } };
+  }
+  return { item, revision: entry.rev, record, seen: offline ? seen : { ...fresh, label_ids: seen.label_ids }, stub: input.stub === true };
+}
+
+async function start(owner, thread, checked, category) {
+  if (!checked) return;
+  const { item, record, seen } = checked;
+  const changes = require('./changes');
+  owner.sync.touch(item.key, record.id);
+  let linked = false;
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== checked.revision || !await owner.on(item, draft)) return;
+    const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+    const row = board.items.find(value => value.id === thread.id);
+    if (!row || draft.links[thread.id]) return;
+    for (const [id, link] of Object.entries(draft.links)) {
+      if (link.issue_id !== record.id) continue;
+      if (board.items.some(value => value.id === id)) return;
+      delete draft.links[id];
+    }
+    draft.links[thread.id] = { issue_id: record.id };
+    delete draft.placements[record.id];
+    clearCreateFailure(draft, thread.id);
+    await applyIssue(owner.hub, draft, record, board, { baseline: true });
+    const matching = match.matchingLabels(board.groups, draft.labels, record.team_id);
+    const currentLabels = match.seenLabelIds(record, matching);
+    const changedLabels = currentLabels.length !== seen.label_ids.length || currentLabels.some(id => !seen.label_ids.includes(id));
+    const move = { thread: thread.id };
+    if (checked.stub) move.lane = match.laneForState(draft.states.find(value => value.id === record.state_id), draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === record.team_id)));
+    if (changedLabels) {
+      const group = match.groupForNewCard({ now: currentLabels, matching });
+      if (group !== null) move.group = group;
+    }
+    if (Object.keys(move).length > 1) await boards.moveItems(owner.hub, { machine: item.machine, project: item.path, moves: [move] });
+    if (!checked.stub) queueTakeOn(changes, draft, record.id, seen, category, board);
+    linked = true;
+  });
+  if (linked && !checked.stub) await changes.handOver(owner, item, record.id);
+}
+module.exports.checkStart = checkStart;
+module.exports.start = start;

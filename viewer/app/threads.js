@@ -261,7 +261,6 @@ function saveBaseChoice(thread, input) {
   if (Object.keys(choice).length) thread.base_choice = choice;
   else delete thread.base_choice;
 }
-
 async function createThread(hub, input) {
   if (!input || typeof input.project !== 'string' || !input.project) {
     throw appError(400, 'project is required');
@@ -327,6 +326,7 @@ async function createThread(hub, input) {
     else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
   });
+  if (input._linear_context) await hub.linearBoard.start(thread, input._linear_context, explicitGroup ? resolvedGroup?.id || null : undefined);
   if (isStub) {
     if (!explicitGroup && !input._skip_auto_group && files < 1) require('./project-lead.js').scheduleAutoGroup(hub, thread);
     return thread;

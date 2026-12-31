@@ -204,6 +204,8 @@ class LinearBoard {
   }
 
   move(input, options) { return require('./actions').move(this, input, options); }
+  checkStart(input) { return require('./actions').checkStart(this, input); }
+  start(thread, checked, category) { return require('./actions').start(this, thread, checked, category); }
   takeOn(input) { return require('./actions').takeOn(this, input); }
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }

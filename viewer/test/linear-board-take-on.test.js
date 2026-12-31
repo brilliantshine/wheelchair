@@ -299,3 +299,167 @@ test('giving the issue back while a take-on waits leaves it with the teammate', 
   assert.equal(ctx.fake.data.issues[0].assignee.id, 'other');
   assert.equal((await ctx.read()).issue.problem, null);
 });
+
+function allowThreadCreation(ctx) {
+  ctx.hub.call = async (_machine, route) => {
+    if (route.startsWith('/v1/projects?check=')) return { checked: { ok: true, path: '/project' } };
+    throw Object.assign(new Error('machine unavailable'), { status: 503 });
+  };
+}
+
+test('starting from an issue links the thread and sends one combined take-on', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const board = () => require('../app/boards').getBoard(ctx.hub, project);
+  const source = (await board()).items.find(row => row.is_issue);
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Start work', linear: { issue_id: 'first', seen: source.issue.seen } });
+  assert.equal(result.status, 201);
+  const id = result.body.id;
+  await until(async () => (await board()).items.find(row => row.id === id)?.issue?.waiting === false);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+  assert.equal((await board()).items.find(row => row.id === id).lane, 'active');
+});
+
+test('a changed owner stops a start until the new seen values are accepted', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  ctx.fake.data.issues[0].assignee = { id: 'other' };
+  const body = { ...project, message: 'Start work', linear: { issue_id: 'first', seen } };
+  const conflict = await appRoute(ctx, 'POST', 'threads', body);
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.error, 'owner-changed');
+  assert.equal(conflict.body.owner.id, 'other');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  const accepted = await appRoute(ctx, 'POST', 'threads', { ...body, linear: { issue_id: 'first', seen: conflict.body.seen } });
+  assert.equal(accepted.status, 201);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+});
+
+test('saving an issue for later keeps its lane and sends nothing', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  ctx.fake.data.issues[0].state = { id: 'next' };
+  const seen = (await require('../app/boards').getBoard(ctx.hub, project)).items[0].issue.seen;
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, stub: true, message: 'Save idea', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  const row = (await require('../app/boards').getBoard(ctx.hub, project)).items.find(value => value.id === result.body.id);
+  assert.equal(row.lane, 'up_next');
+  assert.equal(row.issue.id, 'first');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('starting refuses issues that moved, finished, disappeared or were linked', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const row = ctx.fake.data.issues[0];
+  const seen = (await require('../app/boards').getBoard(ctx.hub, project)).items[0].issue.seen;
+  const request = () => appRoute(ctx, 'POST', 'threads', { ...project, message: 'Start work', linear: { issue_id: 'first', seen } });
+  row.team = { id: 'team-b' };
+  assert.equal((await request()).body.reason, 'moved');
+  row.team = { id: 'team-a' };
+  row.state = { id: 'done-a' };
+  assert.equal((await request()).body.reason, 'finished');
+  row.state = { id: 'open-a' };
+  row.trashed = true;
+  assert.equal((await request()).body.reason, 'deleted');
+  row.trashed = false;
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  assert.equal((await request()).body.reason, 'linked');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('an issue which left the followed set can still be taken while it remains in scope', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const seen = (await require('../app/boards').getBoard(ctx.hub, project)).items[0].issue.seen;
+  ctx.fake.data.issues[0].creator = { id: 'other' };
+  ctx.fake.data.issues[0].assignee = null;
+  const conflict = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen } });
+  assert.equal(conflict.body.error, 'owner-changed');
+  const accepted = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen: conflict.body.seen } });
+  assert.equal(accepted.status, 201);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+});
+
+test('a category chosen at start is combined with take-on and newer Linear labels win', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  const chosen = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  ctx.fake.data.labels.push({ id: 'other-label', name: 'Other category', isGroup: false, team: { id: 'team-a' } });
+  const other = (await boards.createGroup(ctx.hub, { ...project, name: 'Other category' })).group;
+  const item = await ctx.hub.linearBoard.project(project);
+  await ctx.hub.linearBoard.sync.request(item);
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  ctx.fake.data.issues[0].labelIds = ['other-label'];
+  ctx.fake.data.issues[0].assignee = null;
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', group: chosen.id,
+    linear: { issue_id: 'first', seen: { ...seen, assignee_id: null } } });
+  assert.equal(result.status, 201);
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id)?.issue?.waiting === false);
+  const row = (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === result.body.id);
+  assert.equal(row.group, other.id);
+  assert.deepEqual(ctx.fake.data.issues[0].labelIds, ['other-label']);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(Object.hasOwn(ctx.fake.requests('UpdateIssue')[0].body.variables.input, 'addedLabelIds'), false);
+});
+
+test('a link made as a thread starts leaves the new thread unlinked', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  await thread(ctx, 'other-thread');
+  const start = ctx.hub.linearBoard.start.bind(ctx.hub.linearBoard);
+  ctx.hub.linearBoard.start = async (...args) => {
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'other-thread', issue: 'first' });
+    return start(...args);
+  };
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  const rows = (await boards.getBoard(ctx.hub, project)).items;
+  assert.equal(rows.find(row => row.id === 'other-thread').issue.id, 'first');
+  assert.equal(rows.find(row => row.id === result.body.id).issue, undefined);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('an offline start uses the browser guard and sends after Linear returns', async t => {
+  const ctx = await linkedSetup(t, { outageWorkspace: true });
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  const item = await ctx.hub.linearBoard.project(project);
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace-outage', current: () => true });
+  const source = (await boards.getBoard(ctx.hub, project)).items[0];
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  ctx.fake.outage(true);
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen: source.issue.seen } });
+  assert.equal(result.status, 201);
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id).issue.waiting, true);
+  ctx.fake.outage(false);
+  ctx.advance(300000);
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id)?.issue?.waiting === false);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+});
+
+test('a chosen category is sent with the start in one Linear update', async t => {
+  const ctx = await linkedSetup(t);
+  allowThreadCreation(ctx);
+  const boards = require('../app/boards');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  const seen = (await boards.getBoard(ctx.hub, project)).items[0].issue.seen;
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', group: group.id, linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  const sent = ctx.fake.requests('UpdateIssue')[0].body.variables.input;
+  assert.equal(sent.assigneeId, 'person');
+  assert.deepEqual(sent.addedLabelIds, ['label']);
+});
