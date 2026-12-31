@@ -33,7 +33,7 @@ test('watch validates its arguments and joins when a project gains a workspace',
   const { service } = await setup(t), target = { machine: 'hub', project: '/first', name: 'board' };
   await assert.rejects(service.watch({ ...target, name: '' }, () => {}), { kind: 'invalid' });
   await assert.rejects(service.watch(target, null), { kind: 'invalid' });
-  await assert.rejects(service.watch({ ...target, project: 'invalid' }, () => {}), { kind: 'invalid' });
+  await assert.rejects(service.watch({ ...target, project: 'invalid' }, () => {}), { status: 400 });
   const events = []; await service.watch(target, event => events.push(event));
   service.tick(); await until(() => !service.items.get('first').ticking && !service.items.get('first').changes.ticking);
   assert.equal(service.items.get('first').changes.data.watchers.length, 0);

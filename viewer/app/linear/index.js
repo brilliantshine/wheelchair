@@ -94,8 +94,7 @@ class Linear {
   }
   async watch({ machine, project, name }, handler) {
     if (typeof name !== 'string' || !name || typeof handler !== 'function') throw new LinearError('invalid');
-    let item;
-    try { item = await this.projects.key({ machine, path: project }); } catch { throw new LinearError('invalid'); }
+    const item = await this.projects.key({ machine, path: project });
     const key = JSON.stringify([item.key, name]);
     const existing = this.registrations.get(key);
     if (existing) existing.handler = handler;
@@ -103,8 +102,7 @@ class Linear {
   }
   async unwatch({ machine, project, name }) {
     if (typeof name !== 'string' || !name) throw new LinearError('invalid');
-    let item;
-    try { item = await this.projects.key({ machine, path: project }); } catch { throw new LinearError('invalid'); }
+    const item = await this.projects.key({ machine, path: project });
     const key = JSON.stringify([item.key, name]), registration = this.registrations.get(key);
     if (registration) registration.forgotten = true;
     this.registrations.delete(key);
