@@ -1,0 +1,80 @@
+---
+slug: linear-thread-issues
+status: planning
+created: 2026-12-31
+---
+
+# Give new threads a Linear issue and keep it current
+
+**Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first; it is
+the north star this plan serves. Goal and Constraints live there, not here, so they don't
+get buried as this file grows.
+
+## Open Questions
+
+### Q1: When does a saved idea or follow-up get its issue?
+- **Context:** Ideas and follow-ups are saved long before anyone works on them; this project has dozens unopened. Their text is the user's own note or one agent's brief to another, and may quote private chat. No lead exists yet to write text for teammates.
+- **Options:** when it is started; when it is saved.
+- **Recommendation:** when it is started. Create an issue on the board still covers a single idea the user wants visible sooner.
+
+### Q2: What do teammates see as work moves on?
+- **Context:** Eight major steps. Each comment notifies the issue's subscribers. The shared service can create and update comments and issues.
+- **Options:** a comment per step; one comment rewritten in place; only the issue's state.
+- **Recommendation:** to settle after Q1.
+
+### Q3: Who writes the issue's title and description, and when is the issue created?
+- **Context:** The first message is private chat, so the app cannot copy it. The lead can write both on its first working turn.
+
+### Q4: Does merging or archiving move the issue to a finished state?
+- **Context:** The board part sends nothing on finish (`docs/plans/linear-board/PLAN.md`, D11) and left this here.
+
+### Q5: Does a later round reuse the thread's issue or get its own?
+- **Context:** The first round's issue may already be finished in Linear.
+
+### Q6: How do packages look: one issue per part, one for the whole package, or both?
+- **Context:** The coordinator is an ordinary thread that became a package; each part is its own thread.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+| W1 | The board's create sends `by_user: true`, which omits the agent line (`viewer/app/linear-board/actions.js:227`) | Automatic creation needs the line, through the same store step so a manual and an automatic create cannot both run | no | |
+| W2 | Plan statuses are read when a page asks, not announced (`viewer/app/views.js:160`) | Steps must be worked out from saved state on a timer or at saves, and repeated safely | no | |
+| W3 | `issueOf` can be null while a link exists (`viewer/app/linear-board/index.js:182`) | "Has an issue" must be read from the link store, not from `issueOf` | no | |
+| W4 | A dropped create may still exist in Linear (`viewer/app/linear/writes.js:343`) | Retry must reuse the same issue id | no | |
+| W5 | Following a Linear project can involve several teams | Which team new issues go to | no | |
+| W6 | Handoff files carry no Linear link (`viewer/app/handoff.js:15`) | An imported thread must not create a second issue; the handoff part carries the link later | no | |
+| W7 | Threads open when the switch turns on | Left alone per IDEA.md; say how "new" is recorded | no | |
+
+## Decision Log
+
+Append-only. A reversal is a new entry superseding the old, never an edit.
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| D1 | Plan mode is thorough | Later parts build on these issues, and mistakes show to teammates | user |
+| D2 | IDEA.md confirmed as written | | user |
+| D3 | No separate mockups | The visible part here is one more switch in the project's existing Linear section; the wording teammates see is agreed through questions | defaulted |
+
+## Spec
+
+Grows as decisions land.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
