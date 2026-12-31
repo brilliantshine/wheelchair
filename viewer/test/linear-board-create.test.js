@@ -57,9 +57,11 @@ test('refused create keeps its text for retry and can be dismissed', async t => 
 test('create rejects unknown fields and targets outside the board', async t => {
   const ctx = await linkedSetup(t);
   await thread(ctx, 'started');
+  await thread(ctx, 'elsewhere', { project: '/another-project' });
   const body = { ...project, thread: 'started', title: 'Work', description: '' };
   await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, extra: true }), { status: 400 });
   await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, thread: 'missing' }), { status: 404 });
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, thread: 'elsewhere' }), { status: 404 });
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
 
@@ -90,6 +92,9 @@ test('create requires a team for a followed project with multiple teams', async 
   const settings = await boardRoute(ctx, 'GET', 'settings');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'both' } });
   await thread(ctx, 'started');
+  await thread(ctx, 'idea', { stub: true, sessions: [] });
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'idea', group: group.id }] });
   const body = { ...project, thread: 'started', title: 'Work', description: '' };
   await assert.rejects(boardRoute(ctx, 'POST', 'create', body), { status: 400 });
   await boardRoute(ctx, 'POST', 'create', { ...body, team_id: 'team-b' });
@@ -97,6 +102,13 @@ test('create requires a team for a followed project with multiple teams', async 
   const sent = ctx.fake.requests('CreateIssue')[0].body.variables.input;
   assert.equal(sent.teamId, 'team-b');
   assert.equal(sent.projectId, 'both');
+  await boardRoute(ctx, 'POST', 'create', { ...body, thread: 'idea', team_id: 'team-a' });
+  await until(() => ctx.fake.requests('CreateIssue').length === 2);
+  const idea = ctx.fake.requests('CreateIssue')[1].body.variables.input;
+  assert.equal(idea.projectId, 'both');
+  assert.equal(idea.assigneeId, null);
+  assert.equal(idea.stateId, 'back');
+  assert.deepEqual(idea.labelIds, ['label']);
 });
 
 test('create refuses settings changed between checking and saving', async t => {
