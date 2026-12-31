@@ -71,7 +71,8 @@ test('comparison becomes ready only after every row has an action', async t => {
 test('tick and view remove archived and linked items but keep a pending create', async t => {
   const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
   const ctx = await setup(t, { machine });
-  for (const id of ['archived', 'linked', 'pending', 'viewed']) await idea(ctx, id);
+  for (const id of ['archived', 'linked', 'pending', 'viewed', 'view-linked']) await idea(ctx, id);
+  ctx.fake.data.issues.push(require('./helpers/linear-board').issue('another', 'team-a', 'open-a', 'person', 'person'));
   await start(ctx);
   await ctx.hub.archive('archived', 'user');
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
@@ -91,8 +92,9 @@ test('tick and view remove archived and linked items but keep a pending create',
     const newListing = await items.list(ctx.hub.linearSetup, project);
     assert.equal(newListing.already_linked, 2); assert(!newListing.rows.some(row => row.item === 'pending'));
     await ctx.hub.archive('viewed', 'user');
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'view-linked', issue: 'another' });
     ids = (await ctx.hub.linearSetup.view(project)).job.rows.map(row => row.item);
-    assert(!ids.includes('viewed')); assert(ids.includes('pending'));
+    assert(!ids.includes('viewed')); assert(!ids.includes('view-linked')); assert(ids.includes('pending'));
   } finally { held.release(); }
 });
 
