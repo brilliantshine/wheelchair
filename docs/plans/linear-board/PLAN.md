@@ -273,6 +273,17 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 ## Review Rounds
 
+### Round 1 — 2026-12-30
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `a72b56bc32cabe78b735a11dc9120844087fc456`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
