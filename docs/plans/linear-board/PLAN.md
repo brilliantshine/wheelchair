@@ -10,11 +10,6 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q5: What does a category with no matching label do?
-- **Context:** This part never creates labels.
-- **Options:** stays on this board only, marked as not in Linear; block using it for linked items.
-- **Recommendation:** stays on this board only, marked.
-
 ### Q6: Agree the mockups
 - **Context:** Board cards with people, linking, taking on, reassigning, trouble states and the project settings, on phone and desktop.
 
@@ -45,6 +40,8 @@ created: 2026-12-30
 | D9 | Lanes match by state type: Active = started, Up next = unstarted, Backlog = backlog and triage. Someday matches nothing unless the user picks a state for it. Project settings can change which state each lane sends | Works without setup, and Linear has no usual step meaning Someday | defaulted |
 | D10 | Several Linear states can belong to one lane. A move is sent only when the issue's state is not already in that lane | Moving a card must not push In Review back to In Progress | defaulted |
 | D11 | When an issue is finished or cancelled in Linear, a card that is only an issue leaves the board; a thread or saved idea stays and says so. Archiving or merging here does not finish the issue | Work here is never hidden by Linear; updating issues at major steps is the next part | defaulted |
+| D12 | A category with no label of the same name stays on this board only, with a small note. It starts matching if such a label appears | Categories keep working with no setup; the project-lead part creates labels | user |
+| D13 | Where a label of the same name exists (ignoring case), a linked item's category and that label follow each other both ways. Changing category removes the old matching label and adds the new one; other labels are never touched. An issue with several matching labels keeps its current category if it is one of them, else takes the first in board order | Same both-ways rule as lanes, without disturbing labels the board does not know | defaulted |
 
 ## Spec
 
