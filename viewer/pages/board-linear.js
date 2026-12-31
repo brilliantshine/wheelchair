@@ -74,8 +74,12 @@
     }
     return row;
   }
-  function banner(linear, identity) {
-    if (!linear?.on || linear.state === 'ok') return null;
+  function banner(linear, identity, items) {
+    if (!linear?.on) return null;
+    if (linear.state === 'ok') {
+      const deleted = items.find(item => !item.is_issue && item.issue?.status === 'deleted');
+      return deleted ? el('div', 'board-linear-banner', `${deleted.issue.identifier} was deleted in Linear. The thread is still here.`) : null;
+    }
     const node = el('div', 'board-linear-banner');
     if (linear.state === 'ended') {
       node.append(document.createTextNode('You’re signed out of Linear. '));
@@ -108,6 +112,7 @@
       try { await context.post('unlink', { thread: item.id }); view.close(); await context.refresh(); }
       catch (error) { confirm.disabled = false; message.textContent = error.message; }
     });
+    confirm.className = 'primary';
     const message = el('p', 'board-linear-error'); message.setAttribute('role', 'alert');
     actions.append(button('Cancel', view.close), confirm); view.box.append(message, actions); view.focus();
   }
@@ -137,7 +142,7 @@
           if (issue.linked_to) choice.append(el('span', '', `Already linked to ${issue.linked_to.title}.`));
           results.append(choice);
         }
-      } catch (error) { if (ticket === sequence && view.box.isConnected) results.textContent = error.message; }
+      } catch (error) { if (ticket === sequence && view.box.isConnected) results.textContent = error.message === 'linear-offline' ? 'Linear can’t be reached. Try again when it is available.' : error.message === 'linear-ended' ? 'You’re signed out of Linear. Reconnect in project settings.' : error.message; }
     }
     input.addEventListener('input', () => { clearTimeout(timer); sequence++; timer = setTimeout(search, 200); });
     search(); view.focus();

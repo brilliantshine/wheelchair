@@ -196,7 +196,7 @@
     }
     root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
-    const banner = window.WCBoardLinear.banner(data?.linear, identity);
+    const banner = window.WCBoardLinear.banner(data?.linear, identity, data?.items || []);
     if (banner) nodes.push(banner);
     if (searchNode) { const input = searchNode.querySelector('input'); input.placeholder = data?.linear?.on ? 'Search threads and issues…' : 'Search threads…'; }
     const picked = data && data.items.find(i => i.id === pickedId);
