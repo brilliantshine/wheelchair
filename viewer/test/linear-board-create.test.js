@@ -5,7 +5,7 @@ process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const boards = require('../app/boards');
-const { linkedSetup, boardRoute, until, deadline, thread, appRoute, project } = require('./helpers/linear-board');
+const { linkedSetup, boardRoute, until, deadline, thread, appRoute, project, issue } = require('./helpers/linear-board');
 
 test('create saves a pending link and sends user text, placement, and the correct assignee', async t => {
   const ctx = await linkedSetup(t);
@@ -20,7 +20,9 @@ test('create saves a pending link and sends user text, placement, and the correc
   const held = ctx.fake.hold('CreateIssue');
   await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: 'Human text' });
   await deadline(held.waitUntilHeld);
-  let row = (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started');
+  const boardResponse = await appRoute(ctx, 'GET', 'boards?machine=hub&project=%2Fproject');
+  assert.equal(boardResponse.status, 200);
+  let row = boardResponse.body.items.find(item => item.id === 'started');
   assert.equal(row.issue.status, 'creating');
   assert.equal(row.issue.identifier, null);
   held.release();
@@ -132,4 +134,14 @@ test('a watcher observing an unsettled creation keeps its identifier hidden', as
     assert.equal(row.issue.url, null);
   } finally { held.release(); }
   await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === 'started').issue.status === 'open');
+});
+
+test('an issue on another team is not accepted as a board issue', async t => {
+  const ctx = await linkedSetup(t);
+  ctx.fake.data.issues.push(issue('outside', 'team-b', 'open-b', 'person', 'person'));
+  await assert.rejects(boardRoute(ctx, 'GET', 'issues/outside'), { status: 404 });
+  await assert.rejects(boardRoute(ctx, 'GET', 'people?issue=outside'), { status: 404 });
+  await assert.rejects(boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'outside', assignee_id: 'person' }), { status: 404 });
+  await assert.rejects(boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'outside', field: 'owner' }), { status: 404 });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });

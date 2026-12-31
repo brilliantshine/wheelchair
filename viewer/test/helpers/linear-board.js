@@ -11,7 +11,7 @@ const { startFakeLinear } = require('./linear');
 const ORIGIN = 'http://127.0.0.1:4567';
 const project = { machine: 'hub', project: '/project' };
 
-async function setup(t, { machineName = 'hub', outageWorkspace = false } = {}) {
+async function setup(t, { machineName = 'hub', outageWorkspace = false, machine = null } = {}) {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-board-'));
   let time = Date.now();
   const now = () => time;
@@ -31,9 +31,11 @@ async function setup(t, { machineName = 'hub', outageWorkspace = false } = {}) {
     fake.outage = workspace.outage;
     fake.holdAfterApplying = workspace.holdAfterApplying;
   }
-  const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
-  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));
-  await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
+  const port = machine?.port || 7374;
+  const codeVersion = machine ? require('./app-machine').REPO_HEAD : 'test';
+  const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion, now, linearTickInterval: 10 });
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port, ...(machine ? { secret: machine.secret } : {}) } }));
+  await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port }));
   hub.linear.baseUrl = fake.url;
   hub.linear.attempts.client.baseUrl = fake.url;
   await hub.init();
