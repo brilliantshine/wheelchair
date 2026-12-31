@@ -691,3 +691,33 @@ test('an archived unmerged run posts Stopped and leaves the issue state alone', 
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Stopped**'); });
   assert.equal(ctx.fake.data.issues.find(value => value.id === issue).state.id, before);
 });
+
+test('a teammate title edit is kept while the description follows the lead', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'conflict', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'conflict', { title: 'Initial', description: 'Original', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs.conflict[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).linear.title); });
+  const issue = ctx.fake.data.issues.find(value => value.id === (owner.store.data.projects[item.key].updates.runs.conflict[1].issue_id));
+  issue.title = 'Teammate title';
+  await postIssue(ctx, 'conflict', { title: 'Lead title', description: 'Lead description' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.hands_off.includes('title') && value.tried.description === 'Lead description'; });
+  assert.equal(issue.title, 'Teammate title');
+  assert.match(issue.description, /Lead description/);
+  await postIssue(ctx, 'conflict', { title: 'Another title' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(issue.title, 'Teammate title');
+});
+
+test('a linked issue is never reworded', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'linked-text', { round: { n: 1, work: 'fix' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked-text', issue: 'first' });
+  await postIssue(ctx, 'linked-text', { title: 'Lead title', description: 'Lead description', summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.runs['linked-text'][1].status.comment_id); });
+  const issue = ctx.fake.data.issues.find(value => value.id === 'first');
+  assert.equal(issue.title, 'Issue first');
+  assert.equal(issue.description, 'Description');
+});
