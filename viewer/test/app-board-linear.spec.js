@@ -1,0 +1,78 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const { setup, close, thread } = require('./helpers/app');
+const { signIn } = require('./helpers/app-threads-world');
+const { startFakeLinear } = require('./helpers/linear');
+const { seedBoardWorkspace } = require('./helpers/linear-service');
+let ctx, fake;
+const project = '/tmp/lantern';
+test.beforeEach(async ({ page }) => {
+  fake = await startFakeLinear();
+  fake.identity({ id: 'person', name: 'Rin Bell' }, { id: 'space', name: 'Lantern', urlKey: 'lantern' });
+  seedBoardWorkspace(fake);
+  fake.data.teams[0].key = 'LNT';
+  fake.data.people.push({ id: 'person', name: 'Rin Bell', teamIds: ['team-a'] }, { id: 'other', name: 'Ari Moss', teamIds: ['team-a'] });
+  const issue = (id, number, assignee) => ({ id, number, identifier: `LNT-${number}`, url: `https://example.invalid/${id}`, title: `Invented ${id}`, description: '', team: { id: 'team-a' }, state: { id: 'open-a' }, assignee: assignee && { id: assignee }, creator: { id: 'person' }, labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null });
+  fake.data.issues.push(issue('alpha', 41, 'person'), issue('beta', 42, 'other'), issue('gamma', 43, null));
+  ctx = await setup({ env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  await thread(ctx, { project, title: 'Lantern thread' });
+  await thread(ctx, { project, title: 'Second thread' });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=settings#linear`);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('invented-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#project-linear')).toContainText('Lantern');
+  const result = await page.evaluate(async projectPath => {
+    const body = { machine: 'hub', project: projectPath, rev: 0, on: true, follow: { kind: 'team', id: 'team-a' } };
+    const response = await fetch('/wheelchair/api/linear-board/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return response.status;
+  }, project);
+  expect(result).toBe(200);
+  await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=board`);
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-card').count(); }, { intervals: [50] }).toBe(5);
+});
+test.afterEach(async () => { await close(ctx); await fake.close(); });
+
+test('issue cards show owners and support number and owner search', async ({ page }) => {
+  const alpha = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
+  await expect(alpha).toContainText('Linear issue'); await expect(alpha).toContainText('You');
+  await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('target', '_blank');
+  await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('.board-card').filter({ hasText: 'Invented beta' })).toContainText('Ari Moss');
+  await expect(page.locator('.board-card').filter({ hasText: 'Invented gamma' })).toContainText('Nobody');
+  const search = page.getByLabel('Search threads');
+  await search.fill('LNT-41'); await expect(page.locator('.board-card')).toHaveCount(1);
+  await search.fill('Ari Moss'); await expect(page.locator('.board-card')).toHaveCount(1);
+  await expect(page.locator('.board-card')).toContainText('Invented beta');
+});
+
+test('link and unlink preserve dialog focus and refresh the board', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  const dialog = page.getByRole('dialog'); const search = dialog.getByLabel('Search issues');
+  await search.fill('LNT-41'); await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(search).toBeFocused(); await expect(search).toHaveValue('LNT-41');
+  await expect(dialog.getByRole('button', { name: /LNT-41/ })).toBeVisible();
+  await search.press('Shift+Tab'); await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await dialog.getByLabel('Search issues').fill('LNT-41');
+  await dialog.getByRole('button', { name: /LNT-41/ }).click();
+  await expect(card).toContainText('LNT-41');
+  await page.locator('.board-card').filter({ hasText: 'Second thread' }).getByRole('button', { name: 'Actions for Second thread' }).click();
+  await page.getByRole('button', { name: 'Link an existing issue' }).click();
+  await dialog.getByLabel('Search issues').fill('LNT-41');
+  await expect(dialog.getByRole('button', { name: /LNT-41/ })).toBeDisabled();
+  await expect(dialog).toContainText('Already linked to Lantern thread.');
+  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await card.getByRole('button', { name: 'Unlink issue' }).click();
+  await dialog.getByRole('button', { name: 'Unlink', exact: true }).click();
+  await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
