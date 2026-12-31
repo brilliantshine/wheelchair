@@ -1,6 +1,6 @@
 ---
 slug: linear-thread-issues
-status: planning
+status: ready-for-review
 created: 2026-12-31
 ---
 
@@ -18,16 +18,16 @@ None waiting.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | The board's create sends `by_user: true`, which omits the agent line (`viewer/app/linear-board/actions.js:227`) | Automatic creation needs the line, through the same store step so a manual and an automatic create cannot both run | no | |
-| W2 | Plan statuses are read when a page asks, not announced (`viewer/app/views.js:160`) | Steps must be worked out from saved state on a timer or at saves, and repeated safely | no | |
-| W3 | `issueOf` can be null while a link exists (`viewer/app/linear-board/index.js:182`) | "Has an issue" must be read from the link store, not from `issueOf` | no | |
-| W4 | A dropped create may still exist in Linear (`viewer/app/linear/writes.js:343`) | Retry must reuse the same issue id | no | |
-| W5 | Following a Linear project can involve several teams | Which team new issues go to | no | |
-| W6 | Handoff files carry no Linear link (`viewer/app/handoff.js:15`) | An imported thread must not create a second issue; the handoff part carries the link later | no | |
-| W7 | Threads open when the switch turns on | Left alone per IDEA.md; say how "new" is recorded | no | |
-| W8 | A Linear team can be set to close a parent when its sub-issues close, and sub-issues when the parent closes | Package issue may already be Done, or be closed early between parts; what our own close does then | no | |
-| W9 | The board holds one issue link per item | A new round needs the current link replaced while the earlier issue is remembered | no | |
-| W10 | `writes.js` has no `parent_id` on issues | Add to create, update and the record read back | no | |
+| W1 | The board's create sends `by_user: true`, which omits the agent line (`viewer/app/linear-board/actions.js:227`) | Automatic creation needs the line, through the same store step so a manual and an automatic create cannot both run | no | Settled: Spec 5, Creating |
+| W2 | Plan statuses are read when a page asks, not announced (`viewer/app/views.js:160`) | Steps must be worked out from saved state on a timer or at saves, and repeated safely | no | Settled: Spec 6, When it runs |
+| W3 | `issueOf` can be null while a link exists (`viewer/app/linear-board/index.js:182`) | "Has an issue" must be read from the link store, not from `issueOf` | no | Settled: Spec 5 reads the link record |
+| W4 | A dropped create may still exist in Linear (`viewer/app/linear/writes.js:343`) | Retry must reuse the same issue id | no | Settled: same id and key; a change of workspace mid-create is an Accepted Risk |
+| W5 | Following a Linear project can involve several teams | Which team new issues go to | no | Settled: D18 |
+| W6 | Handoff files carry no Linear link (`viewer/app/handoff.js:15`) | An imported thread must not create a second issue; the handoff part carries the link later | no | Settled: D22 |
+| W7 | Threads open when the switch turns on | Left alone per IDEA.md; say how "new" is recorded | no | Settled: D19 |
+| W8 | A Linear team can be set to close a parent when its sub-issues close, and sub-issues when the parent closes | Package issue may already be Done, or be closed early between parts; what our own close does then | no | Settled: Spec 7 sends nothing when already finished; all parts exist up front (D14) |
+| W9 | The board holds one issue link per item | A new round needs the current link replaced while the earlier issue is remembered | no | Settled: Spec 5, Later rounds |
+| W10 | `writes.js` has no `parent_id` on issues | Add to create, update and the record read back | no | Settled: Spec 10 |
 
 ## Decision Log
 
@@ -51,23 +51,197 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D14 | All of a package's parts get sub-issues at once, when the user confirms the roadmap. The coordinator can add, reword and drop them as the roadmap changes. An exception to D5 | "all at once. and the coordinator should be able to manage them as needed if the roadmap changes" (card f9775b50-2044-6653-8865-854714bff0f5) | user |
 | D15 | A part dropped from the roadmap has its sub-issue moved to a cancelled state, never deleted | Teammates keep the history and any comments | defaulted |
 | D16 | A thread that is only a question gets no issue. The lead makes one when the thread turns into a fix or a feature | Teammates care about work; question issues would never close | user |
+| D17 | The app works out the stage from what is already saved and rewrites the status itself. The lead supplies only the words: title, description, summary, blocked | A lead that forgets a step cannot leave the issue out of date, and restarts neither miss nor repeat one | defaulted |
+| D18 | The switch sits under the board's Linear switch, off by default, with a team choice when several teams are followed | New issues need a followed team, and nothing should reach teammates until asked for | defaulted |
+| D19 | A saved idea opened, or a round started, after the switch is on counts as new. Work already running does not | Matches "existing threads are left alone" while following D5 and D11 | defaulted |
+| D20 | For an issue this feature did not create, only comments and Done are sent; its title and description are never touched. For one it did, a field a person has edited in Linear is left alone | Never overwrite a teammate's words | defaulted |
+| D21 | If the user unlinks the issue, that round gets no other automatically | Unlinking is a clear no | defaulted |
+| D22 | An imported thread gets no automatic issue for the round it arrived in | Its issue may exist on the sender's side; the handoff part carries the link | defaulted |
+| D23 | The ready comment is posted once per pull request, not after each fix to it | Later fixes would ping teammates again for the same review | defaulted |
+| D24 | Parts not yet started are hidden from the board and cannot be started from there | Starting one there would bypass the coordinator and make a second thread for it | defaulted |
 
 ## Spec
 
-Grows as decisions land.
+### 1. Words used here
 
-- Saving an idea, stub or follow-up sends nothing to Linear. Starting it gives it an issue if it has none linked (D5), once there is work to do; a thread that is only a question gets none (D16).
-- One status comment per issue, rewritten at each major step. New comments only for pull request ready, blocked and merged (D6). Waiting on the user's answer is not blocked (D7).
-- The lead writes the issue's title, description and update text for teammates, never copying the user's messages or a stub's summary, and posts without approval (D8).
-- Merged: the issue moves to a completed state (D9). Archived without a merge: state unchanged, status says the work stopped (D10).
-- Each later round makes a new issue that links the earlier one (D11).
-- A package's issue is the parent and its parts are sub-issues; it closes when the package finishes (D12). Fallback when a parent is refused: an ordinary issue linking the package's (D13).
-- Every part gets its sub-issue when the roadmap is confirmed, and its thread uses that issue when it starts. The coordinator adds, rewords and drops sub-issues as the roadmap changes (D14); a dropped part's is cancelled, not deleted (D15).
+- **Board**: the Linear board feature in `viewer/app/linear-board/` (`docs/plans/linear-board/PLAN.md`). **On**, **take on**, **link**, **finished**, **change** and **followed** mean what they mean there.
+- **Switch**: the new per-project setting "Give new threads an issue". It counts only while the board is On.
+- **Run**: one round of one thread. A thread's first run begins when its first lead session is created; a later run begins at `round.started_at`. An unopened saved idea has no run.
+- **In scope**: a run that began at or after the moment the switch was last turned on (`since`), or that already has a run record. The assistant, project leads and handed-off threads are never in scope.
+- **Made here**: an issue this feature created. An issue the user linked, started from, or created by hand on the board is not made here.
+- **Step**: what a teammate is told: Planning, Approved, Building, Checking, Pull request ready, Merged, Blocked, Stopped, and for packages also Finished.
+- **Summary**: the lead's one to three sentences on what the work is.
+
+### 2. Who does what
+
+| The app, by itself | The lead |
+|---|---|
+| Works out the step and rewrites the status comment | Decides that a thread has work to do, by sending the issue's text |
+| Creates the issue once it has the text | Writes the title, description and summary |
+| Adds the ready and merged comments | Says when work is blocked and why, and when it no longer is |
+| Moves the issue to Done | Keeps the summary true when the work changes |
+| Creates, retitles and cancels a package's sub-issues to match the confirmed roadmap | The coordinator writes and rewords their descriptions |
+
+The app never writes text of its own beyond the fixed words in section 6. Nothing in a thread waits for Linear: a lead's card only saves text here, and everything sent goes through the existing durable write queue.
+
+### 3. Owners
+
+| Rule or saved state | Owner | Callers |
+|---|---|---|
+| Run records, part records, outgoing comments; working out what is due; sending it | `viewer/app/linear-updates/index.js` (new), as `hub.linearUpdates` | `hub.js`, `cards.js`, `packages.js`, `sessions/agent-requests.js` |
+| Step from a thread's saved state, and every fixed word sent to Linear | `viewer/app/linear-updates/steps.js` (new, pure functions) | `linear-updates/index.js` |
+| A package's sub-issues against its roadmap | `viewer/app/linear-updates/parts.js` (new) | `linear-updates/index.js` |
+| Storage of all of it: `entry.updates` in `linear/boards.json` | `viewer/app/linear-board/store.js` | `linear-updates/` |
+| Creating an issue and reserving its link, for a click or without one | `viewer/app/linear-board/actions.js` | board routes, `linear-updates/` |
+| Every change to an issue's fields, including finishing it | `viewer/app/linear-board/changes.js` | `linear-updates/`, board actions |
+| Which state means Done, Cancelled or in progress for a team | `viewer/app/linear-board/match.js` | `changes.js` |
+| The switch and the team for new issues | `viewer/app/linear-board/index.js` (settings) and `routes.js` | settings page |
+| `parent_id` on issues | `viewer/app/linear/writes.js`, `reads.js` | `actions.js`, `changes.js` |
+| The `issue` card | `viewer/app/card.js` (shape), `viewer/app/linear-updates/card.js` (new, acceptance) | `cards.js` calls it; leads post it |
+| Thread stage | `viewer/app/status.js`, unchanged | `steps.js` |
+
+Records live in the board's own file so that a run and its link are saved in one step, and so that nothing extra enters thread records or handoff files. The board's order-of-work rules hold: inside a store change, never read from Linear, take a thread lock or call `writes.add`.
+
+`entry.updates`:
+```
+{ since, team_id,
+  runs: { <thread>: { <round>: { issue_id, made_here, text: {title, description, sent_title, sent_description},
+                                 summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged, finished},
+                                 unlinked, reminded, finished } } },
+  parts: { <coordinator>: { <item id>: { issue_id, text, cancelled, no_parent } } },
+  outbox: [ { key, thread, round, slot, issue_id, request } ] }
+```
+
+### 4. The switch
+
+- In the project's Linear section, inside the board's settings, shown only when the board's switch is on: **Give new threads an issue**, off by default, with the hint "Leads write the issue and keep it current. Threads you already have are left alone." When more than one team is followed, a **New issues go to** choice appears under it; default is the first team. If that team stops being followed, the first followed team is used.
+- It is saved with the board's settings through the same route, revision check and Save. Turning it on sets `since` to now. Saving with it already on leaves `since` alone.
+- Turning it off, or the board not being On, stops new sends. Anything already in the write queue finishes. Records stay. Turning it on again brings issues with a record up to where their thread is now: one status, plus only the latest unsent key moment.
+- Turning it on creates nothing and posts nothing for threads whose current run began earlier.
+
+### 5. Getting an issue
+
+**The lead's text.** A new lead-only card kind, `issue`, never shown to the user:
+
+| Field | Rule |
+|---|---|
+| `title` | one line, at most 120 characters |
+| `description` | at most 4,000 characters |
+| `summary` | at most 500 characters |
+| `blocked` | at most 500 characters, or `null` to clear |
+| `parts` | coordinators only: array of `{item, title?, description?}` for items in the current roadmap |
+
+At least one field is required. Omitted fields keep their value. It is relayed synchronously, like `resolve`, and the receipt is `{"ok":true,"linear":"saved"|"off"|"unlinked"|"out-of-scope"}`; anything but `saved` stores nothing. The hub refuses (422) text that `containsCredential` (`viewer/pages/credential-guard.js`) matches, `parts` from a non-coordinator, and an unknown item. Accepting it never reads or waits for Linear, and works while signed out.
+
+**Creating.** The app creates the issue when a run is in scope, has a title and summary, has no link, is not marked `unlinked`, and the thread is not archived. It uses the board's own create step, split out of `actions.js` `create` so that both callers share the link reservation and the refusal of a second link. The automatic caller differs only in: no `by_user`, so the description carries the agent line; an optional `parent_id`; and the run record saved in the same store change. If the description is empty, the summary is used, so the agent line is always present. Assignee, lane state, category label and followed project are as for a hand-made create on a started thread.
+
+**A thread that already has an issue** (started from one, linked, or created by hand) uses it. No issue is created. Its title and description are never changed by this feature; the summary, status, key moments and Done still apply.
+
+**Rewording.** For an issue made here, a new title or description is sent as an ordinary issue update, only if the saved issue still has what was last sent for that field. If a person has edited it in Linear, that field is left alone from then on.
+
+**Without duplicates:**
+- One link per item, one issue id reserved with it before anything is sent, and the same write key after a restart (existing behavior).
+- A refused create follows the board's existing failure note and Try again. The app does not try again by itself; a later `issue` card with a title does.
+- The user unlinking the issue marks the run `unlinked`: no new issue is created and nothing more is posted for that run. Linking another issue clears the mark, and the new issue gets its own status comment.
+- An imported thread gets no automatic issue for the run it arrived in, because its issue may exist on the sender's side; linking by hand starts updates. The handoff part of the package carries the link later.
+
+**A lead that forgets.** When an in-scope run has a step (section 6), no link and no title, and is not imported or unlinked, the app sends its live lead one `[wc:from app]` message per run asking for the `issue` card. The mark is saved with the send.
+
+**Later rounds.** When a new run is in scope and the thread's link belongs to its earlier run, the link is released in the same store change that creates the new run record. The earlier run keeps its own issue id and is still brought to Merged and Done if that was not finished. The new issue's description ends with "Follows <earlier issue's address>" when that address is known. An issue the user links during the new run is used as in "already has an issue".
+
+### 6. The step and what is posted
+
+`steps.js` takes the thread snapshot and the plan status read by `currentStatus` (`viewer/app/views.js`), and uses `resolveThreadStatus`. First match wins:
+
+| Situation | Step | Status comment starts |
+|---|---|---|
+| Current run is merged | Merged | **Merged** |
+| Thread archived | Stopped | **Stopped** |
+| `blocked` is set | Blocked | **Blocked** |
+| Stage `done` | Pull request ready | **Pull request ready** |
+| Stage `verifying`, `verified` | Checking | **Checking** |
+| Stage `building` | Building | **Building** |
+| Stage `ready` | Approved | **Approved** |
+| Stage `planning`, `idea`, `review` | Planning | **Planning** |
+| Anything else | none yet; nothing is posted | |
+
+A thread waiting on the user keeps the step it is in. Accepting a `done` card clears `blocked`. A handed-off thread posts nothing.
+
+**Status comment**: the bold step; the blocked reason when blocked, else the summary; then a line with the pull request addresses when there are any; then the agent line the service adds. It is created once per run and issue, then rewritten in place whenever its body would differ from what was last sent. If it was deleted in Linear, the next different body creates a new one.
+
+**Key moments**, each a new comment:
+- **Ready for review:** the pull request addresses and the summary. Once per pull request in a run; a fix to the same pull request only rewrites the status.
+- **Blocked:** the reason. Once each time the run goes from not blocked to blocked; rewording the reason only rewrites the status.
+- **Merged:** the pull request addresses. Once per run.
+- If several are due at once, such as after an outage, only the latest is posted and the others are marked as told.
+
+**Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists.
+
+**When it runs.** A pass goes over in-scope threads and unfinished runs every 30 seconds, and soon after an accepted card, a merge, an archive, a round start or a package change. It compares what should be posted with what the record says was posted, so a missed event or a restart loses nothing and repeats nothing. A step that came and went between passes is never posted. Finished runs, and archived ones whose Stopped status has been posted, are skipped until their thread changes. One thread's failure never stops the pass.
+
+**Sending.** Comments are saved in `outbox` with a write key (`updates:<uuid>`) and the full request, then handed to `writes.add`; one `onSettled('updates:')` handler removes the row and records the result. After a restart, or when `writes.add` refuses because the sign-in has ended, the same row is handed over again under the same key on a later pass. A run has at most one status row in the outbox; a newer body waits for it to settle and only the newest is then sent. So an outage of any length ends with one status update, not a replay. A row for a changed workspace or person is dropped with the board's own unsent changes. If Linear refuses a comment, that body is not tried again; the next different one is.
+
+### 7. Finishing, cancelling and reopening an issue
+
+`changes.js` gains one wish, `finish`, with a target type: `completed`, `canceled` or `started`. When promoted it picks the team's first state of that type by position (for `started`, the state matched to Active, else the first `started`), and sends nothing if the issue is already of that type or, for `completed` and `canceled`, already finished. It expects the state last read. On a conflict it is worked out again from the state just read instead of showing a note, so a teammate moving the issue at that moment does not leave it open. It replaces a waiting lane change, and a lane move made after it is dropped as for any finished issue. It never moves the card. A refusal shows the board's existing "Linear refused this change" note with Try again and Dismiss, which `retry` and `dismiss` accept as field `finish`.
+
+### 8. Packages
+
+- The thread that becomes a package keeps its issue, which becomes the package's issue. Its step: **Building** while parts remain, **Blocked** as usual, **Finished** after an accepted `package_done` card, **Stopped** if that card says `abandoned`, the package was stopped, or the thread is archived. Before a roadmap is confirmed it is **Planning**. The status also lists how many parts are merged, as "3 of 8 parts merged".
+- **Finished** adds one key-moment comment and moves the package's issue to Done. If the roadmap is later revised and the package is unfinished again, its issue goes back to in progress.
+- **Sub-issues.** When the roadmap's current revision is confirmed, and the package's run is in scope with an issue that exists in Linear, every item without a part record and without a thread gets an issue with `parent_id` set to the package's issue: title from the coordinator's text or else the item's title, description from the coordinator's text or else only the agent line. Assignee nobody; state the one matched to Backlog. All are created on one pass, each with its own reserved id and key.
+- **Roadmap changes**, once confirmed: a new item gets a sub-issue; a changed title is sent under the rewording rule unless the coordinator gave its own title; a removed item's sub-issue is moved to a cancelled state and its record marked `cancelled`. Started items cannot change (existing rule). The coordinator's `parts` text applies at any time under the rewording rule.
+- **Starting a part.** `packages.js` calls `hub.linearUpdates.partStarted` between `createStub` and `openStub`: the link moves from the part record to the member thread in one store change, and opening then takes the issue on as for any linked idea. A pass does the same for a member found without it, so a crash in between is repaired. The member's lead sends only a summary, and may reword under the rule above; the issue counts as made here.
+- **Before a part starts**, its issue is not shown as a board card, and Link and Start on it are refused with "The package's coordinator starts this part."
+- If the package's thread had no issue when parts started, or the switch came on later, those parts get ordinary issues.
+- **If Linear refuses the parent** (`invalid`, `not-allowed` or `not-found` on a create that had `parent_id`), the part is created once more under a new key and the same id, without the parent, with "Part of <package issue's address>" at the end of its description, and its record is marked `no_parent`.
+- Follow-ups of a package member are ordinary threads with ordinary issues.
+
+### 9. What leads are told
+
+- `wc.js session list` gains, for a lead whose project has the switch on: `linear: { issue: null | {identifier, url, made_here}, needs_text, blocked }`. Absent otherwise.
+- `protocol/app/lead.md` gains one short section, "Keeping the Linear issue current":
+  - When `session list` shows `linear`, send an `issue` card once the thread has work to do: at the start of a small fix, or once planning is agreed. A thread that only answers a question sends none.
+  - Write for a teammate who has never seen the thread: what is being done and why it matters to them. Never quote or paraphrase what the user said in private, a stub's or package's summary, reviewer findings, agent names, local paths, or anything the user would not have said in public. No log of steps: the app adds the stage.
+  - Refresh `summary` when it stops being true, and just before `done` so it says what changed.
+  - `blocked` only when the work cannot go on, never for a question or approval waiting on the user. Clear it when work resumes.
+  - Never hold up work for Linear, and never mention a Linear problem to the user unless they ask; the board shows it.
+- `protocol/app/coordinator.md` gains the parts rules. `cards.md` and `cards-lead.md` list the kind and its fields. `docs/guide/linear.md` and the index `docs/guide/README.md` say what the switch does.
+
+### 10. Additions to the shared service
+
+- `createIssue` and `updateIssue` accept `parent_id` (string; `null` allowed on update), sent as `parentId`. Issue records gain `parent_id`. An entry that names a `parent_id` waits for that issue's own unsettled create, as comments already do.
+- Nothing else in `viewer/app/linear/` changes. That thread 2b3878b37f0c also edits `writes.js` and `reads.js` (D4): whichever merges second keeps both sets of fields.
+
+### 11. Not included
+
+Answering or reading comments; carrying the issue in a handoff; creating labels, states or teams; issues for work that began before the switch; showing the issue on a running thread's page.
+
+### 12. Validation
+
+Extend existing test files where named; new files only for the new module. Fake Linear only.
+
+| What | Command |
+|---|---|
+| `parent_id` sent, read back, waits for its parent's create | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js` |
+| Shared create step: hand-made create unchanged, automatic one carries the agent line, two at once give one issue | `npm --prefix viewer test -- test/linear-board-create.test.js` |
+| `finish` wish: each target, already finished, conflict, refusal, with a waiting lane change | `npm --prefix viewer test -- test/linear-board-changes.test.js` |
+| Steps table, fixed words, summary and blocked rules | `npm --prefix viewer test -- test/linear-updates-steps.test.js` (new) |
+| Scope and `since`, creating, unlinking, linking another, reminder once, rounds, import, restart between save and send, outage ending in one status, key moments once, Done | `npm --prefix viewer test -- test/linear-updates.test.js` (new) |
+| Package issue, all sub-issues at once, roadmap add, retitle and remove, part start, parent refused, finish and reopen | `npm --prefix viewer test -- test/linear-updates-parts.test.js` (new) and `test/app-packages.test.js` |
+| `issue` card shape, lead only, credential refused, synchronous, native tool list | `npm --prefix viewer test -- test/protocol-rules.test.js` plus the card tests MAP.md names, and `bash machine/test/run.sh` |
+| Settings switch and team choice, saved and shown again; a not-started part is not on the board | `npm --prefix viewer run test:browser -- project-linear.spec.js app-board-linear.spec.js` |
+| Size and lint | `node test-support/code-checks.js` |
+
+`viewer/app/cards.js`, `threads.js` and `routes.js` are over the size limit and frozen (`CONTRIBUTING.md`, Code size and linting): they may not grow, so each change there is a one-line call offset by moving code out, never a raised limit.
+
+Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json` for the new files.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Signing out or changing workspace in the seconds while an issue is being created, then coming back, could create it twice | Two unlikely things together; the leftover issue is visible and easy to delete | planning |
 
 ## Check Once Built
 
@@ -75,6 +249,14 @@ Grows as decisions land.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-31
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** the Spec in the commit that adds this entry. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
 
 ## Implementation Tasks
 
