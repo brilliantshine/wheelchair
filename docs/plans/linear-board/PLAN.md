@@ -358,6 +358,17 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | mechanics | minor | §13: agent field list, handoff and report | check-once-built | C1; §13 also names the fields |
 | mechanics | minor | §2, §12: two keys for one local machine | check-once-built | C2 |
 
+### Round 2 — 2026-12-30
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `97f545923b040f6376b00b81fe4c71b5be5eb054`. **State:** reserved.
+
+**Changed since Round 1** (`git diff a72b56bc3 97f545923 -- docs/plans/linear-board/PLAN.md`): sections 1 to 15 and 18, Decisions D20 to D25, Check Once Built C1 and C2. Main changes: only listed user actions send to Linear; links moved from the thread record to the board's own file; one combined guarded change for taking on, held until the thread starts; one change at a time per issue; one full read on a schedule; finished issues are never reopened by moves. Sections 16, 17 and 19 are unchanged.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
