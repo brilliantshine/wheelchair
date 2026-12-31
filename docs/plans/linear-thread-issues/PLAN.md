@@ -428,7 +428,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker | linear-writes, linear-guarded-writes | done |
 | T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | done |
-| T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | in_progress |
+| T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | done |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
 | T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-8 | linear-updates | in_progress |
@@ -466,3 +466,8 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T5, project-linear-board.js: the switch and team save at once, like the board's other controls
 - 2026-12-31 — Choice: T5, app-board-linear.spec.js: restarts the isolated server after writing the saved board file
 - 2026-12-31 — Choice: T5, Screenshots: the switched-off picture is phone width only
+- 2026-12-31 — T3 accepted (band: scout): A lead can send the text for its Linear issue, and the session list and lead guidance cover it. The report predates the last commit (37af63184, tests moved to native-tools.test.js); the full machine suite passed with it (2725 pass, 0 fail).
+- 2026-12-31 — Choice: T3, card.js: texts must be non-empty and parts must name distinct items with at least one text
+- 2026-12-31 — Choice: T3, native tools.js: who sees the linear field follows the offered card schema, not a second list of modes
+- 2026-12-31 — Choice: T3, machine/lib/native/card-result.js: result shaping moved out to make room in the frozen tools file
+- 2026-12-31 — Choice: T3, coordinator.md: part texts are sent after every roadmap save, changes included
