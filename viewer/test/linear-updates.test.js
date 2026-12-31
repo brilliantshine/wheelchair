@@ -377,9 +377,15 @@ test('restart recovers a reserved automatic create before handover', async t => 
   const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Start work', linear: { issue_id: 'first', seen } });
   assert.equal(result.status, 201);
   await until(async () => (await require('../app/boards').getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id)?.issue?.waiting === false);
+  const started = await ctx.hub.thread(result.body.id);
+  started.sessions.push({ name: `${result.body.id}-lead`, role: 'lead', created_at: '2026-01-01T00:00:00Z', live: true });
+  await ctx.hub.save(started);
+  await postIssue(ctx, result.body.id, { title: 'Public title', summary: 'Public summary' });
   await ctx.hub.linearUpdates.tick();
   const owner = ctx.hub.linearBoard, item = await owner.project(project);
-  assert.equal((await owner.store.get(item.key)).links[result.body.id].issue_id, 'first');
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.links[result.body.id].issue_id, 'first');
+  assert.equal(entry.updates.runs[result.body.id][1].issue_id, 'first');
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
 
