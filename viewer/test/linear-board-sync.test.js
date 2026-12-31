@@ -201,7 +201,7 @@ test('a settings change fences a slow full read', async t => {
   assert.equal((await boardRoute(ctx, 'GET', 'settings')).teams[0].states[0].id, 'open-b');
   next.release();
   await until(() => !ctx.hub.linearBoard.sync.running.size);
-  assert.equal((await boardRoute(ctx, 'GET', 'settings')).follow.id, 'team-b');
+  assert.equal((await boardRoute(ctx, 'GET', 'settings')).followed.id, 'team-b');
 });
 
 test('full read distinguishes archived linked issues from deleted ones and clears deletion', async t => {

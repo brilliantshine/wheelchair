@@ -3,11 +3,14 @@
   const { request, conflictMessage, count, changeNotice, notice, state, timer } = window.wcLinearCommon;
   let hashScrolled = false;
   function mount(host, project, projectName) {
+    const boardHost = document.createElement('div');
+    const board = window.ProjectLinearBoard.mount(boardHost, project);
     let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
     const add = (parent, ...children) => parent.append(...children.filter(Boolean));
     async function refresh() {
+      board.refresh();
       const current = ++seq;
       try {
         const next = await request('/project?' + new URLSearchParams(project));
@@ -16,7 +19,7 @@
         data = next; error = ''; draw(); return true;
       } catch (e) { if (alive && current === seq && !data) { error = e.message; draw(); } return false; }
     }
-    function check() { if (!alive || !open || document.visibilityState !== 'visible') return; if (!data) { if (error) refresh(); return; } if (data.workspace) request('/check', 'POST', { workspace_id: data.workspace.id }).catch(() => {}); }
+    function check() { if (!alive || !open || document.visibilityState !== 'visible') return; if (!data) { if (error) refresh(); return; } if (data.workspace) request('/check', 'POST', { workspace_id: data.workspace.id }).then(() => board.refresh()).catch(() => {}); }
     function setOpen(value) {
       open = value;
       if (open && !clock) clock = timer(check);
@@ -26,7 +29,7 @@
       focusKey = document.activeElement?.dataset.key || null; busy = true; error = ''; ++seq; draw();
       try { const result = await request(path, method, body); if (!alive) return; ++seq; if (done) done(result); else { data = result; mode = ''; } if (path === '/sign-in') return; }
       catch (e) { if (!alive) return; if (e.status === 409) { await refresh(); shownFrom = data?.workspace?.id || null; shownWaiting = data?.waiting || 0; shownWorkspace = data?.workspace || null; if (mode === 'stop' && !shownWorkspace) mode = ''; else if (path === '/project' && mode !== 'stop') mode = shownWorkspace ? 'change' : ''; if (mode === 'reconnect' && data?.workspace?.state !== 'ended') mode = ''; error = conflictMessage(e); } else { error = e.message; if (e.status === 400 && draft.startsWith('lin_')) draft = ''; } }
-      ++seq; busy = false; draw();
+      ++seq; busy = false; board.refresh(); draw();
     }
     function begin(next) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting; shownWorkspace = data.workspace; mode = next; error = ''; draw(); }
     function choice(w) {
@@ -47,7 +50,7 @@
     function draw() {
       if (!alive || !host.isConnected) return;
       if (data && !mode) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting || 0; shownWorkspace = data.workspace || null; }
-      const active = host.contains(document.activeElement) ? document.activeElement : null, key = focusKey || active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
+      const active = host.contains(document.activeElement) ? document.activeElement : null, boardActive = boardHost.contains(active) ? active : null, key = focusKey || active?.dataset.key, start = active?.selectionStart, end = active?.selectionEnd;
       const box = el('div', null, 'linear-box'), w = ['change', 'stop', 'form'].includes(mode) ? shownWorkspace : data?.workspace;
       if (!data) add(box, el('p', error || 'Loading Linear settings…'));
       else {
@@ -79,10 +82,12 @@
             add(actions, button('Change workspace', () => begin('change')), button('Stop using Linear here', () => begin('stop'))); add(box, actions, el('p', w.state === 'ended' ? "Stopping here doesn't affect other projects." : 'Stopping here keeps you signed in to this workspace.', 'hint'));
           }
 
+          add(box, boardHost);
         }
         if (error) add(box, el('p', error, 'v-error'));
       }
       host.replaceChildren(box);
+      if (boardActive && boardActive.isConnected) { boardActive.focus(); if (start != null && boardActive.setSelectionRange) boardActive.setSelectionRange(start, end); }
       const target = key && [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === key && !node.disabled); if (target) { target.focus(); if (start != null) target.setSelectionRange(start, end); focusKey = null; }
       if (!hashScrolled && open && location.hash === '#linear') { hashScrolled = true; host.closest('section')?.scrollIntoView(); }
     }
@@ -90,7 +95,7 @@
     const pageShown = event => { if (event.persisted) { busy = false; focusKey = null; draw(); } };
     document.addEventListener('focusin', focusChanged); window.addEventListener('pageshow', pageShown);
     refresh().then(() => { if (open) check(); });
-    return { refresh, setOpen, destroy() { alive = false; ++seq; if (clock) clock.stop(); document.removeEventListener('focusin', focusChanged); window.removeEventListener('pageshow', pageShown); host.replaceChildren(); } };
+    return { refresh, setOpen, destroy() { board.destroy(); alive = false; ++seq; if (clock) clock.stop(); document.removeEventListener('focusin', focusChanged); window.removeEventListener('pageshow', pageShown); host.replaceChildren(); } };
   }
   window.ProjectLinear = { mount };
 })();

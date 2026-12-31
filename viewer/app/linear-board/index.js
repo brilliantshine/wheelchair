@@ -223,7 +223,7 @@ class LinearBoard {
     return {
       available: Boolean(linear), on: await this.on(item, entry), rev: entry.rev,
       state: status === 'ended' || status === 'signing-out' ? 'ended' : status === 'trouble' ? 'offline' : 'ok',
-      follow: entry.follow,
+      followed: entry.follow,
       teams: entry.teams.map(team => ({ ...team, states: entry.states.filter(state => state.team_id === team.id).map(({ team_id, ...state }) => state), lanes: entry.lanes[team.id] || defaultLanes(entry.states.filter(state => state.team_id === team.id)) }))
     };
   }
