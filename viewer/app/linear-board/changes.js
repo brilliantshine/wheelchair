@@ -258,7 +258,7 @@ async function settle(owner, result) {
     } else if (record && ['conflict', 'invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
       if (sending.wishes.finish && result.kind === 'conflict') {
         await applyIssue(owner.hub, draft, record, board, { own: ['lane'] });
-        if (sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type);
+        if (!change.waiting?.wishes.finish && sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type);
         promote(draft, id, board);
         return;
       }

@@ -778,3 +778,23 @@ test('a finish preserves the state guard of a waiting take-on', () => {
   changes.finish(entry, 'first', 'completed');
   assert.equal(entry.changes.first.waiting.expect.state_id, 'open-a');
 });
+
+test('a newer finish wins when the earlier finish conflicts', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  ctx.fake.data.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team: { id: 'team-a' } });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.sync.request(item);
+  const changes = require('../app/linear-board/changes');
+  await owner.store.change(item.key, draft => {
+    changes.finish(draft, 'first', 'completed');
+    changes.finish(draft, 'first', 'canceled');
+  });
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'next' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  await changes.handOver(owner, item, 'first');
+  await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+  assert.equal(raw.state.id, 'cancel');
+});
