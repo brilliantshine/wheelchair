@@ -84,8 +84,8 @@ function issue(id, team, state, assignee, creator) {
   return { id, identifier: `ABC-${id}`, url: `https://example.invalid/${id}`, title: `Issue ${id}`, description: 'Description', team: { id: team }, state: { id: state }, assignee: assignee && { id: assignee }, creator: creator && { id: creator }, labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null };
 }
 
-async function linkedSetup(t) {
-  const ctx = await setup(t);
+async function linkedSetup(t, options) {
+  const ctx = await setup(t, options);
   require('./helpers/linear-service').seedBoardWorkspace(ctx.fake);
   ctx.fake.data.states.push({ id: 'next', name: 'Next', type: 'unstarted', position: 2, team: { id: 'team-a' } }, { id: 'back', name: 'Back', type: 'backlog', position: 3, team: { id: 'team-a' } });
   ctx.fake.data.people.push({ id: 'person', name: 'Person', teamIds: ['team-a'] }, { id: 'other', name: 'Other', teamIds: ['team-a'] });
@@ -378,4 +378,158 @@ test('owner conflicts show the current owner or nobody and can be retried', asyn
     await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'person' });
     await until(async () => !(await read()).issue.waiting);
   }
+});
+
+test('an applied move with a lost reply settles without sending twice', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  ctx.fake.dropReplyAfterApplying('UpdateIssue');
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  ctx.advance(300000);
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+});
+
+test('restart resumes the saved send and marked latest placement in order', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  clearInterval(ctx.hub.linearTimer);
+  const item = await ctx.hub.linearBoard.project(project);
+  const changes = require('../app/linear-board/changes');
+  let savedKey;
+  await ctx.hub.linearBoard.store.change(item.key, draft => {
+    const record = draft.issues.first.record;
+    const seen = { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: [] };
+    changes.wish(draft, 'first', { lane: 'next' }, seen, null);
+    changes.promote(draft, 'first');
+    savedKey = draft.changes.first.sending.key;
+    changes.wish(draft, 'first', { category: ['label'] }, seen, { thread: 'linear:first', lane: 'someday', group: group.id });
+  });
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL;
+  process.env.WHEELCHAIR_LINEAR_TEST_URL = ctx.fake.url;
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', linearTickInterval: 10 });
+  if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL;
+  else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous;
+  ctx.hub = restarted;
+  restarted.linear.baseUrl = ctx.fake.url;
+  t.after(() => restarted.close());
+  await restarted.init();
+  const read = async () => (await boards.getBoard(restarted, project)).items.find(row => row.id === 'linear:first');
+  await until(async () => (await read()) && !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  assert.equal(ctx.fake.requests('UpdateIssue')[0].body.variables.input.stateId, 'next');
+  assert.deepEqual(ctx.fake.data.issues[0].labelIds, ['label']);
+  assert.equal((await read()).lane, 'someday');
+  assert.equal((await restarted.linearBoard.store.get(item.key)).changes.first.settled.lane.to, 'next');
+  assert.ok((await restarted.linear.forProject({ machine: 'hub', project: '/project' })).writes.get(savedKey));
+});
+
+test('an account switch while hand-over waits for the queue cannot send as the new person', async t => {
+  const ctx = await linkedSetup(t);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  let release;
+  const blocked = workspace.writes.exclusive(() => new Promise(resolve => { release = resolve; }));
+  await until(() => Boolean(release));
+  const moving = appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await until(async () => (await ctx.hub.linearBoard.store.get(JSON.stringify(['hub', '/project'])))?.changes.first?.sending);
+  workspace.signin.record.person.id = 'other';
+  release();
+  await blocked;
+  await moving;
+  await ctx.hub.linearBoard.sync.tick();
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  assert.equal((await ctx.hub.linearBoard.store.get(JSON.stringify(['hub', '/project']))).changes.first, undefined);
+});
+
+test('unreachable Linear and an ended sign-in retain moves until the same person returns', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = () => boards.getBoard(ctx.hub, project);
+  ctx.fake.fail('Issues', { status: 503, times: 100 });
+  ctx.fake.fail('Viewer', { status: 503 });
+  const workspace = ctx.hub.linear.items.get('workspace');
+  workspace.lastCheck = null;
+  await workspace.check();
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await until(async () => (await read()).linear.state === 'offline');
+  assert.equal((await read()).linear.waiting, 1);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'active' });
+  ctx.fake.fail('Issues', { status: 503, times: 0 });
+  ctx.advance(300000);
+  await until(async () => (await read()).linear.waiting === 0);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  workspace.signin.record.ended = { reason: 'expired', at: Date.now() };
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog' });
+  assert.equal((await read()).linear.state, 'ended');
+  assert.equal((await read()).linear.waiting, 1);
+  workspace.signin.record.ended = null;
+  ctx.advance(300000);
+  await until(async () => (await read()).linear.waiting === 0);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'back');
+});
+
+test('settlement during a paused full read survives it and repeated delivery', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  const item = await ctx.hub.linearBoard.project(project);
+  const sending = ctx.fake.hold('UpdateIssue');
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await deadline(sending.waitUntilHeld);
+  const key = (await ctx.hub.linearBoard.store.get(item.key)).changes.first.sending.key;
+  const held = ctx.fake.hold('Labels');
+  const reading = ctx.hub.linearBoard.sync.request(item);
+  await deadline(held.waitUntilHeld);
+  sending.release();
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  await until(async () => !(await read()).issue.waiting);
+  const saved = await ctx.hub.linearBoard.store.get(item.key);
+  const record = saved.issues.first.record;
+  held.release();
+  await deadline(reading);
+  assert.equal((await read()).lane, 'up_next');
+  await require('../app/linear-board/changes').settle(ctx.hub.linearBoard, {
+    machine: 'hub', project: '/project', key, ok: true, record
+  });
+  assert.equal((await read()).lane, 'up_next');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+test('a settled write reaches the board under the registered local machine name', async t => {
+  const ctx = await linkedSetup(t, { machineName: 'local-name' });
+  const boards = require('../app/boards');
+  const local = { machine: 'local-name', project: '/project' };
+  const read = () => boards.getBoard(ctx.hub, local);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...local, lane: 'up_next' });
+  await until(async () => !(await read()).items[0]?.issue.waiting);
+  assert.equal((await read()).items[0].lane, 'up_next');
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(Object.keys((await ctx.hub.linearBoard.store.load()).projects).length, 1);
+});
+
+test('another person in the workspace clears saved problems and pending work', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = () => boards.getBoard(ctx.hub, project);
+  const seen = (await read()).items[0].issue.seen;
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next', seen });
+  await until(async () => Boolean((await read()).items[0]?.issue.problem));
+  const workspace = ctx.hub.linear.items.get('workspace');
+  workspace.signin.record.person = { id: 'other', name: 'Other' };
+  await ctx.hub.linearBoard.sync.tick();
+  const entry = await ctx.hub.linearBoard.store.get(JSON.stringify(['hub', '/project']));
+  assert.deepEqual(entry.changes, {});
+  assert.deepEqual(entry.problems, {});
+  assert.equal(entry.read_person, 'other');
 });

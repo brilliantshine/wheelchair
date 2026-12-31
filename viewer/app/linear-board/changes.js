@@ -77,7 +77,13 @@ async function handOver(owner, item, id) {
     await linear.writes.add({ key: sending.key, issueId: id, ...sending.request,
       owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
   } catch (error) {
-    if (!['workspace-changed', 'signed-out', 'ended', 'linear-error'].includes(error.kind)) throw error;
+    if (error.kind === 'workspace-changed') {
+      await owner.store.change(item.key, draft => {
+        if (draft.changes[id]?.sending?.key !== sending.key) return Store.NO_CHANGE;
+        delete draft.changes[id];
+        delete draft.problems[id];
+      });
+    } else if (!['signed-out', 'ended', 'linear-error'].includes(error.kind)) throw error;
   }
 }
 
@@ -129,6 +135,46 @@ async function settle(owner, result) {
   await handOver(owner, item, id);
 }
 
+async function resume(owner, onlyItem) {
+  const data = await owner.store.load();
+  const entries = onlyItem ? [[onlyItem.key, data.projects[onlyItem.key]]] : Object.entries(data.projects);
+  for (const [key, entry] of entries) {
+    if (!entry) continue;
+    const item = { key, machine: entry.machine, path: entry.path };
+    if (!await owner.on(item, entry)) continue;
+    const linear = await owner.handle(item);
+    const identity = linear?.identity();
+    if (!identity || identity.workspace.id !== entry.read_workspace || identity.person.id !== entry.read_person) continue;
+    const ids = Object.keys(entry.changes);
+    for (const id of ids) {
+      if (entry.changes[id]?.waiting?.place || entry.changes[id]?.sending?.place) {
+        const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+        await owner.store.change(key, async draft => {
+          for (const change of [draft.changes[id]?.sending, draft.changes[id]?.waiting]) {
+            const place = change?.place;
+            if (!place) continue;
+            if (place.thread.startsWith('linear:')) {
+              const saved = draft.issues[id];
+              if (!saved) continue;
+              const state = draft.states.find(value => value.id === saved.record.state_id);
+              const lanes = draft.lanes[saved.record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === saved.record.team_id));
+              const current = draft.placements[id] || { lane: match.laneForState(state, lanes),
+                group: match.groupForNewCard({ now: saved.record.label_ids, matching: saved.matching }) };
+              draft.placements[id] = { lane: place.lane ?? current.lane,
+                group: Object.hasOwn(place, 'group') ? place.group : current.group };
+            } else if (board.items.some(row => row.id === place.thread)) {
+              await boards.moveItems(owner.hub, { machine: item.machine, project: item.path, moves: [place] });
+            }
+            change.place = null;
+          }
+          promote(draft, id);
+        });
+      }
+      await handOver(owner, item, id);
+    }
+  }
+}
+
 async function resolve(owner, input, retrying) {
   await owner.boardIssue(input, input.issue);
   const { item, entry } = await owner.scoped(input);
@@ -169,6 +215,6 @@ async function resolve(owner, input, retrying) {
   return { ok: true };
 }
 
-module.exports = { heading, wish, promote, handOver, settle,
+module.exports = { heading, wish, promote, handOver, settle, resume,
   retry: (owner, input) => resolve(owner, input, true),
   dismiss: (owner, input) => resolve(owner, input, false) };

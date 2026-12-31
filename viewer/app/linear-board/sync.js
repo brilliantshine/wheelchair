@@ -102,6 +102,7 @@ class Sync {
           });
           this.last.delete(key);
         }
+        await require('./changes').resume(this.owner, item);
         if (!this.watched.has(key)) {
           await this.hub.linear.watch({ machine: item.machine, project: item.path, name: 'board' }, event => this.event(item, event));
           this.watched.add(key);
