@@ -47,6 +47,12 @@ async function dispatch(hub, request, response, url, bits, body, send) {
         !['owner', 'lane', 'category', 'take-on', 'create'].includes(body.field)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard[action](body));
   }
+  if (action === 'create' && method === 'POST') {
+    if (!keys(body, ['machine', 'project', 'thread', 'title', 'description', 'team_id']) ||
+        !['machine', 'project', 'thread', 'title'].every(key => string(body[key])) ||
+        typeof body.description !== 'string' || body.team_id !== undefined && !string(body.team_id)) throw appError(400, 'Invalid request');
+    return send(response, 200, await hub.linearBoard.create(body));
+  }
   if (['link', 'unlink'].includes(action) && method === 'POST') {
     const fields = action === 'link' ? ['machine', 'project', 'thread', 'issue'] : ['machine', 'project', 'thread'];
     if (!keys(body, fields) || !fields.every(key => string(body[key]))) throw appError(400, 'Invalid request');

@@ -9,6 +9,17 @@ const match = require('./match');
 const fields = { lane: 'state_id', category: 'label_ids', owner: 'assignee_id' };
 const same = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every(id => b.includes(id)) : a === b;
 
+function savedIssue(entry, id) {
+  if (entry.issues[id]) return entry.issues[id];
+  const creation = entry.changes[id]?.sending;
+  if (creation?.request.op !== 'createIssue') return null;
+  const input = creation.request.input;
+  const record = { id, identifier: null, url: null, title: input.title, description: input.description,
+    team_id: input.team_id, project_id: input.project_id || null, state_id: input.state_id || null,
+    assignee_id: input.assignee_id || null, label_ids: input.label_ids || [], trashed: false, archived_at: null };
+  return { record, applied_state: record.state_id, applied_labels: record.label_ids, matching: [] };
+}
+
 function heading(entry, id, field) {
   const sending = entry.changes[id]?.sending;
   if (sending?.wishes[field] && (field === 'owner' || sending.wishes[field].value !== null)) return sending.wishes[field].value;
@@ -17,7 +28,7 @@ function heading(entry, id, field) {
   return savedValue(entry, id, field);
 }
 function savedValue(entry, id, field) {
-  const saved = entry.issues[id];
+  const saved = savedIssue(entry, id);
   return field === 'category' ? saved.applied_labels : saved.record[fields[field]];
 }
 
@@ -115,7 +126,7 @@ async function handOver(owner, item, id) {
   const linear = await owner.handle(item);
   if (!linear) return;
   try {
-    await linear.writes.add({ key: sending.key, issueId: id, ...sending.request,
+    await linear.writes.add({ key: sending.key, ...(sending.request.op === 'createIssue' ? { id } : { issueId: id }), ...sending.request,
       owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
   } catch (error) {
     if (error.kind === 'workspace-changed') {
@@ -134,6 +145,7 @@ function settledValues({ request, wishes }) {
   if (Object.hasOwn(request.input, 'assignee_id')) set.owner = request.input.assignee_id;
   if (Object.hasOwn(request.input, 'state_id')) set.lane = request.input.state_id;
   if (wishes.category && wishes.category.value !== null) set.category = wishes.category.value;
+  if (request.op === 'createIssue') set.category = request.input.label_ids || [];
   return set;
 }
 
@@ -144,7 +156,8 @@ async function settle(owner, result) {
   if (!id) return;
   const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
   let record = result.record;
-  if (!result.ok && ['invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
+  const creating = entry.changes[id].sending.request.op === 'createIssue';
+  if (!creating && !result.ok && ['invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
     try { record = await (await owner.handle(item)).issue(id); }
     catch (error) { if (error.kind === 'not-found') result.kind = 'not-found'; else throw error; }
   }
@@ -155,9 +168,18 @@ async function settle(owner, result) {
     if (!exists || change?.sending?.key !== result.key) return Store.NO_CHANGE;
     const sending = change.sending;
     change.sending = null;
+    if (creating && !result.ok) {
+      const info = sending.wishes.create;
+      if (draft.links[info.thread]?.issue_id === id) {
+        delete draft.links[info.thread];
+        if (result.kind !== 'workspace-changed') draft.problems[id] = [{ field: 'create', kind: 'refused', name: null, ...info }];
+      }
+      delete draft.changes[id];
+      return;
+    }
     if (result.ok && result.record) {
       const set = settledValues(sending);
-      const own = sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
+      const own = creating ? ['owner', 'lane', 'category'] : sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
       if (draft.problems[id]) {
         draft.problems[id] = draft.problems[id].filter(problem => !own.includes(problem.field));
         if (!draft.problems[id].length) delete draft.problems[id];
@@ -228,6 +250,15 @@ async function resume(owner, onlyItem) {
 }
 
 async function resolve(owner, input, retrying) {
+  if (input.field === 'create' && !retrying) {
+    const { item, entry } = await owner.scoped(input);
+    await owner.store.change(item.key, async (draft, exists) => {
+      if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw require('../state').appError(409, 'Board changed');
+      if (!draft.problems[input.issue]?.some(problem => problem.field === 'create')) throw require('../state').appError(404, 'Problem not found');
+      delete draft.problems[input.issue];
+    });
+    return { ok: true };
+  }
   await owner.boardIssue(input, input.issue);
   const { item, entry } = await owner.scoped(input);
   const local = await boards.getLocalBoard(owner.hub, input);
@@ -274,6 +305,6 @@ async function resolve(owner, input, retrying) {
   return { ok: true };
 }
 
-module.exports = { heading, wish, promote, handOver, settle, resume,
+module.exports = { savedIssue, heading, wish, promote, handOver, settle, resume,
   retry: (owner, input) => resolve(owner, input, true),
   dismiss: (owner, input) => resolve(owner, input, false) };

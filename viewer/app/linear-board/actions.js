@@ -1,6 +1,7 @@
 'use strict';
 
 const { appError } = require('../state');
+const crypto = require('node:crypto');
 const boards = require('../boards');
 const match = require('./match');
 const { applyIssue } = require('./sync');
@@ -27,6 +28,7 @@ async function link(owner, input) {
       if (existing && !existing.archived) throw appError(409, `Already linked to ${existing.title || existing.slug || id}.`);
       delete draft.links[id];
     }
+    clearCreateFailure(draft, input.thread);
     draft.links[input.thread] = { issue_id: record.id };
     delete draft.placements[record.id];
     await applyIssue(owner.hub, draft, record, board, { baseline: true });
@@ -110,9 +112,9 @@ async function move(owner, input, { allowAuto = false } = {}) {
   let result;
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async (draft, exists, save) => {
-    if (!exists || draft.rev !== entry.rev || !draft.issues[id] || !await owner.on(item, draft) ||
+    if (!exists || draft.rev !== entry.rev || !require('./changes').savedIssue(draft, id) || !await owner.on(item, draft) ||
         (!row.is_issue && draft.links[thread]?.issue_id !== id)) throw appError(409, 'Link changed');
-    const saved = draft.issues[id], record = saved.record;
+    const saved = require('./changes').savedIssue(draft, id), record = saved.record;
     const state = draft.states.find(value => value.id === record.state_id);
     const lanes = draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === record.team_id));
     const changes = require('./changes');
@@ -159,7 +161,7 @@ async function assign(owner, input) {
   const changes = require('./changes');
   owner.sync.touch(item.key, input.issue);
   await owner.store.change(item.key, async (draft, exists) => {
-    const saved = draft.issues[input.issue];
+    const saved = require('./changes').savedIssue(draft, input.issue);
     if (!exists || draft.rev !== entry.rev || !saved || !await owner.on(item, draft)) throw appError(409, 'Board changed');
     const record = saved.record;
     const seen = input.seen || { assignee_id: record.assignee_id, state_id: record.state_id,
@@ -197,3 +199,45 @@ async function takeOn(owner, input) {
   return { ok: true };
 }
 module.exports.takeOn = takeOn;
+
+function clearCreateFailure(entry, thread) {
+  for (const [id, problems] of Object.entries(entry.problems)) {
+    entry.problems[id] = problems.filter(problem => problem.field !== 'create' || problem.thread !== thread);
+    if (!entry.problems[id].length) delete entry.problems[id];
+  }
+}
+
+async function create(owner, input) {
+  const { item, entry } = await owner.scoped(input);
+  const board = await boards.getLocalBoard(owner.hub, input);
+  const target = board.items.find(row => row.id === input.thread);
+  if (!target) throw appError(404, 'Thread not found on this board');
+  const team = input.team_id || (entry.teams.length === 1 ? entry.teams[0].id : null);
+  if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
+  const id = crypto.randomUUID();
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
+    const currentBoard = await boards.getLocalBoard(owner.hub, input);
+    const current = currentBoard.items.find(row => row.id === input.thread);
+    if (!current) throw appError(404, 'Thread not found on this board');
+    const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
+    const state = match.stateForLane(current.lane, lanes);
+    const group = currentBoard.groups.find(row => row.id === current.group);
+    const label = group && match.labelForCategory(group.name, draft.labels, team);
+    const fields = { team_id: team, title: input.title, description: input.description,
+      assignee_id: current.is_stub ? null : draft.read_person };
+    if (draft.follow.kind === 'project') fields.project_id = draft.follow.id;
+    if (state) fields.state_id = state;
+    if (label) fields.label_ids = [label.id];
+    clearCreateFailure(draft, input.thread);
+    draft.links[input.thread] = { issue_id: id };
+    draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
+      wishes: { create: { thread: input.thread, id, title: input.title, description: input.description, team_id: team } },
+      expect: {}, request: { op: 'createIssue', input: fields, by_user: true }, place: null }, waiting: null, settled: {} };
+  });
+  await require('./changes').handOver(owner, item, id);
+  return { ok: true };
+}
+module.exports.create = create;

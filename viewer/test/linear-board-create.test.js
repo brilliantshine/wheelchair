@@ -1,0 +1,116 @@
+'use strict';
+
+process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const boards = require('../app/boards');
+const { linkedSetup, boardRoute, until, deadline, thread, appRoute, project } = require('./helpers/linear-board');
+
+test('create saves a pending link and sends user text, placement, and the correct assignee', async t => {
+  const ctx = await linkedSetup(t);
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await thread(ctx, 'started');
+  await thread(ctx, 'idea', { stub: true, sessions: [] });
+  await boards.moveItems(ctx.hub, { ...project, moves: [
+    { thread: 'started', lane: 'active', group: group.id },
+    { thread: 'idea', lane: 'backlog', group: group.id }
+  ] });
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: 'Human text' });
+  await deadline(held.waitUntilHeld);
+  let row = (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started');
+  assert.equal(row.issue.status, 'creating');
+  assert.equal(row.issue.identifier, null);
+  held.release();
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started').issue.status === 'open');
+  let sent = ctx.fake.requests('CreateIssue')[0].body.variables.input;
+  assert.equal(sent.description, 'Human text');
+  assert.equal(sent.teamId, 'team-a');
+  assert.equal(sent.stateId, 'open-a');
+  assert.equal(sent.assigneeId, 'person');
+  assert.deepEqual(sent.labelIds, ['label']);
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'idea', title: 'Idea', description: 'Idea text' });
+  await until(() => ctx.fake.requests('CreateIssue').length === 2);
+  sent = ctx.fake.requests('CreateIssue')[1].body.variables.input;
+  assert.equal(sent.stateId, 'back');
+  assert.equal(sent.assigneeId, null);
+  assert.deepEqual(sent.labelIds, ['label']);
+});
+
+test('refused create keeps its text for retry and can be dismissed', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'started');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: 'Human text' });
+  let row;
+  await until(async () => (row = (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started')).create_failed);
+  assert.deepEqual({ ...row.create_failed, id: 'id' }, { id: 'id', title: 'Work', description: 'Human text', team_id: 'team-a' });
+  assert.equal(row.issue, undefined);
+  await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: row.create_failed.id, field: 'create' });
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started').create_failed, undefined);
+});
+
+test('create rejects unknown fields and targets outside the board', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'started');
+  const body = { ...project, thread: 'started', title: 'Work', description: '' };
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, extra: true }), { status: 400 });
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, thread: 'missing' }), { status: 404 });
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('moves and reassignment while creation is pending are sent after it succeeds', async t => {
+  const ctx = await linkedSetup(t);
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await thread(ctx, 'started');
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' });
+  await deadline(held.waitUntilHeld);
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(item => item.id === 'started');
+  const issue = (await read()).issue;
+  await appRoute(ctx, 'PUT', 'boards/items/started', { ...project, lane: 'backlog', group: group.id, seen: issue.seen });
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: issue.id, assignee_id: 'other', seen: issue.seen });
+  held.release();
+  await until(async () => (await read()).issue.status === 'open' && !(await read()).issue.waiting);
+  const created = ctx.fake.data.issues.find(value => value.id === issue.id);
+  assert.equal(created.state.id, 'back');
+  assert.equal(created.assignee.id, 'other');
+  assert.deepEqual(created.labelIds, ['label']);
+  assert.equal((await read()).lane, 'backlog');
+  assert.equal((await read()).group, group.id);
+});
+
+test('create requires a team for a followed project with multiple teams', async t => {
+  const ctx = await linkedSetup(t);
+  ctx.fake.data.projects.push({ id: 'both', name: 'Both', teamIds: ['team-a', 'team-b'] });
+  const settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'both' } });
+  await thread(ctx, 'started');
+  const body = { ...project, thread: 'started', title: 'Work', description: '' };
+  await assert.rejects(boardRoute(ctx, 'POST', 'create', body), { status: 400 });
+  await boardRoute(ctx, 'POST', 'create', { ...body, team_id: 'team-b' });
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const sent = ctx.fake.requests('CreateIssue')[0].body.variables.input;
+  assert.equal(sent.teamId, 'team-b');
+  assert.equal(sent.projectId, 'both');
+});
+
+test('create refuses settings changed between checking and saving', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'started');
+  const store = ctx.hub.linearBoard.store;
+  const change = store.change.bind(store);
+  let intercept = true;
+  store.change = async (...args) => {
+    if (intercept) {
+      intercept = false;
+      const settings = await boardRoute(ctx, 'GET', 'settings');
+      await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
+    }
+    return change(...args);
+  };
+  await assert.rejects(boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' }), { status: 409 });
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});

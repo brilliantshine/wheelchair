@@ -291,3 +291,16 @@ test('guarded self-lookups do not establish independent success', async t => {
   await ctx.tick();
   assert.equal((await settled(ctx, 'self')).kind, 'linear-error');
 });
+
+test('caller-selected creation ids are checked and repeated hand-over stays idempotent', async t => {
+  const ctx = await setup(t);
+  const writes = ctx.workspace.writes;
+  const id = require('node:crypto').randomUUID();
+  const request = { ...issue('chosen-id'), id };
+  assert.equal((await writes.add(PROJECT, request)).id, id);
+  assert.equal((await writes.add(PROJECT, request)).id, id);
+  assert.equal((await settled(ctx, request.key)).record.id, id);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  await assert.rejects(writes.add(PROJECT, { ...issue('invalid-id'), id: 'invalid' }), { kind: 'invalid' });
+  await assert.rejects(writes.add(PROJECT, { key: 'update-id', op: 'updateIssue', issueId: id, id, input: { title: 'Other' } }), { kind: 'invalid' });
+});
