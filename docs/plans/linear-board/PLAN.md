@@ -286,9 +286,9 @@ Extend the Linear fake in `viewer/test/helpers/linear*.js` with creators, state 
 
 | Covers | Command |
 |---|---|
-| Section 3, and that existing polling and writes still work | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-client.test.js test/linear-changes.test.js test/linear-fake.test.js` |
+| Section 3, and that existing polling and writes still work | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js test/linear-client.test.js test/linear-changes.test.js test/linear-fake.test.js` |
 | Sections 6 and 7, pure matching | `npm --prefix viewer test -- test/linear-board-match.test.js` (new) |
-| Sections 2, 4 and 8 to 14 | `npm --prefix viewer test -- test/linear-board.test.js` (new) |
+| Sections 2, 4 and 8 to 14 | `npm --prefix viewer test -- test/linear-board.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js` (new) |
 | Section 5, and unchanged boards with Linear off | `npm --prefix viewer test -- test/project-board.test.js` |
 | Section 13 | `npm --prefix viewer test -- test/linear-privacy.test.js` |
 | Sections 5 to 11 on screen, phone and desktop | `npm --prefix viewer run test:browser -- test/app-project-board.spec.js` |
@@ -500,8 +500,8 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker | Section 3 suites | in_progress |
-| T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard at high effort (one step up: first try had two rule bugs), gpt-6.1-terra | wc-989eb50506d9-worker-3 | Matching suite | in_progress |
+| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard at high effort (one step up: first try left refused changes unsettled), gpt-6.1-terra | wc-989eb50506d9-worker-4 | Section 3 suites | in_progress |
+| T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard at high effort (one step up: first try had two rule bugs), gpt-6.1-terra | wc-989eb50506d9-worker-3 | Matching suite | done |
 | T3 | Saved state, settings, reading from Linear, board data, linking (sections 2, 4, 5, 8 link and unlink, 12, 13). tricky. C1, C2 | `linear-board/store.js`, `sync.js`, `index.js`, `routes.js`, `boards.js`, hub hooks, `linear-board.test.js`, `linear-privacy.test.js`, `project-board.test.js` | standard | | Board, privacy suites | pending |
 | T4 | Sending changes and taking on issues (sections 6 to 11, 14). tricky. C2, C4 | `linear-board/changes.js`, `actions.js`, thread create and open hooks, `linear-board-changes.test.js` | standard | | Board suites | pending |
 | T5 | Linear board settings screen (section 4) | `pages/project-linear-board.js`, `project-linear.*`, `project-linear.spec.js` | standard | | `project-linear.spec.js` | pending |
@@ -519,3 +519,10 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-30: Split into nine tasks. Shapes shared between them are in `INTERFACES.md`. `routes.js`, `threads.js`, `new.js`, `projects.js` and `app-new-thread.test.js` are over the frozen size, so tasks may not grow them.
 - 2026-12-30: Taking on and change tests go in `linear-board-changes.test.js` beside `linear-board.test.js`, because one file would pass 1,000 lines.
 - 2026-12-30: T2 first try sent back: an unrelated label could move a card, and taking on could reopen a finished issue. New attempt from its files.
+- 2026-12-30 — T2 accepted (band: bigger-scout): 12 matching tests pass; merged ef980a191.
+- 2026-12-30 — Choice: T2, category moves: an unknown category id counts as Ungrouped.
+- 2026-12-30 — Choice: T2, followed set: no followed choice matches no issue.
+- 2026-12-30 — Choice: T2, seen labels: kept in matching order without repeats.
+- 2026-12-30 — Choice: T2, missing labels: with no teams, `missing_everywhere` is false.
+- 2026-12-30 — Choice: T2, lane to state: an unknown lane is unmatched.
+- 2026-12-30: T1 first try sent back: a guarded change that Linear refuses never settled, a renewal could loop without a pause, and several tests passed with the behaviour broken. Guarded-write tests move to `linear-guarded-writes.test.js`.
