@@ -43,12 +43,13 @@ function graphKind(errors) {
 }
 
 class LinearClient {
-  constructor({ baseUrl = null, now = Date.now, timeoutMs = 15000, fetch = globalThis.fetch, onSuccess = () => {} } = {}) {
+  constructor({ baseUrl = null, now = Date.now, timeoutMs = 15000, fetch = globalThis.fetch, onSuccess = () => {}, onUnavailable = () => {} } = {}) {
     this.baseUrl = baseUrl;
     this.now = now;
     this.timeoutMs = timeoutMs;
     this.fetch = fetch;
     this.onSuccess = onSuccess;
+    this.onUnavailable = onUnavailable;
     this.lastSuccessAt = null;
     this.active = 0;
     this.waiters = [];
@@ -144,27 +145,33 @@ class LinearClient {
     return this.request('/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ operationName: name, query: document, variables }) }, { graphql: true, check });
   }
   async query(name, document, variables = {}, { check, noResendAfterRenewal = false, alreadyRenewed = false } = {}) {
-    const unavailable = this.unavailable();
-    if (unavailable) throw unavailable;
-    if (!this.signin) throw new LinearError('signed-out');
-    let token = await this.signin.accessToken();
-    let result;
-    try { result = await this.queryWith(token, name, document, variables, { check }); }
-    catch (error) {
-      if (!(error instanceof LinearError) || !error.unauthorized) throw error;
-      if (alreadyRenewed) await this.signin.rejected(token, { final: true });
-      token = await this.signin.rejected(token);
-      if (noResendAfterRenewal) throw new LinearError('linear-error', { sent: false, renewed: true });
+    try {
+      const unavailable = this.unavailable();
+      if (unavailable) throw unavailable;
+      if (!this.signin) throw new LinearError('signed-out');
+      let token = await this.signin.accessToken();
+      let result;
       try { result = await this.queryWith(token, name, document, variables, { check }); }
-      catch (retryError) {
-        if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }
-        throw retryError;
+      catch (error) {
+        if (!(error instanceof LinearError) || !error.unauthorized) throw error;
+        if (alreadyRenewed) await this.signin.rejected(token, { final: true });
+        token = await this.signin.rejected(token);
+        if (noResendAfterRenewal) throw new LinearError('linear-error', { sent: false, renewed: true });
+        try { result = await this.queryWith(token, name, document, variables, { check }); }
+        catch (retryError) {
+          if (retryError instanceof LinearError && retryError.unauthorized) { await this.signin.rejected(token, { final: true }); throw retryError; }
+          throw retryError;
+        }
       }
+      this.lastSuccessAt = this.now();
+      this.onSuccess();
+      return result;
+    } catch (error) {
+      if (error.kind === 'offline') this.onUnavailable(error);
+      throw error;
     }
-    this.lastSuccessAt = this.now();
-    this.onSuccess();
-    return result;
   }
+
   async token(input) {
     const body = await this.request('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(input).toString() });
     if (typeof body?.access_token !== 'string' || typeof body.refresh_token !== 'string' || typeof body.expires_in !== 'number' || typeof body.scope !== 'string') throw new LinearError('linear-error', { sent: true });

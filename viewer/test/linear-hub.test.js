@@ -387,3 +387,72 @@ test('hub close fences a held check and handler without modifying changes afterw
   release(); hold.release(); await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(await fs.readFile(file), before); assert.equal((await fs.stat(file)).mtimeMs, stat.mtimeMs);
 });
+
+function seedIssue(ctx) {
+  ctx.fake.data.issues.push({
+    id: 'first', identifier: 'ABC-1', url: 'https://example.invalid/first', title: 'Original',
+    team: { id: 'team' }, state: { id: 'state' }, assignee: { id: 'person' }, creator: { id: 'person' },
+    labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null
+  });
+}
+
+test('an unavailable issue read marks trouble and the timer clears it after Linear answers', async t => {
+  const ctx = await setup(t); await connect(ctx); seedIssue(ctx);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  const linear = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
+  ctx.fake.fail('Issues', { status: 503, times: 2 });
+  await assert.rejects(linear.issue('first'), { kind: 'offline' });
+  assert.equal(workspace.status().state, 'trouble');
+  assert.equal(workspace.status().retry_at, ctx.hub.now() + 5000);
+  await assert.rejects(linear.issue('first'), { kind: 'offline' });
+  assert.equal(workspace.status().retry_at, ctx.hub.now() + 5000);
+  assert.equal(workspace.signin.backoff, 10000);
+  const checks = ctx.fake.requests('Viewer').length;
+  ctx.advance(5000);
+  await until(() => workspace.status().state === 'connected');
+  assert.equal(ctx.fake.requests('Viewer').length, checks + 1);
+});
+
+test('an unavailable queued write marks trouble and clears after Linear answers', async t => {
+  const ctx = await setup(t); await connect(ctx); seedIssue(ctx);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  const linear = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
+  ctx.fake.fail('UpdateIssue', { status: 503 });
+  await linear.writes.add({ key: 'unavailable-write', op: 'updateIssue', issueId: 'first', input: { title: 'Changed' } });
+  await until(() => workspace.writes.get(KEY, 'unavailable-write')?.status === 'uncertain');
+  assert.equal(workspace.status().state, 'trouble');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  ctx.advance(5000);
+  await until(() => workspace.status().state === 'connected');
+  await until(() => workspace.writes.get(KEY, 'unavailable-write')?.status === 'settled');
+  assert.equal(ctx.fake.data.issues[0].title, 'Changed');
+});
+
+test('a refused write and rate-limited read do not mark the workspace offline', async t => {
+  const ctx = await setup(t); await connect(ctx); seedIssue(ctx);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  const linear = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await linear.writes.add({ key: 'refused-write', op: 'updateIssue', issueId: 'first', input: { title: 'Changed' } });
+  await until(() => workspace.writes.get(KEY, 'refused-write')?.status === 'settled');
+  assert.equal(workspace.writes.get(KEY, 'refused-write').kind, 'not-allowed');
+  assert.equal(workspace.status().state, 'connected');
+  await assert.rejects(workspace.reads.send('Issues', { filter: { id: { in: ['first'] } }, archived: true },
+    { check: () => false }), { kind: 'workspace-changed' });
+  assert.equal(workspace.status().state, 'connected');
+  ctx.fake.limit({ retryAfter: 60 });
+  await assert.rejects(linear.issue('first'), { kind: 'busy' });
+  assert.equal(workspace.status().state, 'connected');
+  assert.equal(workspace.status().retry_at, null);
+});
+
+test('a failed workspace check records one retry delay', async t => {
+  const ctx = await setup(t); await connect(ctx);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  ctx.fake.fail('Viewer', { status: 503 });
+  const before = ctx.hub.now();
+  await workspace.check();
+  await until(() => workspace.status().state === 'trouble');
+  assert.equal(workspace.status().retry_at, before + 5000);
+  assert.equal(workspace.signin.backoff, 10000);
+});

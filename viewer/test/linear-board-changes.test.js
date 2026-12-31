@@ -451,16 +451,13 @@ test('unreachable Linear and an ended sign-in retain moves until the same person
   const boards = require('../app/boards');
   const read = () => boards.getBoard(ctx.hub, project);
   await until(() => !ctx.hub.linearBoard.sync.running.size);
-  for (const op of ['Issues', 'Viewer', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 100 });
+  for (const op of ['Issues', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 100 });
   const workspace = ctx.hub.linear.items.get('workspace');
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
-  await until(() => workspace.writes.entries.some(entry => entry.retryAt > 0));
-  workspace.lastCheck = null;
-  await workspace.check();
   await until(async () => (await read()).linear.state === 'offline');
   assert.equal((await read()).linear.waiting, 1);
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'active' });
-  for (const op of ['Issues', 'Viewer', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 0 });
+  for (const op of ['Issues', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 0 });
   ctx.advance(300000);
   await until(async () => (await read()).linear.waiting === 0);
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
