@@ -38,6 +38,15 @@ async function send(owner, key, job, thread, attempt) {
   await record(owner, key, job, { at, attempt });
 }
 
+async function problem(owner, key, job, value) {
+  let changed = false;
+  await owner.store.change(key, draft => {
+    if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.cycle !== job.wake.cycle || draft.wake.problem === value) return Store.NO_CHANGE;
+    draft.wake.problem = value; changed = true;
+  });
+  if (changed) await notice.changed(owner, key);
+}
+
 async function stopped(owner, key, job) {
   let changed = false;
   await owner.store.change(key, draft => {
@@ -54,7 +63,9 @@ async function run(owner, key) {
   if (!job || job.state !== 'comparing' || !job.wake.cycle) return;
   const [machine, project] = JSON.parse(key);
   const context = await owner.context({ machine, project });
-  if (context.hold || !context.on || scopeChanged(job, context) || !await leads.isOn(owner.hub)) return;
+  if (context.hold || !context.on || scopeChanged(job, context)) return;
+  if (!await leads.isOn(owner.hub)) { await problem(owner, key, job, 'project-leads-off'); return; }
+  if (job.wake.problem === 'project-leads-off') await problem(owner, key, job, null);
   if (job.wake.sent_at && owner.hub.now() - Math.max(Date.parse(job.wake.sent_at), Date.parse(job.wake.saved_at) || 0) >= 900000) {
     await stopped(owner, key, job);
     return;

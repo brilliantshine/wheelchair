@@ -39,3 +39,16 @@ test('one resend waits for an idle lead, then the stopped timer runs while busy'
   ctx.advance(300000); await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.problem, 'stopped');
 });
+
+test('project leads off is visible and turning them on wakes the setup', async t => {
+  const ctx = await setup(t); await idea(ctx, 'off-idea');
+  await thread(ctx, 'off-lead', { project_lead: true, sessions: [{ name: 'off-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  await start(ctx); await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, 'project-leads-off');
+  assert.equal((await ctx.hub.thread('off-lead')).sessions[0].queue.length, 0);
+  assert.equal((await ctx.hub.linearSetup.view({ machine: 'hub', project: '/project' })).job.wake.problem, 'project-leads-off');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, null);
+  assert.equal((await job(ctx)).wake.attempts, 1);
+});
