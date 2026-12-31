@@ -2,10 +2,12 @@
 
 const boards = require('../boards');
 const threads = require('../threads');
+const match = require('../linear-board/match');
+const { allPages } = require('../linear-board');
 
-function kindOf(boardItem, thread) {
+function kindOf(hub, boardItem, thread) {
   return {
-    kind: threads.isUnopenedStub(boardItem.hub || {}, thread) ? 'idea' : 'thread',
+    kind: threads.isUnopenedStub(hub, thread) ? 'idea' : 'thread',
     attachments: threads.stubParts(thread).attachments.length,
     package_part: Boolean(boardItem.package_of || boardItem.saving_files)
   };
@@ -16,20 +18,52 @@ function allowedActions(row) {
   return row.attachments ? ['create', 'link', 'drop', 'leave'] : ['create', 'link', 'merge', 'drop', 'leave'];
 }
 
-async function list(owner, input) {
+async function list(owner, input, entry) {
   const item = await owner.hub.linearBoard.project(input);
-  const entry = await owner.hub.linearBoard.store.get(item.key);
+  entry ??= await owner.hub.linearBoard.store.get(item.key);
   const board = await boards.getLocalBoard(owner.hub, input);
   const rows = [], linked = [];
   for (const boardItem of board.items) {
-    if (entry?.links[boardItem.id]) { linked.push(boardItem); continue; }
+    if (entry?.links[boardItem.id] && !owner.hub.linearBoard.sendingCreate(entry, boardItem.id)) { linked.push(boardItem); continue; }
     const thread = await owner.hub.thread(boardItem.id);
-    const kind = kindOf({ ...boardItem, hub: owner.hub }, thread);
+    const kind = kindOf(owner.hub, boardItem, thread);
     rows.push({ item: boardItem.id, title: boardItem.title, ...kind, category: boardItem.group, action: null,
       original_action: null, reason: null, issue: null, team_id: null, title_new: null, description: null,
       into: null, rev: 1, user_edited: false, issue_id: null, attempt: 0, step: null, result: null });
   }
   return { board, rows, linked, already_linked: linked.length };
+}
+
+function locked(row) {
+  return Boolean((row.issue_id || row.id) && row.attempt && !row.result);
+}
+
+async function mergeTarget(owner, board, entry, job, sourceId, targetId) {
+  const item = board.items.find(candidate => candidate.id === targetId);
+  const row = job?.rows.find(candidate => candidate.item === targetId);
+  const title = item?.title || row?.title || 'This item';
+  if (!item || item.id === sourceId) return { title, allowed: false };
+  const kind = kindOf(owner.hub, item, await owner.hub.thread(item.id));
+  const kept = row ? ['create', 'link', 'leave'].includes(row.action) :
+    entry?.links[item.id] && !owner.hub.linearBoard.sendingCreate(entry, item.id);
+  return { title, allowed: Boolean(kept && kind.kind === 'idea' && !kind.package_part) };
+}
+
+function issueUse(board, entry, job, issueId, except) {
+  const item = board.items.find(candidate => candidate.id !== except && entry.links[candidate.id]?.issue_id === issueId);
+  if (item) return { item: item.id, title: item.title };
+  const row = job?.rows.find(candidate => candidate.item !== except && candidate.action === 'link' && candidate.issue?.id === issueId);
+  return row ? { item: row.item, title: row.title } : null;
+}
+
+async function issueIsOpen(linear, entry, issue, teamStates = new Map()) {
+  if (!issue || !match.isInScope(issue, entry.follow)) return false;
+  if (!teamStates.has(issue.team_id)) {
+    teamStates.set(issue.team_id, allPages(after => linear.workflowStates({ teamId: issue.team_id, after })));
+  }
+  const states = await teamStates.get(issue.team_id);
+  const state = states.find(value => value.id === issue.state_id);
+  return Boolean(state && match.issueStatus(issue, state) === 'open');
 }
 
 function counts(job) {
@@ -40,8 +74,8 @@ function counts(job) {
 
 async function checkRow(owner, key, job, row) {
   const [machine, project] = JSON.parse(key);
-  const { board } = await list(owner, { machine, project });
   const entry = await owner.hub.linearBoard.store.get(key);
+  const board = await boards.getLocalBoard(owner.hub, { machine, project });
   const link = entry?.links[row.item];
   if (link && owner.hub.linearBoard.sendingCreate(entry, row.item)) return { wait: true };
   if (link) {
@@ -54,26 +88,21 @@ async function checkRow(owner, key, job, row) {
   if (!item) return { status: 'skipped', text: 'This item is no longer on the board.' };
   if (['merge', 'drop'].includes(row.action)) {
     const thread = await owner.hub.thread(row.item);
-    if (!threads.isUnopenedStub(owner.hub, thread)) return { status: 'skipped', text: 'This idea was opened, so it was kept.' };
+    const current = kindOf(owner.hub, item, thread);
+    if (!allowedActions(current).includes(row.action)) return { status: 'skipped', text: current.kind === 'thread' ? 'This idea was opened, so it was kept.' : 'This idea changed, so it was kept.' };
   }
   if (row.action === 'merge') {
-    const target = board.items.find(candidate => candidate.id === row.into);
-    const targetRow = job.rows.find(candidate => candidate.item === row.into);
-    const targetThread = target && await owner.hub.thread(target.id);
-    if (!target || !threads.isUnopenedStub(owner.hub, targetThread) || target.package_of || target.saving_files || targetRow && !['create', 'link', 'leave'].includes(targetRow.action)) {
-      return { status: 'skipped', text: `${target?.title || 'This item'} can no longer take this idea's text.` };
-    }
+    const target = await mergeTarget(owner, board, entry, job, row.item, row.into);
+    if (!target.allowed) return { status: 'skipped', text: `${target.title} can no longer take this idea's text.` };
   }
   if (row.action === 'link') {
-    const other = Object.entries(entry.links).find(([id, value]) => id !== row.item && value.issue_id === row.issue?.id && board.items.some(candidate => candidate.id === id));
-    if (other) return { status: 'skipped', text: `${row.issue.identifier} is already linked to ${board.items.find(candidate => candidate.id === other[0]).title}.` };
+    const other = issueUse(board, entry, job, row.issue.id, row.item);
+    if (other) return { status: 'skipped', text: `${row.issue.identifier} is already linked to ${other.title}.` };
     const linear = await owner.hub.linearBoard.handle(await owner.hub.linearBoard.project({ machine, project }));
     let issue;
     try { issue = await linear.issue(row.issue.id); }
     catch (error) { if (error.kind !== 'not-found') throw error; }
-    const match = require('../linear-board/match');
-    const state = issue && entry.states.find(value => value.id === issue.state_id);
-    if (!issue || !match.isInScope(issue, entry.follow) || match.issueStatus(issue, state) !== 'open') {
+    if (!await issueIsOpen(linear, entry, issue)) {
       return { status: 'skipped', text: `${row.issue.identifier} is no longer open in ${entry.follow.name}.` };
     }
   }
@@ -88,4 +117,4 @@ function validateRow(row, entry) {
   return true;
 }
 
-module.exports = { kindOf, allowedActions, list, counts, checkRow, validateRow };
+module.exports = { kindOf, allowedActions, locked, mergeTarget, issueUse, issueIsOpen, list, counts, checkRow, validateRow };

@@ -14,7 +14,14 @@ async function key(ctx) { return (await ctx.hub.linearBoard.project(board.projec
 async function job(ctx) { return ctx.hub.linearSetup.store.get(await key(ctx)); }
 async function edit(ctx, fn) { return ctx.hub.linearSetup.store.change(await key(ctx), fn); }
 async function start(ctx) { return ctx.hub.linearSetup.start(board.project); }
-module.exports = { ...board, setup, idea, key, job, edit, start };
+async function signIn(ctx) {
+  const startAuth = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(startAuth.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  return ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+}
+
+module.exports = { ...board, setup, idea, key, job, edit, start, signIn };
 
 async function checkAppend(hub, id, addCard) {
   const assert = require('node:assert/strict');
@@ -49,5 +56,40 @@ async function checkAppend(hub, id, addCard) {
   const addition = await addCard(credential);
   assert.equal(addition.status, 202);
   assert((await hub.thread(id)).context.includes(credential));
+  await append(hub, id, { ...note, source: 'safe-after-credential', text: 'Safe addition' });
+  assert.match((await hub.thread(id)).context, /Safe addition/);
 }
 module.exports.checkAppend = checkAppend;
+
+async function browserServer(t, ctx) {
+  const stateDir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const server = await require('./server').startServer({ stateDir, env: { WHEELCHAIR_LINEAR_TEST_URL: ctx.fake.url, WHEELCHAIR_LINEAR_TICK_MS: '600000' } });
+  t.after(() => server.stop());
+  const signIn = await fetch(`${server.url}/?token=${encodeURIComponent(server.token)}`, { redirect: 'manual' });
+  const cookie = signIn.headers.get('set-cookie').split(';')[0];
+  async function route(path, { method = 'GET', body } = {}) {
+    const headers = { cookie, origin: new URL(server.url).origin };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(`${server.url}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  }
+  return { server, route };
+}
+module.exports.browserServer = browserServer;
+
+function holdBoardRead() {
+  const boards = require('../../app/boards');
+  const original = boards.getLocalBoard;
+  let captured, resume;
+  const read = new Promise(resolve => { captured = resolve; });
+  const held = new Promise(resolve => { resume = resolve; });
+  const release = () => { boards.getLocalBoard = original; resume(); };
+  boards.getLocalBoard = async (...args) => {
+    boards.getLocalBoard = original;
+    try { const snapshot = await original(...args); captured(); await held; return snapshot; }
+    catch (error) { captured(); throw error; }
+  };
+  return { read: board.deadline(read), release };
+}
+module.exports.holdBoardRead = holdBoardRead;

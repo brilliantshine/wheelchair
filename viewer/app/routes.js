@@ -146,8 +146,7 @@ function errorBody(error, body = { error: error.message }) {
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
-  const bits = url.pathname.slice('/wheelchair/api/'.length).split('/').filter(Boolean);
-  let restartBody;
+  const bits = url.pathname.slice('/wheelchair/api/'.length).split('/').filter(Boolean); let restartBody;
   const settingsRoutes = { theme: () => require('./theme.js'), background: () => require('./background.js'), linear: () => require('./linear/routes.js') };
   if (bits[0] === 'settings' && Object.hasOwn(settingsRoutes, bits[1])) return settingsRoutes[bits[1]]().handle(hub, request, response, url, bits, send);
   if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') {
@@ -195,6 +194,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   const typingWrite = request.method === 'POST' && bits.length === 3 && bits[0] === 'sessions' && bits[2] === 'typing';
   const body = restartBody !== undefined ? restartBody : write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
   if (bits[0] === 'linear-board') return require('./linear-board/routes.js').handle(hub, request, response, url, bits, body, send);
+  if (bits[0] === 'linear-setup') return require('./linear-setup/routes.js').handle(hub, request, response, url, bits, body, send);
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
