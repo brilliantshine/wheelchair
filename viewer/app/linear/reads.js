@@ -125,9 +125,7 @@ class LinearReads {
     const spec = Object.values(table).find(item => item.list.toLowerCase() === name.toLowerCase());
     const items = connection(result).nodes.map(row => {
       if (spec) return spec.record(row);
-      const { team, isGroup, ...rest } = row;
-      const result = team === undefined ? rest : { ...rest, team_id: team?.id || null };
-      return name === 'Labels' ? { ...result, is_group: Boolean(isGroup) } : result;
+      return row;
     });
     return { items, next: next(result) };
   }

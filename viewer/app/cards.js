@@ -731,8 +731,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         if (!peers.candidateStub(hub, target)) throw appError(422, 'that stub is archived, handed off or finished');
         if (target.package_of || (target.sessions || []).length) throw appError(422, 'that stub has started; post your own stub');
         const label = checked.card.duplicate ? 'Also came up in' : 'Added from';
-        target.context += `\n\n${label} "${peers.threadName(thread)}" (${new Date().toISOString().slice(0, 10)}): ${checked.card.summary}`;
-        await hub.save(target);
+        await require('./stub-append.js').appendLocked(hub, target, { title: peers.threadName(thread), date: new Date().toISOString().slice(0, 10), text: checked.card.summary, label });
         Object.assign(checked.card, { thread_id: target.id, target_title: peers.threadName(target) });
       });
     }
