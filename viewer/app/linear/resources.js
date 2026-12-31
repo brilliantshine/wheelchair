@@ -7,11 +7,13 @@ const table = {
   state: { op: 'createWorkflowState', list: 'workflowStates', fields: { id: 'id', team_id: 'teamId', name: 'name', type: 'type', color: 'color' }, required: ['team_id', 'name', 'type', 'color'], root: 'workflowState', mutation: 'workflowStateCreate', input: 'WorkflowStateCreateInput', selection: 'id name type position team { id }', record: r => ({ id: r.id, name: r.name, type: r.type, ...(r.position === undefined ? {} : { position: r.position }), team_id: r.team?.id || null }) },
   project: { op: 'createProject', list: 'projects', fields: { id: 'id', name: 'name', team_ids: 'teamIds' }, required: ['name', 'team_ids'], root: 'project', mutation: 'projectCreate', input: 'ProjectCreateInput', selection: 'id name', record: r => ({ id: r.id, name: r.name }) }
 };
-for (const spec of Object.values(table)) {
+for (const [resource, spec] of Object.entries(table)) {
+  spec.resource = resource;
   spec.name = spec.op[0].toUpperCase() + spec.op.slice(1);
   spec.document = `mutation ${spec.name}($input: ${spec.input}!) { ${spec.mutation}(input: $input) { success ${spec.root} { ${spec.selection} } } }`;
-  spec.lookupName = `Lookup${spec.name.slice(6)}`;
-  spec.lookupDocument = `query ${spec.lookupName}($id: String!) { ${spec.root}(id: $id) { ${spec.selection} } }`;
+  spec.listName = resource === 'state' ? 'WorkflowStates' : resource === 'label' ? 'Labels' : spec.list[0].toUpperCase() + spec.list.slice(1);
+  spec.listRoot = resource === 'label' ? 'issueLabels' : spec.list;
+  spec.listDocument = `query ${spec.listName}($filter: ${spec.input.replace('CreateInput', 'Filter')}, $after: String) { ${spec.listRoot}(first: 50, after: $after, filter: $filter) { nodes { ${spec.selection} } ${PAGE} } }`;
 }
 const byOperation = op => Object.values(table).find(spec => spec.op === op);
 function validateResource(resource, input) {
@@ -20,7 +22,7 @@ function validateResource(resource, input) {
   const out = { ...input };
   if (typeof out.name !== 'string' || !out.name.trim()) throw new LinearError('invalid');
   out.name = out.name.trim();
-  if (resource === 'label' && (Array.from(out.name).length > 80 || /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20e3\ufe0f]/u.test(out.name))) throw new LinearError('invalid');
+  if (resource === 'label' && (Array.from(out.name).length > 80 || /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20e3\ufe0f]/u.test(out.name.replace(/[©®™](?!\ufe0f)/gu, "")))) throw new LinearError('invalid');
   if (resource === 'label' && out.color === undefined) out.color = '#6b7280';
   if (spec.required.some(key => out[key] === undefined)) throw new LinearError('invalid');
   for (const [key, value] of Object.entries(out)) {
@@ -43,4 +45,4 @@ async function findExisting(handle, resource, input) {
   } while (after);
   return null;
 }
-module.exports = { table, byOperation, validateResource, findExisting, PAGE };
+module.exports = { table, byOperation, validateResource, findExisting };

@@ -14,11 +14,7 @@ const DOCUMENTS = {
   IssueLabels: `query IssueLabels($id: String!, $after: String) { issue(id: $id) { labels(first: 20, after: $after) { nodes { id } ${PAGE} } } }`,
   People: `query People($after: String) { users(first: 50, after: $after) { nodes { id name } ${PAGE} } }`,
   TeamPeople: `query TeamPeople($id: String!, $after: String, $first: Int!) { team(id: $id) { members(first: $first, after: $after) { nodes { id name } ${PAGE} } } }`,
-  Teams: `query Teams($filter: TeamFilter, $after: String) { teams(first: 50, after: $after, filter: $filter) { nodes { id name key } ${PAGE} } }`,
-  Projects: `query Projects($filter: ProjectFilter, $after: String) { projects(first: 50, after: $after, filter: $filter) { nodes { id name } ${PAGE} } }`,
   ProjectTeams: `query ProjectTeams($id: String!, $after: String) { project(id: $id) { teams(first: 50, after: $after) { nodes { id name key } ${PAGE} } } }`,
-  Labels: `query Labels($filter: IssueLabelFilter, $after: String) { issueLabels(first: 50, after: $after, filter: $filter) { nodes { id name color isGroup team { id } } ${PAGE} } }`,
-  WorkflowStates: `query WorkflowStates($filter: WorkflowStateFilter, $after: String) { workflowStates(first: 50, after: $after, filter: $filter) { nodes { id name type position team { id } } ${PAGE} } }`,
   CreateIssue: `mutation CreateIssue($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { ${ISSUE} } } }`,
   UpdateIssue: `mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${ISSUE} } } }`,
   CreateComment: `mutation CreateComment($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { ${COMMENT} } } }`,
@@ -67,8 +63,8 @@ function next(value) { const page = connection(value).pageInfo; return page.hasN
 class LinearReads {
   constructor({ client, isAgentWritten }) { this.client = client; this.isAgentWritten = isAgentWritten; }
   async send(name, variables, options) {
-    const spec = Object.values(table).find(row => row.name === name || row.lookupName === name);
-    const data = required(await this.client.query(name, DOCUMENTS[name] || (name === spec?.name ? spec.document : spec?.lookupDocument), variables, options));
+    const spec = Object.values(table).find(row => row.name === name || row.listName === name);
+    const data = required(await this.client.query(name, DOCUMENTS[name] || (name === spec?.name ? spec.document : spec?.listDocument), variables, options));
     const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], ChangedIssues: ['issues'], ChangedComments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
     for (const root of roots[name] || []) required(data[root]);
     return data;
@@ -162,9 +158,10 @@ class LinearReads {
   async resource(op, id) {
     validId(id);
     const spec = byOperation(op);
-    const data = await this.send(spec.lookupName, { id });
-    if (!data[spec.root]) throw new LinearError('not-found');
-    return spec.record(data[spec.root]);
+    const data = await this.send(spec.listName, { filter: { id: { eq: id } } });
+    const rows = connection(data[spec.listRoot]).nodes;
+    if (!rows.length) throw new LinearError('not-found');
+    return spec.record(rows[0]);
   }
   async role() {
     try { const data = await this.client.query('Role', 'query Role { viewer { role } }', {}); return data?.viewer?.role ?? null; } catch { return null; }

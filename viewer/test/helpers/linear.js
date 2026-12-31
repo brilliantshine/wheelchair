@@ -134,11 +134,11 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     if (operation === 'ActiveIssueIds') return { issues: page(data.issues.filter(row => !row.archivedAt), after, 250) };
     const resources = { Label: ['labels', 'issueLabel', 'issueLabelCreate'], Team: ['teams', 'team', 'teamCreate'], WorkflowState: ['states', 'workflowState', 'workflowStateCreate'], Project: ['projects', 'project', 'projectCreate'] };
     const resource = resources[operation.replace(/^(Lookup|Create)/, '')];
-    if (resource && operation.startsWith('Lookup')) return { [resource[1]]: data[resource[0]].find(row => row.id === variables.id) || null };
+    if (resource && operation.startsWith('Lookup')) return data[resource[0]].find(row => row.id === variables.id) ? { [resource[1]]: data[resource[0]].find(row => row.id === variables.id) } : { error: 'INVALID_INPUT' };
     if (resource && operation.startsWith('Create')) {
       const [source, field, root] = resource, input = variables.input;
       if (data[source].some(row => row.id === input.id)) return { error: 'INVALID_INPUT' };
-      const row = { ...input, ...(source === 'labels' ? { isGroup: false, team: input.teamId ? { id: input.teamId } : null } : {}), ...(source === 'states' ? { team: { id: input.teamId }, position: data.states.length } : {}) };
+      const row = { ...input, ...(source === 'teams' && !input.key ? { key: input.name.replace(/[^a-z0-9]/gi, '').slice(0, 5).toUpperCase() || 'TEAM' } : {}), ...(source === 'labels' ? { isGroup: false, team: input.teamId ? { id: input.teamId } : null } : {}), ...(source === 'states' ? { team: { id: input.teamId }, position: data.states.length } : {}) };
       data[source].push(row);
       return { [root]: { success: true, [field]: row } };
     }

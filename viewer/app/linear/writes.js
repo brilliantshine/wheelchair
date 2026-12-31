@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 const { atomicWrite, readJson } = require('../state');
 const { LinearError } = require('./client');
-const { table, byOperation, validateResource } = require('./resources');
+const { byOperation, validateResource } = require('./resources');
 const AGENT_LINE = 'Written by an agent in Wheelchair.';
 function isAgentWritten(text) { return typeof text === 'string' && (text.trimEnd() === AGENT_LINE || text.trimEnd().endsWith(`\n\n${AGENT_LINE}`)); }
 function withAgentLine(text) { return isAgentWritten(text) ? text : `${text || ''}${text ? '\n\n' : ''}${AGENT_LINE}`; }
@@ -32,7 +32,7 @@ function validate(request) {
   }
   if (byOperation(op)) {
     if (issueId != null || expect !== undefined || by_user !== undefined) throw new LinearError('invalid');
-    validateResource(Object.keys(table).find(key => table[key].op === op), input);
+    validateResource(byOperation(op).resource, input);
     return;
   }
   if (typeof op !== 'string' || !Object.hasOwn(fields, op) || !input || typeof input !== 'object' || Array.isArray(input)) throw new LinearError('invalid');
@@ -168,7 +168,7 @@ class Writes {
     const create = request.op.startsWith('create');
     const id = create ? request.id || crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
     const resource = byOperation(request.op);
-    const input = resource ? validateResource(Object.keys(table).find(key => table[key] === resource), request.input) : structuredClone(request.input);
+    const input = resource ? validateResource(resource.resource, request.input) : structuredClone(request.input);
     if (!request.by_user && input.description?.trim()) input.description = withAgentLine(input.description);
     if (input.body) input.body = withAgentLine(input.body);
     const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, ...(request.expect === undefined ? {} : { expect: structuredClone(request.expect) }), status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
@@ -247,8 +247,9 @@ class Writes {
         if (failed && creates.get(e.id) === e) creates.set(e.id, failed);
         continue;
       }
-      if (blocked.has(e.issueId)) continue;
-      blocked.add(e.issueId);
+      const orderId = byOperation(e.op) ? e.id : e.issueId;
+      if (blocked.has(orderId)) continue;
+      blocked.add(orderId);
       if (!ready && !parents.some(p => p.status !== 'settled') && (e.retryAt || 0) <= this.hub.now()) ready = e;
     }
     return ready;

@@ -107,15 +107,28 @@ test('resource mutations, id lookups, duplicate ids, role and operation refusals
   ]) {
     const id = crypto.randomUUID(), create = `mutation Create${name}($input: Input!) { ${root}(input: $input) { success ${field} { id name } } }`;
     const lookup = `query Lookup${name}($id: String!) { ${field}(id: $id) { id name } }`;
-    assert.equal((await graph(`Lookup${name}`, lookup, { id })).data[field], null);
+    assert((await graph(`Lookup${name}`, lookup, { id })).errors);
     assert.equal((await graph(`Create${name}`, create, { input: { ...input, id } })).data[root][field].id, id);
     assert.equal((await graph(`Lookup${name}`, lookup, { id })).data[field].name, input.name);
     assert((await graph(`Create${name}`, create, { input: { ...input, id } })).errors);
     assert.equal(w.data[source].length, 1);
+    const list = { Label: ['Labels', 'issueLabels', 'IssueLabelFilter'], Team: ['Teams', 'teams', 'TeamFilter'], WorkflowState: ['WorkflowStates', 'workflowStates', 'WorkflowStateFilter'], Project: ['Projects', 'projects', 'ProjectFilter'] }[name];
+    const query = `query ${list[0]}($filter: ${list[2]}) { ${list[1]}(filter: $filter) { nodes { id } pageInfo { hasNextPage endCursor } } }`;
+    assert.equal((await graph(list[0], query, { filter: { id: { eq: id } } })).data[list[1]].nodes.length, 1);
+    assert.equal((await graph(list[0], query, { filter: { id: { eq: crypto.randomUUID() } } })).data[list[1]].nodes.length, 0);
     for (const code of ['FORBIDDEN', 'INPUT_ERROR']) {
       w.fail(`Create${name}`, { code });
       assert.equal((await graph(`Create${name}`, create, { input: { ...input, id: crypto.randomUUID() } })).errors[0].extensions.code, code);
       assert.equal(w.data[source].length, 1);
     }
   }
+});
+
+test('a team created without a key gets a generated key', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const w = fake.workspace({ name: 'Workspace', person: { id: 'p', name: 'P' } });
+  const token = w.grant().access_token;
+  const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ operationName: 'CreateTeam', query: 'mutation CreateTeam($input: TeamCreateInput!) { teamCreate(input: $input) { success team { key } } }', variables: { input: { id: crypto.randomUUID(), name: 'Example' } } }) });
+  const body = await response.json();
+  assert.ok(body.data.teamCreate.team.key);
 });

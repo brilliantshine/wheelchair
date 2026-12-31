@@ -14,7 +14,7 @@ function sentence({ kind, resource, name, type, team, workspace, role, parent })
     } else text = `Linear refused ${name}. Ask a workspace admin to give you permission to create ${resource === 'issue' ? 'issues' : 'labels'}.`;
     if (resource === 'team' || resource === 'issue') text += ` If ${workspace} is on Linear's free plan, it may also have reached its limit of ${resource === 'team' ? '2 teams' : '250 active issues'}.`;
   } else text = `Linear refused ${name}. If ${workspace} is on Linear's free plan, it may have reached the limit of 250 active issues or 2 teams.`;
-  if (role === 'guest') text += ' You are a guest in this workspace.';
+  if (role === 'guest' && !['parent-failed', 'workspace-changed'].includes(kind)) text += ' You are a guest in this workspace.';
   return text;
 }
 module.exports = { sentence };

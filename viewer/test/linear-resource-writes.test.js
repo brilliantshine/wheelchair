@@ -73,6 +73,8 @@ test('resource creates preserve supplied ids, convert records and add no attribu
   assert.equal(ctx.fake.data.labels[0].color, '#6b7280');
 });
 test('resource validation rejects invalid inputs', () => {
+  for (const name of ['©', '®', '™']) assert.equal(validateResource('label', { name }).name, name);
+  assert.throws(() => validateResource('label', { name: '©️' }), e => e.kind === 'invalid');
   for (const [resource, input] of [['label', { name: ' ' }], ['label', { name: 'a'.repeat(81) }], ['label', { name: '😀' }], ['label', { name: '🇺🇸' }], ['label', { name: '1️⃣' }], ['label', { name: 'a', color: 'red' }], ['state', { name: 'a', team_id: 't', type: 'bad', color: '#123456' }], ['project', { name: 'a', team_ids: [] }], ['team', { name: 'a', unknown: true }]]) assert.throws(() => validateResource(resource, input), e => e.kind === 'invalid');
 });
 test('uncertain resource creates reconcile before resending', async t => {
@@ -81,7 +83,7 @@ test('uncertain resource creates reconcile before resending', async t => {
     ctx.fake.dropReplyAfterApplying(operation);
     const id = crypto.randomUUID(); await ctx.workspace.writes.add(PROJECT, { key: resource, id, op, input });
     await until(() => ctx.workspace.writes.get(PROJECT, resource)?.status === 'uncertain');
-    ctx.advance(5000); await ctx.tick(); assert.equal((await settled(ctx, resource)).id, id);
+    ctx.advance(5000); await ctx.tick(); const result = await settled(ctx, resource); assert.equal(result.ok, true); assert.equal(result.id, id);
     assert.equal(ctx.fake.requests(operation).length, 1);
   }
 });
@@ -92,6 +94,7 @@ test('findExisting pages and respects scope, type and group labels', async t => 
   ctx.fake.data.labels.push({ id: 'team', name: 'Target', color: '#000000', team: { id: 't' }, isGroup: false });
   assert.equal((await handle.findExisting('label', { name: ' target ' })).id, 'l50');
   assert.equal((await handle.findExisting('label', { name: 'target', team_id: 't' })).id, 'team');
+  ctx.fake.data.states.push({ id: 'other-state', name: 'Open', type: 'started', position: 0, team: { id: 'other' } });
   ctx.fake.data.states.push({ id: 's', name: 'Open', type: 'started', position: 1, team: { id: 't' } });
   assert.equal(await handle.findExisting('state', { name: 'open', team_id: 't', type: 'completed' }), null);
   assert.equal((await handle.findExisting('state', { name: 'open', team_id: 't', type: 'started' })).id, 's');
@@ -105,6 +108,7 @@ test('role failure is isolated and active issue count pages without archived iss
   assert.equal(await handle.role(), 'member'); ctx.fake.fail('Role', { code: 'FORBIDDEN' }); assert.equal(await handle.role(), null);
   for (let i = 0; i < 752; i++) ctx.fake.data.issues.push({ id: String(i), archivedAt: i === 0 ? '2020-01-01' : null });
   assert.equal(await handle.activeIssueCount(250), 500); assert.equal(ctx.fake.requests('ActiveIssueIds').length, 2);
+  assert(!ctx.fake.requests('ActiveIssueIds')[0].body.query.includes('includeArchived: true'));
   assert.equal(await handle.activeIssueCount(1000), 751); assert.equal(ctx.fake.requests('ActiveIssueIds').length, 6);
 });
 test('uncertain missing resources are sent again with the original id', async t => {
@@ -115,7 +119,7 @@ test('uncertain missing resources are sent again with the original id', async t 
     await ctx.workspace.writes.add(PROJECT, { key: resource, id, op, input });
     await until(() => ctx.workspace.writes.get(PROJECT, resource)?.status === 'uncertain');
     ctx.fake.data[source].splice(0); ctx.advance(5000); await ctx.tick();
-    assert.equal((await settled(ctx, resource)).id, id);
+    const result = await settled(ctx, resource); assert.equal(result.ok, true); assert.equal(result.id, id);
     assert.deepEqual(ctx.fake.requests(operation).map(req => req.body.variables.input.id), [id, id]);
   }
 });
@@ -152,6 +156,16 @@ test('refusal sentences match each specified case', () => {
   ];
   for (const [args, expected] of checks) {
     assert.equal(sentence({ ...base, ...args }), expected);
-    assert.equal(sentence({ ...base, ...args, role: 'guest' }), `${expected} You are a guest in this workspace.`);
+    assert.equal(sentence({ ...base, ...args, role: 'guest' }), `${expected}${['parent-failed', 'workspace-changed'].includes(args.kind) ? '' : ' You are a guest in this workspace.'}`);
   }
+});
+
+test('an uncertain label does not block a later label', async t => {
+  const ctx = await setup(t);
+  ctx.fake.fail('CreateLabel', { status: 503 });
+  await ctx.workspace.writes.add(PROJECT, { key: 'first', op: 'createLabel', input: { name: 'First' } });
+  await until(() => ctx.workspace.writes.get(PROJECT, 'first')?.status === 'uncertain');
+  await ctx.workspace.writes.add(PROJECT, { key: 'second', op: 'createLabel', input: { name: 'Second' } });
+  assert.equal((await settled(ctx, 'second')).ok, true);
+  assert.equal(ctx.workspace.writes.get(PROJECT, 'first').status, 'uncertain');
 });
