@@ -82,7 +82,7 @@
       const link = el('a', '', 'Reconnect in settings →');
       link.href = '/wheelchair/app/projects?' + new URLSearchParams({ ...identity, tab: 'settings' }) + '#linear';
       node.append(link);
-    } else node.textContent = `Linear can’t be reached. ${linear.waiting || 0} changes waiting to send.`;
+    } else node.textContent = `Can’t reach Linear. The board still works. ${linear.waiting || 0} ${(linear.waiting || 0) === 1 ? 'change is' : 'changes are'} waiting to be sent. We’ll keep trying.`;
     return node;
   }
   function menu(item, context) {
