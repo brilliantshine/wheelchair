@@ -60,7 +60,7 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await page.setViewportSize({ width: 1280, height: 900 });
   await capture(page, 'link-actions');
   await page.setViewportSize({ width: 390, height: 844 });
-  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
   const dialog = page.getByRole('dialog'); const search = dialog.getByLabel('Search issues');
   await search.fill('LNT-41'); await page.evaluate(() => window.WCProjectBoard.refresh());
   await expect(search).toBeFocused(); await expect(search).toHaveValue('LNT-41');
@@ -70,7 +70,7 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
   await dialog.getByLabel('Search issues').fill('LNT-41');
   await dialog.getByRole('button', { name: /LNT-41/ }).click();
   await expect(card).toContainText('LNT-41');
@@ -78,13 +78,13 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await expect(card).toContainText('You');
   await expect(card.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
   await page.locator('.board-card').filter({ hasText: 'Second thread' }).getByRole('button', { name: 'Actions for Second thread' }).click();
-  await page.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
   await dialog.getByLabel('Search issues').fill('LNT-41');
   await expect(dialog.getByRole('button', { name: /LNT-41/ })).toBeDisabled();
   await expect(dialog).toContainText('Already linked to Lantern thread.');
   await page.keyboard.press('Escape');
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await card.getByRole('button', { name: 'Unlink issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Unlink issue' }).click();
   await capture(page, 'unlink');
   await dialog.getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
@@ -103,7 +103,7 @@ test('finished and deleted linked issues keep their notes', async ({ page }) => 
   await page.setViewportSize({ width: 1280, height: 900 });
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
   await expect(card).toContainText('LNT-41');
   fake.data.issues[0].state = { id: 'done-a' };
@@ -220,7 +220,7 @@ test('Linear dialog follows the light theme', async ({ page }) => {
   });
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(dialog.getByLabel('Search issues')).toBeVisible();

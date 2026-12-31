@@ -91,17 +91,22 @@
   }
   function menu(item, context) {
     if (item.is_issue) return null;
-    const wrap = el('div', 'board-linear-menu');
-    const trigger = button('⋯', () => { list.hidden = !list.hidden; trigger.setAttribute('aria-expanded', String(!list.hidden)); });
-    trigger.className = 'board-linear-menu-button'; trigger.dataset.itemId = item.id;
-    trigger.setAttribute('aria-label', `Actions for ${item.title}`); trigger.setAttribute('aria-expanded', 'false');
-    const list = el('div', 'board-linear-menu-list'); list.hidden = true;
-    list.append(button(item.issue ? 'Unlink issue' : 'Link an existing issue', () => {
-      list.hidden = true; trigger.setAttribute('aria-expanded', 'false');
-      if (item.issue) unlink(item, context, trigger); else link(item, context, trigger);
-    }));
-    wrap.append(trigger, list);
-    return wrap;
+    const trigger = button('⋯', () => {
+      const view = dialog(item.title, trigger);
+      const action = button(item.issue ? 'Unlink issue' : 'Link an existing issue', () => {
+        view.close();
+        if (item.issue) unlink(item, context, trigger); else link(item, context, trigger);
+      });
+      action.className = 'board-linear-result';
+      const actions = el('div', 'board-linear-actions');
+      actions.append(button('Close', view.close));
+      view.box.append(action, actions);
+      view.focus();
+    });
+    trigger.className = 'board-linear-menu-button';
+    trigger.dataset.itemId = item.id;
+    trigger.setAttribute('aria-label', `Actions for ${item.title}`);
+    return trigger;
   }
   function unlink(item, context, opener) {
     const view = dialog(`Unlink ${item.issue.identifier || 'issue'}?`, opener);
