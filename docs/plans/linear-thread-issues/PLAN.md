@@ -431,10 +431,11 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | done |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
-| T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-8 | linear-updates | in_progress |
+| T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-8 | linear-updates | in_progress |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
+| T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard | | linear-updates, app-rounds | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -471,3 +472,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T3, native tools.js: who sees the linear field follows the offered card schema, not a second list of modes
 - 2026-12-31 — Choice: T3, machine/lib/native/card-result.js: result shaping moved out to make room in the frozen tools file
 - 2026-12-31 — Choice: T3, coordinator.md: part texts are sent after every roadmap save, changes included
+- 2026-12-31 — T6's first attempt (worker-8) reported after only the three board corrections. Those are taken (476169ee9, 2534f264e, c9119aae0; 67 tests pass). T6 is split: rounds, imports, the plan and reminders become T10, which runs before T7. The second attempt gets a rewritten brief, holding the worker's draft and its known faults, and starts at high effort.
