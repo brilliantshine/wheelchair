@@ -6,6 +6,7 @@ const { startFakeLinear } = require('./helpers/linear');
 const { seedBoardWorkspace } = require('./helpers/linear-service');
 let ctx, fake;
 const project = '/tmp/lantern';
+async function capture(page, name) { if (process.env.BOARD_CAPTURES) await page.screenshot({ path: `${process.env.BOARD_CAPTURES}/${name}.png` }); }
 test.beforeEach(async ({ page }) => {
   fake = await startFakeLinear();
   fake.identity({ id: 'person', name: 'Rin Bell' }, { id: 'space', name: 'Lantern', urlKey: 'lantern' });
@@ -35,6 +36,8 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => { await close(ctx); await fake.close(); });
 
 test('issue cards show owners and support number and owner search', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await capture(page, 'board-desktop');
   const alpha = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
   await expect(alpha).toContainText('Linear issue'); await expect(alpha).toContainText('You');
   await expect(alpha.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('target', '_blank');
@@ -49,13 +52,18 @@ test('issue cards show owners and support number and owner search', async ({ pag
 
 test('link and unlink preserve dialog focus and refresh the board', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, 'board-phone');
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await capture(page, 'link-actions');
+  await page.setViewportSize({ width: 390, height: 844 });
   await card.getByRole('button', { name: 'Link an existing issue' }).click();
   const dialog = page.getByRole('dialog'); const search = dialog.getByLabel('Search issues');
   await search.fill('LNT-41'); await page.evaluate(() => window.WCProjectBoard.refresh());
   await expect(search).toBeFocused(); await expect(search).toHaveValue('LNT-41');
   await expect(dialog.getByRole('button', { name: /LNT-41/ })).toBeVisible();
+  await capture(page, 'link-issue');
   await search.press('Shift+Tab'); await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
@@ -72,6 +80,7 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await page.keyboard.press('Escape');
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   await card.getByRole('button', { name: 'Unlink issue' }).click();
+  await capture(page, 'unlink');
   await dialog.getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -85,6 +94,7 @@ async function refreshLinear(page) {
   }, project);
 }
 test('finished and deleted linked issues keep their notes', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   await card.getByRole('button', { name: 'Link an existing issue' }).click();
@@ -93,6 +103,7 @@ test('finished and deleted linked issues keep their notes', async ({ page }) => 
   fake.data.issues[0].state = { id: 'done-a' };
   await refreshLinear(page);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Done in Linear');
+  await capture(page, 'done');
   fake.data.states.push({ id: 'cancel-a', name: 'Cancelled', type: 'canceled', position: 3, team: { id: 'team-a' } });
   fake.data.issues[0].state = { id: 'cancel-a' };
   await refreshLinear(page);
@@ -101,15 +112,18 @@ test('finished and deleted linked issues keep their notes', async ({ page }) => 
   await refreshLinear(page);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Deleted in Linear, or you no longer have access');
   await expect(card.getByRole('button', { name: 'Unlink issue' })).toBeVisible();
+  await capture(page, 'deleted');
 });
 
 test('local groups and the off switch change the board presentation', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: '+ New group' }).click();
   await page.getByLabel('New group name').fill('Sketches');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sketches (0)' })).toBeVisible();
   await page.getByRole('button', { name: 'By topic' }).click();
   await expect(page.locator('.board-lane[data-col-name="Sketches"]')).toContainText('On this board only');
+  await capture(page, 'topic');
   await page.evaluate(async projectPath => {
     const query = new URLSearchParams({ machine: 'hub', project: projectPath });
     const current = await (await fetch('/wheelchair/api/linear-board/settings?' + query)).json();
@@ -119,4 +133,42 @@ test('local groups and the off switch change the board presentation', async ({ p
   await expect(page.locator('.board-card')).toHaveCount(2);
   await expect(page.locator('.board-lanes')).not.toContainText('Linear');
   await expect(page.locator('.board-linear-menu-button')).toHaveCount(0);
+});
+
+test('connection banners explain offline and ended sign-in', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const check = async () => page.evaluate(async projectPath => {
+    const query = new URLSearchParams({ machine: 'hub', path: projectPath });
+    const { workspace } = await (await fetch('/wheelchair/api/settings/linear/project?' + query)).json();
+    await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: workspace.id }) });
+    await window.WCProjectBoard.refresh();
+  }, project);
+  fake.fail('Viewer', { status: 503, times: 10 });
+  await check();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-banner').textContent().catch(() => ''); }, { intervals: [50] }).toContain('Can’t reach Linear');
+  await expect(page.locator('.board-linear-banner')).toContainText('0 changes are waiting');
+  await capture(page, 'offline');
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.fail('Viewer', { status: 503, times: 0 });
+  fake.revokeAll();
+  await check();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-banner').textContent().catch(() => ''); }, { intervals: [50] }).toContain('signed out of Linear');
+  await expect(page.locator('.board-linear-banner a')).toHaveAttribute('href', /tab=settings#linear/);
+  await capture(page, 'signed-out');
+});
+
+test('topic view names teams missing a category label', async ({ page }) => {
+  fake.data.projects.push({ id: 'both', name: 'Lantern work', teamIds: ['team-a', 'team-b'] });
+  fake.data.labels.push({ id: 'sketch', name: 'Sketches', isGroup: false, team: { id: 'team-a' } });
+  await page.getByRole('button', { name: '+ New group' }).click();
+  await page.getByLabel('New group name').fill('Sketches');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sketches (0)' })).toBeVisible();
+  await page.evaluate(async projectPath => {
+    const query = new URLSearchParams({ machine: 'hub', project: projectPath });
+    const current = await (await fetch('/wheelchair/api/linear-board/settings?' + query)).json();
+    await fetch('/wheelchair/api/linear-board/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: projectPath, rev: current.rev, on: true, follow: { kind: 'project', id: 'both' } }) });
+  }, project);
+  await page.getByRole('button', { name: 'By topic' }).click();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-lane[data-col-name="Sketches"]').textContent(); }, { intervals: [50] }).toContain('No matching Linear label in Beta');
 });
