@@ -729,3 +729,53 @@ test('a refused finish marks only the run that requested it', async t => {
   await until(async () => (await owner.store.get(item.key)).updates.runs.shared[1].finish_refused);
   assert.equal((await owner.store.get(item.key)).updates.runs.shared[2].finish_refused, undefined);
 });
+
+test('the first full pass after a hub restart examines a settled run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'first-after-restart', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'first-after-restart', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['first-after-restart'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  const thread = await ctx.hub.thread('first-after-restart');
+  thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }, { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const entry = await owner.store.get(item.key); const value = entry.updates.runs['first-after-restart'][1]; return value.finished && value.told.merged && value.status.body?.startsWith('**Merged**') && !entry.updates.outbox.length; });
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+  restarted.linear.baseUrl = ctx.fake.url; restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  const views = require('../app/views'), status = views.currentStatus;
+  let calls = 0;
+  views.currentStatus = async (...args) => { calls++; return status(...args); };
+  try {
+    await restarted.linearUpdates.tick();
+    assert.equal(calls, 1);
+    calls = 0;
+    await restarted.linearUpdates.tick();
+    assert.equal(calls, 0);
+  } finally { views.currentStatus = status; }
+});
+
+test('unfinished earlier runs and waiting rows prevent skipping a finished run', async t => {
+  const { ctx } = await enabled(t);
+  const { emptyEntry } = require('../app/linear-board/store');
+  const entry = emptyEntry({ machine: 'hub', path: '/project' });
+  const current = emptyRun();
+  current.issue_id = 'current'; current.finished = { state_id: 'done-a' }; current.told.merged = true; current.status.body = '**Merged**';
+  entry.updates.runs.thread = { 2: current };
+  entry.links.thread = { issue_id: 'current', round: 2 };
+  const thread = { id: 'thread', round: { n: 2 } };
+  assert.equal(ctx.hub.linearUpdates.settled(entry, thread), true);
+  const prior = emptyRun(); prior.issue_id = 'earlier';
+  entry.updates.runs.thread[1] = prior;
+  assert.equal(ctx.hub.linearUpdates.settled(entry, thread), false);
+  prior.finished = { state_id: 'done-a' }; prior.told.merged = true; prior.status.body = '**Merged**';
+  assert.equal(ctx.hub.linearUpdates.settled(entry, thread), true);
+  entry.updates.outbox.push({ owner: { thread: 'thread', round: 1 } });
+  assert.equal(ctx.hub.linearUpdates.settled(entry, thread), false);
+});
