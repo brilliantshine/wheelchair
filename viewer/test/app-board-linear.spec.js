@@ -74,6 +74,7 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await dialog.getByLabel('Search issues').fill('LNT-41');
   await dialog.getByRole('button', { name: /LNT-41/ }).click();
   await expect(card).toContainText('LNT-41');
+  await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
   await expect(card).toContainText('You');
   await expect(card.getByRole('link', { name: 'LNT-41' })).toHaveAttribute('rel', 'noopener noreferrer');
   await page.locator('.board-card').filter({ hasText: 'Second thread' }).getByRole('button', { name: 'Actions for Second thread' }).click();
@@ -87,6 +88,7 @@ test('link and unlink preserve dialog focus and refresh the board', async ({ pag
   await capture(page, 'unlink');
   await dialog.getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Actions for Lantern thread' })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

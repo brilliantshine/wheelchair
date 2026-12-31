@@ -109,7 +109,7 @@
     const actions = el('div', 'board-linear-actions');
     const confirm = button('Unlink', async () => {
       confirm.disabled = true;
-      try { await context.post('unlink', { thread: item.id }); view.close(); await context.refresh(); }
+      try { await context.post('unlink', { thread: item.id }); await context.refresh(); view.close(); }
       catch (error) { confirm.disabled = false; message.textContent = error.message; }
     });
     confirm.className = 'primary';
@@ -134,7 +134,7 @@
         for (const issue of answer.items) {
           const choice = button('', async () => {
             choice.disabled = true;
-            try { await context.post('link', { thread: item.id, issue: issue.id }); view.close(); await context.refresh(); }
+            try { await context.post('link', { thread: item.id, issue: issue.id }); await context.refresh(); view.close(); }
             catch (error) { choice.disabled = false; results.append(el('p', 'board-linear-error', error.message)); }
           });
           choice.className = 'board-linear-result'; choice.disabled = Boolean(issue.linked_to);
