@@ -163,6 +163,13 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/compact.js`, `app/chat-sent.js` | Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent input reuse, and indexed transcript receipt reconciliation. |
 | `app/chat-notices.js`, `app/chat-encoding.js` | Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators. |
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
+| `app/linear-board/store.js` | Per-project Linear board settings, links, issues, changes and problems. |
+| `app/linear-board/match.js` | Pure lane, state, category and label matching. |
+| `app/linear-board/sync.js` | Full reads and watcher events for Linear boards. |
+| `app/linear-board/changes.js` | Queued board changes, settlement, retry and dismissal. |
+| `app/linear-board/actions.js` | Linking, creating, moving, assigning and taking on issues. |
+| `app/linear-board/index.js` | Board service entry, settings, searches and issue projections. |
+| `app/linear-board/routes.js` | Linear board HTTP routes and validation. |
 | `app/linear/index.js`, `app/linear/workspace.js`, `app/linear/projects.js`, `app/linear/attempts.js`, `app/linear/upgrade.js` | Linear service entrance, per-workspace services, project choices, sign-in attempts and earlier-layout upgrade. |
 | `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear registration, stored sign-ins and settings routes. |
 | `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js`, `app/linear/changes.js` | Linear transport and limits, reads, durable write queue and change checking and delivery. |
@@ -201,6 +208,11 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/image-popup.js`, `pages/image-popup.css` | The image popup (`window.WCImagePopup.attach`): attached and sent images in threads, Files, comparisons and the conversation pop-up open over the page in the shared viewport; Back closes it. `thread.html` loads it; `nav.js` waits for the page scripts, then loads missing helpers with the conversation pop-up elsewhere |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
+| `pages/board-linear.js` | Linear issue cards, notes, banners and dialogs on the board. |
+| `pages/board-linear.css` | Linear board card and dialog styles. |
+| `pages/project-linear-board.js` | Project settings for following Linear issues and matching lanes. |
+| `pages/new-linear.js` | New thread from a Linear issue and take-on checks. |
+| `pages/multi-repo-sheet.js` | Multi-repository project creation and editing sheet shared by New thread and Projects. |
 | `pages/project-board.js` | Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and thread links. |
 | `pages/project-tools.js` | The Projects page's Settings tab: machine and project picker, unified active list of folder tools and `.mcp.json` servers, browseable built-in wheelchair tools catalog, custom tool form, keys list, save and remove-key calls, the Runs on Windows switch and its status line, and the Godot location controls. |
 | `pages/aside.js` | Thread-page aside selection, panel, marks and list. |
@@ -226,7 +238,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/thread/archive.js` | Archive confirmations and requests. Changing values: `archiveAsk`, `exportAsk`, `archiveRequest`, `archiveSending`, `archiveEpoch`, `archiveFocusHead`, `mergedArchiveAsk`. |
 | `pages/thread/follows.js` | Followed threads, schedules, delegation bar. Changing values: `follows`, `followsLoaded`, `followsLoading`, `followsError`, `followsOpen`, `followsLoadedThread`, `followListSig`, `followStopping`, `followsSeq`, `schedules`, `delegationEpoch`, `delegationStopping`, `delegationStopError`. |
 | `pages/thread/files.js` | Files panel, file links, Your copy. Changing values: `copy`. |
-| `pages/thread/stub.js` | Saved idea and failed start forms. Changing values: `stubEditing`, `stubSaving`, `stubEditError`, `stubEditGen`, `stubBase`, `stubDraft`, `stubConflict`, `stubRecovery`, `stubFields`, `baseCard`, `baseRetrying`, `baseRetryError`. |
+| `pages/thread/stub.js` | Saved idea and failed start forms. Changing values: `stubEditing`, `stubSaving`, `stubEditError`, `stubEditGen`, `stubBase`, `stubDraft`, `stubConflict`, `stubRecovery`, `stubFields`, `baseCard`, `baseRetrying`, `baseRetryError`, `ideaIssue`, `issueTimer`. |
 | `pages/thread/lead-status.js` | Lead waiting or gone, helper strip. Changing values: `accountNames`, `leadStep`, `helpers`, `helpersSig`, `helpersFetching`, `helpersSeq`, `helpersOpen`. |
 | `pages/thread/chat.js` | Drawing chat rows. Changing values: `seenCutoffKey`, `seenCutoff`, `humanDetails`, `itemSigs`, `chatRenderSeq`. |
 | `pages/thread/voice-replies.js` | Voice playback and submission. Changing values: `voiceDrawnKeys`, `voiceHighWater`. |
@@ -246,6 +258,9 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
+| `test/linear-board*.test.js`, `test/linear-guarded-writes.test.js` | Linear board matching, synchronization, actions, guarded writes and recovery tests. |
+| `test/app-board-linear.spec.js`, `test/app-new-thread-linear.spec.js` | Linear board and issue-start browser tests. |
+| `test/helpers/linear-board.js` | Shared Linear board test setup. |
 | `test/linear-client.test.js`, `test/linear-changes.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-fake.test.js`, `test/linear-isolation.test.js`, `test/linear-upgrade.test.js`, `test/linear-workspaces.test.js`, `test/linear-settings.spec.js`, `test/project-linear.spec.js`, `test/helpers/linear.js`, `test/helpers/linear-service.js` | Linear service, isolation, upgrade, hub, privacy and browser tests and fake service fixtures. |
 | `test/` | The suites. See below |
 

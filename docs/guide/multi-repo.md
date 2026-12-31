@@ -12,7 +12,7 @@ Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/ap
 
 Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository. Every repository in a round shares the same branch name; a new round moves all members together.
 
-Source: `viewer/pages/new.html:67`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/lead.md:76-77`
+Source: `viewer/pages/new.html:71`, `viewer/pages/multi-repo-sheet.js:58`, `viewer/pages/new.js:26`, `protocol/app/lead.md:76-77`
 
 ### How many pull requests does a thread make?
 
@@ -26,7 +26,7 @@ Each repository has its own choice. New thread shows one **Start from** list per
 
 If a branch is missing when the thread starts, the message names the repository. A running thread moves one repository at a time: tell the lead which repository and branch. Merged repositories keep their branch. A new round can name a different branch for any repository.
 
-Source: `viewer/pages/new.js:399-415`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:895-925`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
+Source: `viewer/pages/new.js:108-124`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:895-925`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
 
 ### Can I export a multi-repo thread?
 
