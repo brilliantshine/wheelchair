@@ -102,4 +102,4 @@ Source: `viewer/pages/board-linear.js:44-62`, `viewer/pages/board-linear.js:89-1
 
 The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can move a linked thread or idea, which can change its issue's state or labels. It cannot move an issue card or assign, link, create or unlink issues. Issue descriptions reach an agent when you send them or save them in an idea. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
 
-Source: `viewer/app/project-lead-actions.js:458-493`, `viewer/app/linear-board/index.js:48-64`, `viewer/app/linear-board/actions.js:75-98`, `viewer/app/linear-board/store.js:1-20`
+Source: `viewer/app/project-lead-actions.js:458-493`, `viewer/app/linear-board/index.js:48-64`, `viewer/app/linear-board/actions.js:75-98`, `viewer/test/linear-privacy.test.js:185-217`
