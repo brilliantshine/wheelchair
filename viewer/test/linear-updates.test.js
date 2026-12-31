@@ -300,7 +300,7 @@ test('a signed-out lead can still save issue text', async t => {
 
 test('private thread text never goes to Linear', async t => {
   const { ctx } = await enabled(t);
-  await liveThread(ctx, 'private', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_CONTEXT_MARKER', stub_summary: 'PRIVATE_STUB_MARKER',
+  await liveThread(ctx, 'private', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_CONTEXT_MARKER PRIVATE_STUB_MARKER',
     cards: [{ id: 'private-card', kind: 'idea', summary: 'PRIVATE_CARD_MARKER' }],
     round: { n: 1, title: 'PRIVATE_ROUND_MARKER' } });
   await postIssue(ctx, 'private', { title: 'Public title', description: 'Public description', summary: 'Public summary' });
@@ -454,4 +454,107 @@ test('the pass notices and records a local plan without an open page', async t =
   const saved = await ctx.hub.thread('plan');
   assert.equal(saved.slug, 'notice-me');
   assert.equal(saved.last_status, 'implementing');
+});
+
+function issueReminders(thread) {
+  return (thread.sessions || []).flatMap(session => session.queue || []).filter(row => row.text?.startsWith('[wc:from app]') && row.text.includes('issue'));
+}
+
+test('one issue reminder per run survives a hub restart', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'remind', { round: { n: 1, work: 'fix' } });
+  await ctx.hub.linearUpdates.tick();
+  let messages = issueReminders(await ctx.hub.thread('remind'));
+  assert.equal(messages.length, 1);
+  for (const field of ['title', 'description', 'summary']) assert.ok(messages[0].text.includes(field));
+  assert.equal((await owner.store.get(item.key)).updates.runs.remind[1].reminded.issue, true);
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  await restarted.linearUpdates.tick();
+  messages = issueReminders(await restarted.thread('remind'));
+  assert.equal(messages.length, 1);
+  const next = await restarted.thread('remind');
+  next.rounds = [{ n: 1, prs: [] }];
+  next.round = { n: 2, work: 'fix', started_at: '2026-02-01T00:00:00Z' };
+  await restarted.save(next);
+  await restarted.linearUpdates.tick();
+  assert.equal(issueReminders(await restarted.thread('remind')).length, 2);
+});
+
+test('no reminder is sent when no step or no fields are needed', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'no-step');
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(issueReminders(await ctx.hub.thread('no-step')).length, 0);
+  await liveThread(ctx, 'no-needs');
+  await postIssue(ctx, 'no-needs', { title: 'Public', description: 'Details', summary: 'Summary' });
+  const thread = await ctx.hub.thread('no-needs');
+  thread.round = { n: 1, work: 'fix' };
+  await ctx.hub.save(thread);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(issueReminders(await ctx.hub.thread('no-needs')).length, 0);
+});
+
+test('a reminder waits for a live lead and is sent on a later pass', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'waiting-lead', { round: { n: 1, work: 'fix' }, sessions: [{ name: 'waiting-lead-lead', role: 'lead', created_at: '2026-01-01T00:00:00Z', live: false }] });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.runs['waiting-lead'][1].reminded.issue, false);
+  const thread = await ctx.hub.thread('waiting-lead');
+  thread.sessions[0].live = true;
+  await ctx.hub.save(thread);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(issueReminders(await ctx.hub.thread('waiting-lead')).length, 1);
+});
+
+test('an old thread begins its own first in-scope later run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'old-later', { sessions: [{ name: 'old-later-lead', role: 'lead', created_at: '2020-01-01T00:00:00Z', live: true }],
+    round: { n: 2, started_at: '2026-02-01T00:00:00Z' } });
+  await postIssue(ctx, 'old-later', { title: 'Later work', summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+  assert.ok((await owner.store.get(item.key)).updates.runs['old-later'][2].issue_id);
+});
+
+test('a legacy link without a run is released before the later issue is created', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'legacy', { sessions: [{ name: 'legacy-lead', role: 'lead', created_at: '2020-01-01T00:00:00Z', live: true }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'legacy', issue: 'first' });
+  await owner.store.change(item.key, draft => { delete draft.links.legacy.round; });
+  const thread = await ctx.hub.thread('legacy');
+  thread.round = { n: 2, title: 'PRIVATE_LATER_TITLE', started_at: '2026-02-01T00:00:00Z' };
+  thread.rounds = [{ n: 1, prs: [] }];
+  thread.cards = [{ id: 'earlier', kind: 'idea', summary: 'PRIVATE_EARLIER_CARD' }];
+  await ctx.hub.save(thread);
+  await postIssue(ctx, 'legacy', { title: 'Public', summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs.legacy[1], undefined);
+  assert.notEqual(entry.links.legacy.issue_id, 'first');
+  const traffic = JSON.stringify(ctx.fake.allRequests());
+  assert.equal(traffic.includes('PRIVATE_LATER_TITLE'), false);
+  assert.equal(traffic.includes('PRIVATE_EARLIER_CARD'), false);
+});
+
+test('a saved reminder is reconciled after the board mark fails', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'receipt', { round: { n: 1, work: 'fix' } });
+  await ctx.hub.linearUpdates.tick();
+  const current = await ctx.hub.thread('receipt');
+  const sent = issueReminders(current);
+  assert.equal(sent.length, 1);
+  await owner.store.change(item.key, draft => { draft.updates.runs.receipt[1].reminded.issue = false; });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(issueReminders(await ctx.hub.thread('receipt')).length, 1);
+  assert.equal((await owner.store.get(item.key)).updates.runs.receipt[1].reminded.issue, true);
 });
