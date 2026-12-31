@@ -49,8 +49,9 @@ class LinearBoard {
     const record = saved.record;
     const state = entry.states.find(row => row.id === record.state_id);
     const change = entry.changes[record.id];
-    const ownerWish = change?.waiting?.wishes.owner || change?.sending?.wishes.owner;
-    const assignee = ownerWish ? ownerWish.value : record.assignee_id;
+    const pending = change?.waiting?.wishes.owner || (change?.waiting?.wishes.take_on && { value: entry.read_person }) ||
+      change?.sending?.wishes.owner || (change?.sending?.wishes.take_on && { value: entry.read_person });
+    const assignee = pending ? pending.value : record.assignee_id;
     const person = entry.people.find(row => row.id === assignee);
     const matching = match.matchingLabels(groups, entry.labels, record.team_id);
     return {
@@ -194,6 +195,7 @@ class LinearBoard {
   }
 
   move(input) { return require('./actions').move(this, input); }
+  takeOn(input) { return require('./actions').takeOn(this, input); }
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }
   dismiss(input) { return require('./changes').dismiss(this, input); }

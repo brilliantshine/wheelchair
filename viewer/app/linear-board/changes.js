@@ -11,7 +11,9 @@ const same = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.len
 
 function heading(entry, id, field) {
   const sending = entry.changes[id]?.sending;
-  if (sending?.wishes[field]) return sending.wishes[field].value;
+  if (sending?.wishes[field] && sending.wishes[field].value !== null) return sending.wishes[field].value;
+  if (sending?.wishes.take_on && ['lane', 'owner'].includes(field) &&
+      Object.hasOwn(sending.request.input, fields[field])) return sending.request.input[fields[field]];
   const saved = entry.issues[id];
   return field === 'category' ? saved.applied_labels : saved.record[fields[field]];
 }
@@ -20,7 +22,18 @@ function wish(entry, id, wishes, seen, place) {
   const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
   const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
   for (const [field, value] of Object.entries(wishes)) {
+    if (field === 'take_on') {
+      waiting.wishes.take_on = value;
+      delete waiting.wishes.owner;
+      delete waiting.wishes.lane;
+      waiting.expect = { ...seen };
+      continue;
+    }
     const name = fields[field];
+    if (waiting.wishes.take_on && (field === 'lane' || field === 'category')) {
+      waiting.wishes[field] = { value: value ?? null };
+      continue;
+    }
     if (value === undefined || same(value, heading(entry, id, field))) {
       delete waiting.wishes[field];
       delete waiting.expect[name];
@@ -38,21 +51,45 @@ function wish(entry, id, wishes, seen, place) {
   if (!Object.keys(waiting.wishes).length && !place) state.waiting = null;
 }
 
-function promote(entry, id) {
+function promote(entry, id, board) {
   const state = entry.changes[id];
   if (!state || state.sending || !state.waiting) return;
   const waiting = state.waiting;
   state.waiting = null;
   const input = {}, expect = {};
+  const takeOn = waiting.wishes.take_on;
+  if (takeOn) {
+    const saved = entry.issues[id], record = saved.record;
+    const thread = Object.keys(entry.links).find(key => entry.links[key].issue_id === id);
+    const lane = board?.items.find(row => row.id === thread)?.lane;
+    const states = entry.states.filter(row => row.team_id === record.team_id);
+    const lanes = entry.lanes[record.team_id] || match.defaultLanes(states);
+    const state = states.find(row => row.id === record.state_id);
+    const intended = match.takeOn({ record, state, lane, lanes, me: entry.read_person });
+    if (!intended) return;
+    Object.assign(input, intended);
+    expect.assignee_id = waiting.expect.assignee_id;
+    expect.state_id = waiting.expect.state_id;
+    if (takeOn.category && !waiting.wishes.category && board) {
+      const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
+      const present = match.seenLabelIds(record, matching);
+      if (same(present, waiting.expect.label_ids)) {
+        const target = match.labelMove({ group_id: takeOn.category.value, matching, labels: entry.labels,
+          groups: board.groups, team_id: record.team_id, heading_label_ids: present, status: 'open' });
+        if (target) waiting.wishes.category = { value: target.target_label_ids };
+      }
+    }
+  }
   if (waiting.wishes.owner) {
     input.assignee_id = waiting.wishes.owner.value;
     expect.assignee_id = waiting.expect.assignee_id;
   }
   if (waiting.wishes.lane) {
-    input.state_id = waiting.wishes.lane.value;
+    if (waiting.wishes.lane.value === null) delete input.state_id;
+    else input.state_id = waiting.wishes.lane.value;
     expect.state_id = waiting.expect.state_id;
   }
-  if (waiting.wishes.category) {
+  if (waiting.wishes.category && waiting.wishes.category.value !== null) {
     const saved = entry.issues[id];
     const among = [...new Set(saved.matching.map(row => row.label_id))];
     const present = match.seenLabelIds(saved.record, saved.matching);
@@ -110,10 +147,16 @@ async function settle(owner, result) {
         draft.problems[id] = draft.problems[id].filter(problem => !sending.wishes[problem.field]);
         if (!draft.problems[id].length) delete draft.problems[id];
       }
-      for (const [field, desired] of Object.entries(sending.wishes)) {
+      for (const [field, desired] of Object.entries(sending.wishes).filter(([field]) => fields[field])) {
         const name = fields[field];
         change.settled[field] = { from: sending.expect[name], to: desired.value };
         if (change.waiting?.wishes[field]) change.waiting.expect[name] = desired.value;
+      }
+      if (change.waiting?.wishes.take_on) {
+        for (const field of ['assignee_id', 'state_id']) {
+          if (Object.hasOwn(sending.request.input, field)) change.waiting.expect[field] = sending.request.input[field];
+        }
+        if (sending.wishes.category) change.waiting.expect.label_ids = sending.wishes.category.value;
       }
       await applyIssue(owner.hub, draft, result.record, board, { baseline: true });
     } else if (result.kind === 'not-found') {
@@ -122,15 +165,15 @@ async function settle(owner, result) {
       delete draft.problems[id];
       return;
     } else if (record && ['conflict', 'invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
-      const affected = Object.keys(sending.wishes);
+      const affected = sending.wishes.take_on ? ['take-on'] : Object.keys(sending.wishes);
       const report = affected.filter(field => !change.waiting?.wishes[field]);
       draft.problems[id] = [...(draft.problems[id] || []).filter(problem => !affected.includes(problem.field)),
         ...report.map(field => ({ field, kind: result.kind === 'conflict' ? 'conflict' : 'refused',
-          name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field] }))];
+          name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field === 'take-on' ? 'take_on' : field] }))];
       if (!draft.problems[id].length) delete draft.problems[id];
-      await applyIssue(owner.hub, draft, record, board, { force: report });
+      await applyIssue(owner.hub, draft, record, board, sending.wishes.take_on ? { baseline: true } : { force: report });
     }
-    promote(draft, id);
+    promote(draft, id, board);
   });
   await handOver(owner, item, id);
 }
@@ -167,7 +210,7 @@ async function resume(owner, onlyItem) {
             }
             change.place = null;
           }
-          promote(draft, id);
+          promote(draft, id, board);
         });
       }
       await handOver(owner, item, id);
@@ -200,13 +243,19 @@ async function resolve(owner, input, retrying) {
       } else if (input.field === 'category') {
         place.group = match.groupForNewCard({ now: problem.wish.value, matching: saved.matching });
       }
-      wish(draft, id, { [input.field]: problem.wish.value }, seen, place);
-      if (draft.changes[id].waiting?.wishes[input.field]) draft.changes[id].waiting.expect[fields[input.field]] = seen[fields[input.field]];
+      if (input.field === 'take-on') {
+        wish(draft, id, { take_on: problem.wish }, seen, null);
+      } else {
+        wish(draft, id, { [input.field]: problem.wish.value }, seen, place);
+        if (draft.changes[id].waiting?.wishes[input.field]) draft.changes[id].waiting.expect[fields[input.field]] = seen[fields[input.field]];
+      }
       await save();
-      if (row.is_issue) draft.placements[id] = { lane: place.lane ?? row.lane, group: Object.hasOwn(place, 'group') ? place.group : row.group };
-      else if (place.lane !== undefined || Object.hasOwn(place, 'group')) await boards.moveItems(owner.hub, { ...input, moves: [place] });
-      draft.changes[id].waiting.place = null;
-      promote(draft, id);
+      if (input.field !== 'take-on') {
+        if (row.is_issue) draft.placements[id] = { lane: place.lane ?? row.lane, group: Object.hasOwn(place, 'group') ? place.group : row.group };
+        else if (place.lane !== undefined || Object.hasOwn(place, 'group')) await boards.moveItems(owner.hub, { ...input, moves: [place] });
+        draft.changes[id].waiting.place = null;
+      }
+      promote(draft, id, local);
     } else {
       await applyIssue(owner.hub, draft, record, local);
     }

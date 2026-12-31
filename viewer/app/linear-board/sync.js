@@ -7,7 +7,8 @@ const { Store } = require('./store');
 
 function unsettled(entry, id, field) {
   const change = entry.changes[id];
-  return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field]);
+  return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field] ||
+    (['lane', 'category'].includes(field) && (change?.sending?.wishes.take_on || change?.waiting?.wishes.take_on)));
 }
 function stateOf(entry, record) { return entry.states.find(state => state.id === record.state_id); }
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }

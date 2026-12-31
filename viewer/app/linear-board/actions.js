@@ -135,7 +135,7 @@ async function move(owner, input) {
       result = (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
     }
     draft.changes[id].waiting.place = null;
-    changes.promote(draft, id);
+    changes.promote(draft, id, local);
   });
   await require('./changes').handOver(owner, item, id);
   return result;
@@ -169,3 +169,25 @@ async function assign(owner, input) {
   return { ok: true };
 }
 module.exports.assign = assign;
+
+async function takeOn(owner, input) {
+  if (!input.seen) throw appError(400, 'Seen values are required');
+  checkSeen(input.seen);
+  const { item, entry } = await owner.scoped(input);
+  const id = entry.links[input.thread]?.issue_id;
+  if (!id || !entry.issues[id]) throw appError(404, 'Issue not linked');
+  const board = await boards.getLocalBoard(owner.hub, input);
+  if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
+  const changes = require('./changes');
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id ||
+        !draft.issues[id] || !await owner.on(item, draft)) throw appError(409, 'Link changed');
+    const value = input.category === undefined ? {} : { category: { value: input.category } };
+    changes.wish(draft, id, { take_on: value }, input.seen, null);
+    changes.promote(draft, id, board);
+  });
+  await changes.handOver(owner, item, id);
+  return { ok: true };
+}
+module.exports.takeOn = takeOn;
