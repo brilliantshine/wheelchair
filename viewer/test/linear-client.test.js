@@ -107,7 +107,7 @@ test('pages, filters, archived lookups, shapes, and writes', async t => {
   assert.equal((await reads.viewer()).workspace.url_key, 'workspace-key');
   const issue = await reads.createIssue({ id: 'issue', team_id: team, title: 'First', description: 'AGENT', label_ids: Array.from({ length: 25 }, (_, i) => `label-${i}`) });
   assert.equal(issue.label_ids.length, 25); assert.equal(issue.agent_written, true);
-  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'agent_written'].sort());
+  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'trashed', 'agent_written'].sort());
   const updated = await reads.updateIssue('issue', { title: 'Changed', add_label_ids: ['another'], remove_label_ids: ['label-0'] });
   assert.equal(updated.title, 'Changed'); assert.equal(updated.label_ids.length, 25);
   assert(updated.updated_at > issue.updated_at);
@@ -339,7 +339,7 @@ test('all write fields round trip and agent attribution can be false', async t =
   const { reads, fake } = await setup(t);
   const time = '2026-01-01T00:00:00.000Z';
   const issue = await reads.createIssue({ id: 'i', team_id: 't', title: 'Title', description: 'plain', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], priority: 3 });
-  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, agent_written: false });
+  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, trashed: false, agent_written: false });
   const changed = await reads.updateIssue('i', { team_id: 't2', title: 'New', description: 'AGENT', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['x'], add_label_ids: ['y'], remove_label_ids: ['x'], priority: 1 });
   assert.deepEqual(changed, { ...issue, title: 'New', description: 'AGENT', priority: 1, team_id: 't2', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['y'], updated_at: '2026-01-01T00:00:00.001Z', agent_written: true });
   const comment = await reads.createComment({ id: 'c', issue_id: 'i', parent_id: 'parent', body: 'plain' });
@@ -465,4 +465,65 @@ test('check follows token and place waits and refusal releases the place', async
   await assert.rejects(refused, e => e.kind === 'workspace-changed' && e.sent === false);
   assert.equal(checks, 1); assert.equal(calls, 4); assert.equal(client.active, 0);
   await client.query('Q', 'query Q { x }'); assert.equal(calls, 5);
+});
+
+function changedIssue(id, updatedAt, extra = {}) {
+  return { id, updatedAt, createdAt: updatedAt, archivedAt: null, labelIds: [], description: null, ...extra };
+}
+
+test('changed issues filter and include archived and trashed records newest first', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.issues.push(changedIssue('old', '2026-01-01'), changedIssue('archived', '2026-01-03', { archivedAt: '2026-01-04' }), changedIssue('trash', '2026-01-05', { trashed: true }));
+  const result = await reads.changedIssues({ since: '2026-01-02' });
+  assert.deepEqual(result.items.map(row => row.id), ['trash', 'archived']);
+  assert.equal(result.items[0].trashed, true); assert.equal(result.items[1].archived_at, '2026-01-04');
+  assert.deepEqual(fake.requests('ChangedIssues').at(-1).body.variables.filter, { updatedAt: { gte: '2026-01-02' } });
+});
+
+test('changed issues without a since time send no filter and respect first', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.issues.push(changedIssue('old', '2026-01-01'), changedIssue('new', '2026-01-02'));
+  const result = await reads.changedIssues({ since: null, first: 1 });
+  assert.deepEqual(result.items.map(row => row.id), ['new']); assert.ok(result.next);
+  assert.equal(Object.hasOwn(fake.requests('ChangedIssues').at(-1).body.variables, 'filter'), false);
+});
+
+test('changed issue cursor survives an edit between pages', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.issues.push(changedIssue('a', '2026-01-03'), changedIssue('b', '2026-01-02'), changedIssue('c', '2026-01-01'));
+  const first = await reads.changedIssues({ first: 1 });
+  fake.data.issues[1].updatedAt = '2026-01-04';
+  const rest = await reads.changedIssues({ first: 2, after: first.next });
+  assert.deepEqual(first.items.map(row => row.id), ['a']); assert.deepEqual(rest.items.map(row => row.id), ['c']); assert.equal(rest.next, null);
+});
+
+test('changed issue records complete labels beyond the first page', async t => {
+  const { fake, reads } = await setup(t);
+  const labels = Array.from({ length: 25 }, (_, i) => `l${i}`);
+  fake.data.issues.push(changedIssue('many', '2026-01-01', { labelIds: labels }));
+  assert.deepEqual((await reads.changedIssues()).items[0].label_ids, labels);
+});
+
+test('changed comments filter and page including comments without an issue', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.comments.push({ id: 'old', updatedAt: '2026-01-01', issueId: 'i' }, { id: 'new', updatedAt: '2026-01-03', issueId: null }, { id: 'middle', updatedAt: '2026-01-02', issueId: 'i', archivedAt: '2026-01-04' });
+  const first = await reads.changedComments({ since: '2026-01-02', first: 1 });
+  const rest = await reads.changedComments({ since: '2026-01-02', first: 1, after: first.next });
+  assert.deepEqual(first.items.map(row => [row.id, row.issue_id]), [['new', null]]); assert.deepEqual(rest.items.map(row => row.id), ['middle']); assert.equal(rest.next, null);
+  assert.deepEqual(fake.requests('ChangedComments')[0].body.variables.filter, { updatedAt: { gte: '2026-01-02' } });
+});
+
+test('issue reads expose true and false trashed states', async t => {
+  const { fake, reads } = await setup(t);
+  fake.data.issues.push(changedIssue('normal', '2026-01-01'), changedIssue('trashed', '2026-01-02', { trashed: true }));
+  assert.equal((await reads.issue('normal')).trashed, false); assert.equal((await reads.issue('trashed')).trashed, true);
+  assert.equal((await reads.issues()).items.find(row => row.id === 'normal').trashed, false);
+});
+
+test('project handles do not expose workspace change reads', async () => {
+  const { Linear } = require('../app/linear');
+  const workspace = { signedIn: () => true, reads: {} };
+  const service = { projects: { key: async () => ({ key: 'p' }), current: () => 'w' }, items: new Map([['w', workspace]]) };
+  const handle = await Linear.prototype.forProject.call(service, { machine: 'm', project: 'p' });
+  assert.equal('changedIssues' in handle, false); assert.equal('changedComments' in handle, false);
 });
