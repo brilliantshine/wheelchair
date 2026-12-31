@@ -500,7 +500,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard at high effort (one step up: first try left refused changes unsettled), gpt-6.1-terra | wc-989eb50506d9-worker-4 | Section 3 suites | in_progress |
+| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard at high effort (one step up: first try left refused changes unsettled), gpt-6.1-terra | wc-989eb50506d9-worker-4 | Section 3 suites | done |
 | T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard at high effort (one step up: first try had two rule bugs), gpt-6.1-terra | wc-989eb50506d9-worker-3 | Matching suite | done |
 | T3 | Saved state, settings, reading from Linear, board data, linking (sections 2, 4, 5, 8 link and unlink, 12, 13). tricky. C1, C2 | `linear-board/store.js`, `sync.js`, `index.js`, `routes.js`, `boards.js`, hub hooks, `linear-board.test.js`, `linear-privacy.test.js`, `project-board.test.js` | standard | | Board, privacy suites | pending |
 | T4 | Sending changes and taking on issues (sections 6 to 11, 14). tricky. C2, C4 | `linear-board/changes.js`, `actions.js`, thread create and open hooks, `linear-board-changes.test.js` | standard | | Board suites | pending |
@@ -509,6 +509,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | T7 | Reassign, create, take-on dialog and change notes on the board (sections 8 to 11) | same files as T6 | standard | | `app-project-board.spec.js` | pending |
 | T8 | New thread from an issue and opening a linked idea (section 9). C3, C5 | `pages/new.js`, `pages/thread/stub.js`, `app-new-thread.*`, `app-new-stub.test.js` | standard | | Section 9 screen suites | pending |
 | T9 | Guide, API docs, routers and test map (section 17) | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `test-support/test-map.json` | standard | | Test map, code checks | pending |
+| T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard | | Section 3 suites | pending |
 
 ## Log
 
@@ -526,3 +527,8 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-30 — Choice: T2, missing labels: with no teams, `missing_everywhere` is false.
 - 2026-12-30 — Choice: T2, lane to state: an unknown lane is unmatched.
 - 2026-12-30: T1 first try sent back: a guarded change that Linear refuses never settled, a renewal could loop without a pause, and several tests passed with the behaviour broken. Guarded-write tests move to `linear-guarded-writes.test.js`.
+- 2026-12-30 — T1 accepted (band: bigger-scout): 314 Linear tests pass; merged 297b80a5a. One run in the worker's report had a timing failure in an existing test, passed on rerun.
+- 2026-12-30 — Choice: T1, write queue: the "already renewed once" mark is saved with the entry.
+- 2026-12-30 — Choice: T1, write queue: guards and owners are checked before a repeated key is recognised.
+- 2026-12-30 — Choice: T1, test fake: nested filter shapes are shared tables, with one for comments.
+- 2026-12-30: T10 added: clear the renewal mark after another answer, keep one owner for how a write settles, and drop a fallback that only covered fixtures.
