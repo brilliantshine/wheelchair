@@ -1,5 +1,7 @@
 'use strict';
 
+process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
+
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -27,15 +29,12 @@ async function setup(t, { machineName = 'hub' } = {}) {
     return value;
   };
   fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
-  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL;
-  process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
   const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
-  if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL;
-  else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous;
   await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));
   await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
-  await hub.init();
   hub.linear.baseUrl = fake.url;
+  hub.linear.attempts.client.baseUrl = fake.url;
+  await hub.init();
   t.after(async () => {
     for (const held of holds) held.release();
     await hub.close();
@@ -413,13 +412,10 @@ test('restart resumes the saved send and marked latest placement in order', asyn
   });
   const dir = ctx.hub.stateDir;
   await ctx.hub.close();
-  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL;
-  process.env.WHEELCHAIR_LINEAR_TEST_URL = ctx.fake.url;
   const restarted = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', linearTickInterval: 10 });
-  if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL;
-  else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous;
   ctx.hub = restarted;
   restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
   t.after(() => restarted.close());
   await restarted.init();
   const read = async () => (await boards.getBoard(restarted, project)).items.find(row => row.id === 'linear:first');
