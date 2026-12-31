@@ -34,9 +34,16 @@ class Store {
       const [machine, project] = JSON.parse(key);
       const exists = Object.hasOwn(data.projects, key);
       const draft = structuredClone(data.projects[key] || emptyEntry({ machine, path: project }));
-      const result = await fn(draft, exists);
+      const save = async () => {
+        const projects = { ...this.data.projects, [key]: structuredClone(draft) };
+        const next = { version: 1, projects };
+        await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+        await atomicWrite(this.file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+        this.data = next;
+      };
+      const result = await fn(draft, exists, save);
       if (result === Store.NO_CHANGE) return;
-      const projects = { ...data.projects };
+      const projects = { ...this.data.projects };
       if (result === Store.DELETE) delete projects[key];
       else projects[key] = draft;
       const next = { version: 1, projects };

@@ -5,12 +5,18 @@ const { allPages } = require('./index');
 const boards = require('../boards');
 const { Store } = require('./store');
 
-function unsettled(_entry, _id, _field) { return false; }
+function unsettled(entry, id, field) {
+  const change = entry.changes[id];
+  const taking = [change?.sending?.wishes.take_on, change?.waiting?.wishes.take_on].filter(Boolean);
+  return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field] ||
+    (['lane', 'owner'].includes(field) && taking.length) ||
+    (field === 'category' && taking.some(value => value.category)));
+}
 function stateOf(entry, record) { return entry.states.find(state => state.id === record.state_id); }
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }
 function linkedThread(entry, issue) { return Object.keys(entry.links).find(id => entry.links[id].issue_id === issue); }
 
-async function applyIssue(hub, entry, record, board, { baseline = false } = {}) {
+async function applyIssue(hub, entry, record, board, { baseline = false, force = [] } = {}) {
   const old = entry.issues[record.id];
   if (old?.record && Date.parse(old.record.updated_at) > Date.parse(record.updated_at)) return;
   const thread = linkedThread(entry, record.id);
@@ -20,7 +26,17 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
   const status = match.issueStatus(record, state);
   const followed = match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow });
   const pending = entry.changes[record.id];
-  const keep = Boolean(pending?.sending || pending?.waiting || entry.problems[record.id]?.length);
+  if (!baseline && old && item && !item.is_stub && old.record.assignee_id === entry.read_person &&
+      record.assignee_id && record.assignee_id !== entry.read_person && !unsettled(entry, record.id, 'owner')) {
+    const problems = entry.problems[record.id] ||= [];
+    const name = entry.people.find(person => person.id === record.assignee_id)?.name || null;
+    if (!problems.some(problem => problem.field === 'owner')) problems.push({ field: 'owner', kind: 'taken', name, wish: null });
+  }
+  if (status === 'deleted') {
+    delete entry.changes[record.id];
+    delete entry.problems[record.id];
+  }
+  const keep = status !== 'deleted' && Boolean(pending?.sending || pending?.waiting || entry.problems[record.id]?.length);
   if (!thread && !followed && !keep) { delete entry.issues[record.id]; delete entry.placements[record.id]; return; }
   const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
   const seen = match.seenLabelIds(record, matching);
@@ -29,9 +45,11 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
     group: match.groupForNewCard({ now: seen, matching })
   };
   if (!baseline && old && current && status === 'open') {
-    if (old.applied_state !== record.state_id && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
+    if ((force.includes('lane') || old.applied_state !== record.state_id) && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
-    if (!unsettled(entry, record.id, 'category')) placement.group = match.groupFromLabels({ current: current.group, before, now: seen, matching });
+    if (!unsettled(entry, record.id, 'category')) placement.group = force.includes('category')
+      ? match.groupForNewCard({ now: seen, matching })
+      : match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }
   entry.issues[record.id] = { record, applied_state: record.state_id, applied_labels: seen, matching };
   if (thread && item && (placement.lane !== item.lane || placement.group !== item.group)) {
@@ -40,7 +58,6 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
     if (placement.group !== item.group) move.group = placement.group;
     await boards.moveItems(hub, { machine: entry.machine, project: entry.path, moves: [move] });
   }
-  if (status === 'deleted' && pending) pending.waiting = null;
   if (!item && (followed || keep && status !== 'deleted')) entry.placements[record.id] = placement;
   else delete entry.placements[record.id];
 }
@@ -94,6 +111,7 @@ class Sync {
           });
           this.last.delete(key);
         }
+        await require('./changes').resume(this.owner, item);
         if (!this.watched.has(key)) {
           await this.hub.linear.watch({ machine: item.machine, project: item.path, name: 'board' }, event => this.event(item, event));
           this.watched.add(key);
@@ -134,7 +152,10 @@ class Sync {
     this.touched.set(item.key, touched);
     try {
       const filter = { [entry.follow.kind === 'team' ? 'team_id' : 'project_id']: entry.follow.id, mine: identity.person.id, open: true };
-      const linked = [...new Set(Object.values(entry.links).map(link => link.issue_id))];
+      const outstanding = Object.entries(entry.changes)
+        .filter(([, change]) => change.sending || change.waiting).map(([id]) => id);
+      const linked = [...new Set([...Object.values(entry.links).map(link => link.issue_id),
+        ...outstanding, ...Object.keys(entry.problems)])];
       const teams = entry.follow.kind === 'team'
         ? await allPages(after => linear.teams({ teamId: entry.follow.id, after }))
         : await allPages(after => linear.projectTeams(entry.follow.id, { after }));
@@ -159,8 +180,10 @@ class Sync {
         const found = new Set(issues.map(issue => issue.id));
         for (const [id, saved] of Object.entries(draft.issues)) {
           if (found.has(id) || touched.has(id)) continue;
-          if (linkedThread(draft, id)) { saved.record.trashed = true; if (draft.changes[id]) draft.changes[id].waiting = null; }
-          else if (!draft.changes[id]?.sending && !draft.changes[id]?.waiting && !draft.problems[id]?.length) { delete draft.issues[id]; delete draft.placements[id]; }
+          if (linkedThread(draft, id)) { saved.record.trashed = true; delete draft.changes[id]; delete draft.problems[id]; }
+          else {
+            delete draft.issues[id]; delete draft.placements[id]; delete draft.changes[id]; delete draft.problems[id];
+          }
         }
         for (const issue of issues) if (!touched.has(issue.id)) await applyIssue(this.hub, draft, issue, board, { baseline: draft.baseline });
         draft.baseline = false;

@@ -23,6 +23,7 @@ class LinearBoard {
     this.store = new Store(hub);
     this.interval = hub.linearBoardInterval ?? 3600000;
     this.sync = new (require('./sync').Sync)(this);
+    hub.linear.onSettled('board:', result => require('./changes').settle(this, result));
   }
 
   async project(input) {
@@ -47,14 +48,17 @@ class LinearBoard {
   issueView(entry, saved, groups) {
     const record = saved.record;
     const state = entry.states.find(row => row.id === record.state_id);
-    const person = entry.people.find(row => row.id === record.assignee_id);
-    const matching = match.matchingLabels(groups, entry.labels, record.team_id);
     const change = entry.changes[record.id];
+    const pending = change?.waiting?.wishes.owner || (change?.waiting?.wishes.take_on && { value: entry.read_person }) ||
+      change?.sending?.wishes.owner || (change?.sending?.wishes.take_on && { value: entry.read_person });
+    const assignee = pending ? pending.value : record.assignee_id;
+    const person = entry.people.find(row => row.id === assignee);
+    const matching = match.matchingLabels(groups, entry.labels, record.team_id);
     return {
       id: record.id, identifier: record.identifier, url: record.url, title: record.title,
-      assignee: record.assignee_id ? { id: record.assignee_id, name: person?.name || '', me: record.assignee_id === entry.read_person } : null,
+      assignee: assignee ? { id: assignee, name: person?.name || '', me: assignee === entry.read_person } : null,
       status: match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
-      problem: entry.problems[record.id]?.[0] || null,
+      problem: entry.problems[record.id]?.length ? (({ field, kind, name }) => ({ field, kind, name }))(entry.problems[record.id][0]) : null,
       seen: { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) }
     };
   }
@@ -190,6 +194,16 @@ class LinearBoard {
     }
   }
 
+  async linkedItems(input) {
+    const board = await require('../boards').getBoard(this.hub, input);
+    return new Set(board.items.filter(row => !row.is_issue && row.issue).map(row => row.id));
+  }
+
+  move(input, options) { return require('./actions').move(this, input, options); }
+  takeOn(input) { return require('./actions').takeOn(this, input); }
+  assign(input) { return require('./actions').assign(this, input); }
+  retry(input) { return require('./changes').retry(this, input); }
+  dismiss(input) { return require('./changes').dismiss(this, input); }
   link(input) { return require('./actions').link(this, input); }
   unlink(input) { return require('./actions').unlink(this, input); }
 

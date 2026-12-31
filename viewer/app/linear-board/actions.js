@@ -62,3 +62,138 @@ async function unlink(owner, input) {
   return { ok: true };
 }
 module.exports = { link, unlink };
+
+function checkSeen(seen) {
+  if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
+      Object.keys(seen).sort().join() !== 'assignee_id,label_ids,state_id' ||
+      !['assignee_id', 'state_id'].every(key => seen[key] === null || typeof seen[key] === 'string' && seen[key].length > 0) ||
+      !Array.isArray(seen.label_ids) || seen.label_ids.some(id => typeof id !== 'string' || !id))) throw appError(400, 'Invalid seen values');
+}
+
+async function move(owner, input, { allowAuto = false } = {}) {
+  const { project, thread, seen } = input;
+  const machine = input.machine || 'hub';
+  if (typeof thread !== 'string' || !thread.trim() ||
+      !Object.hasOwn(input, 'lane') && !Object.hasOwn(input, 'group')) throw appError(400, 'invalid moves');
+  checkSeen(seen);
+  if (allowAuto && input.if_auto === true) {
+    const move = { thread, group: input.group, if_auto: true };
+    return (await boards.moveItems(owner.hub, { machine, project, moves: [move] })).updated[0];
+  }
+  if (Object.hasOwn(input, 'lane') && !boards.LANES.includes(input.lane)) throw appError(400, 'invalid lane');
+  const place = { thread, ...(Object.hasOwn(input, 'lane') ? { lane: input.lane } : {}),
+    ...(Object.hasOwn(input, 'group') ? { group: input.group } : {}) };
+  let item;
+  try { item = await owner.project({ machine, project }); }
+  catch (error) {
+    if (error.status !== 400) throw error;
+    return (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
+  }
+  const entry = await owner.store.get(item.key);
+  const local = await boards.getLocalBoard(owner.hub, { machine, project });
+  const board = await owner.join({ machine, project }, local);
+  const row = board.items.find(value => value.id === thread);
+  const id = row?.issue?.id;
+  if (!id) {
+    const result = await boards.moveItems(owner.hub, { machine, project, moves: [place] });
+    return result.updated[0];
+  }
+  if (Object.hasOwn(place, 'group')) {
+    const group = place.group;
+    if (group === null || group === '' || group === 'none') place.group = null;
+    else {
+      const found = boards.resolveGroup(local, group);
+      if (!found) throw appError(404, 'group not found');
+      place.group = found.id;
+    }
+  }
+  let result;
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists, save) => {
+    if (!exists || draft.rev !== entry.rev || !draft.issues[id] || !await owner.on(item, draft) ||
+        (!row.is_issue && draft.links[thread]?.issue_id !== id)) throw appError(409, 'Link changed');
+    const saved = draft.issues[id], record = saved.record;
+    const state = draft.states.find(value => value.id === record.state_id);
+    const lanes = draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === record.team_id));
+    const changes = require('./changes');
+    const wants = {};
+    const status = match.issueStatus(record, state);
+    if (Object.hasOwn(place, 'lane')) {
+      const headingState = draft.states.find(value => value.id === changes.heading(draft, id, 'lane'));
+      wants.lane = match.laneMove({ lane: place.lane, lanes, heading_state: headingState, status }) || undefined;
+    }
+    if (Object.hasOwn(place, 'group')) {
+      const matching = match.matchingLabels(local.groups, draft.labels, record.team_id);
+      const target = match.labelMove({ group_id: place.group, matching, labels: draft.labels, groups: local.groups,
+        team_id: record.team_id, heading_label_ids: changes.heading(draft, id, 'category'), status });
+      wants.category = target?.target_label_ids;
+    }
+    const observed = seen || { assignee_id: record.assignee_id, state_id: record.state_id,
+      label_ids: match.seenLabelIds(record, match.matchingLabels(local.groups, draft.labels, record.team_id)) };
+    changes.wish(draft, id, wants, observed, place);
+    await save();
+    if (row.is_issue) {
+      const current = draft.placements[id] || { lane: row.lane, group: row.group };
+      draft.placements[id] = { lane: place.lane ?? current.lane,
+        group: Object.hasOwn(place, 'group') ? place.group : current.group };
+      result = { thread_id: thread, ...draft.placements[id] };
+    } else {
+      result = (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
+    }
+    draft.changes[id].waiting.place = null;
+    changes.promote(draft, id, local);
+  });
+  await require('./changes').handOver(owner, item, id);
+  return result;
+}
+
+module.exports.move = move;
+
+async function assign(owner, input) {
+  checkSeen(input.seen);
+  await owner.boardIssue(input, input.issue);
+  const { item, entry } = await owner.scoped(input);
+  const local = await boards.getLocalBoard(owner.hub, input);
+  const board = await owner.join(input, local);
+  if (!board.items.some(row => row.issue?.id === input.issue)) throw appError(404, 'Issue not found on this board');
+  const changes = require('./changes');
+  owner.sync.touch(item.key, input.issue);
+  await owner.store.change(item.key, async (draft, exists) => {
+    const saved = draft.issues[input.issue];
+    if (!exists || draft.rev !== entry.rev || !saved || !await owner.on(item, draft)) throw appError(409, 'Board changed');
+    const record = saved.record;
+    const seen = input.seen || { assignee_id: record.assignee_id, state_id: record.state_id,
+      label_ids: match.seenLabelIds(record, match.matchingLabels(local.groups, draft.labels, record.team_id)) };
+    changes.wish(draft, input.issue, { owner: input.assignee_id }, seen, null);
+    if (draft.problems[input.issue]) {
+      draft.problems[input.issue] = draft.problems[input.issue].filter(problem => problem.field !== 'owner');
+      if (!draft.problems[input.issue].length) delete draft.problems[input.issue];
+    }
+    changes.promote(draft, input.issue);
+  });
+  await changes.handOver(owner, item, input.issue);
+  return { ok: true };
+}
+module.exports.assign = assign;
+
+async function takeOn(owner, input) {
+  if (!input.seen) throw appError(400, 'Seen values are required');
+  checkSeen(input.seen);
+  const { item, entry } = await owner.scoped(input);
+  const id = entry.links[input.thread]?.issue_id;
+  if (!id || !entry.issues[id]) throw appError(404, 'Issue not linked');
+  const board = await boards.getLocalBoard(owner.hub, input);
+  if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
+  const changes = require('./changes');
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id ||
+        !draft.issues[id] || !await owner.on(item, draft)) throw appError(409, 'Link changed');
+    const value = input.category === undefined ? {} : { category: { value: input.category } };
+    changes.wish(draft, id, { take_on: value }, input.seen, null);
+    changes.promote(draft, id, board);
+  });
+  await changes.handOver(owner, item, id);
+  return { ok: true };
+}
+module.exports.takeOn = takeOn;

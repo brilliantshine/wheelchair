@@ -308,3 +308,14 @@ test('auto-only moves validate their flag and group combinations', async t => {
     await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: thread.id, ...fields }] }), { status: 400, message: 'invalid moves' });
   }
 });
+
+test('checking board moves validates a batch without writing placement', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const hub = await hubFor(c); t.after(() => hub.close());
+  const item = await seed(c);
+  const file = path.join(c.state, 'boards.json');
+  await boards.checkMoves(hub, { project, moves: [{ thread: item.id, lane: 'someday' }] });
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  await assert.rejects(boards.checkMoves(hub, { project, moves: [{ thread: item.id, group: 'missing' }] }), { status: 404 });
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+});

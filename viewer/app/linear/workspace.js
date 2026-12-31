@@ -18,7 +18,16 @@ class Workspace {
     this.writes = new Writes(hub, { file: path.join(this.dir, 'writes.json'), workspaceId: id, projects, handlers });
     this.changes = new Changes(hub, { file: path.join(this.dir, 'changes.json'), workspaceId: id, projects, registrations, closing });
     this.registration = new Registration(hub, origins, this.dir);
-    this.client = new LinearClient({ baseUrl: baseUrl ?? testBaseUrl(process.env), now: hub.now, onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } } });
+    this.client = new LinearClient({
+      baseUrl: baseUrl ?? testBaseUrl(process.env), now: hub.now,
+      onSuccess: () => { this.writes.resetOfflineBackoff(); if (!this.closed && this.signin.since !== null) { this.signin.resetTrouble(); this.changed(); } },
+      onUnavailable: error => {
+        if (!this.closed && this.signin.working() && this.signin.since === null && !this.checkPromise) {
+          this.signin.trouble(error);
+          this.changed();
+        }
+      }
+    });
     this.reads = new LinearReads({ client: this.client, isAgentWritten });
     this.signin = new Signin(hub, this.client, this.reads, this.writes, this.registration, changed, this.dir, projects, id, projectList);
     this.changes.attach(this.signin, this.reads); this.signin.changes = this.changes; this.client.useSignin(this.signin); this.writes.attach(this.signin, this.reads, this.client, changed);

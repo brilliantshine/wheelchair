@@ -476,7 +476,23 @@ async function runAction(hub, input, source, deps = {}) {
       return { ok: true, ...result, groups: await cleanGroups(result.groups), ...(result.group ? { group: (await cleanGroups([result.group]))[0] } : {}) };
     }
     if (input.action === 'board-move') {
-      const { updated } = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      if (Array.isArray(input.moves) && input.moves.some(move => typeof move?.thread === 'string' && move.thread.startsWith('linear:'))) {
+        throw appError(403, 'issue cards cannot be moved by the project lead');
+      }
+      await boards.checkMoves(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      const linked = await hub.linearBoard.linkedItems(scope);
+      const local = input.moves.filter(move => !linked.has(move.thread));
+      const localResults = local.length ? (await boards.moveItems(hub, { ...scope, moves: local, allowedIds: allowed })).updated : [];
+      let localIndex = 0;
+      const updated = [];
+      for (const move of input.moves) {
+        if (!linked.has(move.thread)) updated.push(localResults[localIndex++]);
+        else {
+          const selected = { thread: move.thread, ...(Object.hasOwn(move, 'lane') ? { lane: move.lane } : {}),
+            ...(Object.hasOwn(move, 'group') ? { group: move.group } : {}), ...(move.if_auto === true ? { if_auto: true } : {}) };
+          updated.push(await hub.linearBoard.move({ ...scope, ...selected }, { allowAuto: true }));
+        }
+      }
       return { ok: true, updated };
     }
     if (typeof input.message !== 'string' || !input.message.trim()) throw appError(400, 'message is required');
