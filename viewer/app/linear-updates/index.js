@@ -290,6 +290,7 @@ class LinearUpdates {
   }
 
   recordResult(record, row, result) {
+    if (result.kind === 'workspace-changed') return;
     if (['title', 'description'].includes(row.slot)) {
       record.tried[row.slot] = row.request.input[row.slot];
       if (result.ok) record.linear[row.slot] = result.record[row.slot];

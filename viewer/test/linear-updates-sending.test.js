@@ -351,3 +351,14 @@ test('a bad outbox row does not stop later rows or thread visits', async t => {
   assert.ok(errors.length);
   assert.ok(errors.every(line => !line.includes('bad-private-marker')));
 });
+
+test('dropped writes do not mark status or rewording as tried', async t => {
+  const { ctx } = await enabled(t);
+  const run = emptyRun();
+  const status = { slot: 'status', request: { op: 'createComment', input: { body: 'Unsent status' } } };
+  const title = { slot: 'title', request: { op: 'updateIssue', input: { title: 'Unsent title' } } };
+  ctx.hub.linearUpdates.recordResult(run, status, { ok: false, kind: 'workspace-changed' });
+  ctx.hub.linearUpdates.recordResult(run, title, { ok: false, kind: 'workspace-changed' });
+  assert.deepEqual(run.status, { comment_id: null, body: null });
+  assert.deepEqual(run.tried, {});
+});
