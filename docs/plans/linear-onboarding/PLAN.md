@@ -457,6 +457,20 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | intent | minor | The page is not given linked merge targets | upheld | S7 |
 | mechanics | minor | No name list in the viewer parity test | upheld | S11 |
 
+### Round 3 — 2026-12-31
+
+**Input:** `34b3f423b`. **State:** reserved.
+
+**Changed since Round 2** (`git diff 26b1ff026 34b3f423b -- docs/plans/linear-onboarding/PLAN.md`):
+- S2: started rows are locked during a pause; start only on a save that turns the board on; signed out versus changed workspace.
+- S3, S4: stale checks before a row starts; `uncertain`; labels for rows changed later.
+- S5: plain resend, then one live restart.
+- S6: declining; finishing after a disconnect. S7: job id on every change; merge targets.
+- S11, S13: tests and hook to match.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
