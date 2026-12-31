@@ -47,7 +47,7 @@
     let text;
     if (problem.kind === 'refused') {
       text = identifier ? `Linear refused this change for ${identifier}.` : 'Linear refused this change.';
-      if (identifier && (about === 'owner' || problem.field === 'take-on')) {
+      if (identifier && about === 'owner') {
         text += owner ? ` It still belongs to ${owner.me ? 'you' : owner.name}.` : ' Nobody has it.';
       }
     }
@@ -55,7 +55,7 @@
     else if (about === 'lane') text = `${identifier || 'This'} moved in Linear. Your change wasn't sent.`;
     else if (about === 'category') text = `${identifier ? identifier + "'s" : 'Its'} labels changed in Linear. Your change wasn't sent.`;
     else text = `${problem.name ? problem.name + ' has' : 'Nobody has'} ${identifier || 'this'} now. Your change wasn't sent.`;
-    if (!identifier && problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
+    if (problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
     return text;
   }
   function noteActions(first, second) {

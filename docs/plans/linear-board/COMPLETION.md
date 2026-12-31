@@ -2,7 +2,10 @@
 slug: linear-board
 date: 2026-12-31
 implemented-by: gpt-6.1-terra workers (standard, some at high or xhigh effort), plus small fixes by the sub-lead (claude)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon (fail, three gaps)
+    checks: gpt-6.1-terra workers and sub-lead fixes
 ---
 
 # Completion Report — Connect project board items to Linear issues
@@ -93,7 +96,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | `issue` object shape; `label_ids` only category matches | this run | lb/index.js:57-64 | S 'full read shows only my open followed issues as board cards' (keys) |
 | Issue cards: `linear:` id, `is_issue`, issue title, stage "Linear issue" | this run | lb/index.js:92,101 | S 'full read shows only my open followed issues as board cards' |
 | `missing_label_in` per category | this run | lb/index.js:78-81; lb/match.js:129-135 | T 'missing category labels name the teams with no matching label'; M '11 missing labels report none, some and all teams' |
-| All missing "On this board only"; some names teams | this run | pb:297-298 | B 'topic view names teams missing a category label'; B 'local groups and the off switch change the board presentation' |
+| All missing "On this board only"; some names teams | this run | pb:305-306 | B 'topic view names teams missing a category label'; B 'local groups and the off switch change the board presentation' |
 | One card per issue; non-archived linked item replaces card | this run | lb/index.js:92,96 | T 'link and unlink preserve running placement and recreate the issue card' |
 | Linking drops an archived item's link | this run | lb/actions.js:25-30 | T 'link rejects duplicates and out-of-scope issues and frees an archived link' |
 | Reappearing issue card placed afresh | this run | lb/actions.js:33,61; lb/sync.js:55-58 | T 'link and unlink preserve running placement and recreate the issue card' |
@@ -101,11 +104,11 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | ...not while a waiting change | this run | lb/sync.js:51 | C 'an unfollowed issue card stays while its move is waiting and leaves on success' |
 | ...not while an undismissed problem | this run | lb/sync.js:51 | C 'an issue card leaving the followed set stays for a problem until dismissed' |
 | Linked items never leave because of Linear | this run | lb/index.js:82-89; lb/sync.js:195 | S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
-| Owner shown as me, name, or nobody | this run | bl:64,75-78 | B 'issue cards show owners and support number and owner search' |
+| Owner shown as me, name, or nobody | this run | bl:69,80-83 | B 'issue cards show owners and support number and owner search' |
 | Issue cards never in Threads list, counts, agent lists | this run | lb/index.js:92 (board-only, not stored as threads) | S 'full read shows only my open followed issues as board cards' (thread list only; counts read in code) |
-| Search matches issue number and owner name | this run | pb:269 | B 'issue cards show owners and support number and owner search' |
-| Number opens Linear in a new tab | this run | bl:69-72 | B 'issue cards show owners and support number and owner search' |
-| Items without issue unchanged; Link and Create in menu when On | this run | pb:210; bl:145-156; lb/index.js:88 | B 'link and unlink preserve dialog focus and refresh the board'; B 'local groups and the off switch change the board presentation' |
+| Search matches issue number and owner name | this run | pb:277 | B 'issue cards show owners and support number and owner search' |
+| Number opens Linear in a new tab | this run | bl:74-77 | B 'issue cards show owners and support number and owner search' |
+| Items without issue unchanged; Link and Create in menu when On | this run | pb:218; bl:168-179; lb/index.js:88 | B 'link and unlink preserve dialog focus and refresh the board'; B 'local groups and the off switch change the board presentation' |
 
 ### §6 Lanes and states
 
@@ -119,7 +122,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Nothing sent for unmatched lane, finished or deleted | this run | lb/match.js:97-99 | M '5 unmatched lanes and finished or deleted issues send nothing'; C 'linked lane moves send once and leave local-only moves in place' |
 | Card stays put until state next changes | this run | lb/sync.js:60 | S 'local placement stays until the Linear state changes' |
 | Finished: card leaves | this run | lb/sync.js:52 | S 'watcher moves an issue card when its Linear state changes and removes it when finished' |
-| Linked item keeps lane with Done/Cancelled note | this run | lb/sync.js:59; bl:61-63,95-97 | S 'a finished Linear issue does not move its linked item'; B 'finished and deleted linked issues keep their notes' |
+| Linked item keeps lane with Done/Cancelled note | this run | lb/sync.js:59; bl:66-68,100-102 | S 'a finished Linear issue does not move its linked item'; B 'finished and deleted linked issues keep their notes' |
 | Its moves stay local | this run | lb/match.js:99,104 | C 'finished linked issues keep category moves local and reject an empty placement' |
 | Reopened: note goes | this run | lb/match.js:29-34 | T 'linked items follow changed states and matching labels but ignore unrelated labels' (part of the rule) |
 | Archive/merge/finish sends nothing | this run | no sender in thread lifecycle | O 'archiving a linked thread sends nothing'; merge and finish read in code |
@@ -150,20 +153,20 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Saved idea takes lane and matching category | this run | lb/actions.js:35-43 | T 'saved ideas take Linear placement while special conversations cannot be linked' |
 | Started item keeps lane and category | this run | lb/actions.js:34 | T 'link and unlink preserve running placement and recreate the issue card' |
 | Item keeps its title | this run | lb/actions.js:32 (title untouched) | read in code only |
-| "Already linked to <title>." | this run | lb/actions.js:28; bl:207 | T 'link rejects duplicates and out-of-scope issues and frees an archived link'; B 'link and unlink preserve dialog focus and refresh the board' |
+| "Already linked to <title>." | this run | lb/actions.js:28; bl:230 | T 'link rejects duplicates and out-of-scope issues and frees an archived link'; B 'link and unlink preserve dialog focus and refresh the board' |
 | One issue per item | this run | lb/actions.js:24,219 | T 'link rejects duplicates and out-of-scope issues and frees an archived link' |
-| Create form: title from item, editable description (idea text) | this run | bl:269-275,293,310; pb:164-166 | B 'creating from a saved idea pre-fills its text'; B 'creation waits for confirmation and preserves a refused form' |
-| Description empty for a thread | this run | bl:274,293 | read in code only |
-| Team choice with several teams | this run | bl:300-308; lb/actions.js:213-214 | N 'create requires a team for a followed project with multiple teams'; B 'creation chooses a team and shows its pending state' |
-| Nothing sent before Create issue pressed | this run | bl:282-285 | B 'creation waits for confirmation and preserves a refused form' |
+| Create form: title from item, editable description (idea text) | this run | bl:292-298,316,335; pb:172-174 | B 'creating from a saved idea pre-fills its text'; B 'creation waits for confirmation and preserves a refused form' |
+| Description empty for a thread | this run | bl:297,316 | read in code only |
+| Team choice with several teams | this run | bl:323-333; lb/actions.js:213-214 | N 'create requires a team for a followed project with multiple teams'; B 'creation chooses a team and shows its pending state' |
+| Nothing sent before Create issue pressed | this run | bl:305-308 | B 'creation waits for confirmation and preserves a refused form' |
 | Sent with by_user, project, lane state, category label | this run | lb/actions.js:227-236 | N 'create saves a pending link and sends user text, placement, and the correct assignee'; N 'create requires a team for a followed project with multiple teams'; G 'owner admission and user authored issue text' |
 | Assignee me for started item, nobody for idea | this run | lb/actions.js:228 | N 'create saves a pending link and sends user text, placement, and the correct assignee' |
 | Link and creation saved together | this run | lb/actions.js:233-236 | N 'create saves a pending link and sends user text, placement, and the correct assignee' |
-| "Creating issue…" until settled | this run | lb/index.js:58-61; bl:73 | N 'a watcher observing an unsettled creation keeps its identifier hidden'; B 'creation chooses a team and shows its pending state' |
-| Refused: link dropped, item says so | this run | lb/changes.js:181-188; bl:317 | N 'refused create keeps its text for retry and can be dismissed' |
-| Try again reopens form with same text | this run | bl:270,274,306,318 | B 'creation waits for confirmation and preserves a refused form' |
+| "Creating issue…" until settled | this run | lb/index.js:58-61; bl:78 | N 'a watcher observing an unsettled creation keeps its identifier hidden'; B 'creation chooses a team and shows its pending state' |
+| Refused: link dropped, item says so | this run | lb/changes.js:181-188; bl:342 | N 'refused create keeps its text for retry and can be dismissed' |
+| Try again reopens form with same text | this run | bl:293,297,331,343 | B 'creation waits for confirmation and preserves a refused form' |
 | Unlink removes only the link | this run | lb/actions.js:59 | T 'link and unlink preserve running placement and recreate the issue card' |
-| After one confirmation | this run | bl:168-181 | B 'link and unlink preserve dialog focus and refresh the board' |
+| After one confirmation | this run | bl:191-204 | B 'link and unlink preserve dialog focus and refresh the board' |
 | Unlink changes nothing in Linear | this run | lb/actions.js:48-65 | T 'link and unlink preserve running placement and recreate the issue card' |
 | Changes not yet handed to the write queue dropped | this run | lb/actions.js:60 (waiting only) | C 'unlinking drops the waiting change and lets the one already queued finish' |
 | Not on assistant or project-lead conversations | this run | app/boards.js:60; lb/actions.js:16-18 | T 'saved ideas take Linear placement while special conversations cannot be linked' (link only) |
@@ -194,11 +197,11 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Replaces a waiting change's owner and state | this run | lb/changes.js:39-44 | O 'giving the issue back while a take-on waits leaves it with the teammate' (part of the rule) |
 | Later move/category merged and wins, incl. unmatched lane (no state) | this run | lb/changes.js:47-49,103-107 | O 'moving to an unmatched lane while take-on waits suppresses its state' |
 | Carries no placement | this run | lb/actions.js:245 (place null) | O 'saving an issue for later keeps its lane and sends nothing' / O 'a coordinator opens a linked package member in Up next without moving active work back' |
-| Start opens `/app/new?machine&project&linear_issue=` | this run | pb:179 | B 'issue cards show owners and support number and owner search'; B 'starting my issue or nobody’s opens the new thread without a warning' |
+| Start opens `/app/new?machine&project&linear_issue=` | this run | pb:187 | B 'issue cards show owners and support number and owner search'; B 'starting my issue or nobody’s opens the new thread without a warning' |
 | Filled with title, blank line, description, category | this run | nl:80,82; new:82 | NT 'issue fills the message and preserves the ordinary draft'; NT 'the issue category is selected and a saved idea keeps a chosen category' |
 | Machine and project fixed | this run | new:156,189,786 | NT 'adding another project never moves the issue off its own' |
 | Normal draft not read, replaced or cleared | this run | new:604,642 | NT 'issue fills the message and preserves the ordinary draft'; NT 'saving an issue for later keeps the ordinary draft' |
-| Teammate issue: board names them, Cancel/Continue | this run | pb:188-190; bl:219-228 | B 'teammate issue asks before going to the new thread' |
+| Teammate issue: board names them, Cancel/Continue | this run | pb:196-198; bl:242-251 | B 'teammate issue asks before going to the new thread' |
 | Usual create call with `linear {issue_id, seen}` | this run | nl:87; new:693 | NT 'starting links the issue and assigns it to me' |
 | Thread saved and placed, then link+issue+change in one step, then agent | this run | app/threads.js:329; lb/actions.js:298-332 | O 'starting from an issue links the thread and sends one combined take-on' |
 | Another item linked meanwhile: starts without link | this run | lb/actions.js:309-311 | O 'a link made as a thread starts leaves the new thread unlinked' |
@@ -212,16 +215,16 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Idea waiting on parent sends nothing | this run | app/threads.js:540-544 | O 'an idea waiting on its parent sends nothing until started anyway' |
 | Agent open: no dialog, no extra read | this run | lb/actions.js:387-402 | O 'an agent opening an idea whose issue is finished sends nothing and does not read Linear' |
 | Agent open: take on if nobody/me, guarded by saved values; not teammate/finished/deleted | this run | lb/actions.js:399,410-413 | O 'the project lead takes an unowned idea but leaves a teammate’s issue alone' ; O 'an agent opening an idea whose issue is finished sends nothing and does not read Linear' |
-| Owner changes from me via Linear: "<name> has this now", Take it back/Dismiss | this run | lb/sync.js:31-46; bl:49,110-115 | O 'a teammate taking a started item produces a dismissible note and it can be taken back'; O 'a full read also records that a teammate took a started item'; B 'a teammate taking a linked issue can be taken back or dismissed' |
+| Owner changes from me via Linear: "<name> has this now", Take it back/Dismiss | this run | lb/sync.js:31-46; bl:54,115-120 | O 'a teammate taking a started item produces a dismissible note and it can be taken back'; O 'a full read also records that a teammate took a started item'; B 'a teammate taking a linked issue can be taken back or dismissed' |
 | Thread keeps running | this run | lb/sync.js:31-46 (no thread action) | B 'a teammate taking a linked issue can be taken back or dismissed' (that the thread keeps running read in code) |
 
 ### §10 Reassigning
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| Picker: Nobody, me, team members, searchable | this run | bl:229-265; lb/index.js:165-173 | B 'reassignment picker searches, traps focus and sends the selected owner' |
+| Picker: Nobody, me, team members, searchable | this run | bl:252-288; lb/index.js:165-173 | B 'reassignment picker searches, traps focus and sends the selected owner' |
 | Linked items and issue cards of this board | this run | lb/actions.js:156,160 | C 'assigns linked and issue cards to a teammate, nobody and me'; B 'linked issue can be assigned to a teammate, nobody and me' |
-| Guarded by owner seen when picker opened | this run | bl:230,252 | B 'owner conflict can be retried' |
+| Guarded by owner seen when picker opened | this run | bl:253,275 | B 'owner conflict is dismissed from the card' |
 | Not-created-by-me card leaves once settled; linked stays | this run | lb/sync.js:52 | C 'assigns linked and issue cards to a teammate, nobody and me' |
 | Linear-side change shows in about a minute | this run | lin/changes.js:227 | existing linear-changes.test.js; S 'watcher moves an issue card when its Linear state changes and removes it when finished' |
 
@@ -244,36 +247,37 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Unsettled field keeps earlier expectation | this run | lb/changes.js:56,59 | C 'moving back while a first lane send is held sends the reversal' |
 | Pre-settled browser value replaced by settled value | this run | lb/changes.js:58-60,199 | C 'a stale browser value from this board’s last success uses its settled value' |
 | Lead moves use saved values | this run | lb/actions.js:133-134 | C 'project lead moves linked items using saved values and cannot move issue cards' |
-| Unsettled field shows user's value, marked waiting | this run | lb/index.js:52-54,61; bl:119; lb/sync.js:8-14 | B 'a waiting move is marked on its card and counted in the offline banner' |
+| Unsettled field shows user's value, marked waiting | this run | lb/index.js:52-54,61; bl:124; lb/sync.js:8-14 | B 'a waiting move is marked on its card and counted in the offline banner' |
 | Records still update saved issue and other fields | this run | lb/sync.js:60-66 | C 'a settled reassignment still shows the lane a teammate chose meanwhile' |
 | One `onSettled('board:')` handler | this run | lb/index.js:26 | C 'settlement during a paused full read survives it and repeated delivery' |
 | Unknown key ignored (repeat does nothing) | this run | lb/changes.js:165-166,178 | C 'settlement during a paused full read survives it and repeated delivery' |
 | Older record does not replace newer | this run | lb/sync.js:23 | S 'older watcher records cannot replace newer records' |
 | Success: waiting expects value just set, handed over | this run | lb/changes.js:200,218-220 | O 'take-on behind a successful move out of Active sends work back to Active'; N 'moves and reassignment while creation is pending are sent after it succeeds' |
-| Conflict: record saved, value shown, Try again + Dismiss | this run | lb/changes.js:208-216; bl:106-117 | C 'lane conflict can be retried against the value now shown, and dismissed' |
-| Note: "<name> has this now. Your change wasn't sent." | this run | bl:52 | B 'owner conflict can be retried' |
-| Note: "Nobody has this now..." | this run | bl:52 | C 'owner conflicts show the current owner or nobody and can be retried' (name only; the wording read in code) |
-| Note: "This moved in Linear..." | this run | bl:50 | B 'a teammate move during drag uses the values seen at pickup' |
-| Note: "Its labels changed in Linear..." | this run | bl:51 | B 'category conflict reports changed labels and can be dismissed' |
+| Conflict: record saved, value shown, Try again + Dismiss | this run | lb/changes.js:208-216; bl:111-122 | C 'lane conflict can be retried against the value now shown, and dismissed' |
+| Note: "<name> has this now. Your change wasn't sent." | this run | bl:57 | B 'owner conflict is dismissed from the card' |
+| Note: "Nobody has this now..." | this run | bl:57 | C 'owner conflicts show the current owner or nobody and can be retried' (name only; the wording read in code) |
+| Note: "This moved in Linear..." | this run | bl:55 | B 'a teammate move during drag uses the values seen at pickup' |
+| Note: "Its labels changed in Linear..." | this run | bl:56 | B 'category conflict reports changed labels and can be dismissed' |
 | Card moves to Linear's lane/category | this run | lb/changes.js:216; lb/sync.js:60,62-64 | C 'a stale seen state conflicts after a teammate edit'; C 'an additional matching label causes a guarded category conflict' |
 | Take-on conflict/refusal leaves thread; Linear recorded applied | this run | lb/changes.js:216 | O 'a conflicted take-on leaves running work in place on this and the next event' |
 | One problem, field `take-on` | this run | lb/changes.js:209-214 | O 'a take-on stopped by a new state says the issue moved, not that someone has it' |
 | Try again recomputes from values now shown; Dismiss clears | this run | lb/changes.js:293-304,317 | O 'retrying a take-on in review assigns me without moving the state back' (dismissing it read in code) |
-| Note adds "This issue wasn't assigned to you." unless mine | this run | bl:53 | B 'a failed take-on explains whether the issue was assigned to me' |
+| Note adds "This issue wasn't assigned to you." unless mine | this run | bl:58 | B 'a failed take-on explains whether the issue was assigned to me' |
 | Refused: re-read, "Linear refused this change", Try again/Dismiss | this run | lb/changes.js:170-173,212; bl:48 | C 'a refused move preserves a different waiting category and records only its own problem'; B 'a refused change can be retried and dismissed' |
 | Refused: card moves as for conflict | this run | lb/changes.js:216 | read in code only |
 | Waiting behind failure keeps expectation and is sent | this run | lb/changes.js:59,218 | C 'a refused move preserves a different waiting category and records only its own problem'; O 'take-on behind a conflicting lane move keeps its own fresh guard' |
 | Same fields: only its own outcome reported | this run | lb/changes.js:210 | C 'a newer lane waiting behind a refusal is the only reported outcome for that field' |
 | Try again: same value, expecting value shown | this run | lb/changes.js:306-307 | C 'lane conflict can be retried against the value now shown, and dismissed'; C 'a category conflict can be retried using the matching labels now shown' |
-| Deleted: linked item marked with Unlink issue | this run | lb/match.js:30; bl:62,98-103; lb/changes.js:174,204; lb/sync.js:195 | B 'finished and deleted linked issues keep their notes'; S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
+| Deleted: linked item marked with Unlink issue | this run | lb/match.js:30; bl:67,103-108; lb/changes.js:174,204; lb/sync.js:195 | B 'finished and deleted linked issues keep their notes'; S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
 | Deleted: item keeps lane, category, work | this run | lb/sync.js:59 | C 'a deleted linked issue drops its waiting changes and remains marked deleted' |
 | Deleted: unsent changes dropped | this run | lb/sync.js:47-50,195 | C 'a deleted linked issue drops its waiting changes and remains marked deleted' |
 | Found again: mark goes | this run | lb/sync.js:66 | S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
 | Deleted: issue card leaves | this run | lb/sync.js:52,197 | C 'a full read removes a permanently deleted issue card even while its move waits' |
-| Unreachable: issues stay, banner counts waiting, board works | this run | lb/index.js:103-104; bl:134 | B 'a waiting move is marked on its card and counted in the offline banner'; B 'connection banners explain offline and ended sign-in' |
-| Link search needs Linear and says so | this run | bl:210,216 | B 'offline issue search explains the problem in words' |
-| Create's team list needs Linear and says so | this run | bl:299 reads saved settings (not implemented) | deviation 1 below; N 'create requires a team for a followed project with multiple teams' |
-| Sign-in ended: banner links to settings | this run | bl:129-133 | B 'connection banners explain offline and ended sign-in' |
+| Unreachable: issues stay, banner counts waiting, board works | this run | lb/index.js:103-104; bl:157 | B 'a waiting move is marked on its card and counted in the offline banner'; B 'connection banners explain offline and ended sign-in' |
+| Link search needs Linear and says so | this run | bl:233,239 | B 'offline issue search explains the problem in words' |
+| Create's team list needs Linear and says so | this run (R1) | bl:323-324 | B 'connection banners explain offline and ended sign-in'; with one team there is no list, B 'one team can create while Linear is unreachable' |
+| Message above the lanes for a refused or unsent change (section 19 mockups) | this run (R1) | bl:130-147 | B 'refused reassignment names the owner and counts another problem'; B 'owner conflict is dismissed from the card' |
+| Sign-in ended: banner links to settings | this run | bl:152-156 | B 'connection banners explain offline and ended sign-in' |
 | Changes wait, sent after same person reconnects | this run | lb/changes.js:140,232 | C 'unreachable Linear and an ended sign-in retain moves until the same person returns' |
 | `workspace-changed`: change dropped without note | this run | lb/changes.js:134-139,185 | C 'an account switch while hand-over waits for the queue cannot send as the new person' |
 
@@ -342,7 +346,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| Dialogs/card parts in board-linear.js + css | this run | bl:324; pages/board-linear.css | B (suite) |
+| Dialogs/card parts in board-linear.js + css | this run | bl:349; pages/board-linear.css | B (suite) |
 | Settings in project-linear-board.js, mounted by project-linear.js | this run | plb:172; pages/project-linear.js:7 | PL 'board starts off and saves a followed team' |
 | new.js issue mode | this run | new:36-37 (+ pages/new-linear.js) | NT (suite) |
 | stub.js issue line, reuses Take on dialog | this run | stub:270-278,307 | NT 'a teammate owner is shown before opening an idea' |
@@ -369,7 +373,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
 | Fake extended: creators, state positions, label groups, project teams, text search | this run | test/helpers/linear.js:117,119-120,162,174 | LC 'board issue filters compose and expose creator, states, labels and archived records'; test/linear-fake.test.js 'fake rejects unknown issue filters' |
-| Table's test files exist and cover their sections | this run | the files named in the key above | deviation 2 below; results under Validation evidence |
+| Table's test files exist and cover their sections | this run | the files named in the key above | deviation 1 below; results under Validation evidence |
 | `linear-board.test.js` scenarios | this run | second table | second table |
 | New-thread screen check: filled text survives owner-changed and unavailable | this run | test/app-new-thread-linear.spec.js (Spec names app-new-thread.spec.js) | NT 'changed owner can be confirmed without losing text'; NT 'an unavailable issue can be left behind without losing the message' |
 | ...real create route and fake, shows reason, ends with one unlinked thread holding the text | this run | same | NT 'an unavailable issue can be left behind without losing the message' (counts the threads) |
@@ -425,12 +429,11 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 
 ## Deviations from plan
 
-1. **Create's team list (section 11).** The Spec says it needs Linear and says so. It comes from the saved settings, so the form works while Linear is unreachable and the new issue waits like any other change.
-2. **Test files (section 18).** The scenarios listed for `linear-board.test.js` are spread over five `linear-board*.test.js` files. The screen checks for sections 5 to 11 are in `app-board-linear.spec.js` and `app-new-thread-linear.spec.js`. The commands under Validation evidence include them all.
-3. **Issue cards for the project lead (section 13).** They reach it without an id, because the only id they have is Linear's.
-4. **`linear.me` (section 5).** The board data also carries the connected person's id and name, which the pages need to say "me".
-5. **Start-up recovery (section 11).** It runs on every check, not only at start-up. The saved key stops a second send.
-6. **`multi-repo-sheet.js`.** The multi-repo sheet moved out of `new.js` to keep that file within its size limit. Its behaviour is unchanged.
+1. **Test files (section 18).** The scenarios listed for `linear-board.test.js` are spread over five `linear-board*.test.js` files. The screen checks for sections 5 to 11 are in `app-board-linear.spec.js` and `app-new-thread-linear.spec.js`. The commands under Validation evidence include them all.
+2. **Issue cards for the project lead (section 13).** They reach it without an id, because the only id they have is Linear's.
+3. **`linear.me` (section 5).** The board data also carries the connected person's id and name, which the pages need to say "me".
+4. **Start-up recovery (section 11).** It runs on every check, not only at start-up. The saved key stops a second send.
+5. **`multi-repo-sheet.js`.** The multi-repo sheet moved out of `new.js` to keep that file within its size limit. Its behaviour is unchanged.
 
 ## Routers
 
@@ -510,3 +513,22 @@ Focused checks on later commits: None.
 - `app-quiet.test.js` ("replayed result delivery leaves a later stall untouched") failed twice in one worker's runs and passed later. This work does not touch it. The full run will show whether it recurs.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Verification 1 (gemini, on `87b09c11d3e76afe40c464bd907b5df6d74da57a`) passed every command and found three gaps, listed in `REMEDIATION-1.md`.
+
+- Create's team list is not offered while Linear is unreachable or signed out, and the form says why.
+- A refused change, and a change that was not sent, now also show a message above the lanes.
+- R1 built these (`reports/R1.md`, commit `e16f947cc04ac318b4963802e1b4089fa0ac9d59`). The sub-lead then made the message include "This issue wasn't assigned to you." for a failed take-on, as the card does.
+
+```
+$ npm --prefix viewer run test:browser -- test/app-board-linear.spec.js test/app-project-board.spec.js
+  1 skipped
+  62 passed (56.9s)
+$ npm --prefix viewer test -- test/linear-board.test.js test/linear-board-changes.test.js test/linear-board-create.test.js
+# pass 62
+# fail 0
+$ node test-support/code-checks.js
+code checks: passed
+```

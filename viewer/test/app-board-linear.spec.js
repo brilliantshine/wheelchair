@@ -674,8 +674,10 @@ test('a failed take-on explains whether the issue was assigned to me', async ({ 
     expect(status).toBe(201);
     const card = page.locator('.board-card').filter({ hasText: title });
     await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent().catch(() => ''); }, { intervals: [50] }).toContain('Linear refused this change.');
-    if (suffix) await expect(card).toContainText("This issue wasn't assigned to you.");
-    else await expect(card).not.toContainText("This issue wasn't assigned to you.");
+    if (suffix) {
+      await expect(card).toContainText("This issue wasn't assigned to you.");
+      await expect(page.locator('.board-linear-banner')).toHaveText("Linear refused this change for LNT-42. This issue wasn't assigned to you. Try again");
+    } else await expect(card).not.toContainText("This issue wasn't assigned to you.");
   }
   const moved = await page.evaluate(() => window.WCBoardLinear.problemText({ field: 'take-on', kind: 'conflict', name: 'Rin Bell', about: 'lane' }, { me: true }));
   expect(moved).toBe("This moved in Linear. Your change wasn't sent.");
