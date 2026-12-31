@@ -85,6 +85,10 @@ function deliveredEntry(entry) {
   delete receipt.record;
   return { ...receipt, delivered: true };
 }
+// Whether Linear gave any answer to the call that failed.
+function wasAnswered(error) {
+  return Boolean(error?.server || error?.answered || (error?.sent === true && !['offline', 'busy'].includes(error?.kind)));
+}
 class Writes {
   // An entry's own lookup does not prove that another operation is working.
   lookupSuccesses = new WeakMap();
@@ -322,8 +326,7 @@ class Writes {
   async failedSend(e, error) {
     const kind = error?.kind || 'linear-error';
     if (error?.renewed && e.expect) return this.update(e, { status: 'waiting', retryAt: 0, renewed: true });
-    const answered = error?.server || error?.answered || (error?.sent === true && kind !== 'offline');
-    if (e.renewed && answered && !error?.unauthorized) {
+    if (e.renewed && wasAnswered(error) && !error?.unauthorized) {
       e = await this.update(e, { renewed: false });
       if (!e) return;
     }
@@ -339,7 +342,7 @@ class Writes {
   async retry(e, error, status, refusal = null) {
     const now = this.hub.now(), kind = error?.kind;
     const busy = kind === 'busy';
-    const answered = Boolean(error?.server || error?.answered || (error?.sent === true && kind !== 'offline' && !busy));
+    const answered = wasAnswered(error);
     const offline = kind === 'offline' && !answered;
     const unreachable = offline && (error?.answered === false || !error?.retry_at);
     const success = this.otherSuccessAt(e);

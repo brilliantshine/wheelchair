@@ -263,7 +263,7 @@ test('complete list records include workspace labels and respect selected fields
   assert.deepEqual(await reads.people(), { items: [{ id: 'p', name: 'Person' }], next: null });
   assert.deepEqual(await reads.people({ teamId: 't' }), { items: [{ id: 'p', name: 'Person' }], next: null });
   await assert.rejects(reads.people({ teamId: 'missing' }), kind('not-found'));
-  assert.deepEqual(await reads.labels({ teamId: 't' }), { items: [{ id: 'l1', name: 'Team label', color: '#aaa', team_id: 't' }, { id: 'l2', name: 'Workspace label', color: '#bbb', team_id: null }], next: null });
+  assert.deepEqual(await reads.labels({ teamId: 't' }), { items: [{ id: 'l1', name: 'Team label', color: '#aaa', is_group: false, team_id: 't' }, { id: 'l2', name: 'Workspace label', color: '#bbb', is_group: false, team_id: null }], next: null });
   assert.deepEqual(await reads.workflowStates({ teamId: 't' }), { items: [{ id: 's', name: 'Todo', type: 'unstarted', team_id: 't' }], next: null });
   assert.deepEqual(fake.requests('Labels').at(-1).body.variables.filter, { or: [{ team: { id: { eq: 't' } } }, { team: { null: true } }] });
 });

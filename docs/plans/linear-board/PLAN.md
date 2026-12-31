@@ -509,7 +509,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | T7 | Reassign, create, take-on dialog and change notes on the board (sections 8 to 11) | same files as T6 | standard | | `app-project-board.spec.js` | pending |
 | T8 | New thread from an issue and opening a linked idea (section 9). C3, C5 | `pages/new.js`, `pages/thread/stub.js`, `app-new-thread.*`, `app-new-stub.test.js` | standard | | Section 9 screen suites | pending |
 | T9 | Guide, API docs, routers and test map (section 17) | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `test-support/test-map.json` | standard | | Test map, code checks | pending |
-| T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-6 | Section 3 suites | in_progress |
+| T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-6 | Section 3 suites | done |
 
 ## Log
 
@@ -532,3 +532,5 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-30 — Choice: T1, write queue: guards and owners are checked before a repeated key is recognised.
 - 2026-12-30 — Choice: T1, test fake: nested filter shapes are shared tables, with one for comments.
 - 2026-12-30: T10 added: clear the renewal mark after another answer, keep one owner for how a write settles, and drop a fallback that only covered fixtures.
+- 2026-12-31 — T10 accepted (band: scout or below 800 lines, read by a scout): merged 8d23287e9. The sub-lead updated one test expectation (`is_group`) and kept one "answered" check for the queue.
+- 2026-12-31 — Choice: T10, write queue: the renewal mark is cleared where a failed send is classified.
