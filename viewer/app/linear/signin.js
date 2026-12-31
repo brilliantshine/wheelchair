@@ -39,6 +39,7 @@ class Signin {
     await this.writes.exclusive(async () => {
       if (this.writes.unreadable) await this.writes.clearWaiting();
       else await this.writes.drop(e => e.owner?.person_id !== this.record.person.id);
+      await this.changes.clear();
       const { cleaning_owner, ...record } = this.record;
       await this.save(record);
     });
@@ -123,6 +124,7 @@ class Signin {
     if (this.record?.access_token) { try { await this.client.revoke({ access_token: this.record.access_token }); } catch { revoked = false; } }
     if (this.closed) return false;
     await this.writes.exclusive(() => this.writes.clearWaiting());
+    await this.changes.clear();
     await this.registration.clearUnreadable();
     await this.remove(); this.signingOut = false; this.resetRenewal(); this.resetTrouble(); await this.changed(); return revoked;
   }
