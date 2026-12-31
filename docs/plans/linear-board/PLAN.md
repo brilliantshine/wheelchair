@@ -10,15 +10,10 @@ created: 2026-12-30
 
 ## Open Questions
 
-### Q2: What does Start on an issue do?
-- **Context:** An issue card needs an action that starts work here and shows teammates who has it. Issue text may be written by teammates.
-- **Options:** open the New thread screen filled in from the issue, assigning it when the user sends; start a thread straight away; only assign it.
-- **Recommendation:** the filled-in New thread screen.
-
 ### Q3: What happens when the issue already belongs to someone else?
 - **Context:** Linear keeps the last assignment and offers no "only if still free" write (MAP.md, Linear surface). A fresh read just before the write narrows the gap but does not close it.
-- **Options:** warn and ask before taking over; block until the person gives it up.
-- **Recommendation:** warn and ask, then report if someone else ends up with it.
+- **Options:** warn, then let the user take it over; also offer starting while it stays theirs; block until the person gives it up.
+- **Recommendation:** warn, then let the user take it over. In every case, read the issue again just before assigning, and tell the user if someone else ends up with it.
 
 ### Q4: How do lanes and Linear states follow each other?
 - **Context:** The board has Active, Up next, Backlog and Someday. Each Linear team has its own named states, each with a type.
@@ -51,10 +46,13 @@ created: 2026-12-30
 | D1 | Plan mode is thorough | Later parts build on these links | user |
 | D2 | IDEA.md confirmed as written | | user |
 | D3 | Open issues assigned to or created by the user, with no thread here, appear as cards in the normal lanes, marked with issue number and who has them | One place to see all work | user |
+| D4 | Start on an issue opens the New thread screen filled in with its title and description; sending it links the issue and assigns it to the user | Issues are often short or written by someone else, so the user checks before an agent acts | user |
+| D5 | Saving that filled-in screen for later links the issue without changing who has it | Saving an idea is not taking the work on; it matches "assigned when you send" | defaulted |
 
 ## Spec
 
 - An issue with no thread here is a board card of its own, in the normal lanes. Only open issues (not finished or cancelled) assigned to or created by the signed-in person, within the chosen team or project, appear this way. When an issue is linked to a thread or saved idea on this board, only that item's card shows, never two.
+- Start on an issue card opens the New thread screen filled in with the issue's title and description, both editable. Nothing changes in Linear until the user sends. Sending starts the thread, links it to the issue and assigns the issue to the signed-in person. Saving for later instead links the saved idea and leaves the assignee alone; opening that idea later then takes the issue on the same way. Leaving the screen changes nothing.
 
 ## Accepted Risks
 
