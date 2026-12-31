@@ -2,3 +2,17 @@
 .linear-choice strong { display: block; color: var(--ink); }
 .linear-choice button { flex: none; }
 .linear-remembered { margin: 4px 6px 4px 0; }
+.linear-board-settings hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+.linear-board-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.linear-board-settings label, .linear-board-follow { display: block; font-weight: 600; }
+.linear-board-follow > button, .linear-board-settings label > select { display: block; margin-top: 6px; }
+.linear-board-mapping { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.linear-board-mapping label { min-width: 0; font-size: 12px; }
+.linear-board-mapping select { width: 100%; min-width: 0; }
+.linear-board-follow > button { min-width: 220px; text-align: left; }
+.linear-board-team { display: block; margin: 14px 0 4px; }
+.linear-board-picker::backdrop { background: #0009; }
+.linear-board-picker { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 20px; width: 480px; max-width: calc(100vw - 40px); max-height: 80vh; overflow-y: auto; }
+.linear-board-picker input { width: 100%; }
+.linear-board-option { display: block; width: 100%; text-align: left; margin: 6px 0; }
+@media (max-width: 600px) { .linear-board-mapping { grid-template-columns: repeat(2, minmax(0, 1fr)); } .linear-board-follow > button { width: 100%; } }

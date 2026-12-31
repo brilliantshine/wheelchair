@@ -16,10 +16,15 @@ function validSettings(input) {
 async function dispatch(hub, request, response, url, bits, body, send) {
   const action = bits[1], method = request.method;
   if (method === 'GET') {
-    const allowed = ['machine', 'project', ...(action === 'issues' && bits.length === 2 ? ['text'] : []), ...(action === 'people' ? ['issue'] : [])];
+    const allowed = ['machine', 'project', ...(action === 'issues' && bits.length === 2 ? ['text'] : []), ...(action === 'people' ? ['issue'] : []), ...(action === 'settings' && bits.length === 2 ? ['read'] : [])];
     if ([...url.searchParams.keys()].some(key => !allowed.includes(key)) || !string(url.searchParams.get('machine')) || !string(url.searchParams.get('project'))) throw appError(400, 'Invalid request');
     const input = { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') };
-    if (bits.length === 2 && ['settings', 'choices'].includes(action)) return send(response, 200, await hub.linearBoard[action](input));
+    if (bits.length === 2 && action === 'settings') {
+      const reads = url.searchParams.getAll('read');
+      if (reads.length > 1 || reads.length === 1 && reads[0] !== '1') throw appError(400, 'Invalid request');
+      return send(response, 200, await hub.linearBoard.settings(input, reads.length === 1));
+    }
+    if (bits.length === 2 && action === 'choices') return send(response, 200, await hub.linearBoard.choices(input));
     if (bits.length === 2 && action === 'issues') return send(response, 200, await hub.linearBoard.search({ ...input, text: url.searchParams.get('text') || '' }));
     if (bits.length === 3 && action === 'issues' && string(bits[2])) return send(response, 200, await hub.linearBoard.oneIssue({ ...input, issue: decodeURIComponent(bits[2]) }));
     if (bits.length === 2 && action === 'people' && string(url.searchParams.get('issue'))) return send(response, 200, await hub.linearBoard.people({ ...input, issue: url.searchParams.get('issue') }));

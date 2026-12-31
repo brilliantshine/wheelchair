@@ -214,7 +214,7 @@ class LinearBoard {
     return { follow: { kind: follow.kind, id: choice.id, name: choice.name }, teams, states };
   }
 
-  async settings(input, schedule = true) {
+  async settings(input, schedule = false) {
     const item = await this.project(input);
     const entry = await this.store.get(item.key) || emptyEntry(item);
     const linear = await this.handle(item);
@@ -223,7 +223,7 @@ class LinearBoard {
     return {
       available: Boolean(linear), on: await this.on(item, entry), rev: entry.rev,
       state: status === 'ended' || status === 'signing-out' ? 'ended' : status === 'trouble' ? 'offline' : 'ok',
-      follow: entry.follow,
+      followed: entry.follow,
       teams: entry.teams.map(team => ({ ...team, states: entry.states.filter(state => state.team_id === team.id).map(({ team_id, ...state }) => state), lanes: entry.lanes[team.id] || defaultLanes(entry.states.filter(state => state.team_id === team.id)) }))
     };
   }

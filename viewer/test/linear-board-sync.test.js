@@ -201,7 +201,7 @@ test('a settings change fences a slow full read', async t => {
   assert.equal((await boardRoute(ctx, 'GET', 'settings')).teams[0].states[0].id, 'open-b');
   next.release();
   await until(() => !ctx.hub.linearBoard.sync.running.size);
-  assert.equal((await boardRoute(ctx, 'GET', 'settings')).follow.id, 'team-b');
+  assert.equal((await boardRoute(ctx, 'GET', 'settings')).followed.id, 'team-b');
 });
 
 test('full read distinguishes archived linked issues from deleted ones and clears deletion', async t => {
@@ -721,4 +721,18 @@ test('the first full read after settings applies changed state and labels as bas
   assert.equal(entry.issues.first.applied_state, 'next');
   assert.deepEqual(entry.issues.first.applied_labels, ['label']);
   assert.equal(entry.baseline, false);
+});
+
+test('settings reads Linear only when read=1 is requested', async t => {
+  const ctx = await linkedSetup(t);
+  const sync = ctx.hub.linearBoard.sync;
+  await until(() => !sync.running.size);
+  const before = ctx.fake.requests('Issues').length;
+  await boardRoute(ctx, 'GET', 'settings');
+  assert.equal(ctx.fake.requests('Issues').length, before);
+  await boardRoute(ctx, 'GET', 'settings?read=1');
+  await until(() => ctx.fake.requests('Issues').length > before);
+  await until(() => !sync.running.size);
+  assert.equal(ctx.fake.requests('Issues').length, before + 1);
+  await assert.rejects(boardRoute(ctx, 'GET', 'settings?read=0'), error => error.status === 400);
 });
