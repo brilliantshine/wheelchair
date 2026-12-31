@@ -192,6 +192,8 @@ class LinearBoard {
   }
 
   move(input) { return require('./actions').move(this, input); }
+  retry(input) { return require('./changes').retry(this, input); }
+  dismiss(input) { return require('./changes').dismiss(this, input); }
   link(input) { return require('./actions').link(this, input); }
   unlink(input) { return require('./actions').unlink(this, input); }
 

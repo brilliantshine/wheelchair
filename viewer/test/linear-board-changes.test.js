@@ -240,3 +240,94 @@ test('a stale browser value from this board’s last success uses its settled va
   assert.equal(ctx.fake.data.issues[0].state.id, 'back');
   assert.equal((await read()).issue.problem, null);
 });
+
+test('lane conflict can be retried against the value now shown, and dismissed', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const seen = (await read()).issue.seen;
+  ctx.fake.data.issues[0].state = { id: 'back' };
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next', seen });
+  await until(async () => Boolean((await read()).issue.problem));
+  assert.equal((await read()).lane, 'backlog');
+  assert.deepEqual(await boardRoute(ctx, 'POST', 'retry', { ...project, issue: 'first', field: 'lane' }), { ok: true });
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  assert.equal((await read()).issue.problem, null);
+  const stale = (await read()).issue.seen;
+  ctx.fake.data.issues[0].state = { id: 'open-a' };
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog', seen: stale });
+  await until(async () => Boolean((await read()).issue.problem));
+  assert.deepEqual(await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'first', field: 'lane' }), { ok: true });
+  assert.equal((await read()).issue.problem, null);
+});
+
+test('a refused move preserves a different waiting category and records only its own problem', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const held = ctx.fake.hold('UpdateIssue');
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await deadline(held.waitUntilHeld);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, group: group.id });
+  held.release();
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal((await read()).issue.problem.kind, 'refused');
+  assert.equal((await read()).issue.problem.field, 'lane');
+  assert.deepEqual(ctx.fake.data.issues[0].labelIds, ['label']);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+});
+
+test('a deleted linked issue drops its waiting changes and remains marked deleted', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  const held = ctx.fake.hold('Issues');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next' });
+  await deadline(held.waitUntilHeld);
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'backlog' });
+  ctx.fake.data.issues.splice(0, 1);
+  held.release();
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  await until(async () => (await read()).issue.status === 'deleted');
+  assert.equal((await read()).issue.waiting, false);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('a newer lane waiting behind a refusal is the only reported outcome for that field', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const held = ctx.fake.hold('UpdateIssue');
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await deadline(held.waitUntilHeld);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog' });
+  held.release();
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'back');
+  assert.equal((await read()).lane, 'backlog');
+});
+
+test('an issue card leaving the followed set stays for a problem until dismissed', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = () => boards.getBoard(ctx.hub, project);
+  const seen = (await read()).items[0].issue.seen;
+  const raw = ctx.fake.data.issues[0];
+  raw.creator = { id: 'other' };
+  raw.assignee = { id: 'other' };
+  raw.state = { id: 'back' };
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next', seen });
+  await until(async () => Boolean((await read()).items[0]?.issue.problem));
+  assert.equal((await read()).items[0].id, 'linear:first');
+  await boardRoute(ctx, 'POST', 'dismiss', { ...project, issue: 'first', field: 'lane' });
+  assert.equal((await read()).items.length, 0);
+});

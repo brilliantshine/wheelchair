@@ -30,6 +30,12 @@ async function dispatch(hub, request, response, url, bits, body, send) {
     if (!validSettings(body)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard.saveSettings(body));
   }
+  if (['retry', 'dismiss'].includes(action) && method === 'POST') {
+    if (!keys(body, ['machine', 'project', 'issue', 'field']) ||
+        !['machine', 'project', 'issue'].every(key => string(body[key])) ||
+        !['owner', 'lane', 'category', 'take-on', 'create'].includes(body.field)) throw appError(400, 'Invalid request');
+    return send(response, 200, await hub.linearBoard[action](body));
+  }
   if (['link', 'unlink'].includes(action) && method === 'POST') {
     const fields = action === 'link' ? ['machine', 'project', 'thread', 'issue'] : ['machine', 'project', 'thread'];
     if (!keys(body, fields) || !fields.every(key => string(body[key]))) throw appError(400, 'Invalid request');

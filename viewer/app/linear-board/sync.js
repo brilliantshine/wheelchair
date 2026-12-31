@@ -23,7 +23,11 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
   const status = match.issueStatus(record, state);
   const followed = match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow });
   const pending = entry.changes[record.id];
-  const keep = Boolean(pending?.sending || pending?.waiting || entry.problems[record.id]?.length);
+  if (status === 'deleted') {
+    delete entry.changes[record.id];
+    delete entry.problems[record.id];
+  }
+  const keep = status !== 'deleted' && Boolean(pending?.sending || pending?.waiting || entry.problems[record.id]?.length);
   if (!thread && !followed && !keep) { delete entry.issues[record.id]; delete entry.placements[record.id]; return; }
   const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
   const seen = match.seenLabelIds(record, matching);
@@ -45,7 +49,6 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
     if (placement.group !== item.group) move.group = placement.group;
     await boards.moveItems(hub, { machine: entry.machine, project: entry.path, moves: [move] });
   }
-  if (status === 'deleted' && pending) pending.waiting = null;
   if (!item && (followed || keep && status !== 'deleted')) entry.placements[record.id] = placement;
   else delete entry.placements[record.id];
 }
@@ -164,7 +167,7 @@ class Sync {
         const found = new Set(issues.map(issue => issue.id));
         for (const [id, saved] of Object.entries(draft.issues)) {
           if (found.has(id) || touched.has(id)) continue;
-          if (linkedThread(draft, id)) { saved.record.trashed = true; if (draft.changes[id]) draft.changes[id].waiting = null; }
+          if (linkedThread(draft, id)) { saved.record.trashed = true; delete draft.changes[id]; delete draft.problems[id]; }
           else if (!draft.changes[id]?.sending && !draft.changes[id]?.waiting && !draft.problems[id]?.length) { delete draft.issues[id]; delete draft.placements[id]; }
         }
         for (const issue of issues) if (!touched.has(issue.id)) await applyIssue(this.hub, draft, issue, board, { baseline: draft.baseline });
