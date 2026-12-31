@@ -684,3 +684,18 @@ test('a limited check pauses posts until the shared pause expires', async t => {
   await until(() => workspace.writes.get(key, 'after-limit')?.status === 'settled');
   assert.equal(ctx.workspace.requests('CreateIssue').length, 1);
 });
+
+test('a held change check does not delay renewal, a post, or sign-out', { timeout: 3000 }, async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1); const workspace = ctx.service.items.get('first');
+  const hold = ctx.workspace.hold('ChangedIssues'); t.after(() => hold.release());
+  ctx.advance(60000); await changes.tick(); await until(() => ctx.workspace.requests('ChangedIssues').length === 2);
+  const refreshes = ctx.fake.requests('refresh').length; ctx.advance(23 * 3600000);
+  await workspace.tick(); assert.equal(ctx.fake.requests('refresh').length, refreshes + 1);
+  const key = JSON.stringify(['hub', '/first']);
+  await workspace.writes.add(key, { key: 'unblocked', op: 'createIssue', input: { team_id: 'team', title: 'Unblocked' } });
+  await until(() => workspace.writes.get(key, 'unblocked')?.status === 'settled');
+  assert.equal(ctx.workspace.requests('CreateIssue').length, 1);
+  await workspace.signin.signout({ waiting: 0, projects: [key] });
+  assert.equal(workspace.signin.record, null); hold.release(); await until(() => !changes.ticking);
+});
