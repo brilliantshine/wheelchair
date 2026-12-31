@@ -120,7 +120,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:233-248`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:242-246`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:618`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:233-248`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:242-246`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:619`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
@@ -148,7 +148,7 @@ Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:10
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:427-460`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:278-283`, `viewer/pages/project-board.js:299`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
+Source: `viewer/app/project-lead.js:427-460`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:278-283`, `viewer/pages/project-board.js:299-300`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
 
 ### What can a project lead not do?
 

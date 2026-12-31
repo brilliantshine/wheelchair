@@ -407,7 +407,7 @@ A state directory supports one running hub writer. Tests must use independent st
 
 ### Linear board
 
-All routes below are under `/wheelchair/api/linear-board`. GET requests include `machine` and `project` in the query; writes include both in the body. Unknown fields are refused. Successful writes return `200 {ok:true}` except settings, which returns the settings view. A read that needs an unreachable Linear returns `503 {error:"linear-offline",detail}`; an ended sign-in returns `409 {error:"linear-ended",detail}`.
+All routes below are under `/wheelchair/api/linear-board`. GET requests include `machine` and `project` in the query; writes include both in the body. Unknown fields are refused. Successful writes return `200 {ok:true}` except settings, which returns the settings view. A read that needs an unreachable Linear returns `503 {error:"linear-offline",detail}`; an ended sign-in returns `409 {error:"linear-ended",detail}`. Other Linear refusals return 404 `not-found`, 403 `not-allowed`, or 409 `workspace-changed` or `not-connected`, each with `detail`. Invalid input returns 400, an issue or thread that is not on the board 404, a board that is off or changed meanwhile 409, and linking an issue outside the followed team or project 422.
 
 `seen` is `{assignee_id,state_id,label_ids}`: the last owner and state IDs, and only label IDs matching board categories. An owner is `null` or `{id,name,me}`. A lane map is `{active,up_next,backlog,someday}`, each a state ID or null.
 
@@ -423,7 +423,7 @@ All routes below are under `/wheelchair/api/linear-board`. GET requests include 
 | `POST /create` | `{thread,title,description,team_id?}` | Creates and links; `team_id` is required for multiple teams |
 | `POST /unlink` | `{thread}` | Removes the link |
 | `POST /assign` | `{issue,assignee_id,seen?}` | Assigns; `assignee_id` may be null |
-| `POST /retry`, `POST /dismiss` | `{issue,field}` | `field` is `owner`, `lane`, `category`, `take-on` or `create` |
+| `POST /retry`, `POST /dismiss` | `{issue,field}` | `field` is `owner`, `lane`, `category` or `take-on`; dismiss also takes `create`. A refused creation is tried again with `POST /create` |
 
 `GET /boards` adds `linear: {on:false}` when off, or `{on:true,state,waiting,followed_name,me:{id,name}}` when on. Linked items and issue cards carry `issue: {id,identifier,url,title,assignee,status,waiting,problem,seen}`. Status is `open`, `done`, `cancelled`, `deleted` or `creating`; while creating, identifier and URL are null. A problem is null or `{field,kind,name,about?}`; `kind` is `conflict`, `refused` or `taken`, and a take-on problem's `about` identifies `owner`, `lane` or `category`. A refused creation instead carries `create_failed: {id,title,description,team_id}` on the item. Issue cards have `id: "linear:<issue id>"`, `is_issue:true`, and `stage:"Linear issue"`. Groups gain `missing_label_in` and `missing_everywhere`.
 

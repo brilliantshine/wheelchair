@@ -44,49 +44,51 @@ Source: `viewer/app/linear/workspace.js:17-20`, `viewer/app/linear/workspace.js:
 
 ### How do I show Linear issues on a board?
 
-Connect a workspace in the project's settings. Under **Linear**, turn on **Show Linear issues on the board**, then choose a team or Linear project to follow. You can search the list. Turning it off hides issues and notes but keeps your links and choices. A change already being sent can still finish.
+Connect a workspace in the project's settings. Under **Linear**, turn on **Show Linear issues on the board**, then choose a team or Linear project to follow. You can search the list. Turning it off, or changing the project's workspace, hides issues and notes but keeps your links and choices. A change already being sent can still finish.
 
-Source: `viewer/pages/project-linear-board.js:110-135`, `viewer/app/linear-board/index.js:241-252`
+Source: `viewer/pages/project-linear-board.js:91-135`, `viewer/app/linear-board/index.js:243-254`, `viewer/app/linear-board/index.js:33-37`, `viewer/app/linear-board/index.js:257-286`
 
 ### How do board lanes match Linear states?
 
 In the same settings, choose a state for each lane, for each team. By default Active uses the first started state, Up next the first unstarted state, and Backlog the first backlog state. Someday starts unmatched. One state can match only one lane. An unmatched lane keeps moves on this board. Changing the matching sends nothing to Linear.
 
-Source: `viewer/pages/project-linear-board.js:138-164`, `viewer/app/linear-board/match.js:7-27`, `viewer/app/linear-board/index.js:255-283`
+Source: `viewer/pages/project-linear-board.js:138-164`, `viewer/app/linear-board/match.js:7-27`, `viewer/app/linear-board/index.js:257-285`
 
 ### What Linear issues does the board show?
 
 The board shows open issues you created or are assigned in the team or project you follow, alongside threads and saved ideas. A linked thread or idea takes the place of its issue card. Cards show the issue number and owner; the number opens Linear. Search can find an issue number or owner. Issue cards do not appear in the Threads list.
 
-Source: `viewer/app/linear-board/match.js:37-46`, `viewer/app/linear-board/index.js:67-104`, `viewer/pages/board-linear.js:65-83`, `viewer/pages/project-board.js:269`
+The board follows Linear. When someone changes an issue's state or its matching label there, its card moves, normally within about a minute. A state you matched to a lane puts the card in that lane. Other started states go to Active, other unstarted states to Up next, and the rest to Backlog.
+
+Source: `viewer/app/linear-board/match.js:37-46`, `viewer/app/linear-board/index.js:67-104`, `viewer/pages/board-linear.js:65-83`, `viewer/pages/project-board.js:269`, `viewer/app/linear-board/match.js:14-21`, `viewer/app/linear-board/sync.js:138-157`
 
 ### How do I link, create or unlink an issue?
 
-Open a thread or saved idea's card menu. Choose **Link an existing issue** and search by title or number. Or choose **Create an issue**, edit its title and description, and choose a team if asked. Creation sends the text you approve. A started thread's new issue is assigned to you; a saved idea's is unassigned. To remove a link, choose **Unlink** and confirm. Linking and unlinking do not change the issue in Linear.
+Open a thread or saved idea's card menu. Choose **Link an existing issue** and search by title or number. Or choose **Create an issue**, edit its title and description, and choose a team if asked. Creation sends the text you approve. A started thread's new issue is assigned to you; a saved idea's is unassigned. Linking a saved idea moves it to the issue's lane, and to its category if a label matches; a started thread stays where it is. To remove a link, choose **Unlink** and confirm. Linking and unlinking do not change the issue in Linear, and unlinking drops a change that is still waiting to be sent.
 
 Source: `viewer/pages/board-linear.js:137-153`, `viewer/pages/board-linear.js:168-212`, `viewer/pages/board-linear.js:266-314`, `viewer/app/linear-board/actions.js:9-66`, `viewer/app/linear-board/actions.js:208-240`
 
 ### How do I start work on an issue?
 
-Choose **Start** on its card. If a teammate has it, the board names them and asks you to continue. The new thread opens with the issue title and description, which you can edit. Starting assigns the issue to you and may move its state forward. If the owner changed while you were writing, you can go back or choose **Take it anyway**. If the issue is no longer available, your text stays and you can start without it. **Save for later** makes a linked idea without changing Linear. Opening a linked idea also warns before taking a teammate's issue.
+Choose **Start** on its card. If a teammate has it, the board names them and asks you to continue. The New thread screen opens filled in with the issue's title and description, which you can edit. Nothing starts until you press **Start**. Starting assigns the issue to you and may move its state forward. If the owner changed while you were writing, you can go back or choose **Take it anyway**. If the issue is no longer available, your text stays and you can start without it. **Save for later** makes a linked idea without changing Linear. Opening a linked idea also warns before taking a teammate's issue. When an agent opens a linked idea for you, there is no warning: it takes the issue only if nobody or you have it, and leaves a teammate's issue alone.
 
-Source: `viewer/pages/project-board.js:179-195`, `viewer/pages/new-linear.js:20-88`, `viewer/pages/thread/stub.js:280-335`, `viewer/app/linear-board/actions.js:249-332`
+Source: `viewer/pages/project-board.js:179-195`, `viewer/pages/new-linear.js:20-97`, `viewer/pages/thread/stub.js:280-335`, `viewer/app/linear-board/actions.js:249-332`, `viewer/app/linear-board/actions.js:383-418`
 
 ### How do I reassign an issue?
 
 Choose its owner or **Reassign issue** in the card menu. Search the people picker and choose a teammate, yourself or Nobody. A linked thread stays on the board. An issue card can leave after reassignment if you did not create it and it is no longer yours.
 
-Source: `viewer/pages/board-linear.js:65-83`, `viewer/pages/board-linear.js:137-145`, `viewer/pages/board-linear.js:229-264`, `viewer/app/linear-board/match.js:43-46`
+Source: `viewer/pages/board-linear.js:65-95`, `viewer/pages/board-linear.js:137-145`, `viewer/pages/board-linear.js:229-264`, `viewer/app/linear-board/match.js:43-46`
 
 ### What changes reach Linear?
 
 Moving a linked card to a matched lane can change the issue's state. Moving it to a category can change matching labels. Reassigning, starting work and creating an issue also send changes. Changes are checked against what you saw, so a teammate's later edit can stop a send. A finished or deleted issue is not reopened by moving its card. Moving to an unmatched lane, setting up the board, linking, unlinking, saving for later, and creating, renaming or deleting categories send nothing. Finishing, merging or archiving a thread also sends nothing.
 
-Source: `viewer/app/linear-board/match.js:97-127`, `viewer/app/linear-board/actions.js:75-152`, `viewer/app/linear-board/actions.js:298-332`, `viewer/app/linear-board/changes.js:122-141`, `viewer/app/linear-board/index.js:255-283`
+Source: `viewer/app/linear-board/match.js:97-127`, `viewer/app/linear-board/actions.js:75-152`, `viewer/app/linear-board/actions.js:298-332`, `viewer/app/linear-board/index.js:257-285`, `viewer/app/linear-board/changes.js:35-66`, `viewer/app/linear-board/changes.js:68-122`
 
 ### How do categories match Linear labels?
 
-A category matches a label with the same name, ignoring case and spaces around it. A team label wins over a workspace label; label groups do not match. Moving a card between categories removes labels that match board categories and adds the new match, leaving other labels alone. A category marked **On this board only** has no matching label for the teams in use. The board names teams missing a label when only some lack it. Renaming a category does not move cards or change Linear.
+A category matches a label with the same name, ignoring case and spaces around it. A team label wins over a workspace label; label groups do not match. Moving a card between categories removes labels that match board categories and adds the new match, leaving other labels alone. A category marked **On this board only** has no matching label for the teams in use. When only some teams lack the label, the board names them. Both notes show in the By topic view. Renaming a category does not move cards or change Linear.
 
 Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match.js:103-117`, `viewer/app/linear-board/match.js:129-137`, `viewer/pages/project-board.js:296-298`
 
@@ -96,10 +98,10 @@ Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match
 
 If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
 
-Source: `viewer/pages/board-linear.js:44-62`, `viewer/pages/board-linear.js:89-135`, `viewer/pages/board-linear.js:316-322`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:122-141`
+Source: `viewer/pages/board-linear.js:44-62`, `viewer/pages/board-linear.js:89-135`, `viewer/pages/board-linear.js:316-322`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:162-221`, `viewer/app/linear-board/changes.js:223-261`
 
 ### What can the project lead see and do with Linear?
 
-The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can move a linked thread or idea, which can change its issue's state or labels. It cannot move an issue card or assign, link, create or unlink issues. Issue descriptions reach an agent when you send them or save them in an idea. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
+The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can move a linked thread or idea, which can change its issue's state or labels. It can also open a saved idea, which takes on its linked issue if nobody or you have it. It cannot move an issue card or reassign, link, create or unlink issues. Issue descriptions reach an agent when you send them or save them in an idea. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
 
-Source: `viewer/app/project-lead-actions.js:458-493`, `viewer/app/linear-board/index.js:48-64`, `viewer/app/linear-board/actions.js:75-98`, `viewer/test/linear-privacy.test.js:185-217`
+Source: `viewer/app/project-lead-actions.js:458-494`, `viewer/app/linear-board/index.js:48-64`, `viewer/app/linear-board/actions.js:75-98`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:383-418`
