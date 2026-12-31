@@ -383,6 +383,19 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | mechanics | major | A part's rewording loses its result when the part starts | downgraded (minor) | Only later rewordings stop; no work or issue is lost. Fixed: Spec 6 |
 | mechanics | minor | An old issue's row holds the only status slot | upheld | Spec 6 |
 
+### Round 5 — 2026-12-31
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `cd20c5ac4`. **State:** reserved.
+
+**Changed since Round 4** (`git diff 6c9d177b9 cd20c5ac4 -- docs/plans/linear-thread-issues/PLAN.md`):
+- Sections 5, 8: what counts as a package's issue being on its way; the reminder follows `needs`.
+- Section 6: `finished` records the finished state whoever set it; results go to the record that holds the issue now; all rows for an old issue are removed.
+- Section 7: a move back to in progress carries the state it expects.
+- Section 9: `needs` is a list of missing fields; when a coordinator stops on a refused part.
+- Section 12: matching tests.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
