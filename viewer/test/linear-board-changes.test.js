@@ -624,3 +624,17 @@ test('a full read removes a permanently deleted issue card even while its move w
   assert.equal(saved.changes.first, undefined);
   assert.equal(saved.issues.first, undefined);
 });
+
+test('reassigning to nobody and back while the first send waits ends with me', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const held = ctx.fake.hold('UpdateIssue');
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: null });
+  await deadline(held.waitUntilHeld);
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'person' });
+  held.release();
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+});

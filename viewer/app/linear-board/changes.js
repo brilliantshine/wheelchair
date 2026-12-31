@@ -11,7 +11,7 @@ const same = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.len
 
 function heading(entry, id, field) {
   const sending = entry.changes[id]?.sending;
-  if (sending?.wishes[field] && sending.wishes[field].value !== null) return sending.wishes[field].value;
+  if (sending?.wishes[field] && (field === 'owner' || sending.wishes[field].value !== null)) return sending.wishes[field].value;
   if (sending?.wishes.take_on && ['lane', 'owner'].includes(field) &&
       Object.hasOwn(sending.request.input, fields[field])) return sending.request.input[fields[field]];
   const saved = entry.issues[id];
