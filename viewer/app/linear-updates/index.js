@@ -3,7 +3,7 @@
 const { Store, runOf } = require('../linear-board/store');
 const rounds = require('../rounds');
 const { special } = require('../assistant');
-const { scope, ensureRun } = require('./runs');
+const { scope, ensureRun, entryKey } = require('./runs');
 
 function needs(entry, thread, run) {
   if (scope(entry, thread) !== 'saved' || run?.unlinked || rounds.imported(thread)) return [];
@@ -27,8 +27,9 @@ class LinearUpdates {
   async sessionField(thread) {
     if (special(thread) || !thread.project) return undefined;
     const owner = this.hub.linearBoard;
-    const item = await owner.project({ machine: thread.machine, project: thread.project });
-    const entry = await owner.store.get(item.key);
+    const key = await entryKey(this.hub, thread);
+    if (!key) return undefined;
+    const entry = await owner.store.get(key);
     if (!entry?.on || !entry.updates?.since) return undefined;
     const run = runOf(entry, thread.id, rounds.number(thread));
     const link = entry.links[thread.id];
@@ -138,8 +139,9 @@ class LinearUpdates {
   async clearBlocked(thread) {
     if (!thread.project || special(thread)) return;
     const owner = this.hub.linearBoard;
-    const item = await owner.project({ machine: thread.machine, project: thread.project });
-    await owner.store.change(item.key, draft => {
+    const key = await entryKey(this.hub, thread);
+    if (!key) return;
+    await owner.store.change(key, draft => {
       const run = runOf(draft, thread.id, rounds.number(thread));
       if (!run?.blocked) return require('../linear-board/store').Store.NO_CHANGE;
       run.blocked = null;

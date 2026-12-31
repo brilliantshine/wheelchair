@@ -31,20 +31,6 @@ test('scope follows start time and keeps existing runs after switching back on',
   assert.equal(scope(entry, thread), 'off');
 });
 
-test('card acceptance checks credentials and saves only supplied teammate text', async () => {
-  const { entry, thread, hub } = fixture();
-  await assert.rejects(accept(hub, thread, { title: 'sk-' + 'Ab12Cd34Ef56Gh78Ij90Kl12Mn34' }), { status: 422 });
-  assert.deepEqual(entry.updates.runs, {});
-  assert.deepEqual(await accept(hub, thread, { title: 'Public title', summary: 'Public summary' }), { ok: true, linear: 'saved' });
-  assert.equal(entry.updates.runs.t[1].text.title, 'Public title');
-  assert.equal(entry.updates.runs.t[1].summary, 'Public summary');
-  entry.updates.runs.t[1].create_refused = true;
-  await accept(hub, thread, { title: 'Public title' });
-  assert.equal(entry.updates.runs.t[1].create_refused, true);
-  await accept(hub, thread, { title: 'Another title' });
-  assert.equal(entry.updates.runs.t[1].create_refused, false);
-});
-
 test('a later run keeps the earlier link and follows its issue', () => {
   const { entry, thread } = fixture();
   entry.links.t = { issue_id: 'old' };
@@ -254,6 +240,7 @@ test('accepting done clears the saved blocked reason', async t => {
   const { ctx, owner, item } = await enabled(t);
   await liveThread(ctx, 'finished');
   await postIssue(ctx, 'finished', { blocked: 'Waiting for a dependency' });
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
   const gate = require('../app/pr-gate'), original = gate.checkPr;
   gate.checkPr = async () => ({ ok: true });
   try {

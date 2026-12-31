@@ -35,4 +35,14 @@ function ensureRun(entry, thread) {
   return run;
 }
 
-module.exports = { scope, ensureRun };
+async function entryKey(hub, thread) {
+  if (!thread.project || !thread.machine) return null;
+  const data = await hub.linearBoard.store.load();
+  if (!Object.keys(data.projects).length) return null;
+  const settings = require('../settings');
+  const machine = await settings.canonicalMachine(hub, thread.machine);
+  const key = settings.projectKey(machine, thread.project);
+  return data.projects[key] ? key : null;
+}
+
+module.exports = { scope, ensureRun, entryKey };

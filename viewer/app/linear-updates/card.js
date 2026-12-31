@@ -8,7 +8,7 @@ const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', '
 
 const { Store, updatesOf, emptyPart } = require('../linear-board/store');
 const { number } = require('../rounds');
-const { scope, ensureRun } = require('./runs');
+const { scope, ensureRun, entryKey } = require('./runs');
 
 function refuseSpecial(thread, kind) {
   if (!special(thread)) return;
@@ -29,9 +29,10 @@ function check(card, thread) {
 async function accept(hub, thread, card) {
   if (!thread.project) return { ok: true, linear: 'off' };
   const board = hub.linearBoard;
-  const item = await board.project({ machine: thread.machine, project: thread.project });
+  const key = await entryKey(hub, thread);
+  if (!key) return { ok: true, linear: 'off' };
   let receipt;
-  await board.store.change(item.key, draft => {
+  await board.store.change(key, draft => {
     const decision = scope(draft, thread);
     if (decision !== 'saved') { receipt = decision; return Store.NO_CHANGE; }
     const existing = draft.updates?.runs?.[thread.id]?.[number(thread)];
