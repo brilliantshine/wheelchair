@@ -39,6 +39,7 @@ test('a conflicted take-on leaves running work in place on this and the next eve
   await ctx.take(seen);
   await until(async () => Boolean((await ctx.read()).issue.problem));
   assert.equal((await ctx.read()).issue.problem.field, 'take-on');
+  assert.equal((await ctx.read()).issue.problem.about, 'owner');
   assert.equal((await ctx.read()).lane, 'active');
   const item = await ctx.hub.linearBoard.project(project);
   ctx.fake.data.issues[0].labelIds = ['unrelated'];
@@ -47,6 +48,16 @@ test('a conflicted take-on leaves running work in place on this and the next eve
   await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
   assert.equal((await ctx.read()).lane, 'active');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('a take-on stopped by a new state says the issue moved, not that someone has it', async t => {
+  const ctx = await started(t);
+  const seen = (await ctx.read()).issue.seen;
+  ctx.fake.data.issues[0].state = { id: 'next' };
+  await ctx.take(seen);
+  await until(async () => Boolean((await ctx.read()).issue.problem));
+  const { field, kind, about } = (await ctx.read()).issue.problem;
+  assert.deepEqual({ field, kind, about }, { field: 'take-on', kind: 'conflict', about: 'lane' });
 });
 
 test('take-on behind a successful move out of Active sends work back to Active', async t => {

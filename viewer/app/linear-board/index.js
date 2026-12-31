@@ -59,7 +59,7 @@ class LinearBoard {
       url: change?.sending?.wishes.create ? null : record.url, title: record.title,
       assignee: assignee ? { id: assignee, name: person?.name || '', me: assignee === entry.read_person } : null,
       status: change?.sending?.wishes.create ? 'creating' : match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
-      problem: entry.problems[record.id]?.length ? (({ field, kind, name }) => ({ field, kind, name }))(entry.problems[record.id][0]) : null,
+      problem: entry.problems[record.id]?.length ? (({ field, kind, name, about }) => ({ field, kind, name, ...(about ? { about } : {}) }))(entry.problems[record.id][0]) : null,
       seen: { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) }
     };
   }

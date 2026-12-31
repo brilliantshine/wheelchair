@@ -11,17 +11,18 @@
     const response = await fetch('/wheelchair/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     const result = await response.json(); if (!response.ok) { const error = new Error(result.error || 'Request failed'); error.detail = result.detail; throw error; } return result;
   }
+  const words = problem => window.WCBoardLinear.words(problem);
   const query = () => new URLSearchParams(identity).toString();
   async function refresh() {
     if (!root) return;
     const ticket = ++seq;
     try { const next = await request('/boards?' + query()); if (!root || ticket !== seq) return; data = next; if (pickedId && !data.items.some(i => i.id === pickedId)) pickedId = null; if (mode === 'priority' && filter !== 'all' && filter !== 'none' && !data.groups.some(g => g.id === filter)) filter = 'all'; redraw(true); }
-    catch (e) { if (root && ticket === seq) { error = e.message; redraw(true); } }
+    catch (e) { if (root && ticket === seq) { error = words(e); redraw(true); } }
   }
   async function mutate(path, method, payload, done) {
     const ticket = seq, current = identity;
     try { await request(path, method, { ...current, ...payload }); if (!root || current !== identity || ticket > seq) return; error = ''; if (done) done(); redraw(false); await refresh(); }
-    catch (e) { if (root && current === identity) { error = e.message; redraw(false); } }
+    catch (e) { if (root && current === identity) { error = words(e); redraw(false); } }
   }
   function redraw(background) { if (gesture) { deferred = deferred === false ? false : background; return; } render(background); }
   function flush() { if (deferred !== null) { const b = deferred; deferred = null; render(b); } }
@@ -41,7 +42,7 @@
     } catch (e) {
       if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
       const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = entry.prevValue;
-      pendingMoves.delete(itemId); error = e.message; redraw(false); refresh();
+      pendingMoves.delete(itemId); error = words(e); redraw(false); refresh();
     }
   }
   function focusVisibility(id) {
@@ -69,7 +70,7 @@
       if (!pendingVisibility.size) refresh();
     } catch (e) {
       if (!root || identity !== current || pendingVisibility.get(id) !== entry) return;
-      pendingVisibility.delete(id); error = e.message; redraw(true); focusVisibility(id);
+      pendingVisibility.delete(id); error = words(e); redraw(true); focusVisibility(id);
     }
   }
   function teardown(clearPicked = true) {
@@ -130,8 +131,30 @@
   function keydown(e) { if (e.key === 'Escape' && (gesture || pickedId)) { teardown(); deferred = null; render(true); } }
   function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
+  // Send one change from a card's note. A failure shows above the board, where a refresh keeps it.
+  async function act(action, payload) {
+    const current = identity;
+    try {
+      await request('/linear-board/' + action, 'POST', { ...current, ...payload });
+      error = '';
+    } catch (e) { error = words(e); }
+    if (!root || current !== identity) return;
+    redraw(true);
+    await refresh();
+  }
+  // The same control in the redrawn board, so a refresh does not take the keyboard away.
+  function cardControl() {
+    const active = document.activeElement;
+    const card = root.contains(active) && active.closest('.board-card');
+    if (!card) return null;
+    const name = node => node.tagName + (node.getAttribute('aria-label') || node.textContent);
+    const wanted = name(active);
+    return () => [...root.querySelectorAll(`.board-card[data-item-id="${CSS.escape(card.dataset.itemId)}"] :is(a, button, select, [tabindex])`)]
+      .find(node => name(node) === wanted)?.focus({ preventScroll: true });
+  }
   function linearContext() {
     return {
+      act,
       refresh,
       me: data.linear?.me,
       post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }),
@@ -145,14 +168,14 @@
     };
   }
   function buildCard(item, id) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || item.issue?.waiting || (item.issue?.problem && item.issue.problem.kind !== 'taken') ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || (item.issue?.waiting && item.issue.status !== 'creating') || item.create_failed || (item.issue?.problem && item.issue.problem.kind !== 'taken') ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
           card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
           if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
           card.append(el('div', 'board-title', item.title));
           const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
           meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
-          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, () => window.WCBoardLinear.unlink(item, linearContext(), card.querySelector('.board-linear-menu-button')), linearContext()));
-          if (item.create_failed) card.append(window.WCBoardLinear.failed(item, linearContext(), card));
+          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, opener => window.WCBoardLinear.unlink(item, linearContext(), opener), linearContext()));
+          if (item.create_failed) card.append(window.WCBoardLinear.failed(item, linearContext()));
           const href = item.is_issue ? '/wheelchair/app/new?' + new URLSearchParams({ ...identity, linear_issue: item.issue.id }) : '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
           const foot = el('div', 'board-foot');
           const a = el('a', '', item.is_issue ? 'Start →' : 'Open →');
@@ -162,7 +185,12 @@
           if (item.is_issue && item.issue.assignee && !item.issue.assignee.me) {
             a.addEventListener('click', event => {
               event.preventDefault();
-              window.WCBoardLinear.takeOn(`Take on ${item.issue.identifier}?`, `${item.issue.assignee.name} has this issue. It becomes yours when you start the new thread. Nothing changes in Linear yet.`, a, () => { location.href = href; });
+              window.WCBoardLinear.takeOn({
+                title: `Take on ${item.issue.identifier}?`,
+                text: `${item.issue.assignee.name} has this issue. It becomes yours when you start the new thread. Nothing changes in Linear yet.`,
+                opener: a,
+                proceed: () => { location.href = href; }
+              });
             });
           }
           foot.append(a);
@@ -275,7 +303,9 @@
       }
       nodes.push(grid);
     }
+    const refocus = cardControl();
     root.replaceChildren(...nodes);
+    refocus?.();
     if (focused && root.contains(focused)) { focused.focus(); if (cursor) focused.setSelectionRange(...cursor); }
     if (focusedVisLane) { const input = root.querySelector(`input[data-vis-lane="${focusedVisLane}"]`); if (input && !input.disabled) input.focus(); }
   }

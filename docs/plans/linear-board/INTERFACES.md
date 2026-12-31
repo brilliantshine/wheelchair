@@ -7,7 +7,7 @@ Settled by the sub-lead so tasks can run side by side. PLAN.md wins wherever the
 - **Owner**: `null` (nobody) or `{ id, name, me }`.
 - **Seen**: `{ assignee_id, state_id, label_ids }`, exactly as the `issue.seen` last received. `label_ids` holds only labels that match a category.
 - **Lane map**: `{ active, up_next, backlog, someday }`, each a state id or `null` for "Not matched".
-- **Fields** in problems, `/retry` and `/dismiss`: `owner`, `lane`, `category`, `take-on`, `create`.
+- **Fields** in problems, `/retry` and `/dismiss`: `owner`, `lane`, `category`, `take-on`, `create`. A `take-on` conflict also has `about` (`owner`, `lane` or `category`): what had changed.
 - **Problem**: `{ field, kind, name }`. `kind` is `conflict`, `refused`, or `taken` (the owner changed from me to someone else after starting, section 9 end; `field` is `owner`). `name` is the owner Linear shows now, or `null` for nobody. The server never sends sentences for these; the page words them from section 11. For `taken`, Take it back is `POST /assign` to me and Dismiss is `POST /dismiss` with `owner`.
 
 ## `GET /boards`, when On

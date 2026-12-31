@@ -150,6 +150,13 @@ function settledValues({ request, wishes }, record) {
   return set;
 }
 
+// Which guard stopped a take-on, so its note names what really changed.
+function takeOnCause(request, record, me) {
+  if (record.assignee_id !== request.expect.assignee_id && record.assignee_id !== me) return 'owner';
+  if (record.state_id !== request.expect.state_id) return 'lane';
+  return request.expect.labels ? 'category' : 'owner';
+}
+
 async function settle(owner, result) {
   const item = await owner.project({ machine: result.machine, project: result.project });
   const entry = await owner.store.get(item.key);
@@ -201,7 +208,8 @@ async function settle(owner, result) {
       const report = affected.filter(field => !change.waiting?.wishes[field]);
       draft.problems[id] = [...(draft.problems[id] || []).filter(problem => !affected.includes(problem.field)),
         ...report.map(field => ({ field, kind: result.kind === 'conflict' ? 'conflict' : 'refused',
-          name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field === 'take-on' ? 'take_on' : field] }))];
+          name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field === 'take-on' ? 'take_on' : field],
+          ...(field === 'take-on' && result.kind === 'conflict' ? { about: takeOnCause(sending.request, record, draft.read_person) } : {}) }))];
       if (!draft.problems[id].length) delete draft.problems[id];
       await applyIssue(owner.hub, draft, record, board, sending.wishes.take_on ? { baseline: true } : { force: report });
     }

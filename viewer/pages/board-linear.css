@@ -5,7 +5,7 @@
 .board-linear-avatar.me { background: var(--ink); color: var(--bg); }
 .board-linear-avatar.empty { border-style: dashed; }
 .board-linear-note, .board-linear-group-note { margin-top: 8px; font-size: 11px; color: var(--dim); }
-.board-linear-note button { padding: 0; border: 0; color: var(--accent-hi); background: none; font: inherit; cursor: pointer; }
+.view .board-linear-note button { min-height: 0; padding: 0; border: 0; color: var(--accent-hi); background: none; font: inherit; cursor: pointer; }
 .board-linear-banner { border: 1px solid var(--warn-line); border-radius: 8px; padding: 12px; margin-bottom: 14px; color: var(--ink); background: var(--warn-bg); }
 .view .board-linear-menu-button { min-height: 0; padding: 0 4px; border: 0; background: transparent; }
 .board-linear-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; background: #0009; }
@@ -34,3 +34,4 @@
 .board-linear-dialog textarea, .board-linear-dialog select { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 8px; font: inherit; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 7px; }
 .board-linear-dialog textarea { min-height: 100px; resize: vertical; }
 .board-linear-dialog label input, .board-linear-dialog label textarea, .board-linear-dialog label select { font-weight: 400; }
+.board-linear-note-actions { white-space: nowrap; }

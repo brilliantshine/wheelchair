@@ -43,14 +43,20 @@
   }
   function problemText(problem, owner) {
     if (!problem) return '';
+    const about = problem.about || problem.field;
     let text;
     if (problem.kind === 'refused') text = 'Linear refused this change.';
     else if (problem.kind === 'taken') text = `${problem.name} has this now.`;
-    else if (problem.field === 'lane') text = "This moved in Linear. Your change wasn't sent.";
-    else if (problem.field === 'category') text = "Its labels changed in Linear. Your change wasn't sent.";
+    else if (about === 'lane') text = "This moved in Linear. Your change wasn't sent.";
+    else if (about === 'category') text = "Its labels changed in Linear. Your change wasn't sent.";
     else text = `${problem.name ? problem.name + ' has' : 'Nobody has'} this now. Your change wasn't sent.`;
     if (problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
     return text;
+  }
+  function noteActions(first, second) {
+    const actions = el('span', 'board-linear-note-actions');
+    actions.append(first, ' · ', second);
+    return actions;
   }
   function ownerName(owner) { return owner ? (owner.me ? 'You' : owner.name) : 'Nobody'; }
   function issuePart(item, openUnlink, context) {
@@ -83,32 +89,31 @@
       }
       row.append(owner);
     }
-    const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem, issue.assignee);
+    const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : '';
     if (note) {
-      const text = el('div', 'board-linear-note' + (issue.status === 'deleted' || issue.problem ? ' attention' : ''), note);
-      if (issue.status === 'deleted' && !item.is_issue) text.append(' ', button('Unlink issue', openUnlink));
-      if (issue.problem && context) {
-        const problem = issue.problem;
-        const retry = problem.kind === 'taken' ? 'Take it back' : 'Try again';
-        text.append(' ', button(retry, async () => {
-          try {
-            const action = problem.kind === 'taken' ? 'assign' : 'retry';
-            const payload = problem.kind === 'taken'
-              ? { issue: issue.id, assignee_id: context.me.id, seen: issue.seen }
-              : { issue: issue.id, field: problem.field };
-            await context.post(action, payload);
-            await context.refresh();
-          } catch (error) { text.append(' ', words(error)); }
-        }), ' ', button('Dismiss', async () => {
-          try {
-            await context.post('dismiss', { issue: issue.id, field: problem.field });
-            await context.refresh();
-          } catch (error) { text.append(' ', words(error)); }
-        }));
+      const text = el('div', 'board-linear-note' + (issue.status === 'deleted' ? ' attention' : ''), note);
+      if (issue.status === 'deleted' && !item.is_issue) {
+        const action = button('Unlink issue', () => openUnlink(action));
+        action.dataset.itemId = item.id;
+        action.dataset.focusSelector = '.board-linear-note button';
+        text.append(' ', action);
       }
       row.append(text);
     }
-    if (issue.waiting) row.append(el('div', 'board-linear-note attention', '◷ Change waiting'));
+    if (issue.problem) {
+      const problem = issue.problem;
+      const text = el('div', 'board-linear-note attention', problemText(problem, issue.assignee));
+      if (context) {
+        const taken = problem.kind === 'taken';
+        const retry = button(taken ? 'Take it back' : 'Try again', () => taken
+          ? context.act('assign', { issue: issue.id, assignee_id: context.me.id, seen: issue.seen })
+          : context.act('retry', { issue: issue.id, field: problem.field }));
+        const dismiss = button('Dismiss', () => context.act('dismiss', { issue: issue.id, field: problem.field }));
+        text.append(' ', noteActions(retry, dismiss));
+      }
+      row.append(text);
+    }
+    if (issue.waiting && issue.status !== 'creating') row.append(el('div', 'board-linear-note attention', '◷ Change waiting'));
     return row;
   }
   function banner(linear, identity, items) {
@@ -207,13 +212,14 @@
   function words(error) {
     return error.detail || (error.message === 'linear-offline' ? 'Linear can’t be reached. Try again when it is available.' : error.message === 'linear-ended' ? 'You’re signed out of Linear. Reconnect in project settings.' : error.message);
   }
-  function takeOn(title, text, opener, proceed) {
+  // Ask before work on a teammate's issue. `proceed` runs on confirmation only.
+  function takeOn({ title, text, opener, proceed, confirmText = 'Continue', cancelText = 'Cancel' }) {
     const view = dialog(title, opener);
     view.box.append(el('p', '', text));
     const actions = el('div', 'board-linear-actions');
-    const confirm = button('Continue', () => { view.close(); proceed(); });
+    const confirm = button(confirmText, () => { view.close(); proceed(); });
     confirm.className = 'primary';
-    actions.append(button('Cancel', view.close), confirm);
+    actions.append(button(cancelText, view.close), confirm);
     view.box.append(actions);
     view.focus();
   }
@@ -281,6 +287,8 @@
     });
     submit.className = 'primary';
     submit.disabled = true;
+    const loadsText = item.is_stub && !item.create_failed;
+    description.disabled = Boolean(loadsText);
     actions.append(button('Cancel', view.close), submit);
     view.box.append(el('p', '', 'Teammates will see this issue in Linear.'), titleLabel, descLabel, message, actions);
     view.focus();
@@ -295,20 +303,21 @@
         if (item.create_failed?.team_id) team.value = item.create_failed.team_id;
         view.box.insertBefore(teamLabel, titleLabel);
       }
-      if (item.is_stub && !item.create_failed) description.value = await context.description(item.id);
+      if (loadsText) {
+        description.value = await context.description(item.id);
+        description.disabled = false;
+      }
       submit.disabled = false;
     } catch (error) { message.textContent = words(error); }
   }
-  function failed(item, context, opener) {
-    const note = el('div', 'board-linear-note attention', 'Linear refused to create this issue. ');
-    note.append(button('Try again', () => create(item, context, opener)), ' ', button('Dismiss', async () => {
-      try {
-        await context.post('dismiss', { issue: item.create_failed.id, field: 'create' });
-        await context.refresh();
-      } catch (error) { note.append(' ', words(error)); }
-    }));
+  function failed(item, context) {
+    const note = el('div', 'board-linear-note board-linear-failed attention', 'Linear refused to create this issue. ');
+    const retry = button('Try again', () => create(item, context, retry));
+    retry.dataset.itemId = item.id;
+    retry.dataset.focusSelector = '.board-linear-failed button';
+    note.append(noteActions(retry, button('Dismiss', () => context.act('dismiss', { issue: item.create_failed.id, field: 'create' }))));
     return note;
   }
-  window.WCBoardLinear = { dialog, problemText, ownerName, issuePart, banner, menu, unlink, takeOn, failed };
+  window.WCBoardLinear = { dialog, problemText, ownerName, issuePart, banner, menu, unlink, takeOn, failed, words };
 
 })();
