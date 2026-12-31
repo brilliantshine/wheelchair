@@ -430,6 +430,7 @@ test('owner conflict can be retried', async ({ page }) => {
 });
 
 test('a waiting move is marked on its card and counted in the offline banner', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
   const held = fake.hold('UpdateIssue');
   try {
@@ -456,6 +457,7 @@ test('a waiting move is marked on its card and counted in the offline banner', a
 });
 
 test('a teammate taking a linked issue can be taken back or dismissed', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
