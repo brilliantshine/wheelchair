@@ -273,6 +273,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Signing out or changing workspace in the seconds while an issue is being created, then coming back, could create it twice | Two unlikely things together; the leftover issue is visible and easy to delete | planning |
+| A crash between queuing a lead's reminder and saving its mark can send that one reminder twice | Needs a crash inside a very short window; the lead sees one extra message, and a reminder is never lost | build |
 
 ## Check Once Built
 
@@ -481,3 +482,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T6, runs.js: a board is found by its saved key, so a project that is no longer registered still answers cleanly
 - 2026-12-31 — Choice: T6, index.js: a thread write counts as a change when its first lead's start time appears or changes
 - 2026-12-31 — Choice: T6, tests: the done-card tests replace the pull request check with a stand-in
+- 2026-12-31 — Clarification (lead): in Spec 5, "the mark is saved with the send" means the reminder is queued first and its `reminded` mark saved straight after, with no extra receipt. A crash between the two may repeat one reminder but never loses one.
