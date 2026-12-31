@@ -61,7 +61,7 @@ class Changes {
     if (!removed.length) return;
     for (const watcher of removed) this.left.add(watcher.id);
     const watchers = this.data.watchers.filter(w => !this.left.has(w.id));
-    if (!watchers.length) this.generation++;
+    if (!watchers.length) { this.generation++; this.lastCheck = undefined; }
     const used = new Set(watchers.flatMap(w => w.waiting));
     const data = watchers.length ? { ...this.data, watchers, changes: Object.fromEntries(Object.entries(this.data.changes).filter(([key]) => used.has(key))) } : empty();
     await this.save(data);

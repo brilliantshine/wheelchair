@@ -274,3 +274,47 @@ test('an offline, limited, or broken workspace does not stop another workspace',
     await until(() => secondEvents.some(e => e.record?.id === `other-${failure}`));
   });
 });
+
+async function waitingBeforeMove(t, ctx) {
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const events = [], first = await watching(ctx, event => { events.push(event); if (event.type === 'reset' && event.workspace_id === 'first') return held; });
+  await until(() => events.length === 1);
+  ctx.advance(1000); await ctx.service.items.get('first').reads.createIssue({ id: 'old-waiting', team_id: 'team', title: 'Old' });
+  ctx.advance(59000); await first.tick(); await first.ticking;
+  assert.equal(first.data.watchers[0].waiting.length, 1);
+  return { events, first, release };
+}
+test('moving workspaces drops waiting changes and resets in the new workspace', async t => {
+  const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  assert.equal(events[0].current(), false); assert.equal(first.data.watchers.length, 0); release();
+  const next = ctx.service.items.get('second').changes;
+  await until(() => !ctx.service.items.get('second').ticking && !next.ticking);
+  await next.tick(); await next.ticking; await until(() => events.length === 2);
+  assert.equal(events[1].type, 'reset'); assert.equal(events[1].workspace_id, 'second');
+  assert.equal(events.some(e => e.record?.id === 'old-waiting'), false);
+});
+
+test('moving away and back creates a fresh reset without old waiting changes', async t => {
+  const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'second', to: 'first', waiting: 0 });
+  assert.equal(events[0].current(), false); release();
+  await until(() => !first.ticking); await first.tick(); await first.ticking;
+  await until(() => events.length === 2); assert.equal(events[1].type, 'reset');
+  assert.notEqual(events[0].key, events[1].key);
+  assert.equal(events.some(e => e.record?.id === 'old-waiting'), false);
+});
+
+test('disconnecting a project or forgetting it stops checks and discards waiting changes', async t => {
+  for (const action of ['move', 'forget']) await t.test(action, async t => {
+    const ctx = await setup(t), { events, first, release } = await waitingBeforeMove(t, ctx);
+    if (action === 'move') await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: null, waiting: 0 });
+    else await ctx.service.projects.forget({ machine: 'hub', path: '/first' });
+    assert.equal(events[0].current(), false); assert.equal(first.data.watchers.length, 0); release();
+    const count = ctx.workspace.requests('ChangedIssues').length;
+    ctx.advance(60000); await first.tick(); await first.ticking;
+    assert.equal(ctx.workspace.requests('ChangedIssues').length, count);
+    assert.equal(first.data.watchers.length, 0); assert.equal(events.length, 1);
+  });
+});
