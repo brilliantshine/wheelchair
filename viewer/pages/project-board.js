@@ -134,7 +134,7 @@
     return { refresh, post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }), search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })) };
   }
   function buildCard(item, id) {
-          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
           card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
           if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
           card.append(el('div', 'board-title', item.title));

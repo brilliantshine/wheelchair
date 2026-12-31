@@ -68,7 +68,7 @@
     }
     const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem);
     if (note) {
-      const text = el('div', 'board-linear-note', note);
+      const text = el('div', 'board-linear-note' + (issue.status === 'deleted' ? ' attention' : ''), note);
       if (issue.status === 'deleted' && !item.is_issue) text.append(' ', button('Unlink issue', openUnlink));
       row.append(text);
     }

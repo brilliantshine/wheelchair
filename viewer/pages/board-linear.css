@@ -22,3 +22,6 @@
 .board-linear-dialog button:disabled { opacity: .55; cursor: default; }
 
 .board-linear-dialog .board-linear-result { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+
+.board-linear-attention { border-color: var(--warn-line); }
+.board-linear-note.attention { color: var(--warn); }
