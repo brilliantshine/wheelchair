@@ -211,3 +211,17 @@ test('quick manage moves an issue card by desktop drag and phone hold', async ({
   await page.evaluate(() => window.WCProjectBoard.refresh());
   await expect(card).toHaveAttribute('data-col-id', 'backlog');
 });
+
+test('Linear dialog follows the light theme', async ({ page }) => {
+  await page.evaluate(() => {
+    const token = window.wcTheme.acquire();
+    const current = window.wcTheme.current().metadata;
+    window.wcTheme.preview(token, { ...current, mode: 'light' });
+  });
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  await card.getByRole('button', { name: 'Link an existing issue' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(dialog.getByLabel('Search issues')).toBeVisible();
+});
