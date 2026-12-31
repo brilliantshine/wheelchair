@@ -253,7 +253,7 @@ test('internal options are refused by the browser and invalid write keys are ref
   const ctx = await linkedSetup(t);
   await thread(ctx, 'agent');
   const body = { ...project, thread: 'agent', title: 'Agent', description: '' };
-  for (const [key, value] of Object.entries({ issue_id: 'id', write_key: 'board:key', agent: true })) {
+  for (const [key, value] of Object.entries({ issue_id: 'id', write_key: 'board:key', agent: true, owner: { workspace_id: 'workspace', person_id: 'person' } })) {
     await assert.rejects(appRoute(ctx, 'POST', 'linear-board/create', { ...body, [key]: value }), { status: 400 });
   }
   await assert.rejects(ctx.hub.linearBoard.create(body, { write_key: 'wrong:key' }), { status: 400 });
@@ -286,4 +286,73 @@ test('reservation rejects linked items and stale settings', async t => {
   await thread(ctx, 'unlinked');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: entry.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
   await assert.rejects(reserveIssue(board, item, 'unlinked', fields), { status: 409 });
+});
+
+async function reserveForApprover(ctx, name) {
+  const board = ctx.hub.linearBoard;
+  await thread(ctx, name);
+  const item = await board.project(project), entry = await board.store.get(item.key);
+  const key = `board:setup:identity:${name}`;
+  const id = await require('../app/linear-board/actions').reserveIssue(board, item, name,
+    { rev: entry.rev, team_id: 'team-a', title: 'Approved', description: 'Details' },
+    { write_key: key, owner: { workspace_id: 'workspace', person_id: 'person' } });
+  assert.deepEqual((await board.store.get(item.key)).changes[id].sending.owner,
+    { workspace_id: 'workspace', person_id: 'person' });
+  return { item, id, key };
+}
+
+test('handover refuses a reserved create after the approved person changes', async t => {
+  const ctx = await linkedSetup(t);
+  clearInterval(ctx.hub.linearTimer);
+  const { item, id, key } = await reserveForApprover(ctx, 'approved');
+  const workspace = ctx.hub.linear.items.get('workspace');
+  workspace.signin.record.person = { id: 'other', name: 'Other' };
+  await ctx.hub.linearBoard.store.change(item.key, draft => { draft.read_person = 'other'; });
+  await require('../app/linear-board/changes').handOver(ctx.hub.linearBoard, item, id);
+  const entry = await ctx.hub.linearBoard.store.get(item.key);
+  assert.equal(entry.links.approved, undefined);
+  assert.equal(entry.changes[id], undefined);
+  assert.equal(workspace.writes.get(key), null);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('resume after restart refuses a reserved create for the previous person', async t => {
+  const ctx = await linkedSetup(t);
+  clearInterval(ctx.hub.linearTimer);
+  const { item, id, key } = await reserveForApprover(ctx, 'restart-owner');
+  const workspace = ctx.hub.linear.items.get('workspace');
+  await workspace.signin.save({ ...workspace.signin.record, person: { id: 'other', name: 'Other' } });
+  await ctx.hub.linearBoard.store.change(item.key, draft => { draft.read_person = 'other'; });
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: require('./helpers/linear-board').ORIGIN }, codeVersion: 'test', linearTickInterval: 60000 });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  await require('../app/linear-board/changes').resume(restarted.linearBoard, item);
+  const entry = await restarted.linearBoard.store.get(item.key);
+  assert.equal(entry.links['restart-owner'], undefined);
+  assert.equal(entry.changes[id], undefined);
+  assert.equal((await restarted.linear.forProject(project)).writes.get(key), null);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('ordinary create sends for the current person and retains its link', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'ordinary');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'ordinary', title: 'Ordinary', description: 'Details' });
+  const item = await ctx.hub.linearBoard.project(project);
+  await until(async () => {
+    const entry = await ctx.hub.linearBoard.store.get(item.key);
+    return entry.links.ordinary && !ctx.hub.linearBoard.sendingCreate(entry, 'ordinary');
+  });
+  const entry = await ctx.hub.linearBoard.store.get(item.key);
+  assert.ok(entry.links.ordinary);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  const sent = workspace.writes.entries.find(value => value.id === entry.links.ordinary.issue_id);
+  assert.equal(sent.owner.person_id, 'person');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
 });

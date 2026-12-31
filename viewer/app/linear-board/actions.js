@@ -206,7 +206,7 @@ function clearCreateFailure(entry, thread) {
 }
 
 async function reserveIssue(owner, item, thread, fields, options = {}) {
-  const { issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, by_user = true } = options;
+  const { issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, by_user = true, owner: approvedOwner } = options;
   if (typeof key !== 'string' || !key.startsWith('board:')) throw appError(400, 'Invalid board write key');
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async (draft, exists) => {
@@ -227,7 +227,7 @@ async function reserveIssue(owner, item, thread, fields, options = {}) {
     if (label) input.label_ids = [label.id];
     clearCreateFailure(draft, thread);
     draft.links[thread] = { issue_id: id };
-    draft.changes[id] = { sending: { key,
+    draft.changes[id] = { sending: { key, ...(approvedOwner ? { owner: approvedOwner } : {}),
       wishes: { create: { thread, id, title: fields.title, description: fields.description, team_id: team } },
       expect: {}, request: { op: 'createIssue', input, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
   });
@@ -243,7 +243,7 @@ async function create(owner, input, options = {}) {
   if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
   const id = await reserveIssue(owner, item, input.thread,
     { rev: entry.rev, team_id: team, title: input.title, description: input.description },
-    { issue_id: options.issue_id, write_key: options.write_key, by_user: !options.agent });
+    { issue_id: options.issue_id, write_key: options.write_key, by_user: !options.agent, owner: options.owner });
   await require('./changes').handOver(owner, item, id);
   return { ok: true };
 }
