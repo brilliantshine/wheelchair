@@ -290,6 +290,21 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | mechanics | minor | Another person's comment cannot be edited | upheld | Spec 6 |
 | mechanics | minor | Assistant refusal and receipt field | upheld | Spec 5, 12 |
 
+### Round 2 — 2026-12-31
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `d05601356`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 1287b075b d05601356 -- docs/plans/linear-thread-issues/PLAN.md`):
+- Sections 1, 3: scope wording for imported and handed-away threads; owners for rewording, tracked issues and a link's round.
+- Section 4: board reads keep tracked issues.
+- Section 5: create step takes a thread or a part; `create_refused`; rewording through the outbox with a guard; links carry their round; earlier runs read from `thread.rounds`.
+- Section 6: stage key instead of `merged`; finds the plan without a browser; comment not ours is replaced.
+- Section 7: finish sent alone; quiet refusal with no card.
+- Section 8: coordinator-written titles only; parts reserved at confirmation; step order; `partStarted` order; parent fallback.
+- Sections 9, 10, 12: `needs` and `parts_missing`; `expect` on title and description; `checkOpen` on unexpected errors; added tests.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
