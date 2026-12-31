@@ -499,3 +499,17 @@ test('a failed confirmation save does not replay a handled older version', async
   ctx.advance(60000); await changes.tick(); await changes.ticking;
   assert.deepEqual(events.slice(1).map(event => event.record.title), ['Old', 'New']);
 });
+
+test('a handler held through sign-out becomes stale and cannot write on completion', async t => {
+  const ctx = await setup(t), events = []; let release;
+  const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); return held; });
+  await until(() => events.length === 1); assert.equal(events[0].current(), true);
+  const key = JSON.stringify(['hub', '/first']);
+  await ctx.service.items.get('first').signin.signout({ waiting: 0, projects: [key] });
+  assert.equal(events[0].current(), false);
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json');
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  release(); await until(() => !changes.running.size);
+  await changes.queue; await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+});
