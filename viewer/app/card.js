@@ -63,6 +63,7 @@ const roles = {
   command: ['lead'],
   private_secret: ['lead'],
   title: ['lead'],
+  issue: ['lead'],
   resolve: ['lead'],
   disposition: ['lead'],
   retract: ['lead'],
@@ -135,7 +136,17 @@ const roundScope = v => v === undefined || (object(v) && Object.keys(v).every(k 
   && text(v.option) && ['now', 'after-merge'].includes(v.when) && line(v.title)
   && ['fix', 'plan'].includes(v.work) && text(v.summary) && optionalText(v.list) && optionalBases(v.base));
 
+const issueTitle = v => line(v) && v.length <= 120;
+const issueDescription = v => text(v) && v.length <= 4000;
+const issueParts = v => array(v, p => object(p) && Object.keys(p).every(k => ['item', 'title', 'description'].includes(k))
+  && text(p.item) && (p.title !== undefined || p.description !== undefined)
+  && (p.title === undefined || issueTitle(p.title)) && (p.description === undefined || issueDescription(p.description)), 1)
+  && new Set(v.map(p => p.item)).size === v.length;
+
 const fields = {
+  issue: { title: v => v === undefined || issueTitle(v), description: v => v === undefined || issueDescription(v),
+    summary: v => v === undefined || (text(v) && v.length <= 500), blocked: v => v === undefined || v === null || (text(v) && v.length <= 500),
+    parts: v => v === undefined || issueParts(v) },
   round: { n: v => Number.isInteger(v) && v >= 2, title: text, work: v => ['fix', 'plan'].includes(v) },
   next_round: { title: text, work: v => ['fix', 'plan'].includes(v), summary: text, list: optionalText, base: optionalBases },
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
@@ -381,6 +392,7 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
+  if (kind === 'issue' && !['title', 'description', 'summary', 'blocked', 'parts'].some(key => card[key] !== undefined)) return { ok: false, reason: 'issue needs at least one field' };
   if (kind === 'post_verify' && ((card.head === undefined) === (card.commits === undefined))) return { ok: false, reason: 'provide exactly one of head or commits' };
   if (kind === 'package_done' && card.finished_at === undefined) return { ok: false, reason: 'finished_at is required on package_done; refresh your coordinator instructions and read finished_at from package status' };
   if (kind === 'done') {
@@ -671,7 +683,8 @@ async function main(argv) {
     throw new Error(`machine refused card (${result.status}): ${result.body}`);
   }
   const body = JSON.parse(result.body);
-  const receipt = ['title', 'resolve', 'retract', 'disposition'].includes(kind) ? { ok: true } : { id: body.id, kind };
+  const receipt = ['title', 'resolve', 'retract', 'disposition', 'issue'].includes(kind) ? { ok: true } : { id: body.id, kind };
+  if (kind === 'issue') { receipt.linear = body.linear; process.stdout.write(`${JSON.stringify(receipt)}\n`); return; }
   // A lesson's receipt names the lesson, including a repeat the hub saved earlier (no new card id then).
   if (kind === 'done' && typeof body.head === 'string') receipt.head = body.head;
   if (kind === 'lesson' && typeof body.lesson === 'string') receipt.lesson = body.lesson;

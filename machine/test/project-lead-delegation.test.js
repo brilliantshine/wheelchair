@@ -764,14 +764,14 @@ test('native project-lead tools list wheelchair_card with exactly four kinds; ot
     assert.ok(!available(mode).some(s => s.name === 'wheelchair_card'), mode + ' gained wheelchair_card');
   }
   const leadCard = available('lead').find(s => s.name === 'wheelchair_card');
-  assert.deepEqual(leadCard.inputSchema.properties.kind.enum, ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract']);
+  assert.deepEqual(leadCard.inputSchema.properties.kind.enum, ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract', 'issue']);
   assert.match(leadCard.description, /^Post a Wheelchair lead card/);
 });
 
 test('native project-lead wheelchair_card rejects other kinds and machine-owned fields locally with no network request', async t => {
   const calls = mockFetch(t, () => [200, { id: 'x' }]);
   const pl = nativeLead(t);
-  for (const kind of ['done', 'stub', 'title', 'file', 'progress', 'lesson']) {
+  for (const kind of ['done', 'stub', 'title', 'file', 'progress', 'lesson', 'issue']) {
     const result = JSON.parse(await pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }));
     assert.deepEqual(result, { ok: false, status: 'refused', reason: 'a project lead may only post question, needs, resolve or retract cards' }, kind);
   }
