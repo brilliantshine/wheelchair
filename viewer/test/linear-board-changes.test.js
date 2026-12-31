@@ -16,7 +16,7 @@ const { startFakeLinear } = require('./helpers/linear');
 const ORIGIN = 'http://127.0.0.1:4567';
 const project = { machine: 'hub', project: '/project' };
 
-async function setup(t, { machineName = 'hub' } = {}) {
+async function setup(t, { machineName = 'hub', outageWorkspace = false } = {}) {
   const dir = await fs.mkdtemp(path.join(runDir(), 'linear-board-'));
   let time = Date.now();
   const now = () => time;
@@ -29,6 +29,14 @@ async function setup(t, { machineName = 'hub' } = {}) {
     return value;
   };
   fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  const workspaceId = outageWorkspace ? 'workspace-outage' : 'workspace';
+  const clientId = outageWorkspace ? 'outage-client' : 'invented-client';
+  if (outageWorkspace) {
+    const workspace = fake.workspace({ id: workspaceId, name: 'Workspace', urlKey: 'example',
+      clientId, person: { id: 'person', name: 'Person' } });
+    fake.data = workspace.data;
+    fake.outage = workspace.outage;
+  }
   const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
   await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));
   await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
@@ -47,11 +55,11 @@ async function setup(t, { machineName = 'hub' } = {}) {
     await linearRoutes.handle(hub, req, {}, new URL(ORIGIN), ['settings', 'linear', action], (_, status, body) => { result = { status, body }; });
     return result.body;
   }
-  const start = await signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const start = await signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: clientId, from: null, waiting: 0 });
   const response = await fetch(start.url, { redirect: 'manual' });
   const redirect = new URL(response.headers.get('location'));
   await signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
-  return { hub, fake, signin, advance(ms) { time += ms; } };
+  return { hub, fake, signin, workspaceId, advance(ms) { time += ms; } };
 }
 async function boardRoute(ctx, method, action, body = {}) {
   const [route, raw] = action.split('?');
@@ -447,17 +455,17 @@ test('an account switch while hand-over waits for the queue cannot send as the n
 });
 
 test('unreachable Linear and an ended sign-in retain moves until the same person returns', async t => {
-  const ctx = await linkedSetup(t);
+  const ctx = await linkedSetup(t, { outageWorkspace: true });
   const boards = require('../app/boards');
   const read = () => boards.getBoard(ctx.hub, project);
   await until(() => !ctx.hub.linearBoard.sync.running.size);
-  for (const op of ['Issues', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 100 });
-  const workspace = ctx.hub.linear.items.get('workspace');
+  ctx.fake.outage(true);
+  const workspace = ctx.hub.linear.items.get(ctx.workspaceId);
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
   await until(async () => (await read()).linear.state === 'offline');
   assert.equal((await read()).linear.waiting, 1);
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'active' });
-  for (const op of ['Issues', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 0 });
+  ctx.fake.outage(false);
   ctx.advance(300000);
   await until(async () => (await read()).linear.waiting === 0);
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
@@ -466,7 +474,7 @@ test('unreachable Linear and an ended sign-in retain moves until the same person
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog' });
   assert.equal((await read()).linear.state, 'ended');
   assert.equal((await read()).linear.waiting, 1);
-  const start = await ctx.signin('sign-in', { workspace_id: 'workspace' });
+  const start = await ctx.signin('sign-in', { workspace_id: ctx.workspaceId });
   const response = await fetch(start.url, { redirect: 'manual' });
   const redirect = new URL(response.headers.get('location'));
   const result = await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
