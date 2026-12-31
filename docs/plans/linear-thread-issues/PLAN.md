@@ -324,6 +324,20 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | mechanics | minor | A refused rewording retries every pass | upheld | Spec 5: `tried` |
 | mechanics | minor | Overlap of the pass and opening a part | check-once-built | Check Once Built 1 |
 
+### Round 3 — 2026-12-31
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `ee78fe82e`. **State:** reserved.
+
+**Changed since Round 2** (`git diff d05601356 ee78fe82e -- docs/plans/linear-thread-issues/PLAN.md`):
+- Section 3: records gain `tried`, `hands_off` for parts, and `reminded` per roadmap revision.
+- Section 5: each rewording is tried once; one function builds descriptions; a refused create waits for different text, for parts too; one parts reminder per confirmed revision.
+- Section 6: `awaiting_done` is Building; reopened work leaves Done; status and comments wait until the issue exists.
+- Section 8: a child's create is held until the package's issue exists; a cancelled part that comes back gets a new issue; parts need a title and a description; the no-parent fallback replaces only the create and keeps a waiting take-on.
+- Section 9: when `needs` is `null`; what `parts_missing` lists.
+- Sections 10, 12 and Check Once Built 1: matching service wording and tests.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
