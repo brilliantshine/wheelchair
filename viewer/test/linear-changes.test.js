@@ -595,3 +595,23 @@ test('sign-out fences a held check before another person signs in', async t => {
   await changes.tick(); await changes.ticking; await until(() => events.length === 2);
   assert.equal(events[1].type, 'reset'); assert.equal(events.some(event => event.record?.id === 'old-person'), false);
 });
+
+test('a late old handler cannot confirm the same item for a watcher that returned', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let releaseOld, releaseNew; const oldHeld = new Promise(resolve => { releaseOld = resolve; }), newHeld = new Promise(resolve => { releaseNew = resolve; });
+  t.after(() => { releaseOld(); releaseNew(); });
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return events.filter(e => e.type === 'change').length === 1 ? oldHeld : newHeld; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'returning', team_id: 'team', title: 'Version' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  const old = events[1], oldCall = [...changes.running.values()][0].call; assert.equal(old.current(), true);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'first', to: 'second', waiting: 0 });
+  assert.equal(old.current(), false);
+  await ctx.service.projects.move({ machine: 'hub', path: '/first' }, { from: 'second', to: 'first', waiting: 0 });
+  await changes.tick(); await changes.ticking; await until(() => events.length === 3);
+  assert.equal(events[2].type, 'reset'); assert.equal(old.current(), false);
+  ctx.advance(60000); await changes.tick(); await changes.ticking; await until(() => events.length === 4);
+  assert.equal(events[3].key, old.key); releaseOld(); await oldCall; await new Promise(resolve => setImmediate(resolve));
+  await changes.queue; assert(changes.data.watchers[0].waiting.includes(events[3].key));
+  releaseNew(); await until(() => !changes.running.size);
+});
