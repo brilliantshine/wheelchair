@@ -116,9 +116,9 @@ For `not-allowed` on a team or an issue, append "If {workspace} is on Linear's f
 | `finished` | done, skipped rows listed | Start again |
 
 - **`rev`** rises on every change to a row, label or the list, not on results. Approve and Resume send the job `id` and `rev` shown. Either differing is 409 "The proposal changed while you were looking. Check it and approve again." Each row also has its own `rev`, raised when that row changes.
-- **Pause** starts no new row. A row already started (its `issue_id` and `attempt` are saved) is locked and shows "Being sent to Linear." The runner keeps reading that row's outcome (S4) and saves it, which unlocks or finishes it. If Linear is off, the row stays locked until Resume.
+- **Pause** starts no new row or label. One already started (its id and `attempt` are saved, with no result) is locked and shows "Being sent to Linear." The runner keeps reading that row's outcome (S4) and saves it, which unlocks or finishes it. If Linear is off, the row stays locked until Resume.
 - **Keeping the list current:** in `comparing` and `ready`, each tick and page read removes rows whose item left the board or gained an issue. While `comparing`, new items are added as rows. In `ready` they are only counted: "{n} items were added since." with **Compare them**, which adds the rows, returns to `comparing`, sets `wake.attempts` to 0 and wakes the lead. Rows already answered keep their answers.
-- **Start:** when a settings save turns the board from off to on, `saveSettings` calls the hook in S13, which saves a new job at once unless one exists for this workspace and follow. Rows come from the local board and its links, so no Linear read is needed first. Routine board reads never start a job. Boards already on use **Start setup**.
+- **Start:** when a settings save turns the board on and `owner.on` was false before it (not just the saved `on` flag, which stays true after a sign-out or workspace switch), `saveSettings` calls the hook in S13, which saves a new job at once unless one exists for this workspace and follow. Rows come from the local board and its links, so no Linear read is needed first. Routine board reads never start a job. Boards already on use **Start setup**.
 - **Nothing to list:** "Every board item already has an issue."
 - **Restart:** reread the job and continue from `step` (S4).
 - **Linear off or sign-in ended:** a `running` job becomes `paused`. A `comparing` or `ready` job keeps its state; the page shows why it is on hold, the lead is not woken and Approve is refused. Resume and Approve are 409 "Turn Linear on for this project first." or "Sign in to Linear again first." Resume is refused for any job without `approved_at`.
@@ -141,7 +141,7 @@ For `not-allowed` on a team or an issue, append "If {workspace} is on Linear's f
 - **Labels:** the hub derives them with `match.missingLabels` from the categories of create rows: a team label when one team is followed, otherwise a workspace label. "Change labels" turns `wanted` on or off. Recalculate on every save and page read until Approve, which fixes the list. While paused or stopped, the user can turn a label off or on, and changing a row to create adds its category's missing label. Resume approves the list as shown. A category Linear cannot hold shows "Can't be a Linear label".
 - **Issue limit:** when `active_issues` plus creates pass 250, show above Approve: "This would bring {workspace} past 250 active issues. If it is on Linear's free plan, Linear will refuse the rest and setup will stop." Approval stays possible.
 
-**Checked again just before each row starts.** A stale row is settled as below and the run continues. A create row that has already started is never checked here; S4 decides it, since the board shows a link as soon as an issue is reserved.
+**Checked again just before each row starts.** A stale row is settled as below and the run continues. A link whose create the board is still sending is not an issue yet: wait for it to settle. A create row that has started is never checked here; S4 decides it, since the board shows a link as soon as an issue is reserved.
 
 | Found | Result |
 |---|---|
@@ -173,10 +173,10 @@ Items added after listing are not touched. The finished page says "{n} items wer
 | settled, refused | any | save `refused` with its kind, then stop |
 | nothing | reserved id, still being sent by the board | wait; the board's own `resume` queues it |
 | nothing | reserved id, not being sent | save `done` |
-| nothing | another issue | save `done`: "Already has …" |
+| nothing | another issue | wait if the board is still sending it, else save `done`: "Already has …" |
 | nothing | none | look the reserved id up in Linear. Found: link it. Not found: call create with the same id and `key` |
 
-Resume after a refusal waits until the board's handler has removed the refused link, then raises `attempt`, which makes a new key, and starts from the last table row. The issue id never changes, so receipts expiring after 30 days cannot cause a second issue. Label rows follow the same table without the board link.
+Resume after a refusal waits until the board's handler has removed the refused link, then checks the row as in S3, raises `attempt`, which makes a new key, and starts from the last table row. The issue id never changes, so receipts expiring after 30 days cannot cause a second issue. Label rows follow the same table without the board link.
 
 **Merge:** new `viewer/app/stub-append.js` appends `\n\nAdded from "<title>" (<date>): <text>`, the format at `viewer/app/cards.js:733`, and saves the source id on the target in `merged_from`. A source already there is not appended again. A hit from `updateStub`'s credential check skips the row: "This idea's text looks like it holds a password or key, so it was kept." Archive follows the saved append.
 
@@ -191,7 +191,8 @@ Resume after a refusal waits until the board's handler has removed the refused l
 > `[wc:from app] Linear setup has started for this project. Read "Linear setup" in <root>/protocol/app/project-lead.md and follow it. Only save proposals: do not change the board, its categories or anything in Linear. Do not reply in chat.`
 
 - It uses a new queue flag `linear_setup`, not `auto_group`, which is dropped while a decision is pending (`viewer/app/sessions/delivery-gates.js:114`). Exclude it from user-message checks wherever `auto_group` is.
-- Send only after the job is saved. The tick acts when the lead is idle, rows are missing and none was saved for 10 minutes. First it sends the message again. If another 10 minutes pass, it replaces the lead once through `hub`'s live restart (`startOrReplay`, `viewer/app/live-restart.js:2007`) with a saved attempt id, then sends the message to the replacement when it is ready. This covers a lead started before the update, which has neither the new rules nor the new tools. The restart rechecks that the lead is idle; a 409 is tried again on a later tick. After another 10 minutes, or 3 refused restarts, show "Your project lead stopped before finishing." with **Ask again**, which starts this sequence over.
+- Send only after the job is saved. If the lead is idle, rows are missing and none was saved for 5 minutes, the tick sends the message once more. After another 5 minutes, show "Your project lead stopped before finishing." with **Restart lead and ask again**. Setup never restarts a live lead by itself.
+- That button carries the job `id`. It restarts the lead through the hub's live restart when one is live, or starts it as below when none is, then sends the message and starts the two waits over. A refused or failed restart shows its reason beside the button, and each press uses a new attempt id. This also covers a lead started before the update, which has neither the new rules nor the new tools.
 - No live lead: start it as saved-idea placement does (`viewer/app/project-lead.js:424`).
 - Project leads off: stay `comparing`, showing "Project leads are off. Turn them on in Settings to compare your board." Turning them on wakes it.
 
@@ -222,7 +223,7 @@ New kind `linear_create`, posted only by the hub for `linear-create-ask`. Its ro
 - **Before posting:** validate as in S1. An existing name is 422 "Linear already has a {label} named {name}."
 - **Fields:** `why, workspace, team, items` (each with its Linear id chosen at posting), `results, approved, finished_at`, plus the usual answer fields. The card is the only record of the request.
 - **Press:** `picked` with `create` or `don't create`. One save under the thread lock marks the card answered. Only `create` sets `approved: {workspace_id, person_id, at}`; `don't create` sets `finished_at`, so the runner never picks it up. No network call happens in the press. A repeated press changes nothing.
-- **Running:** `creations.js` is kicked by the press and by the tick. The tick reads every project-lead thread for approved cards without `finished_at`. If the project no longer has the approved workspace and person, for any reason, it finishes the card: items without a saved result get the `workspace-changed` sentence, and only the item being sent says it may exist. It sends one item at a time with key `linear-card:<card>:<n>`, reads the outcome with `writes.get`, and saves it on the card before the next.
+- **Running:** `creations.js` is kicked by the press and by the tick. The tick reads every project-lead thread for approved cards without `finished_at`. If the project no longer has the approved workspace and person, for any reason, it finishes the card: items without a saved result get the `workspace-changed` sentence, and only the item being sent says it may exist. It sends one item at a time with key `linear-card:<card>:<n>`, reads the outcome with `writes.get`, and saves it on the card before the next. It saves which item it is sending before queuing it.
 - **Items that name `#n`** use that team's real id, whether it was created or already there. If the team failed, they show the `parent-failed` sentence.
 - **Results:** each item shows Created, Already there or Not created with the S1 sentence. One refusal does not stop unrelated items. Then the lead gets `[card <id>] Linear: 2 created, 1 not created` with names and reasons.
 - **Declined:** the lead gets `[card <id>] picked: don't create`.
@@ -255,7 +256,7 @@ The ten files in the Mockups table are the layout.
 | `POST label` | `category, wanted, rev` |
 | `GET issues` (for "Change issue") | `query, after` |
 
-`GET` also returns saved ideas that already have an issue, as merge targets only. Every `POST` except `start` and `wake` also carries the job `id`; a different one is the 409 in S2. Unknown keys are 400. Errors map as in `linear-board/routes.js`.
+`GET` also returns saved ideas that already have an issue, as merge targets only. Every `POST` except `start` also carries the job `id`; a different one is the 409 in S2. Unknown keys are 400. Errors map as in `linear-board/routes.js`.
 
 - **Loading:** "Loading setup…", or the error with **Try again**.
 - **Live updates:** fetch every 2 seconds while comparing or running, otherwise every 10, only while visible.
@@ -300,9 +301,9 @@ Closing or editing existing Linear issues; undo; creating teams, states or proje
 | Listing, allowed actions, revisions, user edit wins | new `linear-setup.test.js` |
 | Order, each S3 and S4 table row, refusal, pause, merge appended once | new `linear-setup-runner.test.js` |
 | Press, repeat press, decline then tick sends nothing, partial result, Linear disconnected part way, assistant and lead refused | new `linear-create-card.test.js` |
-| Lead actions, scope, turn limits, wake retry and restart | new `project-lead-linear.test.js` |
-| Turning the board on through the real settings route with no lead session: there is one saved setup, the lead gets its message, and rows saved through the real action make it `ready`. A routine read of a board that was already on starts none | `project-lead-linear.test.js` |
-| Resend: a live idle lead is replaced, the replacement gets the message and saves a row | `project-lead-linear.test.js` |
+| Lead actions, scope, turn limits, one resend, then the notice | new `project-lead-linear.test.js` |
+| Turning the board on through the real settings route with no lead session: there is one saved setup, the lead gets its message, and rows saved through the real action make it `ready`. A routine read of a board that was already on starts none; switching workspace and turning it on starts one | `project-lead-linear.test.js` |
+| Restart lead and ask again: a live lead is replaced, the replacement gets the message and saves a row; a failed restart shows its reason | `project-lead-linear.test.js` |
 | No sign-in details or internal ids exposed | `linear-privacy.test.js` |
 | CLI and native parity | `wc-cli.test.js`; new `machine/test/native-project-lead-linear.test.js` for behaviour; the expected-name list in `native-runner.test.js:3030` moves to a helper so the file does not grow. New hub action cases go in `project-lead-linear.test.js`; `app-project-lead-parity.test.js` stays unchanged and must still pass |
 | Page states, open editor, approve conflict, phone width | new `linear-setup.spec.js`; `project-linear.spec.js` |
@@ -324,9 +325,9 @@ Turning Linear on may happen long before the proposal is ready, so the hub posts
 |---|---|---|
 | Job becomes `ready` | "Your board is ready to move to Linear" | "Review {n} suggestions. Nothing changes until you approve." |
 | Job becomes `stopped` | "Moving your board to Linear stopped" | The reason shown on the page |
-| `comparing` gives up (S5) | "Your project lead stopped before finishing" | "Open the setup to ask again." |
+| `comparing` gives up (S5) | "Your project lead stopped before finishing" | "Open the setup to restart it and ask again." |
 
-- The card has one **Open setup** link to the page and can be dismissed. It closes itself when the job leaves that state or a new setup starts. Each time a job enters the state counts as new, so a second stop posts again after a dismissal. **Ask again** closes the card.
+- The card has one **Open setup** link to the page and can be dismissed. It closes itself when the job leaves that state or a new setup starts. Each time a job enters the state counts as new, so a second stop posts again after a dismissal. **Restart lead and ask again** closes the card.
 - `linear-setup/notice.js` owns it. The runner, wake and routes call it after saving a state change; the tick posts a missing one after a restart.
 - `hasPendingUserDecision` ignores this card, so saved-idea placement still works.
 - Tests: `linear-setup-runner.test.js` (posted once, closed on leaving, restored after restart) and `linear-setup.spec.js` (the link opens the page). Task T3 owns the module, T5 the card drawing.
@@ -379,6 +380,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | A workspace change during a send can leave one issue in the old workspace | Existing behaviour of the shared service; the page says it may exist | planning |
 | Setup and a card creating the same new name at once can make two | Needs both approved for the same name in one short window | review-round-1 |
 | A crash right after a merge saves its text, plus an edit to the merged idea before the restart finishes, archives that edit | Two unlikely events in a moment | review-round-1 |
+| A hub restart between saving the board setting and saving the setup leaves no setup started | A moment-long gap; **Start setup** is on the same page | review-round-3 |
 
 ## Check Once Built
 
@@ -459,7 +461,9 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 ### Round 3 — 2026-12-31
 
-**Input:** `34b3f423b`. **State:** reserved.
+**Input:** `34b3f423b`. **Outcome:** clean.
+
+**Lanes:** Claude / Opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2** (`git diff 26b1ff026 34b3f423b -- docs/plans/linear-onboarding/PLAN.md`):
 - S2: started rows are locked during a pause; start only on a save that turns the board on; signed out versus changed workspace.
@@ -470,6 +474,15 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | "Off" should mean the effective state | upheld | S2, S11 |
+| intent | minor | Is a refused row checked again on Resume? | upheld | S4 |
+| mechanics | blocking | The automatic restart can stop a lead that just began a turn | downgraded | Minor: a sub-second race whose worst result is one interrupted turn. Automatic restart removed; the user presses it (S5) |
+| mechanics | major | A board create still being sent counts as done | downgraded | Minor: needs a manual create of the same item during the run, then a refusal. S3, S4 wait for it |
+| mechanics | major | Lock rule missing for a queued label | downgraded | Minor: worst result is one label the user had approved. S2 covers labels |
+| mechanics | major | Card cannot tell which item may exist after a disconnect | downgraded | Minor: affects one sentence after a mid-card disconnect. S6 saves the item being sent |
+| mechanics | major | A failed live restart has no rule | downgraded | Minor once the restart is a user press; S5 shows the reason |
+| mechanics | minor | Crash between the board setting and the setup save | accepted-risk | Rare path; Accepted Risks |
+| mechanics | minor | Ask again has no job id | upheld | S5, S7 |
 
 ## Implementation Tasks
 
