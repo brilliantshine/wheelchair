@@ -798,3 +798,20 @@ test('a newer finish wins when the earlier finish conflicts', async t => {
   await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
   assert.equal(raw.state.id, 'cancel');
 });
+
+test('a Linear event during a finish does not move the thread', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const boards = require('../app/boards');
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'linked', lane: 'active' }] });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const changes = require('../app/linear-board/changes');
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'completed'));
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'back' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  const record = await (await owner.handle(item)).issue('first');
+  await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked').lane, 'active');
+});
