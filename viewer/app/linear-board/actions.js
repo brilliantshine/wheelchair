@@ -275,7 +275,9 @@ async function checkStart(owner, input) {
     offline = true;
   }
   if (!offline) await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: entry.workspace_id, current: () => true });
-  const state = entry.states.find(row => row.id === record.state_id);
+  const refreshed = await owner.store.get(item.key);
+  if (!refreshed || refreshed.rev !== entry.rev) throw appError(409, 'Settings changed');
+  const state = refreshed.states.find(row => row.id === record.state_id);
   if (!match.isInScope(record, entry.follow)) return { failure: unavailable('moved') };
   const status = match.issueStatus(record, state);
   if (status === 'deleted') return { failure: unavailable('deleted') };
@@ -356,10 +358,12 @@ async function checkOpen(owner, id, linearInput) {
     offline = true;
   }
   if (!offline) await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: entry.workspace_id, current: () => true });
-  const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
+  const refreshed = await owner.store.get(item.key);
+  if (!refreshed || refreshed.rev !== entry.rev) throw appError(409, 'Settings changed');
+  const matching = match.matchingLabels(board.groups, refreshed.labels, record.team_id);
   const fresh = { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) };
   const seen = linearInput?.seen || { assignee_id: saved.assignee_id, state_id: saved.state_id, label_ids: match.seenLabelIds(saved, matching) };
-  const state = entry.states.find(value => value.id === record.state_id);
+  const state = refreshed.states.find(value => value.id === record.state_id);
   if (match.issueStatus(record, state) !== 'open') return { click: true, skip: true };
   if (!offline && record.assignee_id !== entry.read_person && record.assignee_id !== seen.assignee_id) {
     const person = entry.people.find(row => row.id === record.assignee_id);

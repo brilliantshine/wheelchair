@@ -644,3 +644,21 @@ test('starting a permanently deleted issue removes its card and reports deletion
   assert.equal(result.body.reason, 'deleted');
   assert.equal((await boards.getBoard(ctx.hub, project)).items.some(row => row.issue?.id === 'first'), false);
 });
+
+test('a newly added completed state is recognized before starting or opening', async t => {
+  for (const opening of [false, true]) {
+    const ctx = opening ? await linkedIdea(t) : await linkedSetup(t);
+    if (!opening) allowThreadCreation(ctx);
+    const boards = require('../app/boards');
+    const source = (await boards.getBoard(ctx.hub, project)).items.find(row => opening ? row.id === 'idea' : row.is_issue);
+    ctx.fake.data.states.push({ id: 'new-done', name: 'New done', type: 'completed', position: 9, team: { id: 'team-a' } });
+    ctx.fake.data.issues[0].state = { id: 'new-done' };
+    ctx.fake.data.issues[0].assignee = { id: 'other' };
+    const result = opening
+      ? await appRoute(ctx, 'POST', 'threads/idea/open', { linear: { seen: source.issue.seen } })
+      : await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Work', linear: { issue_id: 'first', seen: source.issue.seen } });
+    assert.equal(result.status, opening ? 200 : 409);
+    if (!opening) assert.equal(result.body.reason, 'finished');
+    assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  }
+});
