@@ -4,24 +4,34 @@ const crypto = require('node:crypto');
 const boards = require('../boards');
 const { applyIssue } = require('./sync');
 const { Store } = require('./store');
+const match = require('./match');
+
+const fields = { lane: 'state_id', category: 'label_ids', owner: 'assignee_id' };
+const same = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every(id => b.includes(id)) : a === b;
 
 function heading(entry, id, field) {
   const sending = entry.changes[id]?.sending;
   if (sending?.wishes[field]) return sending.wishes[field].value;
-  const record = entry.issues[id].record;
-  return field === 'lane' ? record.state_id : null;
+  const saved = entry.issues[id];
+  return field === 'category' ? saved.applied_labels : saved.record[fields[field]];
 }
 
 function wish(entry, id, wishes, seen, place) {
   const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
   const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
   for (const [field, value] of Object.entries(wishes)) {
-    if (value === null || value === heading(entry, id, field)) {
+    const name = fields[field];
+    if (value === undefined || same(value, heading(entry, id, field))) {
       delete waiting.wishes[field];
-      delete waiting.expect.state_id;
+      delete waiting.expect[name];
     } else {
       waiting.wishes[field] = { value };
-      waiting.expect.state_id ??= state.sending?.expect.state_id ?? seen.state_id;
+      if (!Object.hasOwn(waiting.expect, name)) {
+        const before = seen[name];
+        const last = state.settled[field];
+        waiting.expect[name] = Object.hasOwn(state.sending?.expect || {}, name) ? state.sending.expect[name] :
+          last && same(last.from, before) ? last.to : before;
+      }
     }
   }
   waiting.place = place;
@@ -33,9 +43,23 @@ function promote(entry, id) {
   if (!state || state.sending || !state.waiting) return;
   const waiting = state.waiting;
   state.waiting = null;
-  if (!waiting.wishes.lane) return;
+  const input = {}, expect = {};
+  if (waiting.wishes.lane) {
+    input.state_id = waiting.wishes.lane.value;
+    expect.state_id = waiting.expect.state_id;
+  }
+  if (waiting.wishes.category) {
+    const saved = entry.issues[id];
+    const among = [...new Set(saved.matching.map(row => row.label_id))];
+    const present = match.seenLabelIds(saved.record, saved.matching);
+    const target = waiting.wishes.category.value;
+    input.add_label_ids = target.filter(label => !present.includes(label));
+    input.remove_label_ids = present.filter(label => !target.includes(label));
+    expect.labels = { among, present: waiting.expect.label_ids };
+  }
+  if (!Object.keys(input).length) return;
   waiting.key = `board:${crypto.randomUUID()}`;
-  waiting.request = { op: 'updateIssue', input: { state_id: waiting.wishes.lane.value }, expect: { state_id: waiting.expect.state_id } };
+  waiting.request = { op: 'updateIssue', input, expect };
   state.sending = waiting;
 }
 
@@ -66,10 +90,16 @@ async function settle(owner, result) {
     const sending = change.sending;
     change.sending = null;
     if (result.ok && result.record) {
+      for (const [field, desired] of Object.entries(sending.wishes)) {
+        const name = fields[field];
+        change.settled[field] = { from: sending.expect[name], to: desired.value };
+        if (change.waiting?.wishes[field]) change.waiting.expect[name] = desired.value;
+      }
       await applyIssue(owner.hub, draft, result.record, board, { baseline: true });
     } else if (result.kind === 'conflict' && result.record) {
-      await applyIssue(owner.hub, draft, result.record, board, { force: ['lane'] });
-      draft.problems[id] = [{ field: 'lane', kind: 'conflict', name: null, wish: sending.wishes.lane }];
+      const affected = Object.keys(sending.wishes);
+      await applyIssue(owner.hub, draft, result.record, board, { force: affected });
+      draft.problems[id] = affected.map(field => ({ field, kind: 'conflict', name: null, wish: sending.wishes[field] }));
     }
     promote(draft, id);
   });

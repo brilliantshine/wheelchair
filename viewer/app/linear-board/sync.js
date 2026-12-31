@@ -34,7 +34,9 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
   if (!baseline && old && current && status === 'open') {
     if ((force.includes('lane') || old.applied_state !== record.state_id) && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
-    if (!unsettled(entry, record.id, 'category')) placement.group = match.groupFromLabels({ current: current.group, before, now: seen, matching });
+    if (!unsettled(entry, record.id, 'category')) placement.group = force.includes('category')
+      ? match.groupForNewCard({ now: seen, matching })
+      : match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }
   entry.issues[record.id] = { record, applied_state: record.state_id, applied_labels: seen, matching };
   if (thread && item && (placement.lane !== item.lane || placement.group !== item.group)) {

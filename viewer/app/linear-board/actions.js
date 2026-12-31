@@ -80,29 +80,58 @@ async function move(owner, input) {
     return (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
   }
   const entry = await owner.store.get(item.key);
-  if (!await owner.on(item, entry) || !entry.links[thread]?.issue_id) {
+  const local = await boards.getLocalBoard(owner.hub, { machine, project });
+  const board = await owner.join({ machine, project }, local);
+  const row = board.items.find(value => value.id === thread);
+  const id = row?.issue?.id;
+  if (!id) {
     const result = await boards.moveItems(owner.hub, { machine, project, moves: [place] });
     return result.updated[0];
   }
-  const id = entry.links[thread].issue_id;
-  const local = await boards.getLocalBoard(owner.hub, input);
-  if (!local.items.some(row => row.id === thread)) throw appError(404, 'Thread not found on this board');
-  let result;
-  await owner.store.change(item.key, async (draft, exists, save) => {
-    if (!exists || draft.rev !== entry.rev || draft.links[thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
-    const record = draft.issues[id].record;
-    const state = draft.states.find(row => row.id === record.state_id);
-    const lanes = draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(row => row.team_id === record.team_id));
-    const changes = require('./changes');
-    const targetState = draft.states.find(row => row.id === changes.heading(draft, id, 'lane'));
-    const target = Object.hasOwn(place, 'lane') ? match.laneMove({ lane: place.lane, lanes, heading_state: targetState, status: match.issueStatus(record, state) }) : undefined;
-    if (target !== undefined) changes.wish(draft, id, { lane: target }, seen || { state_id: record.state_id }, place);
-    if (draft.changes[id]?.waiting) await save();
-    result = (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
-    if (draft.changes[id]?.waiting) {
-      draft.changes[id].waiting.place = null;
-      changes.promote(draft, id);
+  if (Object.hasOwn(place, 'group')) {
+    const group = place.group;
+    if (group === null || group === '' || group === 'none') place.group = null;
+    else {
+      const found = boards.resolveGroup(local, group);
+      if (!found) throw appError(404, 'group not found');
+      place.group = found.id;
     }
+  }
+  let result;
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists, save) => {
+    if (!exists || draft.rev !== entry.rev || !draft.issues[id] || !await owner.on(item, draft) ||
+        (!row.is_issue && draft.links[thread]?.issue_id !== id)) throw appError(409, 'Link changed');
+    const saved = draft.issues[id], record = saved.record;
+    const state = draft.states.find(value => value.id === record.state_id);
+    const lanes = draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(value => value.team_id === record.team_id));
+    const changes = require('./changes');
+    const wants = {};
+    const status = match.issueStatus(record, state);
+    if (Object.hasOwn(place, 'lane')) {
+      const headingState = draft.states.find(value => value.id === changes.heading(draft, id, 'lane'));
+      wants.lane = match.laneMove({ lane: place.lane, lanes, heading_state: headingState, status }) || undefined;
+    }
+    if (Object.hasOwn(place, 'group')) {
+      const matching = match.matchingLabels(local.groups, draft.labels, record.team_id);
+      const target = match.labelMove({ group_id: place.group, matching, labels: draft.labels, groups: local.groups,
+        team_id: record.team_id, heading_label_ids: changes.heading(draft, id, 'category'), status });
+      wants.category = target?.target_label_ids;
+    }
+    const observed = seen || { assignee_id: record.assignee_id, state_id: record.state_id,
+      label_ids: match.seenLabelIds(record, match.matchingLabels(local.groups, draft.labels, record.team_id)) };
+    changes.wish(draft, id, wants, observed, place);
+    await save();
+    if (row.is_issue) {
+      const current = draft.placements[id] || { lane: row.lane, group: row.group };
+      draft.placements[id] = { lane: place.lane ?? current.lane,
+        group: Object.hasOwn(place, 'group') ? place.group : current.group };
+      result = { thread_id: thread, ...draft.placements[id] };
+    } else {
+      result = (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
+    }
+    draft.changes[id].waiting.place = null;
+    changes.promote(draft, id);
   });
   await require('./changes').handOver(owner, item, id);
   return result;

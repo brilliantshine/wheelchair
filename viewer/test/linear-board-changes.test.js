@@ -172,3 +172,71 @@ test('project lead moves linked items using saved values and cannot move issue c
   assert.equal(ctx.fake.data.issues[0].state.id, 'next');
   await assert.rejects(call([{ thread: 'linear:first', lane: 'backlog' }]), { status: 403 });
 });
+
+test('issue card category moves preserve unrelated labels and category edits send nothing', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  ctx.fake.data.labels.push({ id: 'second-label', name: 'Second', team: { id: 'team-a' } });
+  const first = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  const second = (await boards.createGroup(ctx.hub, { ...project, name: 'Second' })).group;
+  const raw = ctx.fake.data.issues[0];
+  raw.labelIds = ['label', 'unrelated'];
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const seen = (await read()).issue.seen;
+  assert.equal((await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, group: second.id, seen })).status, 200);
+  await until(async () => !(await read()).issue.waiting);
+  assert.deepEqual(raw.labelIds.sort(), ['second-label', 'unrelated']);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal((await read()).group, second.id);
+  await boards.renameGroup(ctx.hub, { ...project, groupRef: first.id, name: 'Renamed' });
+  await boards.deleteGroup(ctx.hub, { ...project, groupRef: second.id });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+test('moving back while a first lane send is held sends the reversal', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const held = ctx.fake.hold('UpdateIssue');
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next', seen: (await read()).issue.seen });
+  await deadline(held.waitUntilHeld);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'active', seen: (await read()).issue.seen });
+  assert.equal((await read()).lane, 'active');
+  held.release();
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
+  assert.equal((await read()).lane, 'active');
+});
+
+test('an additional matching label causes a guarded category conflict', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  ctx.fake.data.labels.push({ id: 'second-label', name: 'Second', team: { id: 'team-a' } });
+  const first = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  const second = (await boards.createGroup(ctx.hub, { ...project, name: 'Second' })).group;
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const seen = (await read()).issue.seen;
+  ctx.fake.data.issues[0].labelIds = ['label'];
+  assert.equal((await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, group: second.id, seen })).status, 200);
+  await until(async () => Boolean((await read()).issue.problem));
+  assert.equal((await read()).issue.problem.field, 'category');
+  assert.equal((await read()).group, first.id);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('a stale browser value from this board’s last success uses its settled value', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const seen = (await read()).issue.seen;
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next', seen });
+  await until(async () => !(await read()).issue.waiting);
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'backlog', seen });
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'back');
+  assert.equal((await read()).issue.problem, null);
+});
