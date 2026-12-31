@@ -91,7 +91,7 @@ test('findExisting pages and respects scope, type and group labels', async t => 
   const ctx = await setup(t), handle = await ctx.linear.forProject({ machine: 'hub', project: '/project' });
   for (let i = 0; i < 51; i++) ctx.fake.data.labels.push({ id: `l${i}`, name: i === 50 ? 'Target' : `Other${i}`, color: '#000000', team: null, isGroup: i === 0 });
   ctx.fake.data.labels.unshift({ id: 'group', name: 'Target', color: '#000000', team: null, isGroup: true });
-  ctx.fake.data.labels.push({ id: 'team', name: 'Target', color: '#000000', team: { id: 't' }, isGroup: false });
+  ctx.fake.data.labels.unshift({ id: 'team', name: 'Target', color: '#000000', team: { id: 't' }, isGroup: false });
   assert.equal((await handle.findExisting('label', { name: ' target ' })).id, 'l50');
   assert.equal((await handle.findExisting('label', { name: 'target', team_id: 't' })).id, 'team');
   ctx.fake.data.states.push({ id: 'other-state', name: 'Open', type: 'started', position: 0, team: { id: 'other' } });
@@ -108,7 +108,7 @@ test('role failure is isolated and active issue count pages without archived iss
   assert.equal(await handle.role(), 'member'); ctx.fake.fail('Role', { code: 'FORBIDDEN' }); assert.equal(await handle.role(), null);
   for (let i = 0; i < 752; i++) ctx.fake.data.issues.push({ id: String(i), archivedAt: i === 0 ? '2020-01-01' : null });
   assert.equal(await handle.activeIssueCount(250), 500); assert.equal(ctx.fake.requests('ActiveIssueIds').length, 2);
-  assert(!ctx.fake.requests('ActiveIssueIds')[0].body.query.includes('includeArchived: true'));
+  assert(!ctx.fake.requests('ActiveIssueIds')[0].body.query.includes('includeArchived'));
   assert.equal(await handle.activeIssueCount(1000), 751); assert.equal(ctx.fake.requests('ActiveIssueIds').length, 6);
 });
 test('uncertain missing resources are sent again with the original id', async t => {

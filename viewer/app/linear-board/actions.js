@@ -356,7 +356,7 @@ async function checkOpen(owner, id, linearInput) {
   const saved = issue && savedIssue(entry, issue)?.record;
   if (!saved) return { click: true, skip: true };
   // An issue still being created cannot be read; taking it on waits until it exists.
-  if (entry.changes[issue]?.sending?.wishes.create) {
+  if (owner.sendingCreate(entry, id)) {
     return { click: true, item, revision: entry.rev, issue,
       seen: linearInput?.seen || { assignee_id: saved.assignee_id, state_id: saved.state_id, label_ids: saved.label_ids } };
   }
