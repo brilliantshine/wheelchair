@@ -779,3 +779,22 @@ test('unfinished earlier runs and waiting rows prevent skipping a finished run',
   entry.updates.outbox.push({ owner: { thread: 'thread', round: 1 } });
   assert.equal(ctx.hub.linearUpdates.settled(entry, thread), false);
 });
+
+test('a user can retry a refused finish', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until, boardRoute, project } = require('./helpers/linear-board');
+  await liveThread(ctx, 'finish-retry', { round: { n: 1, work: 'fix' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'finish-retry', issue: 'first' });
+  await postIssue(ctx, 'finish-retry', { summary: 'Public' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['finish-retry'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  const thread = await ctx.hub.thread('finish-retry');
+  thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }, { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).problems.first?.some(problem => problem.field === 'finish'); });
+  await boardRoute(ctx, 'POST', 'retry', { ...project, issue: 'first', field: 'finish' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).finished?.state_id === 'done-a'; });
+  assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'done-a');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+});
