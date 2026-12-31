@@ -91,12 +91,13 @@ function promote(entry, id, board) {
   }
   if (waiting.wishes.category && waiting.wishes.category.value !== null) {
     const saved = entry.issues[id];
-    const among = [...new Set(saved.matching.map(row => row.label_id))];
-    const present = match.seenLabelIds(saved.record, saved.matching);
+    const matching = board ? match.matchingLabels(board.groups, entry.labels, saved.record.team_id) : saved.matching;
+    const among = [...new Set(matching.map(row => row.label_id))];
+    const present = match.seenLabelIds(saved.record, matching);
     const target = waiting.wishes.category.value;
     input.add_label_ids = target.filter(label => !present.includes(label));
     input.remove_label_ids = present.filter(label => !target.includes(label));
-    expect.labels = { among, present: waiting.expect.label_ids };
+    expect.labels = { among, present: waiting.expect.label_ids.filter(label => among.includes(label)) };
   }
   if (!Object.keys(input).length) return;
   waiting.key = `board:${crypto.randomUUID()}`;

@@ -634,3 +634,20 @@ test('reassigning to nobody and back while the first send waits ends with me', a
   assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
   assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
 });
+
+test('a newly created category can be used before the next Linear refresh', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const item = await ctx.hub.linearBoard.project(project);
+  ctx.fake.data.labels.push({ id: 'second-label', name: 'Second', team: { id: 'team-a' } });
+  ctx.fake.data.issues[0].labelIds = ['label', 'unrelated'];
+  await ctx.hub.linearBoard.sync.request(item);
+  await boards.createGroup(ctx.hub, { ...project, name: 'Label' });
+  const second = (await boards.createGroup(ctx.hub, { ...project, name: 'Second' })).group;
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linear:first');
+  const seen = (await read()).issue.seen;
+  assert.equal((await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, group: second.id, seen })).status, 200);
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.deepEqual(ctx.fake.data.issues[0].labelIds.sort(), ['second-label', 'unrelated']);
+});
