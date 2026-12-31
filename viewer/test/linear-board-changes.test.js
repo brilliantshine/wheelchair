@@ -717,3 +717,36 @@ test('project-lead automatic grouping of a linked idea stays on the board', asyn
   assert.equal(board.items.find(row => row.id === 'idea').group, group.id);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('signing into the same workspace as another person drops old changes and notes', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  const seen = (await read()).issue.seen;
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'back' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen });
+  await until(async () => Boolean((await read()).issue.problem));
+  const workspace = ctx.hub.linear.items.get('workspace');
+  await workspace.signin.end('expired');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'active' });
+  assert.equal((await read()).issue.waiting, true);
+  assert.equal((await read()).issue.problem.kind, 'conflict');
+
+  const key = JSON.stringify(['hub', '/project']);
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 1, projects: [key] });
+  ctx.fake.identity({ id: 'other', name: 'Other' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' },
+    client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  const result = await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  assert.equal(result.outcome, 'connected');
+  await until(async () => (await read()).issue?.assignee?.id === 'person');
+  assert.equal((await read()).issue.waiting, false);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
