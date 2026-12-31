@@ -67,7 +67,20 @@
       const avatar = el('span', 'board-linear-avatar' + (issue.assignee?.me ? ' me' : !issue.assignee ? ' empty' : ''), issue.assignee?.me ? 'ME' : issue.assignee ? issue.assignee.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase() : '—');
       avatar.setAttribute('aria-hidden', 'true');
       owner.append(avatar, document.createTextNode(ownerName(issue.assignee)));
-      if (context) { owner.dataset.itemId = item.id; owner.dataset.focusSelector = '.board-linear-owner'; owner.tabIndex = 0; owner.setAttribute('role', 'button'); owner.setAttribute('aria-label', 'Reassign ' + item.title); owner.addEventListener('click', () => assign(item, context, owner)); owner.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); owner.click(); } }); }
+      if (context) {
+        owner.dataset.itemId = item.id;
+        owner.dataset.focusSelector = '.board-linear-owner';
+        owner.tabIndex = 0;
+        owner.setAttribute('role', 'button');
+        owner.setAttribute('aria-label', 'Reassign ' + item.title);
+        owner.addEventListener('click', () => assign(item, context, owner));
+        owner.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            owner.click();
+          }
+        });
+      }
       row.append(owner);
     }
     const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem, issue.assignee);
@@ -78,8 +91,20 @@
         const problem = issue.problem;
         const retry = problem.kind === 'taken' ? 'Take it back' : 'Try again';
         text.append(' ', button(retry, async () => {
-          try { await context.post(problem.kind === 'taken' ? 'assign' : 'retry', problem.kind === 'taken' ? { issue: issue.id, assignee_id: context.me.id, seen: issue.seen } : { issue: issue.id, field: problem.field }); await context.refresh(); } catch (error) { text.append(' ', words(error)); }
-        }), ' ', button('Dismiss', async () => { try { await context.post('dismiss', { issue: issue.id, field: problem.field }); await context.refresh(); } catch (error) { text.append(' ', words(error)); } }));
+          try {
+            const action = problem.kind === 'taken' ? 'assign' : 'retry';
+            const payload = problem.kind === 'taken'
+              ? { issue: issue.id, assignee_id: context.me.id, seen: issue.seen }
+              : { issue: issue.id, field: problem.field };
+            await context.post(action, payload);
+            await context.refresh();
+          } catch (error) { text.append(' ', words(error)); }
+        }), ' ', button('Dismiss', async () => {
+          try {
+            await context.post('dismiss', { issue: issue.id, field: problem.field });
+            await context.refresh();
+          } catch (error) { text.append(' ', words(error)); }
+        }));
       }
       row.append(text);
     }
@@ -142,7 +167,8 @@
       catch (error) { confirm.disabled = false; message.textContent = words(error); }
     });
     confirm.className = 'primary';
-    const message = el('p', 'board-linear-error'); message.setAttribute('role', 'alert');
+    const message = el('p', 'board-linear-error');
+    message.setAttribute('role', 'alert');
     actions.append(button('Cancel', view.close), confirm); view.box.append(message, actions); view.focus();
   }
   function link(item, context, opener) {
@@ -188,15 +214,21 @@
     const confirm = button('Continue', () => { view.close(); proceed(); });
     confirm.className = 'primary';
     actions.append(button('Cancel', view.close), confirm);
-    view.box.append(actions); view.focus();
+    view.box.append(actions);
+    view.focus();
   }
   async function assign(item, context, opener) {
     const seen = item.issue.seen;
     const view = dialog(`Assign ${item.issue.identifier}`, opener);
-    const input = el('input'); input.placeholder = 'Search people'; input.setAttribute('aria-label', 'Search people');
+    const input = el('input');
+    input.placeholder = 'Search people';
+    input.setAttribute('aria-label', 'Search people');
     const results = el('div', 'board-linear-results');
     view.box.append(input, results);
-    const actions = el('div', 'board-linear-actions'); actions.append(button('Cancel', view.close)); view.box.append(actions); view.focus();
+    const actions = el('div', 'board-linear-actions');
+    actions.append(button('Cancel', view.close));
+    view.box.append(actions);
+    view.focus();
     try {
       const answer = await context.people(item.issue.id);
       const people = [null, ...answer.items.filter(person => person.me), ...answer.items.filter(person => !person.me).sort((a, b) => a.name.localeCompare(b.name))];
@@ -207,33 +239,59 @@
           if (!name.toLowerCase().includes(input.value.toLowerCase()) && !person?.name.toLowerCase().includes(input.value.toLowerCase())) continue;
           const choice = button(name + ((person?.id || null) === (item.issue.assignee?.id || null) ? ' ✓' : ''), async () => {
             choice.disabled = true;
-            try { await context.post('assign', { issue: item.issue.id, assignee_id: person?.id || null, seen }); await context.refresh(); view.close(); }
+            try {
+              await context.post('assign', { issue: item.issue.id, assignee_id: person?.id || null, seen });
+              await context.refresh();
+              view.close();
+            }
             catch (error) { choice.disabled = false; results.append(el('p', 'board-linear-error', words(error))); }
           });
-          choice.className = 'board-linear-result'; results.append(choice);
+          choice.className = 'board-linear-result';
+          results.append(choice);
         }
       };
-      input.addEventListener('input', draw); draw();
+      input.addEventListener('input', draw);
+      draw();
     } catch (error) { results.textContent = words(error); }
   }
   async function create(item, context, opener) {
     const view = dialog('Create issue in Linear', opener);
-    const titleLabel = el('label', '', 'Title'); const title = el('input'); title.value = item.create_failed?.title || item.title; titleLabel.append(title);
-    const descLabel = el('label', '', 'Description'); const description = el('textarea'); description.value = item.create_failed?.description || ''; descLabel.append(description);
-    const teamLabel = el('label', '', 'Team'); const team = el('select'); teamLabel.append(team);
-    const message = el('p', 'board-linear-error'); message.setAttribute('role', 'alert');
+    const titleLabel = el('label', '', 'Title');
+    const title = el('input');
+    title.value = item.create_failed?.title || item.title;
+    titleLabel.append(title);
+    const descLabel = el('label', '', 'Description');
+    const description = el('textarea');
+    description.value = item.create_failed?.description || '';
+    descLabel.append(description);
+    const teamLabel = el('label', '', 'Team');
+    const team = el('select');
+    teamLabel.append(team);
+    const message = el('p', 'board-linear-error');
+    message.setAttribute('role', 'alert');
     const actions = el('div', 'board-linear-actions');
     const submit = button('Create issue', async () => {
       submit.disabled = true;
-      try { await context.post('create', { thread: item.id, title: title.value, description: description.value, ...(team.value ? { team_id: team.value } : {}) }); await context.refresh(); view.close(); }
+      try {
+        await context.post('create', { thread: item.id, title: title.value, description: description.value, ...(team.value ? { team_id: team.value } : {}) });
+        await context.refresh();
+        view.close();
+      }
       catch (error) { submit.disabled = false; message.textContent = words(error); }
     });
-    submit.className = 'primary'; submit.disabled = true;
-    actions.append(button('Cancel', view.close), submit); view.box.append(el('p', '', 'Teammates will see this issue in Linear.'), titleLabel, descLabel, message, actions); view.focus();
+    submit.className = 'primary';
+    submit.disabled = true;
+    actions.append(button('Cancel', view.close), submit);
+    view.box.append(el('p', '', 'Teammates will see this issue in Linear.'), titleLabel, descLabel, message, actions);
+    view.focus();
     try {
       const settings = await context.settings();
       if (settings.teams.length > 1) {
-        for (const option of settings.teams) { const node = el('option', '', option.name); node.value = option.id; team.append(node); }
+        for (const option of settings.teams) {
+          const node = el('option', '', option.name);
+          node.value = option.id;
+          team.append(node);
+        }
         if (item.create_failed?.team_id) team.value = item.create_failed.team_id;
         view.box.insertBefore(teamLabel, titleLabel);
       }
@@ -243,7 +301,12 @@
   }
   function failed(item, context, opener) {
     const note = el('div', 'board-linear-note attention', 'Linear refused to create this issue. ');
-    note.append(button('Try again', () => create(item, context, opener)), ' ', button('Dismiss', async () => { try { await context.post('dismiss', { issue: item.create_failed.id, field: 'create' }); await context.refresh(); } catch (error) { note.append(' ', words(error)); } }));
+    note.append(button('Try again', () => create(item, context, opener)), ' ', button('Dismiss', async () => {
+      try {
+        await context.post('dismiss', { issue: item.create_failed.id, field: 'create' });
+        await context.refresh();
+      } catch (error) { note.append(' ', words(error)); }
+    }));
     return note;
   }
   window.WCBoardLinear = { dialog, problemText, ownerName, issuePart, banner, menu, unlink, takeOn, failed };
