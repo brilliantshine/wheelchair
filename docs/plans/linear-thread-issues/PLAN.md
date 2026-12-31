@@ -110,10 +110,10 @@ Records live in the board's own file so that a run and its link are saved in one
 `entry.updates`:
 ```
 { since, team_id,
-  runs: { <thread>: { <round>: { issue_id, made_here, text: {title, description}, linear: {title, description, hands_off: []},
+  runs: { <thread>: { <round>: { issue_id, made_here, text: {title, description}, linear: {title, description}, tried: {title, description}, hands_off: [],
                                  summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged},
-                                 unlinked, create_refused, reminded, finished } } },
-  parts: { <coordinator>: { <item id>: { issue_id, text, linear, create_refused, cancelled, no_parent } } },
+                                 unlinked, create_refused, reminded: {issue, parts_rev}, finished } } },
+  parts: { <coordinator>: { <item id>: { issue_id, text, linear, tried, hands_off, create_refused, cancelled, no_parent } } },
   outbox: [ { key, thread, round, slot, issue_id, request } ] }
 ```
 
@@ -143,15 +143,15 @@ At least one field is required. Omitted fields keep their value. It is relayed s
 
 **A thread that already has an issue** (started from one, linked, or created by hand) uses it. No issue is created. Its title and description are never changed by this feature; the summary, status, key moments and Done still apply.
 
-**Rewording.** For an issue made here, a changed title or description is sent through the outbox as its own `updateIssue`, one field per request, with `expect` naming the value Linear last returned for that field (`linear.title`, `linear.description`, taken from the settled record, so the agent line, any added last line and Linear's own formatting are included). `writes.js` reads the issue just before sending, so an edit made during an outage is seen. On a conflict the field joins `hands_off` and is never sent again. A refusal is dropped quietly.
+**Rewording.** For an issue made here, a changed title or description is sent through the outbox as its own `updateIssue`, one field per request, with `expect` naming the value Linear last returned for that field (`linear.title`, `linear.description`, taken from the settled record, so the agent line, any added last line and Linear's own formatting are included). `writes.js` reads the issue just before sending, so an edit made during an outage is seen. On a conflict the field joins `hands_off` and is never sent again. Each lead value is tried once (`tried`): a refusal is dropped quietly, and only a different value is sent again. One function builds the description for creating and rewording, so the last line ("Follows …" or "Part of …") is always kept.
 
 **Without duplicates:**
 - One link per item, one issue id reserved with it before anything is sent, and the same write key after a restart (existing behavior).
-- A refused create follows the board's existing failure note and Try again. The run is marked `create_refused`, so the app does not try again by itself, even after Dismiss. A later `issue` card with a title clears the mark.
+- A refused create follows the board's existing failure note and Try again. The run is marked `create_refused`, so the app does not try again by itself, even after Dismiss. A later `issue` card with a different title or description clears the mark. The same holds for a part, whose text comes in `parts`.
 - The user unlinking the issue marks the run `unlinked`: no new issue is created and nothing more is posted for that run. Linking another issue clears the mark, and the new issue gets its own status comment.
 - An imported thread gets no automatic issue for the run it arrived in, because its issue may exist on the sender's side; linking by hand starts updates. The handoff part of the package carries the link later.
 
-**A lead that forgets.** When an in-scope run has a step (section 6), no link and no title, and is not imported or unlinked, or a coordinator's confirmed roadmap has items without a part title, the app sends its live lead one `[wc:from app]` message per run asking for the `issue` card. The mark is saved with the send.
+**A lead that forgets.** When an in-scope run has a step (section 6), no link and no title, and is not imported or unlinked, the app sends its live lead one `[wc:from app]` message for that run asking for the `issue` card. A coordinator also gets one per confirmed roadmap revision while `parts_missing` (section 9) is not empty. The mark is saved with the send.
 
 **Later rounds.** When a new run is in scope and the thread's link belongs to its earlier run, the link is released in the same store change that creates the new run record. Links record the thread's round when they are made; a link without one, made before this feature, belongs to the first round. The earlier run keeps its own issue id and, if in scope, is still brought to Merged and Done if that was not finished. Its state is read from the frozen entry in `thread.rounds` (a round starts only after its pull requests merged, so its step is Merged and its addresses are `prs`), never from `resolveThreadStatus`, which sees only the current round. The new issue's description ends with "Follows <earlier issue's address>" when that address is known. An issue the user links during the new run is used as in "already has an issue".
 
@@ -166,7 +166,7 @@ At least one field is required. Omitted fields keep their value. It is relayed s
 | `blocked` is set | Blocked | **Blocked** |
 | Stage `done` | Pull request ready | **Pull request ready** |
 | Stage `verifying`, `verified` | Checking | **Checking** |
-| Stage `building` | Building | **Building** |
+| Stage `building`, `awaiting_done` | Building | **Building** |
 | Stage `ready` | Approved | **Approved** |
 | Stage `planning`, `idea`, `review` | Planning | **Planning** |
 | Anything else | none yet; nothing is posted | |
@@ -181,11 +181,11 @@ A thread waiting on the user keeps the step it is in. Accepting a `done` card cl
 - **Merged:** the pull request addresses. Once per run.
 - If several are due at once, such as after an outage, only the latest is posted and the others are marked as told.
 
-**Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists.
+**Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists. If work this feature marked Done is reopened, so that its step is no longer Merged (or Finished for a package), the issue goes back to in progress (`finish` with `started`).
 
 **When it runs.** A pass goes over in-scope threads and unfinished runs every 30 seconds, and soon after an accepted card, a merge, an archive, a round start or a package change. It compares what should be posted with what the record says was posted, so a missed event or a restart loses nothing and repeats nothing. A step that came and went between passes is never posted. Finished runs, and archived ones whose Stopped status has been posted, are skipped until their thread changes. One thread's failure never stops the pass.
 
-**Sending.** Comments are saved in `outbox` with a write key (`updates:<uuid>`) and the full request, then handed to `writes.add`; one `onSettled('updates:')` handler removes the row and records the result. After a restart, or when `writes.add` refuses because the sign-in has ended, the same row is handed over again under the same key on a later pass. A run has at most one status row in the outbox; a newer body waits for it to settle and only the newest is then sent. So an outage of any length ends with one status update, not a replay. A row for a changed workspace or person is dropped with the board's own unsent changes. If Linear refuses a comment, that body is not tried again; the next different one is.
+**Sending.** Comments are saved in `outbox` with a write key (`updates:<uuid>`) and the full request, then handed to `writes.add` once the issue is known to exist in Linear (its create has settled well, or it was read); one `onSettled('updates:')` handler removes the row and records the result. After a restart, or when `writes.add` refuses because the sign-in has ended, the same row is handed over again under the same key on a later pass. A run has at most one status row in the outbox; a newer body waits for it to settle and only the newest is then sent. So an outage of any length ends with one status update, not a replay. A row for a changed workspace or person is dropped with the board's own unsent changes. If Linear refuses a comment, that body is not tried again; the next different one is.
 
 ### 7. Finishing, cancelling and reopening an issue
 
@@ -194,18 +194,18 @@ A thread waiting on the user keeps the step it is in. Accepting a `done` card cl
 ### 8. Packages
 
 - The thread that becomes a package keeps its issue, which becomes the package's issue. Its step: **Building** while parts remain, **Blocked** as usual, **Finished** while the current finish has its accepted `package_done` card (`packages.hasClosing`) and that card is not `abandoned`; **Stopped** if it is abandoned, the package was stopped, or the thread is archived. The first match wins in this order: Finished, Stopped, Blocked, Planning, Building, so archiving a finished package still closes its issue. Before a roadmap is confirmed it is **Planning**. The status also lists how many parts are merged, as "3 of 8 parts merged".
-- **Finished** rewrites the status comment and moves the package's issue to Done; it adds no other comment (D6). If the roadmap is later revised and the package is unfinished again, its issue goes back to in progress.
-- **Sub-issues.** The coordinator sends its own issue text before saving the roadmap, then the parts' titles and descriptions, in teammate wording, after saving and before asking the user to confirm. The roadmap's own titles and scope are never sent to Linear: they are in the user's private words. When the saved revision is confirmed and the package's run has an issue, every item with a part title, no `issue_id` and no thread gets its issue reserved, all in one pass, each with its own id and key and with `parent_id` set to the package's issue. The package's issue may still be waiting to be created: its parts wait behind it in the write queue. Assignee nobody; state the one matched to Backlog. An item without a title gets its issue as soon as the coordinator sends one.
+- **Finished** rewrites the status comment and moves the package's issue to Done; it adds no other comment (D6).
+- **Sub-issues.** The coordinator sends its own issue text before saving the roadmap, then the parts' titles and descriptions, in teammate wording, after saving and before asking the user to confirm. The roadmap's own titles and scope are never sent to Linear: they are in the user's private words. When the saved revision is confirmed and the package's run has an issue, every item with no thread, a part title and description, and no `issue_id` (or a record marked `cancelled`, which is replaced when an item comes back) gets its issue reserved unless marked `create_refused`, all in one pass, each with its own id and key, as a child of the package's issue. The package's issue may still be waiting to be created. `changes.js` `handOver` keeps a child's create here until the package's issue exists, also after a restart, and fills in `parent_id` from the package's current link at that moment. If the package's own create was refused, its parts wait until Try again or new text gives the package an issue. Assignee nobody; state the one matched to Backlog. An item without both gets its issue as soon as the coordinator sends them.
 - **Roadmap changes**, once confirmed: a new item gets a sub-issue the same way; a removed item's sub-issue is moved to a cancelled state and its record marked `cancelled` (a removed item with no issue just loses its record). Started items cannot change (existing rule). The coordinator rewords through `parts` at any time.
 - **Starting a part.** `packages.js` calls `hub.linearUpdates.partStarted` after the coordinator's record has saved the member as the item's thread and before `openStub`, also on a retry: the link moves from the part record to the member thread in one store change, and opening then takes the issue on as for any linked idea. A pass does the same for a member found without it, so a crash in between is repaired. The member's lead sends only a summary, and may reword under the rule above; the issue counts as made here.
 - **Before a part starts**, its issue is not shown as a board card, and Link and Start on it are refused with "The package's coordinator starts this part."
-- A part that starts with no issue reserved gets one the ordinary way, from its own lead's text, with `parent_id` whenever its package has an issue by then.
-- **If Linear refuses the parent** (`invalid`, `not-allowed` or `not-found` on a create that had `parent_id`), or the package's own create failed (`parent-failed`), `settle` reserves the part's create once more in the same store change, under a new key and the same id, without the parent, with "Part of <package issue's address>" at the end of its description when that address is known, and marks the record `no_parent`. The same applies to a member created with `parent_id`.
+- A part that starts with no issue reserved gets one the ordinary way, from its own lead's text, as a child whenever its package has an issue by then.
+- **If Linear refuses the parent** (`invalid`, `not-allowed` or `not-found` on a create that had `parent_id`), `settle` replaces only the refused create in the same store change, under a new key and the same id, without the parent, with "Part of <package issue's address>" at the end of its description, and marks the record `no_parent`. The current link and any waiting take-on stay, so a part opened meanwhile is still assigned to the user. The same applies to a member created with `parent_id`.
 - Follow-ups of a package member are ordinary threads with ordinary issues.
 
 ### 9. What leads are told
 
-- `wc.js session list` gains, for a lead whose project has the switch on: `linear: { issue: null | {identifier, url, made_here}, needs: "issue" | "summary" | null, parts_missing: [item ids], blocked }`. Absent otherwise. `needs` is `issue` when title, description and summary are wanted because no issue is linked or reserved; `summary` when there is one and only the summary is missing.
+- `wc.js session list` gains, for a lead whose project has the switch on: `linear: { issue: null | {identifier, url, made_here}, needs: "issue" | "summary" | null, parts_missing: [item ids], blocked }`. Absent otherwise. `needs` is `issue` when title, description and summary are wanted because no issue is linked or reserved; `summary` when there is one and only the summary is missing; otherwise `null`. It is also `null` when a card would change nothing: the run is out of scope, unlinked or an import's arriving run, or its title and summary are already saved. `parts_missing` lists items of the last saved roadmap with no thread and no title or description.
 - `protocol/app/lead.md` gains one short section, "Keeping the Linear issue current":
   - When `session list` shows `linear.needs`, send an `issue` card with those fields once the thread has work to do: at the start of a small fix, or once planning is agreed. A thread that only answers a question sends none.
   - Write for a teammate who has never seen the thread: what is being done and why it matters to them. Never quote or paraphrase what the user said in private, a stub's or package's summary, reviewer findings, agent names, local paths, or anything the user would not have said in public. No log of steps: the app adds the stage.
@@ -216,7 +216,7 @@ A thread waiting on the user keeps the step it is in. Accepting a `done` card cl
 
 ### 10. Additions to the shared service
 
-- `createIssue` accepts `parent_id`, sent as `parentId`. `expect` on `updateIssue` also accepts `title` and `description` (string or null), compared like the other fields. Issue records gain `parent_id`. A create that names a `parent_id` waits for that issue's own unsettled create, as comments already do.
+- `createIssue` accepts `parent_id`, sent as `parentId`. `expect` on `updateIssue` also accepts `title` and `description` (string or null), compared like the other fields. Issue records gain `parent_id`. The write queue's own ordering is unchanged; the board holds a child back until its parent exists (section 8).
 - Nothing else in `viewer/app/linear/` changes. In the board, `checkOpen` (`linear-board/actions.js`) treats every failed read other than `not-found` as Linear being unreachable, so an unexpected Linear error cannot stop a linked saved idea from starting; its owner warning is unchanged. That thread 2b3878b37f0c also edits `writes.js` and `reads.js` (D4): whichever merges second keeps both sets of fields.
 
 ### 11. Not included
@@ -229,14 +229,14 @@ Extend existing test files where named; new files only for the new module. Fake 
 
 | What | Command |
 |---|---|
-| `parent_id` sent, read back, waits for its parent's create; `expect` on title and description | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js` |
+| `parent_id` sent and read back; `expect` on title and description | `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js` |
 | Shared create step: hand-made create unchanged, automatic one carries the agent line, two at once give one issue; a part target; failure clears the record that holds the id | `npm --prefix viewer test -- test/linear-board-create.test.js` |
 | `finish` wish: each target, already finished, conflict, refusal, with a waiting lane change | `npm --prefix viewer test -- test/linear-board-changes.test.js` |
 | Linked idea opens when Linear answers with an unexpected error | `npm --prefix viewer test -- test/linear-board-take-on.test.js` |
 | A full read keeps an unfinished earlier run's and a part's record and changes, and gives them no placement | `npm --prefix viewer test -- test/linear-board-sync.test.js` |
 | Steps table, fixed words, summary and blocked rules | `npm --prefix viewer test -- test/linear-updates-steps.test.js` (new) |
 | Scope and `since`, creating, unlinking, linking another, reminder once, rounds, import, restart between save and send, outage ending in one status, key moments once, Done; a plan noticed with no browser open; a refused create not retried; an edit made in Linear during an outage kept; a link made before the switch not reused by the next round; `session list` shows the right `linear` field through the real route | `npm --prefix viewer test -- test/linear-updates.test.js` (new) |
-| Package issue, all sub-issues at once and while the package's own is still waiting, no roadmap title ever sent, roadmap add, reword and remove, part start and retry, Link and Start refused for a part not started, parent refused or failed, finish, finish then archive, reopen | `npm --prefix viewer test -- test/linear-updates-parts.test.js` (new) and `test/app-packages.test.js` |
+| Package issue, all sub-issues at once and while the package's own is still waiting, no roadmap title ever sent, roadmap add, reword and remove, part start and retry, a child held while its parent is only reserved, a part opened before the parent is refused still taken on, its status posted once after the fallback, an item dropped and put back, a reopened member going back to in progress, Link and Start refused for a part not started, parent refused, finish, finish then archive, reopen | `npm --prefix viewer test -- test/linear-updates-parts.test.js` (new) and `test/app-packages.test.js` |
 | `issue` card shape, lead only, credential refused, synchronous, native tool list, printed receipt keeps `linear` | `npm --prefix viewer test -- test/card-receipt.test.js test/protocol-rules.test.js` and `bash machine/test/run.sh` |
 | Settings switch and team choice, saved and shown again; a not-started part is not on the board | `npm --prefix viewer run test:browser -- project-linear.spec.js app-board-linear.spec.js` |
 | Size and lint | `node test-support/code-checks.js` |
@@ -255,6 +255,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | The background pass runs from a confirmed roadmap while the real package Open action saves and opens a member: both complete, the member holds exactly one issue, and no part record still claims it. Covered in `linear-updates-parts.test.js` with the real store queue and thread locks | review-round-2 |
 
 ## Review Rounds
 
@@ -292,9 +293,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 ### Round 2 — 2026-12-31
 
-**Lanes:** intent; mechanics (families recorded at triage).
+**Lanes:** intent, Claude; mechanics, GPT; cross-family: yes.
 
-**Input:** `d05601356`. **State:** reserved.
+**Input:** `d05601356`. **Outcome:** unclean.
 
 **Changed since Round 1** (`git diff 1287b075b d05601356 -- docs/plans/linear-thread-issues/PLAN.md`):
 - Sections 1, 3: scope wording for imported and handed-away threads; owners for rewording, tracked issues and a link's round.
@@ -304,6 +305,24 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - Section 7: finish sent alone; quiet refusal with no card.
 - Section 8: coordinator-written titles only; parts reserved at confirmation; step order; `partStarted` order; parent fallback.
 - Sections 9, 10, 12: `needs` and `parts_missing`; `expect` on title and description; `checkOpen` on unexpected errors; added tests.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | A part dropped then put back is stuck on its cancelled issue | upheld | Spec 8 |
+| intent | minor | `needs` asks for text that cannot be used | upheld | Spec 9 |
+| intent | minor | The parts reminder is used up by the first one | upheld | Spec 5: one per confirmed revision |
+| intent | minor | A part with no description has no agent line | upheld | Spec 8: needs both |
+| intent | minor | Rewording drops the added last line | upheld | Spec 5: one builder |
+| intent | minor | Package create refused scatters its parts | upheld | Spec 8: parts wait; the parent-failed fallback is gone |
+| intent | minor | `parts_missing` is vague | upheld | Spec 9 |
+| mechanics | major | A child can be sent before its parent | upheld | Spec 8: held in `handOver` |
+| mechanics | major | The fallback loses a waiting take-on | upheld | Spec 8 |
+| mechanics | major | Comments can fail against a reserved issue | upheld | Spec 6: held until the issue exists |
+| mechanics | major | Rewording drops the added last line | downgraded (minor) | Same as the intent finding: a lost link line loses no work |
+| mechanics | major | A reopened member stays Done; `awaiting_done` unmapped | upheld | Spec 6 |
+| mechanics | minor | A refused part retries every pass | upheld | Spec 5, 8 |
+| mechanics | minor | A refused rewording retries every pass | upheld | Spec 5: `tried` |
+| mechanics | minor | Overlap of the pass and opening a part | check-once-built | Check Once Built 1 |
 
 ## Implementation Tasks
 
