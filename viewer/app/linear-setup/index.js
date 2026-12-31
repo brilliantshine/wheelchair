@@ -80,7 +80,7 @@ class LinearSetup {
   compareNew(input) { return require('./states').compareNew(this, input); }
   async close() {
     this.closed = true;
-    require('./runner').close();
+    await require('./runner').close(this);
     if (this.ticking) await this.ticking;
     await Promise.allSettled([...this.upkeepQueue.values()].map(({ run }) => run));
     await Promise.allSettled(this.countRunning.values());

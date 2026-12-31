@@ -227,7 +227,7 @@ class LinearBoard {
       entry.labels.push(record);
     });
   }
-  link(input) { return require('./actions').link(this, input); }
+  link(input, options) { return require('./actions').link(this, input, options); }
   unlink(input) { return require('./actions').unlink(this, input); }
 
   async choices(input) {

@@ -6,11 +6,19 @@ const boards = require('../boards');
 const match = require('./match');
 const { applyIssue } = require('./sync');
 
-async function link(owner, input) {
+async function link(owner, input, options = {}) {
   const item = await owner.project(input);
   const entry = await owner.store.get(item.key);
   if (!await owner.on(item, entry)) throw appError(409, 'Linear board is off');
   const linear = await owner.handle(item);
+  const checkOwner = () => {
+    if (!options.owner) return;
+    const identity = linear.identity();
+    if (identity?.workspace.id !== options.owner.workspace_id || identity?.person.id !== options.owner.person_id) {
+      throw Object.assign(appError(409, 'Linear workspace changed'), { kind: 'workspace-changed' });
+    }
+  };
+  checkOwner();
   const record = await linear.issue(input.issue);
   if (!match.isInScope(record, entry.follow)) throw appError(422, 'Issue is outside the followed set');
   const board = await boards.getLocalBoard(owner.hub, input);
@@ -21,6 +29,7 @@ async function link(owner, input) {
   owner.sync.touch(item.key, record.id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    checkOwner();
     if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
     for (const [id, link] of Object.entries(draft.links)) {
       if (link.issue_id !== record.id) continue;
