@@ -108,6 +108,9 @@ class LinearUpdates {
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const existing = runOf(initial, snapshot.id, rounds.number(snapshot));
+    const link = initial.links[snapshot.id];
+    const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
+    if (existing && (existing.issue_id || null) === (matching || null) && !this.due(snapshot, initial, existing)) return;
     let local = null;
     if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
