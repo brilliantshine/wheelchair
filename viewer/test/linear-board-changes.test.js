@@ -750,3 +750,41 @@ test('signing into the same workspace as another person drops old changes and no
   assert.equal((await read()).issue.problem, null);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('moving again after a teammate moved the issue back is not a conflict', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen: (await read()).issue.seen });
+  await until(async () => !(await read()).issue.waiting);
+  const row = ctx.fake.data.issues[0];
+  row.state = { id: 'open-a' };
+  row.updatedAt = new Date(Date.parse(row.updatedAt) + 1).toISOString();
+  const item = await ctx.hub.linearBoard.project(project);
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.equal((await read()).lane, 'active');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen: (await read()).issue.seen });
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal((await read()).issue.problem, null);
+  assert.equal(row.state.id, 'next');
+});
+
+test('a settled reassignment still shows the lane a teammate chose meanwhile', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  assert.equal((await read()).lane, 'active');
+  const seen = (await read()).issue.seen;
+  ctx.fake.data.issues[0].state = { id: 'next' };
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'other', seen });
+  await until(async () => !(await read()).issue.waiting);
+  const row = await read();
+  assert.equal(row.lane, 'up_next');
+  assert.equal(row.issue.assignee.id, 'other');
+  assert.equal(row.issue.problem, null);
+});

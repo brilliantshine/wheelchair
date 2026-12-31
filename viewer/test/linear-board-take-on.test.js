@@ -370,3 +370,34 @@ test('take-on uses the state freshly read after an earlier unrelated state edit'
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
+
+test('moving a thread while its take-on is being sent is not a conflict', async t => {
+  const ctx = await started(t);
+  const hold = ctx.fake.hold('UpdateIssue');
+  const seen = (await ctx.read()).issue.seen;
+  await ctx.take(seen);
+  await deadline(hold.waitUntilHeld);
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen });
+  hold.release();
+  await until(async () => !(await ctx.read()).issue.waiting);
+  assert.equal((await ctx.read()).issue.problem, null);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'person');
+  assert.equal((await ctx.read()).lane, 'up_next');
+});
+
+test('giving the issue back while a take-on waits leaves it with the teammate', async t => {
+  const ctx = await started(t, 'open-a');
+  const hold = ctx.fake.hold('UpdateIssue');
+  const seen = (await ctx.read()).issue.seen;
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen });
+  await deadline(hold.waitUntilHeld);
+  await ctx.take(seen);
+  assert.equal((await ctx.read()).issue.assignee.id, 'person');
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'other', seen });
+  assert.equal((await ctx.read()).issue.assignee.id, 'other');
+  hold.release();
+  await until(async () => !(await ctx.read()).issue.waiting);
+  assert.equal(ctx.fake.data.issues[0].assignee.id, 'other');
+  assert.equal((await ctx.read()).issue.problem, null);
+});

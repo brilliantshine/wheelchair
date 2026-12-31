@@ -16,7 +16,9 @@ function stateOf(entry, record) { return entry.states.find(state => state.id ===
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }
 function linkedThread(entry, issue) { return Object.keys(entry.links).find(id => entry.links[id].issue_id === issue); }
 
-async function applyIssue(hub, entry, record, board, { baseline = false, force = [] } = {}) {
+// `own`: fields this board just set itself, so the card stays where the user put it.
+// `force`: fields whose change was refused, so the card shows Linear's value again.
+async function applyIssue(hub, entry, record, board, { baseline = false, force = [], own = [] } = {}) {
   const old = entry.issues[record.id];
   if (old?.record && Date.parse(old.record.updated_at) > Date.parse(record.updated_at)) return;
   const thread = linkedThread(entry, record.id);
@@ -26,7 +28,7 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
   const status = match.issueStatus(record, state);
   const followed = match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow });
   const pending = entry.changes[record.id];
-  if (!baseline && old && item && !item.is_stub && old.record.assignee_id === entry.read_person &&
+  if (!baseline && !own.includes('owner') && old && item && !item.is_stub && old.record.assignee_id === entry.read_person &&
       record.assignee_id && record.assignee_id !== entry.read_person && !unsettled(entry, record.id, 'owner')) {
     const problems = entry.problems[record.id] ||= [];
     const name = entry.people.find(person => person.id === record.assignee_id)?.name || null;
@@ -45,9 +47,9 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
     group: match.groupForNewCard({ now: seen, matching })
   };
   if (!baseline && old && current && status === 'open') {
-    if ((force.includes('lane') || old.applied_state !== record.state_id) && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
+    if ((force.includes('lane') || old.applied_state !== record.state_id) && !own.includes('lane') && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
-    if (!unsettled(entry, record.id, 'category')) placement.group = force.includes('category')
+    if (!own.includes('category') && !unsettled(entry, record.id, 'category')) placement.group = force.includes('category')
       ? match.groupForNewCard({ now: seen, matching })
       : match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }
