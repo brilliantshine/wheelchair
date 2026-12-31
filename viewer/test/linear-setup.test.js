@@ -58,6 +58,14 @@ test('comparison becomes ready only after every row has an action', async t => {
   await setActions(ctx);
   await ctx.hub.linearSetup.refresh(await key(ctx));
   assert.equal((await job(ctx)).state, 'ready');
+  const view = await ctx.hub.linearSetup.view(project);
+  assert.deepEqual(view.job.counts, { create: 0, link: 0, merge: 0, drop: 0, leave: 2, missing: 0 });
+  assert.deepEqual(view.job.rows[0].allowed, ['create', 'link', 'merge', 'drop', 'leave']);
+  assert.equal(view.job.rows[0].locked, false);
+  await edit(ctx, draft => { draft.state = 'paused'; draft.approved_at = '2026-01-01T00:00:00Z'; Object.assign(draft.rows[0], { action: 'create', issue_id: 'reserved', attempt: 1, result: null }); draft.active_issues = 250; });
+  const paused = await ctx.hub.linearSetup.view(project);
+  assert.equal(paused.job.rows[0].locked, true);
+  assert.equal(paused.job.over_limit, true);
 });
 
 test('tick and view remove archived and linked items but keep a pending create', async t => {
@@ -71,6 +79,12 @@ test('tick and view remove archived and linked items but keep a pending create',
   await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'pending', title: 'Pending', description: 'Text' });
   await deadline(held.waitUntilHeld);
   try {
+    const saved = await job(ctx), projectKey = await key(ctx);
+    const row = id => saved.rows.find(value => value.item === id);
+    await ctx.hub.linearBoard.store.change(projectKey, entry => { delete entry.issues.first; });
+    assert.deepEqual(await items.checkRow(ctx.hub.linearSetup, projectKey, saved, row('linked')), { status: 'done', text: 'Already has ABC-first.' });
+    assert.deepEqual(await items.checkRow(ctx.hub.linearSetup, projectKey, saved, row('pending')), { wait: true });
+    assert.deepEqual(await items.checkRow(ctx.hub.linearSetup, projectKey, saved, row('archived')), { status: 'skipped', text: 'This item is no longer on the board.' });
     await ctx.hub.linearSetup.tick();
     let ids = (await job(ctx)).rows.map(row => row.item);
     assert(!ids.includes('archived')); assert(!ids.includes('linked')); assert(ids.includes('pending'));

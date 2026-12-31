@@ -45,8 +45,10 @@ async function checkRow(owner, key, job, row) {
   const link = entry?.links[row.item];
   if (link && owner.hub.linearBoard.sendingCreate(entry, row.item)) return { wait: true };
   if (link) {
-    const issue = entry.issues[link.issue_id]?.record;
-    return { status: 'done', text: `Already has ${issue?.identifier || 'an issue'}.` };
+    const item = await owner.hub.linearBoard.project({ machine, project });
+    const linear = await owner.hub.linearBoard.handle(item);
+    const issue = entry.issues[link.issue_id]?.record || await linear.issue(link.issue_id);
+    return { status: 'done', text: `Already has ${issue.identifier}.` };
   }
   const item = board.items.find(candidate => candidate.id === row.item);
   if (!item) return { status: 'skipped', text: 'This item is no longer on the board.' };
