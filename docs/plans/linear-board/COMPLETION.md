@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gemini-4-neon (fail, three gaps)
     checks: gpt-6.1-terra workers and sub-lead fixes
+  - round: 2
+    lane: gemini-4-neon (pass)
+    checks: gpt-6.1-terra workers and sub-lead fixes
 ---
 
 # Completion Report — Connect project board items to Linear issues
@@ -498,9 +501,23 @@ The suites that change behaviour were also tried against deliberately broken cod
 
 ### Full run and later checks
 
-- Full run: not run yet. It runs after the verifier passes.
+- Full run: passed on the commit the second verification checked. The runner reuses saved passes for files whose inputs have not changed.
 
-Focused checks on later commits: None.
+```
+commit 5743153a29168c511f3e859b3dde48b466b410d9
+suite viewer-browser exit 0 seconds 817
+suite viewer-node exit 0 seconds 120
+suite machine exit 0 seconds 31
+suite test-support exit 0 seconds 100
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 43
+```
+
+Focused checks on later commits: None. Later commits change only this report and the plan.
 
 ## Known gaps / residual risks
 
@@ -510,7 +527,7 @@ Focused checks on later commits: None.
 - If the followed team or project is deleted in Linear, reads fail and are retried, so the board keeps its last issues until another choice is made. The owner picker for an issue in a deleted team shows an error.
 - Three early runs of a restart test reached Linear's public address with invented values only. No sign-in, issue or name was sent. The tests now use the fake or a dead local address.
 - Real Linear was never used. The fake's queries were compared with Linear's published schema.
-- `app-quiet.test.js` ("replayed result delivery leaves a later stall untouched") failed twice in one worker's runs and passed later. This work does not touch it. The full run will show whether it recurs.
+- `app-quiet.test.js` ("replayed result delivery leaves a later stall untouched") failed twice in one worker's runs and passed later. This work does not touch it, and the full run passed.
 
 ## Remediation rounds
 
@@ -532,3 +549,5 @@ $ npm --prefix viewer test -- test/linear-board.test.js test/linear-board-change
 $ node test-support/code-checks.js
 code checks: passed
 ```
+
+Verification 2 (gemini, on `5743153a29168c511f3e859b3dde48b466b410d9`) passed with no gaps. No rare paths were added.

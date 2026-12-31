@@ -607,3 +607,4 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 - 2026-12-31 — Choice: R1, colours: the message uses the app's own warning colour, not the mockup's exact shade.
 - 2026-12-31 — Choice: R1, tests: the owner conflict screen test now presses Dismiss; Try again on a conflict is pressed in the lane test and checked for owners in `linear-board-changes.test.js`.
 - 2026-12-31 — Choice (seen in the diff, not reported): R1, deleted issues: while a refused or unsent change is showing, the message about a deleted issue waits; its card still says so.
+- 2026-12-31 — Verification 2 passed with no gaps on 5743153a2, and the full run passed on the same commit.
