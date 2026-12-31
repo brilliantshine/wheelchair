@@ -361,3 +361,20 @@ test('the issue form and changed-owner dialog fit the mockup viewports', async (
     }
   }
 });
+
+test('starting an idea before its parent merges asks about a teammate', async ({ page }) => {
+  await savedIdea(page, 'beta');
+  const id = new URL(page.url()).searchParams.get('id');
+  const parent = await thread(ctx, { project, title: 'Unmerged work' });
+  const file = path.join(ctx.state, 'threads', id + '.json');
+  const idea = JSON.parse(await fs.readFile(file, 'utf8'));
+  Object.assign(idea, { parent: parent.id, parent_title: 'Unmerged work', depends_on_parent: true, ready: false });
+  await fs.writeFile(file, JSON.stringify(idea, null, 2));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Start now anyway' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Start now anyway' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Ari Moss has this. Starting it assigns it to you.');
+  expect(await page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id)).toBe(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await expect.poll(async () => page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id), { intervals: [50] }).toBe(1);
+});
