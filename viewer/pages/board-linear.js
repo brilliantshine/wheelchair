@@ -41,13 +41,16 @@
     document.addEventListener('keydown', keys, true);
     return { box, close, focus: () => box.querySelector('input, button')?.focus() };
   }
-  function problemText(problem) {
+  function problemText(problem, owner) {
     if (!problem) return '';
-    if (problem.kind === 'refused') return 'Linear refused this change.';
-    if (problem.kind === 'taken') return `${problem.name} has this now.`;
-    if (problem.field === 'lane') return "This moved in Linear. Your change wasn't sent.";
-    if (problem.field === 'category') return "Its labels changed in Linear. Your change wasn't sent.";
-    return `${problem.name ? problem.name + ' has' : 'Nobody has'} this now. Your change wasn't sent.`;
+    let text;
+    if (problem.kind === 'refused') text = 'Linear refused this change.';
+    else if (problem.kind === 'taken') text = `${problem.name} has this now.`;
+    else if (problem.field === 'lane') text = "This moved in Linear. Your change wasn't sent.";
+    else if (problem.field === 'category') text = "Its labels changed in Linear. Your change wasn't sent.";
+    else text = `${problem.name ? problem.name + ' has' : 'Nobody has'} this now. Your change wasn't sent.`;
+    if (problem.field === 'take-on' && !owner?.me) text += " This issue wasn't assigned to you.";
+    return text;
   }
   function ownerName(owner) { return owner ? (owner.me ? 'You' : owner.name) : 'Nobody'; }
   function issuePart(item, openUnlink) {
@@ -66,7 +69,7 @@
       owner.append(avatar, document.createTextNode(ownerName(issue.assignee)));
       row.append(owner);
     }
-    const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem);
+    const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : problemText(issue.problem, issue.assignee);
     if (note) {
       const text = el('div', 'board-linear-note' + (issue.status === 'deleted' ? ' attention' : ''), note);
       if (issue.status === 'deleted' && !item.is_issue) text.append(' ', button('Unlink issue', openUnlink));
