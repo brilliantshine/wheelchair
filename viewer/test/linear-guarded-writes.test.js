@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { State } = require('../app/state');
-const { LinearError } = require('../app/linear/client');
 const { startFakeLinear } = require('./helpers/linear');
 const { runDir } = require('../../test-support/run-dir');
 const { AGENT_LINE } = require('../app/linear/writes');
@@ -17,18 +16,27 @@ async function setup(t, initialTime = 1800000000000) {
   const fake = await startFakeLinear({ now });
   fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', url_key: 'example' });
   const hub = { stateDir: dir, now, state: new State(dir, now), revisions: 0, bumpSettingsRevision() { this.revisions++; } };
-  const machine = { name: 'hub' }; hub.state.machines = async () => ({ hub: machine }); hub.state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const machine = { name: 'hub' };
+  hub.state.machines = async () => ({ hub: machine });
+  hub.state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
   const fakeWorkspace = { id: 'workspace', name: 'Workspace', urlKey: 'example', clientId: 'invented-client', person: { id: 'person', name: 'Person' }, grant: () => fake.grant() };
   await seedWorkspace(hub, fakeWorkspace);
   const create = async () => startService(hub, fake, { loopback: 'http://127.0.0.1:4567' });
   let linear = await create();
   await linear.projects.move({ machine: 'hub', path: '/project' }, { from: null, to: 'workspace', waiting: 0 });
-  t.after(async () => { await linear.close(); await fake.close(); });
+  t.after(async () => {
+    await linear.close();
+    await fake.close();
+  });
   return { dir, fake, hub, get linear() { return linear; }, get workspace() { return linear.items.get('workspace'); }, advance(ms) { time += ms; }, async restart() { await linear.close(); linear = await create(); }, async tick() { linear.tick(); await Promise.all([...linear.items.values()].map(w => w.ticking)); } };
 }
 async function until(check) {
   const deadline = Date.now() + 2000;
-  while (Date.now() < deadline) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 10)); }
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
   assert.fail('condition did not become true');
 }
 async function held(hold) { await Promise.race([hold.waitUntilHeld, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('request was not held')), 2000); timer.unref(); })]); }
@@ -36,7 +44,6 @@ async function settled(ctx, key) { return until(() => { const result = ctx.works
 async function savedWrites(ctx) { return JSON.parse(await fs.readFile(path.join(ctx.dir, 'linear', 'workspaces', 'workspace', 'writes.json'), 'utf8')); }
 const queuedEntry = (ctx, key) => ctx.workspace.writes.entries.find(entry => entry.key === key);
 const issue = (key, input = {}) => ({ key, op: 'createIssue', input: { team_id: 'team', title: 'Title', ...input } });
-const comment = (key, issueId, input = {}) => ({ key, op: 'createComment', issueId, input: { body: 'Comment', ...input } });
 const line = text => `${text}\n\n${AGENT_LINE}`;
 test('guarded updates send only when expected values hold and report conflicts with records', async t => {
   const ctx = await setup(t);
@@ -75,8 +82,10 @@ test('guarded writes reconcile lost replies and ignore unrelated edits', async t
   const hold = ctx.fake.hold('Issues');
   await ctx.workspace.writes.add(PROJECT, { key: 'guard-lost', op: 'updateIssue', issueId: target.id, input: { assignee_id: 'new' }, expect: { assignee_id: 'old' } });
   await held(hold);
+  const originalUpdatedAt = ctx.fake.data.issues[0].updatedAt;
   ctx.fake.data.issues[0].title = 'Unrelated edit';
   ctx.fake.data.issues[0].updatedAt = new Date(ctx.hub.now() + 1000).toISOString();
+  assert.notEqual(ctx.fake.data.issues[0].updatedAt, originalUpdatedAt);
   ctx.fake.dropReplyAfterApplying('UpdateIssue');
   hold.release();
   await until(() => ctx.workspace.writes.get(PROJECT, 'guard-lost')?.status === 'uncertain');
@@ -90,10 +99,12 @@ test('owner admission and user authored issue text', async t => {
   const writes = ctx.workspace.writes;
   await assert.rejects(writes.add(PROJECT, { ...issue('wrong-owner'), owner: { workspace_id: 'workspace', person_id: 'other' } }), e => e.kind === 'workspace-changed');
   assert.equal(writes.entries.length, 0);
+  await assert.rejects(writes.add(PROJECT, { ...issue('wrong-workspace'), owner: { workspace_id: 'other', person_id: 'person' } }), e => e.kind === 'workspace-changed');
   await writes.add(PROJECT, { ...issue('user-text', { description: 'Plain text' }), by_user: true });
   assert.equal((await settled(ctx, 'user-text')).record.description, 'Plain text');
   await writes.add(PROJECT, issue('agent-text', { description: 'Text' }));
   assert.equal((await settled(ctx, 'agent-text')).record.description, line('Text'));
+  await assert.rejects(writes.add(PROJECT, { ...issue('user-text'), owner: { workspace_id: 'workspace', person_id: 'other' } }), e => e.kind === 'workspace-changed');
   for (const extra of [{ owner: {} }, { by_user: false }, { expect: {} }]) {
     await assert.rejects(writes.add(PROJECT, { ...issue('invalid-extra'), ...extra }), e => e.kind === 'invalid');
   }
@@ -229,12 +240,35 @@ test('label removals contribute to the intended set and guard inputs are validat
   const target = await ctx.workspace.writes.add(PROJECT, issue('label-base', { label_ids: ['a', 'outside'] }));
   await settled(ctx, 'label-base');
   const request = { op: 'updateIssue', issueId: target.id, input: { remove_label_ids: ['a'], add_label_ids: ['b'] }, expect: { labels: { among: ['a', 'b'], present: ['a'] } } };
+  ctx.fake.dropReplyAfterApplying('UpdateIssue');
   await ctx.workspace.writes.add(PROJECT, { key: 'label-send', ...request });
+  await until(() => ctx.workspace.writes.get(PROJECT, 'label-send')?.status === 'uncertain');
+  ctx.advance(5000);
+  await ctx.tick();
   const result = await settled(ctx, 'label-send');
+  assert.equal(result.ok, true);
   assert.deepEqual(result.record.label_ids.sort(), ['b', 'outside']);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
   for (const input of [{ add_label_ids: ['outside'] }, { remove_label_ids: ['outside'] }]) {
     await assert.rejects(ctx.workspace.writes.add(PROJECT, { key: 'invalid-label', ...request, input }), e => e.kind === 'invalid');
   }
   await assert.rejects(ctx.workspace.writes.add(PROJECT, { key: 'empty-expect', ...request, expect: {} }), e => e.kind === 'invalid');
+});
+
+test('guarded self-lookups do not establish independent success', async t => {
+  const ctx = await setup(t);
+  const target = await ctx.workspace.writes.add(PROJECT, issue('self-base', { assignee_id: 'old' }));
+  await settled(ctx, 'self-base');
+  ctx.fake.fail('UpdateIssue', { status: 503, times: 5 });
+  await ctx.workspace.writes.add(PROJECT, { key: 'self', op: 'updateIssue', issueId: target.id, input: { assignee_id: 'new' }, expect: { assignee_id: 'old' } });
+  await until(() => queuedEntry(ctx, 'self')?.status === 'uncertain');
+  ctx.advance(86400000);
+  await ctx.tick();
+  await until(() => !ctx.workspace.writes.sending);
+  assert.equal(ctx.workspace.writes.get(PROJECT, 'self').status, 'uncertain');
+  ctx.advance(5000);
+  await ctx.workspace.reads.teams();
+  ctx.advance(5000);
+  await ctx.tick();
+  assert.equal((await settled(ctx, 'self')).kind, 'linear-error');
 });

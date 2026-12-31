@@ -79,6 +79,13 @@ test('fake rejects unknown issue filters', async t => {
   const fake = await startFakeLinear();
   t.after(() => fake.close());
   const token = fake.grant().access_token;
-  const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'Issues', query: 'query Issues($filter: IssueFilter) { issues(filter: $filter) { nodes { id } } }', variables: { filter: { invented: { eq: 'x' } } } }) });
-  assert.equal(response.ok, false);
+  async function query(operation, root, type, filter) {
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationName: operation, query: `query ${operation}($filter: ${type}) { ${root}(filter: $filter) { nodes { id } } }`, variables: { filter } }) });
+    return response.ok;
+  }
+  assert.equal(await query('Issues', 'issues', 'IssueFilter', { and: [{ team: { key: { eq: 'ABC' } } }, { or: [{ state: { type: { nin: ['completed'] } } }] }] }), true);
+  for (const filter of [{ invented: { eq: 'x' } }, { and: [{ invented: {} }] }, { or: [{ invented: {} }] }, { team: { invented: {} } }, { state: { type: { invented: [] } } }]) {
+    assert.equal(await query('Issues', 'issues', 'IssueFilter', filter), false);
+  }
+  assert.equal(await query('Projects', 'projects', 'ProjectFilter', { number: { eq: 123 } }), false);
 });

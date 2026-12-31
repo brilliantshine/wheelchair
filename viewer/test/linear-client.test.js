@@ -522,10 +522,15 @@ test('issue reads expose true and false trashed states', async t => {
 
 test('project handles do not expose workspace change reads', async () => {
   const { Linear } = require('../app/linear');
-  const workspace = { signedIn: () => true, reads: {} };
-  const service = { projects: { key: async () => ({ key: 'p' }), current: () => 'w' }, items: new Map([['w', workspace]]) };
+  const workspace = { signedIn: () => true, reads: { projectTeams: async id => ({ items: [{ id }], next: null }) } };
+  let current = 'w';
+  const service = { projects: { key: async () => ({ key: 'p' }), current: () => current, uses: (_, id) => current === id }, items: new Map([['w', workspace]]) };
   const handle = await Linear.prototype.forProject.call(service, { machine: 'm', project: 'p' });
-  assert.equal('changedIssues' in handle, false); assert.equal('changedComments' in handle, false);
+  assert.equal('changedIssues' in handle, false);
+  assert.equal('changedComments' in handle, false);
+  assert.deepEqual(await handle.projectTeams('project'), { items: [{ id: 'project' }], next: null });
+  current = 'other';
+  assert.throws(() => handle.projectTeams('project'), e => e.kind === 'workspace-changed');
 });
 
 test('board issue filters compose and expose creator, states, labels and archived records', async t => {
@@ -536,11 +541,20 @@ test('board issue filters compose and expose creator, states, labels and archive
   const created = await reads.createIssue({ id: 'mine', team_id: 'team-a', title: 'MiXeD 77', assignee_id: 'other', state_id: 'open-a' });
   await reads.createIssue({ id: 'done', team_id: 'team-a', title: 'mixed', state_id: 'done-a' });
   await reads.createIssue({ id: 'other-team', team_id: 'team-b', title: 'mixed', state_id: 'open-b' });
+  fake.data.states.push({ id: 'cancel', name: 'Canceled', type: 'canceled', position: 3, team: { id: 'team-a' } });
+  fake.data.states.push({ id: 'duplicate', name: 'Duplicate', type: 'duplicate', position: 4, team: { id: 'team-a' } });
+  await reads.createIssue({ id: 'cancelled', team_id: 'team-a', title: 'mixed', state_id: 'cancel' });
+  await reads.createIssue({ id: 'duplicate', team_id: 'team-a', title: 'mixed', state_id: 'duplicate' });
+  await reads.createIssue({ id: 'not-mine', team_id: 'team-a', title: 'mixed', state_id: 'open-a', assignee_id: 'other' });
+  await reads.createIssue({ id: 'assigned-mine', team_id: 'team-a', title: 'mixed', state_id: 'open-a', assignee_id: 'me' });
+  fake.data.issues.find(row => row.id === 'not-mine').creator = { id: 'other' };
+  fake.data.issues.find(row => row.id === 'assigned-mine').creator = { id: 'other' };
   fake.data.issues[0].number = 123;
+  fake.data.issues.find(row => row.id === 'other-team').number = 123;
   assert.equal(created.creator_id, 'me');
-  assert.deepEqual((await reads.issues({ filter: { mine: 'me', open: true, team_id: 'team-a', text: 'mIxEd' } })).items.map(row => row.id), ['mine']);
+  assert.deepEqual((await reads.issues({ filter: { mine: 'me', open: true, team_id: 'team-a', text: 'mIxEd' } })).items.map(row => row.id), ['mine', 'assigned-mine']);
   assert.deepEqual((await reads.issues({ filter: { text: 'ABC-123' } })).items.map(row => row.id), ['mine']);
-  assert.deepEqual((await reads.issues({ filter: { text: '123' } })).items.map(row => row.id), ['mine']);
+  assert.deepEqual((await reads.issues({ filter: { text: '123' } })).items.map(row => row.id), ['mine', 'other-team']);
   assert.deepEqual((await reads.issues({ filter: { text: '77' } })).items.map(row => row.id), ['mine']);
   assert.equal((await reads.workflowStates({ teamId: 'team-a' })).items[0].position, 1);
   assert.equal((await reads.labels({ teamId: 'team-a' })).items[0].is_group, true);
