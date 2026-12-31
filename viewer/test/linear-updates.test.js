@@ -631,3 +631,18 @@ test('blocked is posted once per transition, not per reason', async t => {
   await postIssue(ctx, 'blocked', { blocked: 'Again' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateComment').length === 3; });
 });
+
+test('reworded descriptions preserve the suffix and one agent line', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'reword', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'reword', { title: 'Public', summary: 'Summary', description: 'Original' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs.reword[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).linear.description); });
+  await owner.store.change(item.key, draft => { draft.updates.runs.reword[1].suffix = 'Follows https://example.invalid/old'; });
+  await postIssue(ctx, 'reword', { description: 'Revised' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).tried.description?.startsWith('Revised'); });
+  const text = (await run()).linear.description;
+  assert.match(text, /Revised\n\nFollows https:\/\/example.invalid\/old/);
+  assert.equal((text.match(/Written by an agent in Wheelchair\./g) || []).length, 1);
+});

@@ -159,6 +159,7 @@ class LinearUpdates {
             run.made_here = true;
           }
         }
+        this.reword(draft, thread, run);
         const state = runStep(thread, rounds.number(thread), planStatus, run);
         if (state?.step && run.issue_id && !run.unlinked) {
           const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
@@ -211,6 +212,17 @@ class LinearUpdates {
     });
   }
 
+  reword(draft, thread, run) {
+    if (!run.made_here || !run.issue_id || run.unlinked) return;
+    const owner = { thread: thread.id, round: rounds.number(thread) };
+    for (const field of ['title', 'description']) {
+      const value = field === 'title' ? run.text.title : require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix });
+      if (!value || run.hands_off.includes(field) || value === run.tried[field] || !Object.hasOwn(run.linear, field)) continue;
+      require('./outbox').reserve(draft, owner, field, run.issue_id,
+        { op: 'updateIssue', input: { [field]: value }, expect: { [field]: run.linear[field] } });
+    }
+  }
+
   keyMoments(draft, thread, run, state) {
     const { step, prs } = state, told = run.told;
     if (step !== 'Blocked') told.blocked = false;
@@ -229,6 +241,12 @@ class LinearUpdates {
   }
 
   recordResult(record, row, result) {
+    if (['title', 'description'].includes(row.slot)) {
+      record.tried[row.slot] = row.request.input[row.slot];
+      if (result.ok) record.linear[row.slot] = result.record[row.slot];
+      else if (result.kind === 'conflict' && !record.hands_off.includes(row.slot)) record.hands_off.push(row.slot);
+      return;
+    }
     if (row.slot !== 'status') return;
     record.status.body = row.request.input.body;
     if (result.ok) record.status.comment_id = result.id;
