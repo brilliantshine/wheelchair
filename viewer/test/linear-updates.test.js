@@ -552,15 +552,30 @@ test('a legacy link without a run is released before the later issue is created'
   assert.equal(traffic.includes('PRIVATE_EARLIER_CARD'), false);
 });
 
-test('a saved reminder is reconciled after the board mark fails', async t => {
+test('a failed reminder queue leaves its mark unset and retries', async t => {
   const { ctx, owner, item } = await enabled(t);
   await liveThread(ctx, 'receipt', { round: { n: 1, work: 'fix' } });
+  const enqueue = ctx.hub.enqueue.bind(ctx.hub);
+  ctx.hub.enqueue = async () => { throw new Error('queue failed'); };
   await ctx.hub.linearUpdates.tick();
-  const current = await ctx.hub.thread('receipt');
-  const sent = issueReminders(current);
-  assert.equal(sent.length, 1);
-  await owner.store.change(item.key, draft => { draft.updates.runs.receipt[1].reminded.issue = false; });
+  assert.equal((await owner.store.get(item.key)).updates.runs.receipt[1].reminded.issue, false);
+  assert.equal(issueReminders(await ctx.hub.thread('receipt')).length, 0);
+  ctx.hub.enqueue = enqueue;
   await ctx.hub.linearUpdates.tick();
   assert.equal(issueReminders(await ctx.hub.thread('receipt')).length, 1);
   assert.equal((await owner.store.get(item.key)).updates.runs.receipt[1].reminded.issue, true);
+});
+
+test('an archived thread without an issue does not look for a plan', async t => {
+  const { ctx, item } = await enabled(t);
+  await liveThread(ctx, 'archived-empty');
+  const thread = { ...await ctx.hub.threadSnapshot('archived-empty'), archived: true };
+  const views = require('../app/views');
+  const notice = views.noticePlan, status = views.currentStatus;
+  let calls = 0;
+  views.noticePlan = async value => { calls++; return value; };
+  views.currentStatus = async () => { calls++; return null; };
+  try { await ctx.hub.linearUpdates.visit(thread, item, new Map()); }
+  finally { views.noticePlan = notice; views.currentStatus = status; }
+  assert.equal(calls, 0);
 });

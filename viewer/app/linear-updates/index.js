@@ -107,6 +107,8 @@ class LinearUpdates {
     const hub = this.hub, owner = hub.linearBoard;
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
+    const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
+    if (snapshot.archived && !archivedRun?.issue_id && !initial.links[snapshot.id]) return;
     const views = require('../views');
     snapshot = await views.noticePlan(hub, snapshot);
     const planStatus = await views.currentStatus(hub, snapshot, { list: true });
@@ -147,8 +149,6 @@ class LinearUpdates {
 
   reminderDue(thread, entry, run, planStatus) {
     if (run?.reminded.issue) return false;
-    const round = rounds.number(thread);
-    if (thread._linear_issue_reminders?.[round]) return true;
     const lead = require('../lead-recipient').currentLiveLead(thread);
     const stage = require('../packages').memberStage(thread, planStatus).key;
     const step = require('./steps').stepOf({ stage, archived: thread.archived, blocked: run?.blocked });
@@ -161,13 +161,9 @@ class LinearUpdates {
     const run = runOf(entry, thread.id, round);
     if (!run || !this.reminderDue(thread, entry, run, planStatus)) return;
     const lead = require('../lead-recipient').currentLiveLead(thread);
-    if (!thread._linear_issue_reminders?.[round]) {
-      if (!lead) return;
-      const fields = needs(entry, thread, run);
-      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { save: false, deliver: false });
-      (thread._linear_issue_reminders ||= {})[round] = true;
-      await hub.save(thread);
-    }
+    if (!lead) return;
+    const fields = needs(entry, thread, run);
+    await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
     await store.change(item.key, draft => {
       const current = runOf(draft, thread.id, round);
       if (!current || current.reminded.issue) return Store.NO_CHANGE;
