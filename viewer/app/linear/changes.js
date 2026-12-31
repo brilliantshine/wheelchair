@@ -9,12 +9,7 @@ const string = value => typeof value === 'string' && value.length > 0;
 const time = value => string(value) && Number.isFinite(Date.parse(value));
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const changeKey = (kind, record) => `${kind}:${record.id}:${record.updated_at}`;
-const nullableString = value => value === null || typeof value === 'string';
-function validRecord(kind, record) {
-  if (!object(record) || !string(record.id) || !time(record.created_at) || !time(record.updated_at) || typeof record.agent_written !== 'boolean') return false;
-  if (kind === 'issue') return ['identifier', 'url', 'title'].every(key => typeof record[key] === 'string') && ['description', 'team_id', 'project_id', 'assignee_id', 'state_id'].every(key => nullableString(record[key])) && typeof record.priority === 'number' && Array.isArray(record.label_ids) && record.label_ids.every(string) && (record.archived_at === null || time(record.archived_at)) && typeof record.trashed === 'boolean';
-  return string(record.issue_id) && nullableString(record.parent_id) && typeof record.body === 'string' && (record.author === null || object(record.author) && string(record.author.id) && typeof record.author.name === 'string');
-}
+function validRecord(record) { return object(record) && string(record.id) && time(record.updated_at); }
 function validSeen(kind, key) {
   if (!string(key) || !key.startsWith(`${kind}:`)) return false;
   const separator = key.indexOf(':', kind.length + 1);
@@ -22,7 +17,7 @@ function validSeen(kind, key) {
 }
 function valid(data, projects) {
   if (!object(data) || data.version !== 1 || !(data.positions === null || object(data.positions) && ['issue', 'comment'].every(k => data.positions[k] === null || time(data.positions[k]))) || !object(data.seen) || !['issue', 'comment'].every(k => Array.isArray(data.seen[k]) && data.seen[k].every(key => validSeen(k, key))) || !Array.isArray(data.watchers) || !object(data.changes)) return false;
-  if (!Object.entries(data.changes).every(([key, c]) => object(c) && ['issue', 'comment'].includes(c.kind) && validRecord(c.kind, c.record) && key === changeKey(c.kind, c.record))) return false;
+  if (!Object.entries(data.changes).every(([key, c]) => object(c) && ['issue', 'comment'].includes(c.kind) && validRecord(c.record) && key === changeKey(c.kind, c.record))) return false;
   const ids = new Set(), names = new Set();
   return data.watchers.every(w => {
     if (!object(w) || !string(w.id) || !string(w.project) || !projects.parts(w.project) || !string(w.name) || typeof w.reset !== 'boolean' || !Array.isArray(w.waiting) || !w.waiting.every(k => string(k) && Object.hasOwn(data.changes, k)) || new Set(w.waiting).size !== w.waiting.length || ids.has(w.id) || names.has(JSON.stringify([w.project, w.name]))) return false;

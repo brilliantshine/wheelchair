@@ -336,7 +336,7 @@ test('a malformed saved change is treated as absent and restarts with reset', as
   ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
   await ctx.service.close();
   const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), data = JSON.parse(await fs.readFile(file, 'utf8'));
-  delete Object.values(data.changes)[0].record.title; await fs.writeFile(file, JSON.stringify(data));
+  delete Object.values(data.changes)[0].record.id; await fs.writeFile(file, JSON.stringify(data));
   const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
   const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
   const next = service.items.get('first').changes;
@@ -383,4 +383,22 @@ test('closing during replacement sign-in leaves owner cleanup for restart', asyn
   await until(() => events.some(event => event.type === 'reset'));
   assert.equal(events.some(event => event.record?.id === 'old-waiting'), false);
   assert.equal(first.data.watchers.length, 1);
+});
+
+
+test('saved records retain fields owned by the read model across restart', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'shape', team_id: 'team', title: 'Shape' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  await ctx.service.close();
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), data = JSON.parse(await fs.readFile(file, 'utf8'));
+  delete Object.values(data.changes)[0].record.title; await fs.writeFile(file, JSON.stringify(data));
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
+  await until(() => resumed.length === 1); assert.equal(resumed[0].record?.id, 'shape');
 });
