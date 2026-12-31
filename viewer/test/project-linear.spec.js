@@ -523,11 +523,16 @@ test('board off and on retains choice and lane', async ({ page }) => {
 });
 
 test('board retains saved choices when Linear is offline', async ({ page }) => {
-  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard'); fake.fail('Viewer', { status: 503, times: 100 });
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const issueSwitch = page.getByRole('switch', { name: 'Give new threads an issue' });
+  await issueSwitch.click(); await expect(issueSwitch).toHaveAttribute('aria-checked', 'true');
+  fake.fail('Viewer', { status: 503, times: 100 });
   await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
   await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/linear-board/settings?machine=hub&project=%2Ftmp%2Fharbor')).json()).state), { intervals: [50] }).toBe('offline');
   await page.reload(); await expect(page.getByText('Linear is unreachable. You can turn this off, but other changes have to wait.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
+  await expect(issueSwitch).toBeEnabled(); await issueSwitch.click();
+  await expect(issueSwitch).toHaveAttribute('aria-checked', 'false'); await expect(issueSwitch).toBeDisabled();
   for (const [lane, value] of [['active', 'one-doing'], ['up_next', 'one-todo'], ['backlog', 'one-backlog'], ['someday', '']]) {
     await expect(page.locator(`[data-board-key="one:${lane}"]`)).toHaveValue(value);
     await expect(page.locator(`[data-board-key="one:${lane}"]`)).toBeDisabled();
@@ -699,4 +704,28 @@ test('a changed board refresh lets the focused lane open the picker next', async
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
   await page.getByRole('button', { name: 'Team: Orchard' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Team: Lagoon' })).toBeVisible();
+});
+
+test('new issue settings are saved with the board and choose a team', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  const toggle = page.getByRole('switch', { name: 'Give new threads an issue' });
+  await expect(toggle).toHaveCount(0);
+  await followBoard(page, 'Project: Voyage');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByLabel('New issues go to')).toHaveCount(0);
+  await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  const team = page.getByLabel('New issues go to'); await expect(team).toHaveValue('one');
+  await team.selectOption('two'); await expect(team).toHaveValue('two');
+  if (process.env.T5_CAPTURE) {
+    for (const [width, height, name] of [[1280, 900, 'on-desktop'], [390, 844, 'on-phone']]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('.linear-board-settings').screenshot({ path: `${process.env.T5_CAPTURE}/${name}.png` });
+    }
+  }
+  await page.reload(); await expect(toggle).toHaveAttribute('aria-checked', 'true'); await expect(team).toHaveValue('two');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  if (process.env.T5_CAPTURE) await page.locator('.linear-board-settings').screenshot({ path: `${process.env.T5_CAPTURE}/off.png` });
+  await expect(team).toHaveCount(0);
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click(); await expect(toggle).toHaveCount(0);
 });

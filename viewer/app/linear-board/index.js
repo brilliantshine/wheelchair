@@ -1,6 +1,6 @@
 'use strict';
 
-const { Store, emptyEntry } = require('./store');
+const { Store, emptyEntry, updatesOf } = require('./store');
 const match = require('./match');
 const { defaultLanes } = match;
 const { appError } = require('../state');
@@ -240,6 +240,11 @@ class LinearBoard {
     return { follow: { kind: follow.kind, id: choice.id, name: choice.name }, teams, states };
   }
 
+  newIssueTeam(entry) {
+    const id = updatesOf(entry).team_id;
+    return entry.teams.find(team => team.id === id)?.id || entry.teams[0]?.id || null;
+  }
+
   async settings(input, schedule = false) {
     const item = await this.project(input);
     const entry = await this.store.get(item.key) || emptyEntry(item);
@@ -249,7 +254,7 @@ class LinearBoard {
     return {
       available: Boolean(linear), on: await this.on(item, entry), rev: entry.rev,
       state: status === 'ended' || status === 'signing-out' ? 'ended' : status === 'trouble' ? 'offline' : 'ok',
-      followed: entry.follow,
+      followed: entry.follow, new_issues: Boolean(updatesOf(entry).since), new_issues_team: this.newIssueTeam(entry),
       teams: entry.teams.map(team => ({ ...team, states: entry.states.filter(state => state.team_id === team.id).map(({ team_id, ...state }) => state), lanes: entry.lanes[team.id] || defaultLanes(entry.states.filter(state => state.team_id === team.id)) }))
     };
   }
@@ -261,7 +266,7 @@ class LinearBoard {
     if (input.on && !input.follow) throw appError(400, 'Choose a team or project');
     const saved = await this.store.get(item.key);
     const sameChoice = saved && saved.follow?.kind === input.follow?.kind && saved.follow?.id === input.follow?.id;
-    const selected = !input.on && sameChoice ? { follow: saved.follow, teams: saved.teams, states: saved.states } : await this.selection(linear, input.follow);
+    const selected = sameChoice && (!input.on || input.new_issues === false && linear.status().state !== 'ok') ? { follow: saved.follow, teams: saved.teams, states: saved.states } : await this.selection(linear, input.follow);
     const lanes = {};
     for (const team of selected.teams) {
       const states = selected.states.filter(state => state.team_id === team.id);
@@ -272,10 +277,15 @@ class LinearBoard {
       lanes[team.id] = map;
     }
     if (input.lanes && Object.keys(input.lanes).some(id => !selected.teams.some(team => team.id === id))) throw appError(400, 'Invalid team');
+    if (input.new_issues_team !== undefined && !selected.teams.some(team => team.id === input.new_issues_team)) throw appError(400, 'Invalid team');
     const workspace = linear.identity()?.workspace.id;
     await this.store.change(item.key, entry => {
       if (entry.rev !== input.rev) throw appError(409, 'Settings changed');
       if (this.hub.linear.projects.current(item.key) !== workspace) throw appError(409, 'Workspace changed');
+      const updates = updatesOf(entry);
+      if (input.new_issues === true && !updates.since) updates.since = new Date(this.hub.now()).toISOString();
+      if (input.new_issues === false) updates.since = null;
+      if (input.new_issues_team !== undefined) updates.team_id = input.new_issues_team;
       Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
     });
     this.sync.last.delete(item.key);

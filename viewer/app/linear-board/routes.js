@@ -6,10 +6,12 @@ const string = value => typeof value === 'string' && value.length > 0;
 const keys = (value, allowed) => object(value) && Object.keys(value).every(key => allowed.includes(key));
 const laneNames = ['active', 'up_next', 'backlog', 'someday'];
 function validSettings(input) {
-  return keys(input, ['machine', 'project', 'rev', 'on', 'follow', 'lanes']) &&
+  return keys(input, ['machine', 'project', 'rev', 'on', 'follow', 'lanes', 'new_issues', 'new_issues_team']) &&
     string(input.machine) && string(input.project) && Number.isSafeInteger(input.rev) && input.rev >= 0 &&
     typeof input.on === 'boolean' && (input.follow === null || keys(input.follow, ['kind', 'id']) &&
     ['team', 'project'].includes(input.follow.kind) && string(input.follow.id)) &&
+    (input.new_issues === undefined || typeof input.new_issues === 'boolean') &&
+    (input.new_issues_team === undefined || string(input.new_issues_team)) &&
     (input.lanes === undefined || object(input.lanes) && Object.values(input.lanes).every(map =>
       keys(map, laneNames) && laneNames.every(name => Object.hasOwn(map, name) && (map[name] === null || string(map[name])))));
 }
@@ -44,7 +46,7 @@ async function dispatch(hub, request, response, url, bits, body, send) {
   if (['retry', 'dismiss'].includes(action) && method === 'POST') {
     if (!keys(body, ['machine', 'project', 'issue', 'field']) ||
         !['machine', 'project', 'issue'].every(key => string(body[key])) ||
-        !['owner', 'lane', 'category', 'take-on', 'create'].includes(body.field)) throw appError(400, 'Invalid request');
+        !['owner', 'lane', 'category', 'take-on', 'create', 'finish'].includes(body.field)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard[action](body));
   }
   if (action === 'create' && method === 'POST') {

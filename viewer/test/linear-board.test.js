@@ -458,3 +458,28 @@ test('link and unlink mark an existing current run', async t => {
   entry = await owner.store.get(item.key);
   assert.equal(entry.updates.runs.marked[1].unlinked, true);
 });
+
+test('new issue settings keep their start time and choose a followed team', async t => {
+  const ctx = await setup(t);
+  ctx.fake.data.teams.push({ id: 'one', name: 'One', key: 'ONE' }, { id: 'two', name: 'Two', key: 'TWO' });
+  ctx.fake.data.projects.push({ id: 'both', name: 'Both', teamIds: ['one', 'two'] });
+  const base = { ...project, on: true, follow: { kind: 'project', id: 'both' } };
+  const initial = await boardRoute(ctx, 'GET', 'settings');
+  assert.equal(initial.new_issues, false); assert.equal(initial.new_issues_team, null);
+  let saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: initial.rev, new_issues: true, new_issues_team: 'two' });
+  assert.equal(saved.new_issues, true); assert.equal(saved.new_issues_team, 'two');
+  const key = (await ctx.hub.linearBoard.project(project)).key;
+  const since = (await ctx.hub.linearBoard.store.get(key)).updates.since;
+  assert.equal(since, new Date(ctx.hub.now()).toISOString());
+  ctx.advance(1000);
+  await assert.rejects(boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues_team: 'unknown' }), { status: 400 });
+  await assert.rejects(boardRoute(ctx, 'PUT', 'settings', { ...base, rev: initial.rev, new_issues: false }), { status: 409 });
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: true });
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, on: false });
+  assert.equal(saved.new_issues, true);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, follow: { kind: 'team', id: 'one' } });
+  assert.equal(saved.new_issues_team, 'one');
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: false });
+  assert.equal(saved.new_issues, false); assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, null);
+});
