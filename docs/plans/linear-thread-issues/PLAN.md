@@ -135,9 +135,9 @@ Records live in the board's own file so that a run and its link are saved in one
 { since, team_id,
   runs: { <thread>: { <round>: { issue_id, made_here, text: {title, description}, linear: {title, description}, tried: {title, description}, hands_off: [], suffix,
                                  summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged},
-                                 unlinked, create_refused, reminded: {issue, parts_rev}, finished } } },
+                                 unlinked, create_refused, reminded: {issue, parts_rev}, finished, finish_refused } } },
   parts: { <coordinator>: { <item id>: { issue_id, text, linear, tried, hands_off, create_refused, cancelled, suffix } } },
-  outbox: [ { key, owner, slot, issue_id, request } ]   // owner: {thread, round} or {coordinator, item} }
+  outbox: [ { key, owner, slot, issue_id, request, handed } ]   // owner: {thread, round} or {coordinator, item} }
 ```
 
 ### 4. The switch
@@ -433,7 +433,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
 | T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | done |
-| T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-13 | linear-updates | in_progress |
+| T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-13 | linear-updates | done |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
@@ -494,3 +494,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — T7's first attempt (worker-12, merged as a230d9d11, not accepted) stopped over the outage question the lead has answered. Merged code: 571 pass, 0 fail. Review (band: self) found a refused finish sent again on every pass, one bad row stopping the pass, dropped writes recorded as posted, finished runs never skipped, and nine missing or partial tests. The second attempt gets a rewritten brief and starts at xhigh effort.
 - 2026-12-31 — Choice: T7, outbox.js: the saved rows, handing over and settling have their own file
 - 2026-12-31 — Choice: T7, index.js: a ready moment missed before the merge is marked told when the merged one is queued
+- 2026-12-31 — T7 accepted (band: self): each run keeps one status comment, posts the ready, blocked and merged moments, follows rewording, and moves its issue to Done and back. The whole viewer Node suite, run cold on the merged code: 237 files pass, 1 fails.
+- 2026-12-31 — That failure, `app-agy-succession.test.js`, and worker-13's `app-quiet.test.js` are timing failures main already has. Under the same load the merge-base with `origin/main` fails the same two tests: "same-commit status gates the replay of a lost pooled POST" in 11 of 30 runs and "replayed result delivery leaves a later stall untouched" in 4 of 30. This branch failed them in 3 of 20 and 6 of 20.
+- 2026-12-31 — Clarification (lead): `finish_refused` marks a run whose move to Done Linear really refused, not one offline, signed out or in conflict. It is cleared when the work is reopened, when the run gets another issue and on Try again. T8 adds the last two.
+- 2026-12-31 — Clarification (lead): a row's `handed` flag is saved before `writes.add` and cleared only when that clearly refuses the row, so a row the queue may already hold never takes new text. T8 changes the order first.
+- 2026-12-31 — Choice: T7, outbox.js: a status or key moment not yet handed over takes the newest text under the same key; title and description rows never do
+- 2026-12-31 — Choice: T7, index.js: which runs a full pass has already looked at is kept in memory, so a restart looks at each once
