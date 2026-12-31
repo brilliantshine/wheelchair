@@ -29,6 +29,7 @@ async function setup(t, { machineName = 'hub', outageWorkspace = false } = {}) {
     const workspace = fake.workspace({ id: 'workspace-outage', name: 'Workspace', urlKey: 'example', clientId, person: { id: 'person', name: 'Person' } });
     fake.data = workspace.data;
     fake.outage = workspace.outage;
+    fake.holdAfterApplying = workspace.holdAfterApplying;
   }
   const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
   await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));

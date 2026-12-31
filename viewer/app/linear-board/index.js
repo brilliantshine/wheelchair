@@ -55,7 +55,8 @@ class LinearBoard {
     const person = entry.people.find(row => row.id === assignee);
     const matching = match.matchingLabels(groups, entry.labels, record.team_id);
     return {
-      id: record.id, identifier: record.identifier, url: record.url, title: record.title,
+      id: record.id, identifier: change?.sending?.wishes.create ? null : record.identifier,
+      url: change?.sending?.wishes.create ? null : record.url, title: record.title,
       assignee: assignee ? { id: assignee, name: person?.name || '', me: assignee === entry.read_person } : null,
       status: change?.sending?.wishes.create ? 'creating' : match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
       problem: entry.problems[record.id]?.length ? (({ field, kind, name }) => ({ field, kind, name }))(entry.problems[record.id][0]) : null,

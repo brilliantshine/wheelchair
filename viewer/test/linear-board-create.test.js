@@ -114,3 +114,22 @@ test('create refuses settings changed between checking and saving', async t => {
   await assert.rejects(boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' }), { status: 409 });
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
+
+test('a watcher observing an unsettled creation keeps its identifier hidden', async t => {
+  const ctx = await linkedSetup(t, { outageWorkspace: true });
+  await thread(ctx, 'started');
+  const held = ctx.fake.holdAfterApplying('CreateIssue');
+  try {
+    await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'started', title: 'Work', description: '' });
+    await deadline(held.waitUntilHeld);
+    const id = ctx.fake.data.issues.at(-1).id;
+    const item = await ctx.hub.linearBoard.project(project);
+    const record = await (await ctx.hub.linearBoard.handle(item)).issue(id);
+    await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace-outage', current: () => true });
+    const row = (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === 'started');
+    assert.equal(row.issue.status, 'creating');
+    assert.equal(row.issue.identifier, null);
+    assert.equal(row.issue.url, null);
+  } finally { held.release(); }
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.find(value => value.id === 'started').issue.status === 'open');
+});
