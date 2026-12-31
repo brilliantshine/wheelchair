@@ -679,6 +679,7 @@ test('creating from a saved idea pre-fills its text', async ({ page }) => {
   await card.getByRole('button', { name: /Actions for/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Create an issue' }).click();
   await expect(page.getByRole('dialog').getByLabel('Description')).toHaveValue('Invented idea\n\nDetails for a future issue.');
+  await expect(page.getByRole('dialog').getByLabel('Description')).toHaveCSS('font-weight', '400');
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, 'create-issue');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
