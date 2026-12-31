@@ -511,7 +511,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | T9 | Guide, API docs, routers and test map (section 17) | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `test-support/test-map.json` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-18 | Test map, code checks | done |
 | T10 | Small clean-ups in the Linear write queue | `viewer/app/linear/writes.js`, `reads.js`, `linear-guarded-writes.test.js`, `helpers/linear.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-6 | Section 3 suites | done |
 | T11 | Creating issues, and starting or opening work from an issue (sections 8 Create, 9, 14). tricky. C4 | `linear-board/actions.js`, thread create and open hooks, same two test files as T4 | standard at xhigh effort (split from T4, which came back empty twice at lower effort), gpt-6.1-terra | wc-989eb50506d9-worker-15 | Board suites, New thread suites | done |
-| R1 | Say on the board when a change was refused or not sent, and that Create's team list needs Linear (`REMEDIATION-1.md`) | `pages/board-linear.*`, `app-board-linear.spec.js`, one sentence in `docs/guide/linear.md` | standard, gpt-6.1-terra | | `app-board-linear.spec.js`, `app-project-board.spec.js` | pending |
+| R1 | Say on the board when a change was refused or not sent, and that Create's team list needs Linear (`REMEDIATION-1.md`) | `pages/board-linear.*`, `app-board-linear.spec.js`, one sentence in `docs/guide/linear.md` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-19 | `app-board-linear.spec.js`, `app-project-board.spec.js` | in_progress |
 
 ## Log
 
