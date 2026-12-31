@@ -28,8 +28,8 @@ function ensureRun(entry, thread) {
   const current = entry.links[thread.id];
   if (current && (current.round || 1) === round && current.issue_id !== run.issue_id) {
     const old = run.issue_id;
-    const { text, summary, blocked, told } = run;
-    Object.assign(run, emptyRun(), { text, summary, blocked, told, issue_id: current.issue_id });
+    const { text, summary, blocked, told, reminded } = run;
+    Object.assign(run, emptyRun(), { text, summary, blocked, told, reminded, issue_id: current.issue_id });
     if (old) updates.outbox = updates.outbox.filter(row => !(row.issue_id === old && row.owner?.thread === thread.id && row.owner?.round === round));
   }
   return run;
