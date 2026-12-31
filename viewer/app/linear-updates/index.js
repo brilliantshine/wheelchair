@@ -236,6 +236,7 @@ class LinearUpdates {
     if (step === 'Merged') {
       if (run.finished) return false;
       if (finished) { run.finished = { state_id: issue.state_id }; return false; }
+      if (run.finish_refused || draft.problems[run.issue_id]?.some(problem => problem.field === 'finish')) return false;
       const target = draft.states.some(value => value.team_id === issue.team_id && value.type === 'completed');
       if (!target) { run.finished = { state_id: null }; return false; }
       const pending = draft.changes[run.issue_id];
@@ -243,6 +244,7 @@ class LinearUpdates {
       changes.finish(draft, run.issue_id, 'completed');
       return true;
     }
+    delete run.finish_refused;
     if (run.finished) {
       const expected = run.finished.state_id;
       run.finished = null;

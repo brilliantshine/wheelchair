@@ -262,6 +262,9 @@ async function settle(owner, result) {
         promote(draft, id, board);
         return;
       }
+      if (sending.wishes.finish?.type === 'completed') {
+        for (const holder of holdersOf(draft, id)) if (holder.kind === 'run') holder.record.finish_refused = true;
+      }
       const affected = sending.wishes.take_on ? ['take-on'] : Object.keys(sending.wishes);
       const visible = board.items.some(row => draft.links[row.id]?.issue_id === id) || Boolean(draft.placements[id]);
       const report = affected.filter(field => !change.waiting?.wishes[field] && (field !== 'finish' || visible));
