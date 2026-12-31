@@ -484,6 +484,18 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | mechanics | minor | Crash between the board setting and the setup save | accepted-risk | Rare path; Accepted Risks |
 | mechanics | minor | Ask again has no job id | upheld | S5, S7 |
 
+### Round 4 — 2026-12-31
+
+**Input:** `a2431ced6`. **State:** reserved.
+
+**Changed since Round 3** (`git diff 34b3f423b a2431ced6 -- docs/plans/linear-onboarding/PLAN.md`):
+- S5: no automatic restart of a live lead; one resend, then a button. S12 text to match.
+- S2: labels lock too; what counts as turning the board on. S3, S4: wait for a link still being sent; refused rows checked again.
+- S6: the item being sent is saved. S7: job id on `wake`. S11: tests.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
