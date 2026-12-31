@@ -874,6 +874,10 @@ test('finish chooses its own guarded update and preserves other waiting wishes',
   entry.issues.i.record.state_id = 'back';
   changes.finish(entry, 'i', 'canceled');
   assert.equal(entry.changes.i.sending.request.input.state_id, 'cancel');
+  entry.changes.i.sending = null;
+  entry.states = entry.states.filter(state => state.type !== 'completed');
+  changes.finish(entry, 'i', 'completed');
+  assert.equal(entry.changes.i.sending, null);
 });
 
 test('finish refusal can be retried or dismissed without moving the card', async t => {

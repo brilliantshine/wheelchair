@@ -414,3 +414,39 @@ test('a refused unstarted part has no board failure note', async t => {
   assert.equal(entry.updates.parts.c.p.create_refused, true);
   assert.equal(entry.problems[id], undefined);
 });
+
+test('a moved part keeps its waiting take-on when its parent is refused after restart', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'member', { stub: true, sessions: [] });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart, emptyRun } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  const board = await boards.getLocalBoard(ctx.hub, project);
+  clearInterval(ctx.hub.linearTimer);
+  let id;
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.c = { p: emptyPart() };
+    id = require('../app/linear-board/actions').reserveCreate(owner, draft, board, {
+      target: { coordinator: 'c', item: 'p' }, team_id: 'team-a', title: 'Part', description: 'Text', parent_id: 'first' });
+    draft.updates.runs.member = { 1: { ...emptyRun(), issue_id: id } };
+    delete draft.updates.parts.c.p;
+    draft.links.member = { issue_id: id, round: 1 };
+    changes.wish(draft, id, { take_on: {} }, { assignee_id: null, state_id: 'back', label_ids: [] }, null);
+  });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  await until(async () => (await restarted.linearBoard.store.get(item.key)).updates.runs.member[1].linear.title === 'Part');
+  await until(async () => !(await restarted.linearBoard.store.get(item.key)).changes[id]?.sending);
+  const entry = await restarted.linearBoard.store.get(item.key);
+  assert.equal(entry.links.member.issue_id, id);
+  assert.equal(entry.updates.runs.member[1].suffix, 'Part of https://example.invalid/first');
+  assert.equal(ctx.fake.data.issues.find(issue => issue.id === id).assignee.id, 'person');
+});
