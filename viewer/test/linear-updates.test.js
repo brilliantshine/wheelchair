@@ -612,3 +612,22 @@ test('status is created once and rewritten as the run changes', async t => {
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   assert.equal(ctx.fake.requests('UpdateComment').length, 1);
 });
+
+test('blocked is posted once per transition, not per reason', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'blocked', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'blocked', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs.blocked[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  await postIssue(ctx, 'blocked', { blocked: 'First reason' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.blocked; });
+  await until(() => ctx.fake.requests('CreateComment').length === 2);
+  await postIssue(ctx, 'blocked', { blocked: 'Reworded' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('Reworded'); });
+  assert.equal(ctx.fake.requests('CreateComment').length, 2);
+  await postIssue(ctx, 'blocked', { blocked: null });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await run()).told.blocked; });
+  await postIssue(ctx, 'blocked', { blocked: 'Again' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateComment').length === 3; });
+});

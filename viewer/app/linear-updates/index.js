@@ -162,6 +162,7 @@ class LinearUpdates {
         const state = runStep(thread, rounds.number(thread), planStatus, run);
         if (state?.step && run.issue_id && !run.unlinked) {
           const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
+          this.keyMoments(draft, thread, run, state);
           if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round: rounds.number(thread) }, 'status', run.issue_id,
             { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
         }
@@ -208,6 +209,23 @@ class LinearUpdates {
       if (!run?.blocked) return require('../linear-board/store').Store.NO_CHANGE;
       run.blocked = null;
     });
+  }
+
+  keyMoments(draft, thread, run, state) {
+    const { step, prs } = state, told = run.told;
+    if (step !== 'Blocked') told.blocked = false;
+    const ready = step === 'Pull request ready' ? prs.filter(url => !told.ready.includes(url)) : [];
+    const blocked = step === 'Blocked' && !told.blocked;
+    const merged = step === 'Merged' && !told.merged;
+    if (!ready.length && !blocked && !merged) return;
+    const words = require('./steps');
+    const body = merged ? words.mergedBody({ prs }) : blocked ? words.blockedBody({ reason: run.blocked }) : words.readyBody({ prs, summary: run.summary });
+    const row = require('./outbox').reserve(draft, { thread: thread.id, round: rounds.number(thread) }, 'moment', run.issue_id,
+      { op: 'createComment', input: { body } });
+    if (!row) return;
+    told.ready.push(...ready);
+    if (blocked) told.blocked = true;
+    if (merged) told.merged = true;
   }
 
   recordResult(record, row, result) {
