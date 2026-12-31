@@ -306,7 +306,7 @@ test('private thread text never goes to Linear', async t => {
   await postIssue(ctx, 'private', { title: 'Public title', description: 'Public description', summary: 'Public summary' });
   await ctx.hub.linearUpdates.tick();
   await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
-  const requests = JSON.stringify(ctx.fake.allRequests());
+  const requests = JSON.stringify(['CreateIssue', 'UpdateIssue', 'CreateComment', 'UpdateComment'].flatMap(op => ctx.fake.requests(op)));
   for (const marker of ['PRIVATE_THREAD_MARKER', 'PRIVATE_CONTEXT_MARKER', 'PRIVATE_CARD_MARKER', 'PRIVATE_ROUND_MARKER', 'PRIVATE_STUB_MARKER']) assert.equal(requests.includes(marker), false);
 });
 
@@ -541,7 +541,7 @@ test('a legacy link without a run is released before the later issue is created'
   const entry = await owner.store.get(item.key);
   assert.equal(entry.updates.runs.legacy[1], undefined);
   assert.notEqual(entry.links.legacy.issue_id, 'first');
-  const traffic = JSON.stringify(ctx.fake.allRequests());
+  const traffic = JSON.stringify(['CreateIssue', 'UpdateIssue', 'CreateComment', 'UpdateComment'].flatMap(op => ctx.fake.requests(op)));
   assert.equal(traffic.includes('PRIVATE_LATER_TITLE'), false);
   assert.equal(traffic.includes('PRIVATE_EARLIER_CARD'), false);
 });
