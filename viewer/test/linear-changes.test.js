@@ -643,3 +643,19 @@ test('an interrupted large backlog resumes oldest first with shared saves', asyn
   assert.deepEqual(events.slice(1).map(event => event.record.id), Array.from({ length: 1001 }, (_, i) => `bulk-${String(i).padStart(4, '0')}`));
   assert(saves < 100, `expected shared saves, got ${saves}`);
 });
+
+test('close stops held checks and handlers without later writes', async t => {
+  for (const mode of ['check', 'handler']) await t.test(mode, async t => {
+    const ctx = await setup(t), events = []; let release;
+    const held = new Promise(resolve => { release = resolve; }); t.after(release);
+    const changes = await watching(ctx, event => { events.push(event); if (mode === 'handler') return held; });
+    await until(() => events.length === 1);
+    if (mode === 'check') await until(() => !changes.running.size && !changes.handled.size && !changes.flushQueued);
+    const hold = ctx.workspace.hold('ChangedIssues'); t.after(() => hold.release());
+    if (mode === 'check') { ctx.advance(60000); await changes.tick(); await until(() => ctx.workspace.requests('ChangedIssues').length === 2); }
+    const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), before = await fs.readFile(file);
+    await ctx.service.close(); assert.equal(events[0].current(), false);
+    release(); hold.release(); await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(await fs.readFile(file), before);
+  });
+});
