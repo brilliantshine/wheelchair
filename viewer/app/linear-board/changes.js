@@ -67,12 +67,12 @@ function wish(entry, id, wishes, seen, place) {
   if (!Object.keys(waiting.wishes).length && !place) state.waiting = null;
 }
 
-function finish(entry, id, type, { state_id } = {}) {
+function finish(entry, id, type, { state_id, run } = {}) {
   const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
   const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
   delete waiting.wishes.lane;
   if (!waiting.wishes.take_on) delete waiting.expect.state_id;
-  waiting.wishes.finish = { type, ...(type === 'started' ? { state_id } : {}) };
+  waiting.wishes.finish = { type, ...(type === 'started' ? { state_id } : {}), ...(run ? { run } : {}) };
   promote(entry, id);
 }
 
@@ -258,9 +258,13 @@ async function settle(owner, result) {
     } else if (record && ['conflict', 'invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
       if (sending.wishes.finish && result.kind === 'conflict') {
         await applyIssue(owner.hub, draft, record, board, { own: ['lane'] });
-        if (!change.waiting?.wishes.finish && sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type);
+        if (!change.waiting?.wishes.finish && sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type, sending.wishes.finish);
         promote(draft, id, board);
         return;
+      }
+      if (sending.wishes.finish?.type === 'completed') {
+        const target = sending.wishes.finish.run;
+        for (const holder of holdersOf(draft, id)) if (holder.kind === 'run' && holder.thread === target?.thread && holder.round === target.round) holder.record.finish_refused = true;
       }
       const affected = sending.wishes.take_on ? ['take-on'] : Object.keys(sending.wishes);
       const visible = board.items.some(row => draft.links[row.id]?.issue_id === id) || Boolean(draft.placements[id]);

@@ -10,9 +10,15 @@ function recordOf(entry, owner) {
 function reserve(entry, owner, slot, issueId, request) {
   if (!entry.issues[issueId] || entry.changes[issueId]?.sending?.request.op === 'createIssue') return null;
   const rows = entry.updates.outbox;
-  if (rows.some(row => row.issue_id === issueId && row.slot === slot &&
-    (slot !== 'status' || (row.owner.thread === owner.thread && row.owner.round === owner.round)))) return null;
-  const row = { key: `updates:${randomUUID()}`, owner, slot, issue_id: issueId, request };
+  const existing = rows.find(row => row.issue_id === issueId && row.slot === slot &&
+    (!['status', 'moment'].includes(slot) || (row.owner.thread === owner.thread && row.owner.round === owner.round &&
+      row.owner.coordinator === owner.coordinator && row.owner.item === owner.item)));
+  if (existing) {
+    if (!['status', 'moment'].includes(slot) || existing.handed !== false) return null;
+    existing.request = request;
+    return existing;
+  }
+  const row = { key: `updates:${randomUUID()}`, owner, slot, issue_id: issueId, request, handed: false };
   rows.push(row);
   return row;
 }
@@ -25,6 +31,11 @@ async function handOver(updates, item, row) {
   try {
     await linear.writes.add({ key: row.key, issueId: row.issue_id, ...row.request,
       owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
+    await board.store.change(item.key, (draft, exists) => {
+      const current = exists && draft.updates?.outbox.find(value => value.key === row.key);
+      if (!current || current.handed === true) return Store.NO_CHANGE;
+      current.handed = true;
+    });
   } catch (error) {
     if (error.kind === 'workspace-changed') await board.store.change(item.key, draft => {
       const index = draft.updates.outbox.findIndex(value => value.key === row.key);
@@ -37,9 +48,14 @@ async function handOver(updates, item, row) {
 
 async function settle(updates, result) {
   const board = updates.hub.linearBoard;
-  const item = await board.project({ machine: result.machine, project: result.project });
+  let item;
+  try { item = await board.project({ machine: result.machine, project: result.project }); }
+  catch (error) { if (error.status === 404) return; throw error; }
+  const entry = await board.store.get(item.key);
+  if (!entry?.updates?.outbox.some(row => row.key === result.key)) return;
   let thread;
-  await board.store.change(item.key, draft => {
+  await board.store.change(item.key, (draft, exists) => {
+    if (!exists) return Store.NO_CHANGE;
     const index = draft.updates?.outbox.findIndex(row => row.key === result.key) ?? -1;
     if (index < 0) return Store.NO_CHANGE;
     const [row] = draft.updates.outbox.splice(index, 1);
