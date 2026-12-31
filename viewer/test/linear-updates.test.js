@@ -722,3 +722,40 @@ test('a linked issue is never reworded', async t => {
   assert.equal(issue.title, 'Issue first');
   assert.equal(issue.description, 'Description');
 });
+
+test('an inaccessible status comment is replaced only after the body changes', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'lost-comment', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'lost-comment', { title: 'Public', summary: 'First' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['lost-comment'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  ctx.fake.fail('UpdateComment', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'lost-comment', { summary: 'Second' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.status.body.includes('Second') && !value.status.comment_id; });
+  const count = ctx.fake.requests('CreateComment').length;
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateComment').length, count);
+  await postIssue(ctx, 'lost-comment', { summary: 'Third' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const value = await run(); return value.status.body.includes('Third') && value.status.comment_id; });
+  assert.equal(ctx.fake.requests('CreateComment').length, count + 1);
+});
+
+test('a refused status body waits for a different body', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'refused-status', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'refused-status', { title: 'Public', summary: 'First' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['refused-status'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  ctx.fake.fail('UpdateComment', { code: 'INVALID_INPUT' });
+  await postIssue(ctx, 'refused-status', { summary: 'Refused' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('Refused'); });
+  const count = ctx.fake.requests('UpdateComment').length;
+  assert.equal(count, 1);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('UpdateComment').length, count);
+  await postIssue(ctx, 'refused-status', { summary: 'Different' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('Different'); });
+  assert.equal(ctx.fake.requests('UpdateComment').length, count + 1);
+});
