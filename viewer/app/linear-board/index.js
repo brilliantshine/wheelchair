@@ -23,6 +23,7 @@ class LinearBoard {
     this.store = new Store(hub);
     this.interval = hub.linearBoardInterval ?? 3600000;
     this.sync = new (require('./sync').Sync)(this);
+    hub.linear.onSettled('board:', result => require('./changes').settle(this, result));
   }
 
   async project(input) {
@@ -54,7 +55,7 @@ class LinearBoard {
       id: record.id, identifier: record.identifier, url: record.url, title: record.title,
       assignee: record.assignee_id ? { id: record.assignee_id, name: person?.name || '', me: record.assignee_id === entry.read_person } : null,
       status: match.issueStatus(record, state), waiting: Boolean(change?.sending || change?.waiting),
-      problem: entry.problems[record.id]?.[0] || null,
+      problem: entry.problems[record.id]?.length ? (({ field, kind, name }) => ({ field, kind, name }))(entry.problems[record.id][0]) : null,
       seen: { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) }
     };
   }
@@ -190,6 +191,7 @@ class LinearBoard {
     }
   }
 
+  move(input) { return require('./actions').move(this, input); }
   link(input) { return require('./actions').link(this, input); }
   unlink(input) { return require('./actions').unlink(this, input); }
 

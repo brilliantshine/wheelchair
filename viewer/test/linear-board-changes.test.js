@@ -1,0 +1,174 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { runDir } = require('../../test-support/run-dir');
+
+const { Readable } = require('node:stream');
+const { Hub } = require('../app/hub');
+const linearRoutes = require('../app/linear/routes');
+const boardRoutes = require('../app/linear-board/routes');
+const { startFakeLinear } = require('./helpers/linear');
+const ORIGIN = 'http://127.0.0.1:4567';
+const project = { machine: 'hub', project: '/project' };
+
+async function setup(t, { machineName = 'hub' } = {}) {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-board-'));
+  let time = Date.now();
+  const now = () => time;
+  const fake = await startFakeLinear({ now });
+  const holds = [];
+  const hold = fake.hold.bind(fake);
+  fake.hold = op => {
+    const value = hold(op);
+    holds.push(value);
+    return value;
+  };
+  fake.identity({ id: 'person', name: 'Person' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  const previous = process.env.WHEELCHAIR_LINEAR_TEST_URL;
+  process.env.WHEELCHAIR_LINEAR_TEST_URL = fake.url;
+  const hub = new Hub({ stateDir: dir, origins: { loopback: ORIGIN }, codeVersion: 'test', now, linearTickInterval: 10 });
+  if (previous === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL;
+  else process.env.WHEELCHAIR_LINEAR_TEST_URL = previous;
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ [machineName]: { name: machineName, address: '127.0.0.1', port: 7374 } }));
+  await fs.writeFile(path.join(dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
+  await hub.init();
+  hub.linear.baseUrl = fake.url;
+  t.after(async () => {
+    for (const held of holds) held.release();
+    await hub.close();
+    await fake.close();
+  });
+  async function signin(action, value) {
+    const req = Readable.from([Buffer.from(JSON.stringify(value))]);
+    req.method = 'POST'; req.headers = { origin: ORIGIN };
+    let result;
+    await linearRoutes.handle(hub, req, {}, new URL(ORIGIN), ['settings', 'linear', action], (_, status, body) => { result = { status, body }; });
+    return result.body;
+  }
+  const start = await signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  return { hub, fake, signin, advance(ms) { time += ms; } };
+}
+async function boardRoute(ctx, method, action, body = {}) {
+  const [route, raw] = action.split('?');
+  const query = new URLSearchParams({ ...project, ...Object.fromEntries(new URLSearchParams(raw || '')) });
+  let result;
+  await boardRoutes.handle(ctx.hub, { method }, {}, new URL(`${ORIGIN}/?${query}`), ['linear-board', ...route.split('/')], body, (_, status, value) => { result = { status, body: value }; });
+  return result.body;
+}
+
+async function until(check) {
+  const deadline = Date.now() + 3000;
+  while (!await check()) {
+    if (Date.now() >= deadline) throw Error('condition not reached');
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+async function deadline(promise, label = 'held request') {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out`)), 5000); })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function issue(id, team, state, assignee, creator) {
+  return { id, identifier: `ABC-${id}`, url: `https://example.invalid/${id}`, title: `Issue ${id}`, description: 'Description', team: { id: team }, state: { id: state }, assignee: assignee && { id: assignee }, creator: creator && { id: creator }, labelIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', archivedAt: null };
+}
+
+async function linkedSetup(t) {
+  const ctx = await setup(t);
+  require('./helpers/linear-service').seedBoardWorkspace(ctx.fake);
+  ctx.fake.data.states.push({ id: 'next', name: 'Next', type: 'unstarted', position: 2, team: { id: 'team-a' } }, { id: 'back', name: 'Back', type: 'backlog', position: 3, team: { id: 'team-a' } });
+  ctx.fake.data.people.push({ id: 'person', name: 'Person', teamIds: ['team-a'] }, { id: 'other', name: 'Other', teamIds: ['team-a'] });
+  ctx.fake.data.issues.push(issue('first', 'team-a', 'open-a', 'person', 'person'));
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: 0, on: true, follow: { kind: 'team', id: 'team-a' } });
+  const boards = require('../app/boards');
+  await until(async () => (await boards.getBoard(ctx.hub, project)).items.length === 1);
+  return ctx;
+}
+async function thread(ctx, id, extra = {}) {
+  const record = { ...require('../app/threads').emptyThread(project), id, ...extra };
+  await ctx.hub.save(record);
+  return record;
+}
+
+async function appRoute(ctx, method, route, value = {}) {
+  const req = Readable.from([Buffer.from(JSON.stringify(value))]);
+  req.method = method; req.headers = {};
+  let status, body;
+  const response = { writeHead(code) { status = code; }, end(raw) { body = JSON.parse(raw); } };
+  await require('../app/routes').handle(ctx.hub, req, response, new URL(ORIGIN + '/wheelchair/api/' + route), false);
+  return { status, body };
+}
+
+test('linked lane moves send once and leave local-only moves in place', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  const seen = (await read()).issue.seen;
+  assert.equal((await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen })).status, 200);
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  assert.equal((await read()).lane, 'up_next');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next' });
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'someday' });
+  assert.equal((await read()).lane, 'someday');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  const item = await ctx.hub.linearBoard.project(project);
+  ctx.fake.data.issues[0].state = { id: 'done-a' };
+  ctx.fake.data.issues[0].updatedAt = '2030-01-01T00:00:00Z';
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'active' });
+  assert.equal((await read()).lane, 'active');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+test('a stale seen state conflicts after a teammate edit', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  const seen = (await read()).issue.seen;
+  const row = ctx.fake.data.issues[0];
+  row.state = { id: 'back' }; row.updatedAt = '2026-01-02T00:00:00Z';
+  const item = await ctx.hub.linearBoard.project(project);
+  const record = await (await ctx.hub.linearBoard.handle(item)).issue('first');
+  await ctx.hub.linearBoard.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.equal((await read()).lane, 'backlog');
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'up_next', seen });
+  await until(async () => Boolean((await read()).issue.problem));
+  assert.equal((await read()).lane, 'backlog');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('project lead moves linked items using saved values and cannot move issue cards', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await require('../app/settings').update(ctx.hub, value => { value.project_leads = 'on'; });
+  const lead = await thread(ctx, 'lead', { project_lead: true, active_lead: 'test-lead',
+    sessions: [{ name: 'test-lead', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', worktree: '/worktree/project-lead-lead' }] });
+  assert.ok(lead);
+  const dispatch = require('../app/project-lead-actions').dispatch;
+  const call = moves => dispatch(ctx.hub, { calling_session: 'test-lead', action: 'board-move', moves }, 'hub');
+  await call([{ thread: 'linked', lane: 'up_next' }]);
+  const boards = require('../app/boards');
+  await until(async () => !(await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked').issue.waiting);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'next');
+  await assert.rejects(call([{ thread: 'linear:first', lane: 'backlog' }]), { status: 403 });
+});

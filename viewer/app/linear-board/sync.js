@@ -5,12 +5,15 @@ const { allPages } = require('./index');
 const boards = require('../boards');
 const { Store } = require('./store');
 
-function unsettled(_entry, _id, _field) { return false; }
+function unsettled(entry, id, field) {
+  const change = entry.changes[id];
+  return Boolean(change?.sending?.wishes[field] || change?.waiting?.wishes[field]);
+}
 function stateOf(entry, record) { return entry.states.find(state => state.id === record.state_id); }
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }
 function linkedThread(entry, issue) { return Object.keys(entry.links).find(id => entry.links[id].issue_id === issue); }
 
-async function applyIssue(hub, entry, record, board, { baseline = false } = {}) {
+async function applyIssue(hub, entry, record, board, { baseline = false, force = [] } = {}) {
   const old = entry.issues[record.id];
   if (old?.record && Date.parse(old.record.updated_at) > Date.parse(record.updated_at)) return;
   const thread = linkedThread(entry, record.id);
@@ -29,7 +32,7 @@ async function applyIssue(hub, entry, record, board, { baseline = false } = {}) 
     group: match.groupForNewCard({ now: seen, matching })
   };
   if (!baseline && old && current && status === 'open') {
-    if (old.applied_state !== record.state_id && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
+    if ((force.includes('lane') || old.applied_state !== record.state_id) && !unsettled(entry, record.id, 'lane')) placement.lane = match.laneForState(state, laneMap(entry, record.team_id));
     const before = JSON.stringify(old.matching) === JSON.stringify(matching) ? old.applied_labels : match.seenLabelIds(old.record, matching);
     if (!unsettled(entry, record.id, 'category')) placement.group = match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }

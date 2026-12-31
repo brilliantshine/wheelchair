@@ -203,10 +203,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'items' && bits.length === 3 && request.method === 'PUT') {
-      const { machine, project, lane, group } = body;
-      const move = { thread: decodeURIComponent(bits[2]), ...(Object.hasOwn(body, 'lane') ? { lane } : {}), ...(Object.hasOwn(body, 'group') ? { group } : {}) };
-      const result = await boards.moveItems(hub, { machine, project, moves: [move] });
-      return send(response, 200, result.updated[0]);
+      return send(response, 200, await hub.linearBoard.move({ ...body, thread: decodeURIComponent(bits[2]) }));
     }
   }
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'project-tools' &&

@@ -62,3 +62,50 @@ async function unlink(owner, input) {
   return { ok: true };
 }
 module.exports = { link, unlink };
+
+async function move(owner, input) {
+  const { project, thread, seen } = input;
+  const machine = input.machine || 'hub';
+  if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
+      Object.keys(seen).sort().join() !== 'assignee_id,label_ids,state_id' ||
+      !['assignee_id', 'state_id'].every(key => seen[key] === null || typeof seen[key] === 'string' && seen[key].length > 0) ||
+      !Array.isArray(seen.label_ids) || seen.label_ids.some(id => typeof id !== 'string' || !id))) throw appError(400, 'Invalid seen values');
+  if (Object.hasOwn(input, 'lane') && !boards.LANES.includes(input.lane)) throw appError(400, 'invalid lane');
+  const place = { thread, ...(Object.hasOwn(input, 'lane') ? { lane: input.lane } : {}),
+    ...(Object.hasOwn(input, 'group') ? { group: input.group } : {}) };
+  let item;
+  try { item = await owner.project({ machine, project }); }
+  catch (error) {
+    if (error.status !== 400) throw error;
+    return (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
+  }
+  const entry = await owner.store.get(item.key);
+  if (!await owner.on(item, entry) || !entry.links[thread]?.issue_id) {
+    const result = await boards.moveItems(owner.hub, { machine, project, moves: [place] });
+    return result.updated[0];
+  }
+  const id = entry.links[thread].issue_id;
+  const local = await boards.getLocalBoard(owner.hub, input);
+  if (!local.items.some(row => row.id === thread)) throw appError(404, 'Thread not found on this board');
+  let result;
+  await owner.store.change(item.key, async (draft, exists, save) => {
+    if (!exists || draft.rev !== entry.rev || draft.links[thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
+    const record = draft.issues[id].record;
+    const state = draft.states.find(row => row.id === record.state_id);
+    const lanes = draft.lanes[record.team_id] || match.defaultLanes(draft.states.filter(row => row.team_id === record.team_id));
+    const changes = require('./changes');
+    const targetState = draft.states.find(row => row.id === changes.heading(draft, id, 'lane'));
+    const target = Object.hasOwn(place, 'lane') ? match.laneMove({ lane: place.lane, lanes, heading_state: targetState, status: match.issueStatus(record, state) }) : undefined;
+    if (target !== undefined) changes.wish(draft, id, { lane: target }, seen || { state_id: record.state_id }, place);
+    if (draft.changes[id]?.waiting) await save();
+    result = (await boards.moveItems(owner.hub, { machine, project, moves: [place] })).updated[0];
+    if (draft.changes[id]?.waiting) {
+      draft.changes[id].waiting.place = null;
+      changes.promote(draft, id);
+    }
+  });
+  await require('./changes').handOver(owner, item, id);
+  return result;
+}
+
+module.exports.move = move;

@@ -476,7 +476,13 @@ async function runAction(hub, input, source, deps = {}) {
       return { ok: true, ...result, groups: await cleanGroups(result.groups), ...(result.group ? { group: (await cleanGroups([result.group]))[0] } : {}) };
     }
     if (input.action === 'board-move') {
-      const { updated } = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      if (!Array.isArray(input.moves) || !input.moves.length || input.moves.length > 100) throw appError(400, 'invalid moves');
+      if (input.moves.some(move => !move || !allowed.has(move.thread))) throw appError(403, 'that thread is in another project; ask your assistant');
+      const updated = [];
+      for (const move of input.moves) {
+        if (move.if_auto) updated.push((await boards.moveItems(hub, { ...scope, moves: [move], allowedIds: allowed })).updated[0]);
+        else updated.push(await hub.linearBoard.move({ ...scope, ...move }));
+      }
       return { ok: true, updated };
     }
     if (typeof input.message !== 'string' || !input.message.trim()) throw appError(400, 'message is required');
