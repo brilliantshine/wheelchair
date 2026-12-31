@@ -909,7 +909,6 @@ test('an issue held by an unstarted part stays off the board', async ({ page }) 
   await page.reload();
   await expect.poll(async () => {
     await page.evaluate(() => window.WCProjectBoard.refresh());
-    return page.locator('.board-card').filter({ hasText: 'Invented beta' }).count();
-  }, { intervals: [50] }).toBe(1);
-  await expect(page.locator('.board-card').filter({ hasText: 'Invented alpha' })).toHaveCount(0);
+    return [await page.locator('.board-card').filter({ hasText: 'Invented beta' }).count(), await page.locator('.board-card').filter({ hasText: 'Invented alpha' }).count()];
+  }, { intervals: [50] }).toEqual([1, 0]);
 });

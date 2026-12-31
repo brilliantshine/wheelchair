@@ -476,6 +476,26 @@ test('new issue settings keep their start time and choose a followed team', asyn
   await assert.rejects(boardRoute(ctx, 'PUT', 'settings', { ...base, rev: initial.rev, new_issues: false }), { status: 409 });
   saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: true });
   assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev });
+  assert.equal(saved.new_issues, true); assert.equal(saved.new_issues_team, 'two');
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  const owner = ctx.hub.linearBoard, handle = owner.handle;
+  owner.handle = async function (item) {
+    const linear = await handle.call(this, item);
+    return new Proxy(linear, { get(target, key) {
+      if (key === 'status') return () => ({ state: 'ok' });
+      if (key === 'identity') return target.identity.bind(target);
+      return typeof target[key] === 'function' ? () => { throw new Error('Linear unreachable'); } : target[key];
+    } });
+  };
+  assert.equal((await boardRoute(ctx, 'GET', 'settings')).state, 'ok');
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: false });
+  assert.equal(saved.new_issues, false);
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, null);
+  owner.handle = handle;
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: true });
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, new Date(ctx.hub.now()).toISOString());
+  assert.notEqual((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
   saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, on: false });
   assert.equal(saved.new_issues, true);
   saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, follow: { kind: 'team', id: 'one' } });

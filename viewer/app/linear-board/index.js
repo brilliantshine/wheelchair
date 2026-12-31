@@ -266,7 +266,7 @@ class LinearBoard {
     if (input.on && !input.follow) throw appError(400, 'Choose a team or project');
     const saved = await this.store.get(item.key);
     const sameChoice = saved && saved.follow?.kind === input.follow?.kind && saved.follow?.id === input.follow?.id;
-    const selected = sameChoice && (!input.on || input.new_issues === false && linear.status().state !== 'ok') ? { follow: saved.follow, teams: saved.teams, states: saved.states } : await this.selection(linear, input.follow);
+    const selected = sameChoice && (!input.on || input.new_issues === false) ? { follow: saved.follow, teams: saved.teams, states: saved.states } : await this.selection(linear, input.follow);
     const lanes = {};
     for (const team of selected.teams) {
       const states = selected.states.filter(state => state.team_id === team.id);
