@@ -432,11 +432,11 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | done |
 | T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
-| T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | in_progress |
+| T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | done |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard | | linear-updates-parts, app-packages | pending |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
-| T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | in_progress |
+| T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 
 ## Log
@@ -483,3 +483,10 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T6, index.js: a thread write counts as a change when its first lead's start time appears or changes
 - 2026-12-31 — Choice: T6, tests: the done-card tests replace the pull request check with a stand-in
 - 2026-12-31 — Clarification (lead): in Spec 5, "the mark is saved with the send" means the reminder is queued first and its `reminded` mark saved straight after, with no extra receipt. A crash between the two may repeat one reminder but never loses one.
+- 2026-12-31 — T6 accepted (band: self): new threads get one Linear issue from the lead's text, through the real card route. Finished by T10's worker.
+- 2026-12-31 — T10 accepted (band: self): later rounds get their own issue, imports skip the arriving round, a plan is noticed with no page open, and a lead is reminded once per run. Merged code: 1357 pass, 0 fail. The extra reminder receipt it keeps on the thread was ruled out by the lead; T7 removes it first.
+- 2026-12-31 — T6 and T10 have no comparison record: both workers reported as unfinished, and neither has a screen.
+- 2026-12-31 — Clarification (lead): "Follows" and "Part of" are the last paragraph of the text we supply, saved as `suffix`; the agent line comes after. Rewording builds from the lead's text plus `suffix`, never from what Linear returned.
+- 2026-12-31 — Choice: T10, card-admission.js and done-rows.js: the two pieces moved out of cards.js have their own files
+- 2026-12-31 — Choice: T10, views.js: `noticePlan` is shared by the page and the background pass
+- 2026-12-31 — Choice: T10, index.js: a reminder's step comes from `packages.memberStage`
