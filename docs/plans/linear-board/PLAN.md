@@ -500,8 +500,8 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard | | Section 3 suites | pending |
-| T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard | | Matching suite | pending |
+| T1 | Linear service additions and test fake (section 3) | `viewer/app/linear/`, `viewer/test/helpers/linear*.js`, `linear-writes/client/changes/fake.test.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker | Section 3 suites | in_progress |
+| T2 | Lane and label matching rules (sections 6, 7) | `linear-board/match.js`, `linear-board-match.test.js` | standard, gpt-6.1-terra | wc-989eb50506d9-worker-2 | Matching suite | in_progress |
 | T3 | Saved state, settings, reading from Linear, board data, linking (sections 2, 4, 5, 8 link and unlink, 12, 13). tricky. C1, C2 | `linear-board/store.js`, `sync.js`, `index.js`, `routes.js`, `boards.js`, hub hooks, `linear-board.test.js`, `linear-privacy.test.js`, `project-board.test.js` | standard | | Board, privacy suites | pending |
 | T4 | Sending changes and taking on issues (sections 6 to 11, 14). tricky. C2, C4 | `linear-board/changes.js`, `actions.js`, thread create and open hooks, `linear-board-changes.test.js` | standard | | Board suites | pending |
 | T5 | Linear board settings screen (section 4) | `pages/project-linear-board.js`, `project-linear.*`, `project-linear.spec.js` | standard | | `project-linear.spec.js` | pending |
