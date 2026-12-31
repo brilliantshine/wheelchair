@@ -12,13 +12,10 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q7: When do a package's parts get their sub-issues?
-- **Context:** Part titles are agreed with the user when the roadmap is confirmed. Part threads are created later, as each becomes unblocked (`viewer/app/packages.js:662`).
-- **Options:** all when the roadmap is confirmed; each when its thread starts (D5).
-- **Recommendation:** all when the roadmap is confirmed.
-
 ### Q8: Does a thread that is only a question get an issue?
-- **Context:** It never merges, so its issue would stay open.
+- **Context:** It never merges, so its issue would stay open (D10).
+- **Options:** an issue only once there is work to do; every thread, including questions.
+- **Recommendation:** only once there is work.
 
 ## Watch List
 
@@ -54,6 +51,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D11 | Each later round gets its own new issue; the earlier one stays Done. The new issue's description links the earlier one | Finished work stays finished and each pull request has its own issue (card 231f3a0f-b060-6ab5-b720-89f1a0294157) | user |
 | D12 | A package is one issue with its parts as sub-issues. The package's issue closes when the package is done, not when any one part merges. The thread's existing issue becomes the package's issue | "packages are issues with sub-issues attached, and the issue closes when the package is done" (same card) | user |
 | D13 | If Linear refuses a sub-issue, the part gets an ordinary issue with a link to the package's issue in its description | "if sub-issues doesn't work, just link them some way to the parent package issue". Linear's published schema accepts `parentId` on create and update, across teams | user |
+| D14 | All of a package's parts get sub-issues at once, when the user confirms the roadmap. The coordinator can add, reword and drop them as the roadmap changes. An exception to D5 | "all at once. and the coordinator should be able to manage them as needed if the roadmap changes" (card f9775b50-2044-6653-8865-854714bff0f5) | user |
+| D15 | A part dropped from the roadmap has its sub-issue moved to a cancelled state, never deleted | Teammates keep the history and any comments | defaulted |
 
 ## Spec
 
@@ -65,6 +64,7 @@ Grows as decisions land.
 - Merged: the issue moves to a completed state (D9). Archived without a merge: state unchanged, status says the work stopped (D10).
 - Each later round makes a new issue that links the earlier one (D11).
 - A package's issue is the parent and its parts are sub-issues; it closes when the package finishes (D12). Fallback when a parent is refused: an ordinary issue linking the package's (D13).
+- Every part gets its sub-issue when the roadmap is confirmed, and its thread uses that issue when it starts. The coordinator adds, rewords and drops sub-issues as the roadmap changes (D14); a dropped part's is cancelled, not deleted (D15).
 
 ## Accepted Risks
 
