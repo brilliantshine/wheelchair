@@ -1376,22 +1376,13 @@ test('stub additions validate and append only to unopened candidates', async () 
     assert.equal((await hub.thread(id)).context, `Original context\n\nAdded from "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): More detail`);
     const deliveryId = 'duplicate-note-retry';
     const payload = { thread_id: parent.id, session: lead, ...base, adds_to: id, duplicate: true, summary: 'Retry detail', delivery_id: deliveryId };
-    const first = await machinePost(context, '/machine/cards', payload);
-    const replay = await machinePost(context, '/machine/cards', payload);
+    const first = await machinePost(context, '/machine/cards', payload), replay = await machinePost(context, '/machine/cards', payload);
     assert.equal(first.status, 202);
     assert.equal(replay.status, 200);
     assert.deepEqual(replay.body, { ok: true, duplicate: true, id: deliveryId });
     assert.equal((await hub.thread(id)).context, `Original context\n\nAdded from "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): Retry detail`);
     assert.equal((await hub.state.allThreads()).length, beforeCount);
-    const append = require('../app/stub-append.js').append;
-    const note = { title: 'Source idea', date: '2026-01-02', text: 'A distinct note', label: 'Added from', source: 'source-idea' };
-    await append(hub, id, note);
-    await append(hub, id, note);
-    const appended = await hub.thread(id);
-    assert.equal(appended.context.split('A distinct note').length - 1, 1);
-    assert.deepEqual(appended.merged_from, ['source-idea']);
-    await assert.rejects(append(hub, id, { ...note, source: 'other', text: 'sk-' + 'ABcde12345'.repeat(3) }), error => error.credential === true);
-    assert.equal((await hub.thread(id)).context, appended.context);
+    await require('./helpers/linear-setup').checkAppend(hub, id, credential => card(context, parent.id, lead, { ...base, adds_to: id, summary: credential }));
     for (const invalid of [{ ...base, adds_to: id, depends_on_parent: true }, { ...base, adds_to: id, commits: [] }, { ...base, duplicate: true }]) assert.equal((await card(context, parent.id, lead, invalid)).status, 422);
     const targetFile = path.join(context.state, 'threads', `${id}.json`);
     for (const [change, reason] of [[{ project: '/elsewhere' }, 'no such stub'], [{ archived: true }, 'that stub is archived, handed off or finished'], [{ sessions: [{ role: 'lead' }] }, 'that stub has started; post your own stub']]) {

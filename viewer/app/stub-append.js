@@ -33,6 +33,7 @@ async function append(hub, stubId, input) {
       throw error;
     }
     target.context = next;
+    target.stub_attachments = attachments;
     if (input.source) target.merged_from = [...(target.merged_from || []), input.source];
     await hub.save(target);
     return { appended: true };
