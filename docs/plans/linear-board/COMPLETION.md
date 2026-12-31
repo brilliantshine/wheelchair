@@ -29,7 +29,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 |---|---|---|---|
 | Per-project state in `<stateDir>/linear/boards.json`, mode 0600 | this run | lb/store.js:18,41,51 | T 'board store serializes changes and keeps private state in memory'; P 'linked Linear issues stay out of project-lead private fields, handoffs, reports and logs' |
 | `getBoard` reads saved data only, never waits for Linear | this run | app/boards.js:70; lb/index.js:67-105 | read in code; board data in T and `project-board.test.js` |
-| Only a listed action sends; `boards.js` never reports placement changes; automatic categories, lead `board place`, category delete, thread create/open/save stay local | this run | app/boards.js:183 (no sender); lb/actions.js:81-84 | C 'project-lead automatic grouping of a linked idea stays on the board'; C 'issue card category moves preserve unrelated labels and category edits send nothing' (partial, G2) |
+| Only a listed action sends; `boards.js` never reports placement changes; automatic categories, lead `board place`, category delete, thread create/open/save stay local | this run | app/boards.js:183 (no sender); lb/actions.js:81-84 | C 'project-lead automatic grouping of a linked idea stays on the board'; C 'issue card category moves preserve unrelated labels and category edits send nothing' (lead placement, thread creation and restart read in code) |
 | Store changes run one at a time through the file queue | this run | lb/store.js:32 | T 'board store serializes changes and keeps private state in memory' |
 | Inside a store step: no Linear read, no thread lock, no `writes.add` | this run | `handOver` (the only `writes.add`) is called after the step: lb/actions.js:148,176,196,238,331,417; lb/changes.js:220,320 | read in code only |
 | Threads read with `threadSnapshot` | this run | lb/actions.js:20,342 | read in code only |
@@ -102,7 +102,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | ...not while an undismissed problem | this run | lb/sync.js:51 | C 'an issue card leaving the followed set stays for a problem until dismissed' |
 | Linked items never leave because of Linear | this run | lb/index.js:82-89; lb/sync.js:195 | S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
 | Owner shown as me, name, or nobody | this run | bl:64,75-78 | B 'issue cards show owners and support number and owner search' |
-| Issue cards never in Threads list, counts, agent lists | this run | lb/index.js:92 (board-only, not stored as threads) | partial: S 'full read shows only my open followed issues as board cards' (thread list only; counts read in code) |
+| Issue cards never in Threads list, counts, agent lists | this run | lb/index.js:92 (board-only, not stored as threads) | S 'full read shows only my open followed issues as board cards' (thread list only; counts read in code) |
 | Search matches issue number and owner name | this run | pb:269 | B 'issue cards show owners and support number and owner search' |
 | Number opens Linear in a new tab | this run | bl:69-72 | B 'issue cards show owners and support number and owner search' |
 | Items without issue unchanged; Link and Create in menu when On | this run | pb:210; bl:145-156; lb/index.js:88 | B 'link and unlink preserve dialog focus and refresh the board'; B 'local groups and the off switch change the board presentation' |
@@ -213,7 +213,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Agent open: no dialog, no extra read | this run | lb/actions.js:387-402 | O 'an agent opening an idea whose issue is finished sends nothing and does not read Linear' |
 | Agent open: take on if nobody/me, guarded by saved values; not teammate/finished/deleted | this run | lb/actions.js:399,410-413 | O 'the project lead takes an unowned idea but leaves a teammate’s issue alone' ; O 'an agent opening an idea whose issue is finished sends nothing and does not read Linear' |
 | Owner changes from me via Linear: "<name> has this now", Take it back/Dismiss | this run | lb/sync.js:31-46; bl:49,110-115 | O 'a teammate taking a started item produces a dismissible note and it can be taken back'; O 'a full read also records that a teammate took a started item'; B 'a teammate taking a linked issue can be taken back or dismissed' |
-| Thread keeps running | this run | lb/sync.js:31-46 (no thread action) | B 'a teammate taking a linked issue can be taken back or dismissed' (row not a stub; partial) |
+| Thread keeps running | this run | lb/sync.js:31-46 (no thread action) | B 'a teammate taking a linked issue can be taken back or dismissed' (that the thread keeps running read in code) |
 
 ### §10 Reassigning
 
@@ -261,12 +261,12 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 | Try again recomputes from values now shown; Dismiss clears | this run | lb/changes.js:293-304,317 | O 'retrying a take-on in review assigns me without moving the state back' (dismissing it read in code) |
 | Note adds "This issue wasn't assigned to you." unless mine | this run | bl:53 | B 'a failed take-on explains whether the issue was assigned to me' |
 | Refused: re-read, "Linear refused this change", Try again/Dismiss | this run | lb/changes.js:170-173,212; bl:48 | C 'a refused move preserves a different waiting category and records only its own problem'; B 'a refused change can be retried and dismissed' |
-| Refused: card moves as for conflict | this run | lb/changes.js:216 | partial |
+| Refused: card moves as for conflict | this run | lb/changes.js:216 | read in code only |
 | Waiting behind failure keeps expectation and is sent | this run | lb/changes.js:59,218 | C 'a refused move preserves a different waiting category and records only its own problem'; O 'take-on behind a conflicting lane move keeps its own fresh guard' |
 | Same fields: only its own outcome reported | this run | lb/changes.js:210 | C 'a newer lane waiting behind a refusal is the only reported outcome for that field' |
 | Try again: same value, expecting value shown | this run | lb/changes.js:306-307 | C 'lane conflict can be retried against the value now shown, and dismissed'; C 'a category conflict can be retried using the matching labels now shown' |
 | Deleted: linked item marked with Unlink issue | this run | lb/match.js:30; bl:62,98-103; lb/changes.js:174,204; lb/sync.js:195 | B 'finished and deleted linked issues keep their notes'; S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
-| Deleted: item keeps lane, category, work | this run | lb/sync.js:59 | partial: C 'a deleted linked issue drops its waiting changes and remains marked deleted' |
+| Deleted: item keeps lane, category, work | this run | lb/sync.js:59 | C 'a deleted linked issue drops its waiting changes and remains marked deleted' |
 | Deleted: unsent changes dropped | this run | lb/sync.js:47-50,195 | C 'a deleted linked issue drops its waiting changes and remains marked deleted' |
 | Found again: mark goes | this run | lb/sync.js:66 | S 'full read distinguishes archived linked issues from deleted ones and clears deletion' |
 | Deleted: issue card leaves | this run | lb/sync.js:52,197 | C 'a full read removes a permanently deleted issue card even while its move waits' |
@@ -356,7 +356,7 @@ NT = `app-new-thread-linear.spec.js`, PL = `project-linear.spec.js`.
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| No issues by default, progress posts, comments, creating labels/states/teams/projects, handover, due dates, priorities, teammates' other issues | this run | lb/ sends only createIssue (actions.js:236) and updateIssue (changes.js:120); followed set is mine only (match.js:44-45) | M '6 followed issues must be mine, open and in scope' (only the last item) |
+| No issues by default, progress posts, comments, creating labels/states/teams/projects, handover, due dates, priorities, teammates' other issues | this run | lb/ sends only createIssue (lb/actions.js:236) and updateIssue (lb/changes.js:120); followed set is mine only (lb/match.js:44-45) | M '6 followed issues must be mine, open and in scope' (only the last item) |
 
 ### §17 Documentation
 
