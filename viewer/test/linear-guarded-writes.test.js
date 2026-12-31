@@ -227,6 +227,25 @@ test('repeated unauthorized guarded sends end sign-in after one renewal', async 
   assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
   assert.equal(ctx.fake.requests('refresh').length, 1);
 });
+test('an answered failure resets the guarded renewal limit', async t => {
+  const ctx = await setup(t);
+  const target = await ctx.workspace.writes.add(PROJECT, issue('renew-again-base', { assignee_id: 'old' }));
+  await settled(ctx, 'renew-again-base');
+  const hold = ctx.fake.hold('refresh');
+  ctx.fake.fail('UpdateIssue', { status: 401, body: {} });
+  await ctx.workspace.writes.add(PROJECT, { key: 'renew-again', op: 'updateIssue', issueId: target.id, input: { assignee_id: 'new' }, expect: { assignee_id: 'old' } });
+  await held(hold);
+  ctx.fake.fail('UpdateIssue', { status: 503, body: {} });
+  hold.release();
+  await until(() => queuedEntry(ctx, 'renew-again')?.status === 'uncertain');
+  ctx.fake.fail('UpdateIssue', { status: 401, body: {} });
+  ctx.advance(3600000);
+  await ctx.tick();
+  assert.equal((await settled(ctx, 'renew-again')).ok, true);
+  assert.equal(ctx.fake.requests('refresh').length, 2);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 4);
+  assert.equal(ctx.workspace.signin.record.ended, null);
+});
 test('label guards do not prevent already correct non-label updates', async t => {
   const ctx = await setup(t);
   const target = await ctx.workspace.writes.add(PROJECT, issue('already-base', { assignee_id: 'me', label_ids: ['a'] }));

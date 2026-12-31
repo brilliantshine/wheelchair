@@ -267,19 +267,8 @@ class Writes {
   }
   async process(e) {
     if (e.expect) {
-      const otherAt = this.otherSuccessAt(e);
-      let record;
-      try { record = await this.lookup(e); }
-      catch (error) {
-        if (error.kind === 'not-found') return this.finish(e, false, 'not-found');
-        return this.retry(e, error, e.status);
-      }
-      const decision = guard(e, record);
-      if (decision === 'success') return this.finish(e, true, record);
-      if (decision === 'conflict') return this.finish(e, false, { kind: 'conflict', record });
-      if (e.refusal) return this.finish(e, false, e.refusal);
-      e = await this.afterLookup(e, { ...(e.status === 'uncertain' || e.status === 'sending' ? { resent: true } : {}) }, otherAt);
-      if (!e) return;
+      e = await this.reconcile(e);
+      if (!e || e.status === 'settled') return;
     } else if (e.status === 'uncertain' || e.status === 'sending') return this.reconcile(e);
     if (!e.expect && e.op.startsWith('update') && !e.updatedAt) {
       const otherAt = this.otherSuccessAt(e);
@@ -312,17 +301,32 @@ class Writes {
     const otherAt = this.otherSuccessAt(e);
     let record;
     try { record = await this.lookup(e); }
-    catch (error) { if (error.kind !== 'not-found') return this.retry(e, error, 'uncertain'); }
+    catch (error) {
+      if (error.kind !== 'not-found') return this.retry(e, error, e.expect ? e.status : 'uncertain');
+    }
     const create = e.op.startsWith('create');
-    if (record && (create || matches(e, record))) return this.finish(e, true, record);
     if (!record && !create) return this.finish(e, false, 'not-found');
-    if (record && record.updated_at !== e.updatedAt) return this.finish(e, false, 'conflict');
+    if (e.expect) {
+      const decision = guard(e, record);
+      if (decision === 'success') return this.finish(e, true, record);
+      if (decision === 'conflict') return this.finish(e, false, { kind: 'conflict', record });
+    } else {
+      if (record && (create || matches(e, record))) return this.finish(e, true, record);
+      if (record && record.updated_at !== e.updatedAt) return this.finish(e, false, 'conflict');
+    }
     if (e.refusal) return this.finish(e, false, e.refusal);
-    return this.afterLookup(e, { status: 'waiting', resent: true, retryAt: 0 }, otherAt);
+    const retrying = e.status === 'uncertain' || e.status === 'sending';
+    const patch = e.expect ? (retrying ? { resent: true } : {}) : { status: 'waiting', resent: true, retryAt: 0 };
+    return this.afterLookup(e, patch, otherAt);
   }
   async failedSend(e, error) {
     const kind = error?.kind || 'linear-error';
     if (error?.renewed && e.expect) return this.update(e, { status: 'waiting', retryAt: 0, renewed: true });
+    const answered = error?.server || error?.answered || (error?.sent === true && kind !== 'offline');
+    if (e.renewed && answered && !error?.unauthorized) {
+      e = await this.update(e, { renewed: false });
+      if (!e) return;
+    }
     if (kind === 'workspace-changed' && error?.sent === false) return this.update(e, { status: 'waiting', retryAt: 0 });
     if (error?.sent !== false && permanent.includes(kind)) {
       if (e.resent && e.op.startsWith('create')) return this.update(e, { status: 'uncertain', refusal: kind, retryAt: 0 });
