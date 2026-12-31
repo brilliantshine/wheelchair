@@ -194,7 +194,12 @@ class LinearBoard {
     }
   }
 
-  move(input) { return require('./actions').move(this, input); }
+  async linkedItems(input) {
+    const board = await require('../boards').getBoard(this.hub, input);
+    return new Set(board.items.filter(row => !row.is_issue && row.issue).map(row => row.id));
+  }
+
+  move(input, options) { return require('./actions').move(this, input, options); }
   takeOn(input) { return require('./actions').takeOn(this, input); }
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }

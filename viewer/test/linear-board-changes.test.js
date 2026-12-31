@@ -656,3 +656,64 @@ test('a newly created category can be used before the next Linear refresh', asyn
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
   assert.deepEqual(ctx.fake.data.issues[0].labelIds.sort(), ['second-label', 'unrelated']);
 });
+
+test('project-lead batches validate every move before applying linked or local items', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  ctx.fake.data.issues.push(issue('card', 'team-a', 'open-a', 'person', 'person'),
+    issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await ctx.hub.linearBoard.sync.request(await ctx.hub.linearBoard.project(project));
+  await thread(ctx, 'linked');
+  await thread(ctx, 'linked-two');
+  await thread(ctx, 'local');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked-two', issue: 'second' });
+  await require('../app/settings').update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'lead', { project_lead: true, active_lead: 'test-lead',
+    sessions: [{ name: 'test-lead', role: 'lead', live: true, ready: true, status: 'ready',
+      machine: 'hub', worktree: '/worktree/project-lead-lead' }] });
+  const call = moves => require('../app/project-lead-actions').dispatch(ctx.hub,
+    { calling_session: 'test-lead', action: 'board-move', moves }, 'hub');
+  const read = () => boards.getBoard(ctx.hub, project);
+  const before = await read();
+  assert.ok(before.items.some(row => row.id === 'linear:card'));
+  const invalid = [
+    { moves: [{ thread: 'local', lane: 'backlog' }, { thread: 'linked', group: 'missing' }], status: 404 },
+    { moves: [{ thread: 'linked', lane: 'up_next' }, { thread: 'linear:card', lane: 'backlog' }], status: 403 }
+  ];
+  for (const { moves, status } of invalid) {
+    await assert.rejects(call(moves), { status });
+    assert.deepEqual((await read()).items, before.items);
+    assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+  }
+  const result = await call([{ thread: 'linked', lane: 'up_next' }, { thread: 'local', lane: 'backlog' },
+    { thread: 'linked-two', lane: 'backlog' }]);
+  assert.deepEqual(result.updated.map(row => row.thread_id), ['linked', 'local', 'linked-two']);
+  await until(async () => (await read()).items.filter(row => ['linked', 'linked-two'].includes(row.id))
+    .every(row => !row.issue.waiting));
+  const board = await read();
+  assert.equal(board.items.find(row => row.id === 'linked').lane, 'up_next');
+  assert.equal(board.items.find(row => row.id === 'local').lane, 'backlog');
+  assert.equal(board.items.find(row => row.id === 'linked-two').lane, 'backlog');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+  assert.equal(ctx.fake.data.issues.find(row => row.id === 'first').state.id, 'next');
+  assert.equal(ctx.fake.data.issues.find(row => row.id === 'second').state.id, 'back');
+});
+
+test('project-lead automatic grouping of a linked idea stays on the board', async t => {
+  const ctx = await linkedSetup(t);
+  const boards = require('../app/boards');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  await thread(ctx, 'idea', { stub: true, sessions: [] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea', issue: 'first' });
+  await require('../app/settings').update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'lead', { project_lead: true, active_lead: 'test-lead',
+    sessions: [{ name: 'test-lead', role: 'lead', live: true, ready: true, status: 'ready',
+      machine: 'hub', worktree: '/worktree/project-lead-lead' }] });
+  const result = await require('../app/project-lead-actions').dispatch(ctx.hub,
+    { calling_session: 'test-lead', action: 'board-move', moves: [{ thread: 'idea', group: group.id, if_auto: true }] }, 'hub');
+  assert.equal(result.updated[0].group, group.id);
+  const board = await boards.getBoard(ctx.hub, project);
+  assert.equal(board.items.find(row => row.id === 'idea').group, group.id);
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
