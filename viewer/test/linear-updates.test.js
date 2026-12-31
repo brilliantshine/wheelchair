@@ -827,3 +827,28 @@ test('a new pull request gets another ready comment but a fix to the same one do
   await done('done-two', two);
   await until(() => ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length === 2);
 });
+
+test('a finished issue reopens only from its recorded finished state', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'reopen', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'reopen', { title: 'Public', summary: 'Summary' });
+  const get = async () => (await owner.store.get(item.key)).updates.runs.reopen[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await get()).status.comment_id); });
+  const id = (await get()).issue_id;
+  await owner.store.change(item.key, draft => {
+    draft.issues[id].record.state_id = 'done-a';
+    draft.updates.runs.reopen[1].finished = { state_id: 'done-a' };
+  });
+  const issue = ctx.fake.data.issues.find(row => row.id === id);
+  issue.state = { id: 'done-a' };
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return issue.state.id === 'open-a'; });
+  assert.equal((await get()).finished, null);
+  await owner.store.change(item.key, draft => {
+    draft.issues[id].record.state_id = 'next';
+    draft.updates.runs.reopen[1].finished = { state_id: 'done-a' };
+  });
+  issue.state = { id: 'next' };
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await get()).finished === null; });
+  assert.equal(issue.state.id, 'next');
+});
