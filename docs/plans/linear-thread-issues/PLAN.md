@@ -429,7 +429,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T1 | Send and read an issue's parent, and guard title and description edits (Spec 10) | `linear/writes.js`, `reads.js`, fake Linear, their tests | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker | linear-writes, linear-guarded-writes | done |
 | T2 | Saved records, their helpers, and the fixed words sent to Linear (Spec 3, 6) | `linear-board/store.js`, `linear-updates/steps.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-2 | linear-updates-steps, linear-board | done |
 | T3 | The `issue` card through the machine service, and what leads are told (Spec 5, 9) | `card.js`, `machine/`, `protocol/app/` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-6 | card-receipt, protocol-rules, machine suite | in_progress |
-| T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | in_progress |
+| T4 | Shared create step, finishing an issue, tracked issues, opening on odd errors (Spec 5, 7, 8, 10) `tricky` | `linear-board/actions.js`, `changes.js`, `sync.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-4 | linear-board-create, -changes, -take-on, -sync | done |
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-5 | project-linear.spec, app-board-linear.spec | pending |
 | T6 | Runs, the lead's text, creating issues, rounds and reminders (Spec 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard | | linear-updates | pending |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard | | linear-updates | pending |
@@ -453,3 +453,10 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — T3 sent back (new brief, same tier): `session list` lost the `linear` field in the shell and in some lead modes, code was packed onto one line to fit a size limit, and two protocol sentences were unclear.
 - 2026-12-31 — T5 sent back (new brief, same tier): turning the switch off depended on a cached health reading. Its second attempt starts once T4 is merged, so its unstarted-part test can pass.
 - 2026-12-31 — T3's boundary now includes a new `machine/test/native-tools.test.js`, because the existing native tool tests are at their size limit (lead). T9 gives it a test map entry.
+- 2026-12-31 — T4 accepted (band: self): The board can create an issue for a thread or a package part, finish or reopen one, and keep reading tracked ones. Three small edge cases in finishing go to T6.
+- 2026-12-31 — Choice: T4, linear-board-take-on.test.js: holds the reopen retry test, to keep the changes test file under 1,000 lines
+- 2026-12-31 — Choice: T4, linear-board-create.test.js: the create race runs a direct reservation against the board's create
+- 2026-12-31 — Choice: T4, linear-board-create.test.js: the restart case stops the hub before the saved request reaches the write queue
+- 2026-12-31 — Choice: T4, linear-board-changes.test.js: a small direct store fixture covers separate waiting changes
+- 2026-12-31 — Choice: T4, changes.js: tried text is the built description, its added last line included
+- 2026-12-31 — Choice: T4, match.js: finishState chooses the state for each target
