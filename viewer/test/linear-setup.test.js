@@ -14,6 +14,7 @@ async function setActions(ctx, action = 'leave') {
 
 test('start lists unlinked local items and counts linked items without reading Linear', async t => {
   const ctx = await setup(t);
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.length, 1);
   await idea(ctx, 'idea-one'); await idea(ctx, 'idea-linked');
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea-linked', issue: 'first' });
   const before = ctx.fake.allRequests().length;
@@ -90,7 +91,7 @@ test('tick and view remove archived and linked items but keep a pending create',
     let ids = (await job(ctx)).rows.map(row => row.item);
     assert(!ids.includes('archived')); assert(!ids.includes('linked')); assert(ids.includes('pending'));
     const newListing = await items.list(ctx.hub.linearSetup, project);
-    assert.equal(newListing.already_linked, 2); assert(!newListing.rows.some(row => row.item === 'pending'));
+    assert.equal(newListing.already_linked, 1); assert(newListing.rows.some(row => row.item === 'pending')); 
     await ctx.hub.archive('viewed', 'user');
     await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'view-linked', issue: 'another' });
     ids = (await ctx.hub.linearSetup.view(project)).job.rows.map(row => row.item);
@@ -105,6 +106,11 @@ test('new items join while comparing and are counted after ready', async t => {
   await setActions(ctx); await ctx.hub.linearSetup.refresh(await key(ctx));
   await idea(ctx, 'third-idea'); await ctx.hub.linearSetup.refresh(await key(ctx));
   const saved = await job(ctx); assert.equal(saved.state, 'ready'); assert.equal(saved.rows.length, 2); assert.equal(saved.new_items, 1);
+  const rev = saved.rev; await idea(ctx, 'fourth-idea'); await ctx.hub.linearSetup.refresh(await key(ctx));
+  assert.equal((await job(ctx)).new_items, 2); assert.equal((await job(ctx)).rev, rev);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'third-idea', issue: 'first' });
+  await ctx.hub.linearSetup.refresh(await key(ctx));
+  const updated = await job(ctx); assert.equal(updated.already_linked, 1); assert.equal(updated.new_items, 1); assert.equal(updated.rev, rev);
 });
 
 test('labels follow used teams, retain choices, refuse emoji, and freeze on approval', async t => {
@@ -137,6 +143,10 @@ test('labels follow used teams, retain choices, refuse emoji, and freeze on appr
   assert.equal(saved.labels.find(row => row.category === group.id).team_id, null);
   assert.deepEqual(saved.labels.find(row => row.category === emoji.id).result, { status: 'refused', text: "Can't be a Linear label" });
   assert.equal(saved.labels.find(row => row.category === emoji.id).wanted, false);
+  await boards.renameGroup(ctx.hub, { ...project, groupRef: emoji.id, name: 'Launch' });
+  await ctx.hub.linearSetup.refresh(await key(ctx));
+  const renamed = (await job(ctx)).labels.find(row => row.category === emoji.id);
+  assert.equal(renamed.wanted, true); assert.equal(renamed.result, null);
   await edit(ctx, draft => { draft.approved_at = '2026-01-01T00:00:00Z'; });
   await ctx.hub.linearBoard.addLabel(project, { id: 'bug-label', name: 'Bugs', team_id: null });
   await ctx.hub.linearSetup.refresh(await key(ctx));
@@ -157,9 +167,11 @@ test('off and sign-out pause running jobs while unapproved jobs retain their sta
   settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
   await ctx.hub.linearSetup.refresh(await key(ctx));
   assert.equal((await job(ctx)).state, 'paused');
+  assert.equal((await job(ctx)).reason, 'Turn Linear on for this project first.');
   assert.equal((await ctx.hub.linearSetup.view(project)).hold, 'linear-off');
   await edit(ctx, draft => { draft.state = 'comparing'; draft.approved_at = null; });
   await ctx.hub.linearSetup.refresh(await key(ctx)); assert.equal((await job(ctx)).state, 'comparing');
+  assert.equal((await ctx.hub.linearSetup.view(project)).hold, 'linear-off');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
   await edit(ctx, draft => { draft.state = 'ready'; });
   const out = await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [await key(ctx)] });
@@ -189,11 +201,13 @@ test('changed follow or person stops setup, but signing back into the same works
 });
 
 test('the settings route starts one job and start replaces a finished job', async t => {
-  const ctx = await setup(t); await idea(ctx, 'idea');
+  const ctx = await setup(t); await idea(ctx, 'idea'); await start(ctx);
+  const existing = (await job(ctx)).id;
   let settings = await boardRoute(ctx, 'GET', 'settings');
   const follow = { kind: 'team', id: 'team-a' };
   settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
   settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
+  assert.equal((await job(ctx)).id, existing);
   const first = await job(ctx); assert(first);
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
   assert.equal((await job(ctx)).id, first.id);
@@ -244,4 +258,307 @@ test('active issue count runs in the background and view does not wait for Linea
   hold.release();
   await until(async () => (await job(ctx)).active_issues === 1);
   assert.equal((await ctx.hub.linearSetup.view(project)).job.active_issues, 1);
+});
+
+
+test('refresh keeps changed ideas and rechecks attachment safety after approval', async t => {
+  const ctx = await setup(t); await idea(ctx, 'source'); await idea(ctx, 'target'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'target', row_rev: 1, action: 'leave' });
+  await api.saveRow({ ...project, id: saved.id, item: 'source', row_rev: 1, action: 'merge', into: 'target' });
+  const old = await job(ctx), source = old.rows.find(row => row.item === 'source');
+  const uploaded = await require('./helpers/linear-board').appRoute(ctx, 'POST', 'threads/source/stub-attachments', { paths: ['/test/file'], done: true });
+  assert.equal(uploaded.status, 200);
+  assert.deepEqual(await items.checkRow(api, await key(ctx), old, source), { status: 'skipped', text: 'This idea changed, so it was kept.' });
+  await api.refresh(await key(ctx));
+  const fresh = await job(ctx), row = fresh.rows.find(value => value.item === 'source');
+  assert.equal(row.action, 'leave'); assert.equal(row.original_action, 'merge');
+  assert(row.rev > source.rev); assert(fresh.rev > old.rev);
+});
+
+test('a new job reads its own issue count without waiting for the previous throttle', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea'); await start(ctx);
+  await ctx.hub.linearSetup.tick(); await until(async () => (await job(ctx)).active_issues === 1);
+  ctx.fake.data.issues.push(require('./helpers/linear-board').issue('other', 'team-a', 'open-a', 'person', 'person'));
+  const settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-b' } });
+  await start(ctx); await ctx.hub.linearSetup.tick(); await until(async () => (await job(ctx)).active_issues === 2);
+});
+
+test('turning on another follow replaces an approved paused job', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea'); const old = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: old.id, item: 'idea', row_rev: 1, action: 'leave' });
+  await api.approve({ ...project, id: old.id, rev: (await job(ctx)).rev }); await api.pause({ ...project, id: old.id });
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-b' } });
+  const next = await job(ctx); assert.notEqual(next.id, old.id); assert.equal(next.follow.id, 'team-b');
+});
+
+test('user row edits win over proposals while other proposals save', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); await idea(ctx, 'two'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' });
+  await assert.rejects(api.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' }), { status: 409, message: 'Your project lead changed this row. Check it and save again.' });
+  const result = await api.saveProposals({ ...project, id: saved.id, rows: [
+    { item: 'one', action: 'drop', reason: 'Duplicate' }, { item: 'two', action: 'leave', reason: 'Keep' }
+  ] });
+  assert.deepEqual(result.rows.map(row => row.saved), [false, true]);
+  assert.equal(result.rows[0].error, 'The user changed this row. Leave it.');
+  assert.equal((await job(ctx)).rows.find(row => row.item === 'one').action, 'leave');
+  assert.equal((await job(ctx)).rows.find(row => row.item === 'two').action, 'leave');
+});
+
+test('approval and resume check revision and job identity and pause immediately', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' });
+  const ready = await job(ctx), message = 'The proposal changed while you were looking. Check it and approve again.';
+  await assert.rejects(api.approve({ ...project, id: ready.id, rev: ready.rev - 1 }), { status: 409, message });
+  await assert.rejects(api.approve({ ...project, id: 'old-job', rev: ready.rev }), { status: 409, message });
+  await api.approve({ ...project, id: ready.id, rev: ready.rev });
+  assert.equal((await job(ctx)).state, 'running');
+  await assert.rejects(api.saveProposals({ ...project, id: ready.id, rows: [{ item: 'one', action: 'drop', reason: 'Duplicate' }] }), { status: 409, message: 'This setup has already started.' });
+  await api.pause({ ...project, id: ready.id }); assert.equal((await job(ctx)).state, 'paused');
+  await assert.rejects(api.resume({ ...project, id: ready.id, rev: ready.rev - 1 }), { status: 409, message });
+  await api.resume({ ...project, id: ready.id, rev: ready.rev }); assert.equal((await job(ctx)).state, 'running');
+});
+
+test('compare new preserves answered rows and resets wake attempts', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' });
+  await idea(ctx, 'two'); await api.refresh(await key(ctx));
+  await edit(ctx, draft => { draft.wake.attempts = 2; });
+  await api.compareNew({ ...project, id: saved.id });
+  const next = await job(ctx); assert.equal(next.state, 'comparing'); assert.equal(next.wake.attempts, 0);
+  assert.equal(next.rows.find(row => row.item === 'one').action, 'leave'); assert.equal(next.rows.find(row => row.item === 'two').action, null);
+});
+
+test('row recheck sees a merge target opened after the proposal', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'source'); await idea(ctx, 'target'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'target', row_rev: 1, action: 'leave' });
+  await api.saveRow({ ...project, id: saved.id, item: 'source', row_rev: 1, action: 'merge', into: 'target' });
+  const changed = await job(ctx), source = changed.rows.find(row => row.item === 'source');
+  await ctx.hub.openStub('target');
+  assert.deepEqual(await items.checkRow(api, await key(ctx), changed, source), { status: 'skipped', text: "target can no longer take this idea's text." });
+});
+
+test('issue search marks an issue already linked to a board item', async t => {
+  const ctx = await setup(t); await idea(ctx, 'linked'); await idea(ctx, 'other');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' }); await start(ctx);
+  const found = await ctx.hub.linearSetup.issues({ ...project, query: 'Issue first' });
+  assert.equal(found.items.length, 1); assert.equal(found.items[0].linked_to.title, 'linked');
+  const missing = await ctx.hub.linearSetup.issues({ ...project, query: 'no-such-issue' }); assert.equal(missing.items.length, 0);
+});
+
+test('browser routes require sign in and origin and reject unknown keys and missing job ids', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); const saved = await start(ctx);
+  const browser = await require('./helpers/linear-setup').browserServer(t, ctx);
+  const api = browser.route;
+  const query = new URLSearchParams(project);
+  const view = await api( `/linear-setup?${query}`); assert.equal(view.status, 200); assert.equal(view.body.job.id, saved.id);
+  const missing = await api('/linear-setup/pause', { method: 'POST', body: project }); assert.equal(missing.status, 400);
+  const extra = await api('/linear-setup/pause', { method: 'POST', body: { ...project, id: saved.id, extra: true } }); assert.equal(extra.status, 400);
+  const old = await api('/linear-setup/approve', { method: 'POST', body: { ...project, id: 'old-job', rev: 1 } });
+  assert.equal(old.status, 409); assert.equal(old.body.detail, 'The proposal changed while you were looking. Check it and approve again.');
+  const unauth = await fetch(`${browser.server.url}/api/linear-setup?${query}`); assert.equal(unauth.status, 401);
+  const foreign = await fetch(`${browser.server.url}/api/linear-setup/pause`, { method: 'POST', headers: { 'x-graph-token': browser.server.token, origin: 'https://foreign.invalid', 'content-type': 'application/json' }, body: JSON.stringify({ ...project, id: saved.id }) });
+  assert.equal(foreign.status, 403);
+});
+
+test('browser row edits validate creates, links, merge targets and row conflicts', async t => {
+  const ctx = await setup(t);
+  for (const name of ['source', 'target', 'other', 'linked']) await idea(ctx, name);
+  await thread(ctx, 'opened', { sessions: [{ name: 'opened' }] });
+  await thread(ctx, 'package', { package: { rev: 1, confirmed_rev: 1, items: [{ id: 'part', title: 'Part', scope: 'Work', needs: [], thread: 'package-item' }] } });
+  await idea(ctx, 'package-item', { package_of: 'package', package_item: 'part' });
+  const makeIssue = require('./helpers/linear-board').issue;
+  ctx.fake.data.issues.push(makeIssue('outside', 'team-b', 'open-b', 'person', 'person'), makeIssue('finished', 'team-a', 'done-a', 'person', 'person'), makeIssue('another', 'team-a', 'open-a', 'person', 'person'));
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const saved = await start(ctx), browser = await require('./helpers/linear-setup').browserServer(t, ctx);
+  const query = new URLSearchParams(project);
+  const get = async () => (await browser.route(`/linear-setup?${query}`)).body.job;
+  const save = async (item, action, fields = {}, row_rev) => {
+    const current = await get(), row = current.rows.find(value => value.item === item);
+    return browser.route('/linear-setup/row', { method: 'POST', body: { ...project, id: saved.id, item, row_rev: row_rev ?? row.rev, action, ...fields } });
+  };
+  assert.equal((await save('source', 'create', { team_id: 'team-b', title: 'Title', description: 'Text' })).status, 422);
+  assert.equal((await save('source', 'create', { team_id: 'team-a', title: '', description: 'Text' })).status, 422);
+  assert.equal((await save('source', 'create', { team_id: 'team-a', title: 'x'.repeat(201), description: 'Text' })).status, 422);
+  assert.equal((await save('source', 'create', { team_id: 'team-a', title: 'Title', description: '' })).status, 422);
+  assert.equal((await save('source', 'create', { team_id: 'team-a', title: 'Title', description: 'x'.repeat(4001) })).status, 422);
+  assert.equal((await save('source', 'create', { team_id: 'team-a', title: 'Title', description: 'Text' })).status, 200);
+  assert.equal((await save('source', 'leave', {}, 1)).status, 409);
+  for (const issue of ['outside', 'finished']) assert.equal((await save('other', 'link', { issue })).status, 422);
+  assert.equal((await save('other', 'link', { issue: 'first' })).status, 409);
+  assert.equal((await save('other', 'link', { issue: 'another' })).status, 200);
+  assert.equal((await save('source', 'link', { issue: 'another' })).status, 409);
+  assert.equal((await save('source', 'merge', { into: 'source' })).status, 422);
+  assert.equal((await save('source', 'merge', { into: 'opened' })).status, 422);
+  assert.equal((await save('source', 'merge', { into: 'package-item' })).status, 422);
+  assert.equal((await save('opened', 'drop')).status, 422);
+  assert.equal((await save('target', 'leave')).status, 200);
+  assert.equal((await save('source', 'merge', { into: 'target' })).status, 200);
+  const conflict = await save('target', 'drop'); assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.detail, 'source is being merged into this item. Change that first.');
+  assert.equal((await save('source', 'merge', { into: 'linked' })).status, 200);
+  assert.equal((await save('target', 'drop')).status, 200);
+  assert.equal((await save('source', 'merge', { into: 'target' })).status, 422);
+});
+
+test('browser labels, approval, pause and resume obey the proposal revision', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); await idea(ctx, 'two');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Fresh labels' });
+  const { group: later } = await boards.createGroup(ctx.hub, { ...project, name: 'Later label' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'one', group: group.id }, { thread: 'two', group: later.id }] });
+  const saved = await start(ctx), browser = await require('./helpers/linear-setup').browserServer(t, ctx);
+  const query = new URLSearchParams(project), view = async () => (await browser.route(`/linear-setup?${query}`)).body.job;
+  const post = (path, extra) => browser.route(`/linear-setup/${path}`, { method: 'POST', body: { ...project, id: saved.id, ...extra } });
+  assert.equal((await post('row', { item: 'one', row_rev: 1, action: 'create', team_id: 'team-a', title: 'Issue title', description: 'Issue description' })).status, 200);
+  assert.equal((await post('row', { item: 'two', row_rev: 1, action: 'leave' })).status, 200);
+  let proposal = await view(); assert.equal(proposal.labels.length, 1); assert.equal(proposal.labels[0].wanted, true);
+  assert.equal((await post('label', { category: group.id, wanted: false, rev: proposal.rev })).status, 200);
+  proposal = await view(); assert.equal(proposal.labels[0].wanted, false);
+  assert.equal((await post('label', { category: group.id, wanted: true, rev: proposal.rev })).status, 200);
+  proposal = await view(); assert.equal(proposal.labels[0].wanted, true);
+  const message = 'The proposal changed while you were looking. Check it and approve again.';
+  const stale = await post('approve', { rev: proposal.rev - 1 }); assert.equal(stale.status, 409); assert.equal(stale.body.detail, message);
+  assert.equal((await post('approve', { rev: proposal.rev })).status, 200);
+  assert.equal((await browser.route(`/boards/groups/${group.id}`, { method: 'PUT', body: { ...project, name: 'Renamed label' } })).status, 200);
+  assert.equal((await view()).labels[0].name, 'Fresh labels');
+  assert.equal((await post('pause', {})).status, 200); assert.equal((await view()).state, 'paused');
+  assert.equal((await post('row', { item: 'two', row_rev: 2, action: 'create', team_id: 'team-a', title: 'Second issue', description: 'Second description' })).status, 200);
+  proposal = await view(); assert(proposal.labels.some(label => label.name === 'Later label'));
+  const wrong = await browser.route('/linear-setup/resume', { method: 'POST', body: { ...project, id: 'old-job', rev: proposal.rev } });
+  assert.equal(wrong.status, 409); assert.equal(wrong.body.detail, message);
+  assert.equal((await post('resume', { rev: proposal.rev })).status, 200); assert.equal((await view()).state, 'running');
+  const settings = await browser.route(`/linear-board/settings?${query}`);
+  assert.equal((await browser.route('/linear-board/settings', { method: 'PUT', body: { ...project, rev: settings.body.rev, on: true, follow: { kind: 'team', id: 'team-b' } } })).status, 200);
+  assert.equal((await view()).state, 'stopped');
+  const changed = await post('resume', { rev: proposal.rev }); assert.equal(changed.status, 409);
+  assert.equal(changed.body.detail, 'The board now follows something else in Linear. Start again to compare with it.');
+});
+
+test('browser approve refuses when Linear is off or signed out', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); const saved = await start(ctx);
+  await ctx.hub.linearSetup.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' });
+  const browser = await require('./helpers/linear-setup').browserServer(t, ctx);
+  const query = new URLSearchParams(project), route = browser.route;
+  const settings = await route(`/linear-board/settings?${query}`);
+  const off = await route('/linear-board/settings', { method: 'PUT', body: { ...project, rev: settings.body.rev, on: false, follow: { kind: 'team', id: 'team-a' } } }); assert.equal(off.status, 200);
+  const job = (await route(`/linear-setup?${query}`)).body.job;
+  const action = (name, rev) => route(`/linear-setup/${name}`, { method: 'POST', body: { ...project, id: saved.id, rev } });
+  let refused = await action('approve', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Turn Linear on for this project first.');
+  refused = await action('resume', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Turn Linear on for this project first.');
+  const on = await route('/linear-board/settings', { method: 'PUT', body: { ...project, rev: off.body.rev, on: true, follow: { kind: 'team', id: 'team-a' } } }); assert.equal(on.status, 200);
+  refused = await action('resume', job.rev); assert.equal(refused.status, 409);
+  const signout = await route('/settings/linear/sign-out', { method: 'POST', body: { workspace_id: 'workspace', waiting: 0, projects: [JSON.stringify(['hub', '/project'])] } }); assert.equal(signout.status, 200);
+  refused = await action('approve', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Sign in to Linear again first.');
+  refused = await action('resume', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Sign in to Linear again first.');
+});
+
+test('browser compare-new preserves saved rows and issue search paginates', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); const saved = await start(ctx);
+  await ctx.hub.linearSetup.saveRow({ ...project, id: saved.id, item: 'one', row_rev: 1, action: 'leave' });
+  await idea(ctx, 'two'); await ctx.hub.linearSetup.refresh(await key(ctx));
+  const makeIssue = require('./helpers/linear-board').issue;
+  for (let n = 0; n < 52; n++) ctx.fake.data.issues.push(makeIssue(`search-${n}`, 'team-a', 'open-a', 'person', 'person'));
+  const browser = await require('./helpers/linear-setup').browserServer(t, ctx);
+  const query = new URLSearchParams(project);
+  let view = (await browser.route(`/linear-setup?${query}`)).body.job; assert.equal(view.new_items, 1);
+  const compared = await browser.route('/linear-setup/compare-new', { method: 'POST', body: { ...project, id: saved.id } }); assert.equal(compared.status, 200);
+  const disk = JSON.parse(await fs.readFile(path.join(ctx.hub.stateDir, 'linear', 'setups.json'), 'utf8'));
+  assert.equal(disk.projects[JSON.stringify(['hub', '/project'])].job.rows.length, 2);
+  view = (await browser.route(`/linear-setup?${query}`)).body.job;
+  assert.equal(view.state, 'comparing'); assert.equal(view.rows.find(row => row.item === 'one').action, 'leave'); assert.equal(view.rows.length, 2);
+  query.set('query', 'search-');
+  const first = await browser.route(`/linear-setup/issues?${query}`); assert.equal(first.status, 200); assert.equal(first.body.items.length, 50); assert(first.body.next);
+  query.set('after', first.body.next);
+  const second = await browser.route(`/linear-setup/issues?${query}`); assert.equal(second.status, 200); assert.equal(second.body.items.length, 2); assert.equal(second.body.next, null);
+});
+
+test('row recheck follows real board links, archives and Linear issue changes', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine });
+  for (const name of ['source', 'other', 'removed', 'gained', 'opened']) await idea(ctx, name);
+  const makeIssue = require('./helpers/linear-board').issue;
+  ctx.fake.data.issues.push(makeIssue('candidate', 'team-a', 'open-a', 'person', 'person'), makeIssue('gained-issue', 'team-a', 'open-a', 'person', 'person'));
+  const saved = await start(ctx), api = ctx.hub.linearSetup, projectKey = await key(ctx);
+  await api.saveRow({ ...project, id: saved.id, item: 'source', row_rev: 1, action: 'link', issue: 'candidate' });
+  let current = await job(ctx), row = current.rows.find(value => value.item === 'source');
+  assert.equal(await items.checkRow(api, projectKey, current, row), null);
+  const raw = ctx.fake.data.issues.find(value => value.id === 'candidate'); raw.state = { id: 'done-a' };
+  assert.deepEqual(await items.checkRow(api, projectKey, current, row), { status: 'skipped', text: 'ABC-candidate is no longer open in Alpha.' });
+  ctx.fake.data.states.push({ id: 'new-done', name: 'New done', type: 'completed', position: 9, team: { id: 'team-a' } });
+  raw.state = { id: 'new-done' };
+  assert.deepEqual(await items.checkRow(api, projectKey, current, row), { status: 'skipped', text: 'ABC-candidate is no longer open in Alpha.' });
+  raw.state = { id: 'open-a' }; raw.team = { id: 'team-b' };
+  assert.deepEqual(await items.checkRow(api, projectKey, current, row), { status: 'skipped', text: 'ABC-candidate is no longer open in Alpha.' });
+  raw.team = { id: 'team-a' };
+  const index = ctx.fake.data.issues.indexOf(raw); ctx.fake.data.issues.splice(index, 1);
+  assert.deepEqual(await items.checkRow(api, projectKey, current, row), { status: 'skipped', text: 'ABC-candidate is no longer open in Alpha.' });
+  ctx.fake.data.issues.splice(index, 0, raw);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'other', issue: 'candidate' });
+  assert.deepEqual(await items.checkRow(api, projectKey, current, row), { status: 'skipped', text: 'ABC-candidate is already linked to other.' });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'gained', issue: 'gained-issue' });
+  assert.deepEqual(await items.checkRow(api, projectKey, current, current.rows.find(value => value.item === 'gained')), { status: 'done', text: 'Already has ABC-gained-issue.' });
+  await api.saveRow({ ...project, id: saved.id, item: 'opened', row_rev: 1, action: 'drop' });
+  current = await job(ctx);
+  await ctx.hub.openStub('opened');
+  assert.deepEqual(await items.checkRow(api, projectKey, current, current.rows.find(value => value.item === 'opened')), { status: 'skipped', text: 'This idea was opened, so it was kept.' });
+  await ctx.hub.archive('removed', 'user');
+  assert.deepEqual(await items.checkRow(api, projectKey, current, current.rows.find(value => value.item === 'removed')), { status: 'skipped', text: 'This item is no longer on the board.' });
+});
+
+test('link rechecks items added while its Linear read is in flight', async t => {
+  const ctx = await setup(t); await idea(ctx, 'source'); const saved = await start(ctx);
+  const api = ctx.hub.linearSetup, projectKey = await key(ctx);
+  const makeIssue = require('./helpers/linear-board').issue;
+  ctx.fake.data.issues.push(makeIssue('race', 'team-a', 'open-a', 'person', 'person'));
+  let release, entered;
+  const locked = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const holding = api.store.change(projectKey, async () => { entered(); await gate; return require('../app/linear-setup/store').Store.NO_CHANGE; });
+  await deadline(locked);
+  const previous = ctx.fake.requests('WorkflowStates').length;
+  const pending = api.saveRow({ ...project, id: saved.id, item: 'source', row_rev: 1, action: 'link', issue: 'race' });
+  try {
+    await until(() => ctx.fake.requests('WorkflowStates').length > previous);
+    await idea(ctx, 'new-item');
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'new-item', issue: 'race' });
+  } finally { release(); }
+  await holding;
+  await assert.rejects(pending, { status: 409, message: 'This issue is already in use.' });
+});
+
+test('turning the board on after a person change replaces the previous job', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea'); const saved = await start(ctx), api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: saved.id, item: 'idea', row_rev: 1, action: 'leave' });
+  await api.approve({ ...project, id: saved.id, rev: (await job(ctx)).rev }); await api.pause({ ...project, id: saved.id });
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [await key(ctx)] });
+  ctx.fake.identity({ id: 'other', name: 'Other' }, { id: 'workspace', name: 'Workspace', urlKey: 'example' });
+  await signIn(ctx);
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-a' } });
+  assert.notEqual((await job(ctx)).id, saved.id);
+});
+
+test('page and tick share a single refresh for the same project', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea'); await start(ctx);
+  const api = ctx.hub.linearSetup, projectKey = await key(ctx);
+  const original = boards.getLocalBoard;
+  let release, entered;
+  const locked = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  boards.getLocalBoard = async (...args) => { entered(); await gate; return original(...args); };
+  try {
+    const first = api.refresh(projectKey); await deadline(locked);
+    const second = api.refresh(projectKey); assert.equal(first, second);
+    release(); await Promise.all([first, second]);
+  } finally { release(); boards.getLocalBoard = original; }
 });

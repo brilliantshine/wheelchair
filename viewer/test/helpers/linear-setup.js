@@ -49,5 +49,24 @@ async function checkAppend(hub, id, addCard) {
   const addition = await addCard(credential);
   assert.equal(addition.status, 202);
   assert((await hub.thread(id)).context.includes(credential));
+  await append(hub, id, { ...note, source: 'safe-after-credential', text: 'Safe addition' });
+  assert.match((await hub.thread(id)).context, /Safe addition/);
 }
 module.exports.checkAppend = checkAppend;
+
+async function browserServer(t, ctx) {
+  const stateDir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const server = await require('./server').startServer({ stateDir, env: { WHEELCHAIR_LINEAR_TEST_URL: ctx.fake.url, WHEELCHAIR_LINEAR_TICK_MS: '600000' } });
+  t.after(() => server.stop());
+  const signIn = await fetch(`${server.url}/?token=${encodeURIComponent(server.token)}`, { redirect: 'manual' });
+  const cookie = signIn.headers.get('set-cookie').split(';')[0];
+  async function route(path, { method = 'GET', body } = {}) {
+    const headers = { cookie, origin: new URL(server.url).origin };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(`${server.url}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  }
+  return { server, route };
+}
+module.exports.browserServer = browserServer;

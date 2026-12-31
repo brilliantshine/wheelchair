@@ -3,11 +3,18 @@
 const { containsCredential } = require('../pages/credential-guard.js');
 const { appError } = require('./state.js');
 
-async function appendLocked(hub, target, { title, date, text, label, source }) {
-  if (source && (target.merged_from || []).includes(source)) return { appended: false };
+function addText(target, { title, date, text, label, source }, attachments = []) {
+  if (source && (target.merged_from || []).includes(source)) return false;
   const addition = `\n\n${label} "${title}" (${date}): ${text}`;
-  target.context = (target.context || '') + addition;
+  const lines = (target.context || '').split('\n');
+  const index = lines.findIndex(line => attachments.some(path => line.trim() === `[attached: ${path}]`));
+  target.context = index < 0 ? (target.context || '') + addition : [lines.slice(0, index).join('\n').trimEnd() + addition, lines.slice(index).join('\n')].join('\n\n');
   if (source) target.merged_from = [...(target.merged_from || []), source];
+  return true;
+}
+
+async function appendLocked(hub, target, input) {
+  if (!addText(target, input)) return { appended: false };
   await hub.save(target);
   return { appended: true };
 }
@@ -21,20 +28,14 @@ async function append(hub, stubId, input) {
     const threads = require('./threads.js');
     if (!threads.isUnopenedStub(hub, target)) throw appError(409, 'this thread is not an unopened stub');
     if (input.source && (target.merged_from || []).includes(input.source)) return { appended: false };
-    const addition = `\n\n${input.label} "${input.title}" (${input.date}): ${input.text}`;
-    const context = target.context || '';
-    const attachments = threads.stubParts(target).attachments;
-    const lines = context.split('\n');
-    const index = lines.findIndex(line => attachments.some(path => line.trim() === `[attached: ${path}]`));
-    const next = index < 0 ? context + addition : [lines.slice(0, index).join('\n').trimEnd() + addition, lines.slice(index).join('\n')].join('\n\n');
-    if (containsCredential(target.title || '') || containsCredential(next)) {
+    if (containsCredential(input.title || '') || containsCredential(input.text || '')) {
       const error = appError(400, 'Remove the credential from your saved idea before saving. Use a private secret request card instead.');
       error.credential = true;
       throw error;
     }
-    target.context = next;
+    const attachments = threads.stubParts(target).attachments;
+    addText(target, input, attachments);
     target.stub_attachments = attachments;
-    if (input.source) target.merged_from = [...(target.merged_from || []), input.source];
     await hub.save(target);
     return { appended: true };
   });
