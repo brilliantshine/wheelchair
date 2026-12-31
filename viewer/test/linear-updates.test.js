@@ -167,12 +167,21 @@ test('session list reports missing text and a reserved issue to the lead only', 
   const list = name => machineRoute(ctx, 'session', { action: 'list', calling_session: name });
   assert.deepEqual((await list('listing-lead')).body.linear.needs, ['title', 'description', 'summary']);
   assert.equal((await list('listing-worker')).body.linear, undefined);
-  await postIssue(ctx, 'listing', { title: 'Public', description: 'Description', summary: 'Summary' });
+  await postIssue(ctx, 'listing', { title: 'Public' });
+  assert.deepEqual((await list('listing-lead')).body.linear.needs, ['description', 'summary']);
+  await postIssue(ctx, 'listing', { description: 'Description', summary: 'Summary' });
   await ctx.hub.linearUpdates.tick();
   await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
   const result = (await list('listing-lead')).body.linear;
   assert.deepEqual(result.needs, []);
   assert.equal(result.issue.made_here, true);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'listing' });
+  assert.equal((await list('listing-lead')).body.linear.issue, null);
+  assert.deepEqual((await list('listing-lead')).body.linear.needs, []);
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  assert.equal((await list('listing-lead')).body.linear, undefined);
 });
 
 test('linking and unlinking use the existing issue and preserve lead text', async t => {
@@ -291,14 +300,14 @@ test('a signed-out lead can still save issue text', async t => {
 
 test('private thread text never goes to Linear', async t => {
   const { ctx } = await enabled(t);
-  await liveThread(ctx, 'private', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_CONTEXT_MARKER',
+  await liveThread(ctx, 'private', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_CONTEXT_MARKER', stub_summary: 'PRIVATE_STUB_MARKER',
     cards: [{ id: 'private-card', kind: 'idea', summary: 'PRIVATE_CARD_MARKER' }],
     round: { n: 1, title: 'PRIVATE_ROUND_MARKER' } });
   await postIssue(ctx, 'private', { title: 'Public title', description: 'Public description', summary: 'Public summary' });
   await ctx.hub.linearUpdates.tick();
   await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
   const requests = JSON.stringify(ctx.fake.allRequests());
-  for (const marker of ['PRIVATE_THREAD_MARKER', 'PRIVATE_CONTEXT_MARKER', 'PRIVATE_CARD_MARKER', 'PRIVATE_ROUND_MARKER']) assert.equal(requests.includes(marker), false);
+  for (const marker of ['PRIVATE_THREAD_MARKER', 'PRIVATE_CONTEXT_MARKER', 'PRIVATE_CARD_MARKER', 'PRIVATE_ROUND_MARKER', 'PRIVATE_STUB_MARKER']) assert.equal(requests.includes(marker), false);
 });
 
 test('done remains accepted when clearing blocked fails', async t => {
@@ -354,4 +363,22 @@ test('restart recovers a reserved automatic create before handover', async t => 
   await until(() => ctx.fake.requests('CreateIssue').length === 1);
   await restarted.linearUpdates.tick();
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
+
+ test('starting from a Linear issue uses its existing link', async t => {
+  const { ctx } = await enabled(t);
+  const { appRoute, project, until } = require('./helpers/linear-board');
+  ctx.hub.call = async (_machine, route) => {
+    if (route.startsWith('/v1/projects?check=')) return { checked: { ok: true, path: '/project' } };
+    throw Object.assign(new Error('machine unavailable'), { status: 503 });
+  };
+  const board = await require('../app/boards').getBoard(ctx.hub, project);
+  const seen = board.items.find(row => row.is_issue).issue.seen;
+  const result = await appRoute(ctx, 'POST', 'threads', { ...project, message: 'Start work', linear: { issue_id: 'first', seen } });
+  assert.equal(result.status, 201);
+  await until(async () => (await require('../app/boards').getBoard(ctx.hub, project)).items.find(row => row.id === result.body.id)?.issue?.waiting === false);
+  await ctx.hub.linearUpdates.tick();
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  assert.equal((await owner.store.get(item.key)).links[result.body.id].issue_id, 'first');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
 });
