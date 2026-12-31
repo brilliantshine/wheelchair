@@ -852,3 +852,35 @@ test('a finished issue reopens only from its recorded finished state', async t =
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await get()).finished === null; });
   assert.equal(issue.state.id, 'next');
 });
+
+test('a saved outbox row survives restart before handover', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'row-restart');
+  const outbox = require('../app/linear-updates/outbox'), { reserve } = outbox;
+  const handOver = outbox.handOver;
+  outbox.handOver = async () => {};
+  await owner.store.change(item.key, draft => {
+    const run = ensureRun(draft, { id: 'row-restart', sessions: [], round: { n: 1 } });
+    run.issue_id = 'first';
+    reserve(draft, { thread: 'row-restart', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'After restart' } });
+  });
+  const key = (await owner.store.get(item.key)).updates.outbox[0].key;
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  outbox.handOver = handOver;
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  const recovered = (await restarted.linearBoard.store.get(item.key)).updates.outbox;
+  assert.ok(!recovered.length || recovered[0].key === key);
+  await restarted.linearUpdates.tick();
+  await until(() => ctx.fake.requests('CreateComment').length === 1);
+  await until(async () => !(await restarted.linearBoard.store.get(item.key)).updates.outbox.length);
+  await restarted.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});
