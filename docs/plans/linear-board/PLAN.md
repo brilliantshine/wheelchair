@@ -447,6 +447,17 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | mechanics | minor | §12, §18: settled change during a full read untested | upheld | §18 |
 | mechanics | minor | §18: `issue-unavailable` check can pass with a fake response | upheld | §18 |
 
+### Round 5 — 2026-12-30
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `bf3997a943337d8023096ced12d21c8f1bbf2177`. **State:** reserved.
+
+**Changed since Round 4** (`git diff 825f17890 bf3997a94 -- docs/plans/linear-board/PLAN.md`): sections 9, 11 and 18, Decision D27 and one Accepted Risk. Main change: a take-on is kept as a wish and worked out from the saved issue each time it is handed over, with its own guard and its own problem field; it uses the lane the thread is placed in.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
