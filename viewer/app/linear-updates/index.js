@@ -33,6 +33,7 @@ class LinearUpdates {
   constructor(hub) {
     this.hub = hub;
     this.pending = new Set();
+    this.visited = new Set();
     this.running = null;
     this.closed = false;
     hub.linear.onSettled('updates:', result => require('./outbox').settle(this, result));
@@ -80,7 +81,7 @@ class LinearUpdates {
         this.fullPending = false;
         const ids = [...this.pending];
         this.pending.clear();
-        await this.pass(all ? null : ids);
+        await this.pass(all ? null : ids, new Set(ids));
       }
     })().catch(() => console.error('Linear updates pass failed')).finally(() => {
       this.running = null;
@@ -89,7 +90,7 @@ class LinearUpdates {
     return this.running;
   }
 
-  async pass(ids) {
+  async pass(ids, requested = new Set()) {
     const owner = this.hub.linearBoard;
     const data = await owner.store.load();
     const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
@@ -106,9 +107,23 @@ class LinearUpdates {
         const key = await entryKey(this.hub, thread);
         if (!enabled.has(key)) continue;
         const item = await owner.project({ machine: thread.machine, project: thread.project });
+        const initial = data.projects[key];
+        if (!ids && !requested.has(thread.id) && this.visited.has(thread.id) && this.settled(initial, thread)) continue;
         await this.visit(thread, item, boards);
+        this.visited.add(thread.id);
       } catch { console.error('Linear updates: thread pass failed'); }
     }
+  }
+
+  settled(entry, thread) {
+    const round = rounds.number(thread), runs = entry.updates.runs[thread.id] || {};
+    const run = runs[round], link = entry.links[thread.id];
+    if (!run?.issue_id || run.unlinked || link?.issue_id !== run.issue_id || (link.round || 1) !== round) return false;
+    if (entry.updates.outbox.some(row => row.owner?.thread === thread.id)) return false;
+    if (Object.entries(runs).some(([n, prior]) => Number(n) < round && prior.issue_id && !prior.unlinked &&
+      (!prior.finished || !prior.told.merged || !prior.status.body?.startsWith('**Merged**')))) return false;
+    if (thread.archived && run.status.body?.startsWith('**Stopped**')) return true;
+    return Boolean(run.finished && run.told.merged && run.status.body?.startsWith('**Merged**'));
   }
 
   async handOver(item, row) {
@@ -133,7 +148,7 @@ class LinearUpdates {
     if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
     const priorPending = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.finished && !run.unlinked);
-    if (snapshot.archived && !priorPending && (!archivedRun?.issue_id && !initial.links[snapshot.id] || archivedRun?.status.body?.startsWith('**Stopped**'))) return;
+    if (snapshot.archived && !priorPending && !archivedRun?.issue_id && !initial.links[snapshot.id]) return;
     const views = require('../views');
     snapshot = await views.noticePlan(hub, snapshot);
     const planStatus = await views.currentStatus(hub, snapshot, { list: true });

@@ -362,3 +362,26 @@ test('dropped writes do not mark status or rewording as tried', async t => {
   assert.deepEqual(run.status, { comment_id: null, body: null });
   assert.deepEqual(run.tried, {});
 });
+
+test('full passes skip settled runs but a thread change visits them again', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'skip-finished', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'skip-finished', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['skip-finished'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  const thread = await ctx.hub.thread('skip-finished');
+  thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }, { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const entry = await owner.store.get(item.key); const value = entry.updates.runs['skip-finished'][1]; return value.finished && value.told.merged && value.status.body?.startsWith('**Merged**') && !entry.updates.outbox.length; });
+  const views = require('../app/views'), status = views.currentStatus;
+  let calls = 0;
+  views.currentStatus = async (...args) => { calls++; return status(...args); };
+  try {
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(calls, 0);
+    ctx.hub.linearUpdates.soon('skip-finished');
+    await ctx.hub.linearUpdates.start(false);
+    assert.equal(calls, 1);
+  } finally { views.currentStatus = status; }
+});
