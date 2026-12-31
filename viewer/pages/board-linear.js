@@ -58,6 +58,9 @@
     actions.append(first, ' · ', second);
     return actions;
   }
+  function statusText({ status }) {
+    return { done: 'Done in Linear', cancelled: 'Cancelled in Linear', deleted: 'Deleted in Linear, or you no longer have access' }[status] || '';
+  }
   function ownerName(owner) { return owner ? (owner.me ? 'You' : owner.name) : 'Nobody'; }
   function issuePart(item, openUnlink, context) {
     const issue = item.issue;
@@ -89,7 +92,7 @@
       }
       row.append(owner);
     }
-    const note = issue.status === 'done' ? 'Done in Linear' : issue.status === 'cancelled' ? 'Cancelled in Linear' : issue.status === 'deleted' ? 'Deleted in Linear, or you no longer have access' : '';
+    const note = statusText(issue);
     if (note) {
       const text = el('div', 'board-linear-note' + (issue.status === 'deleted' ? ' attention' : ''), note);
       if (issue.status === 'deleted' && !item.is_issue) {
@@ -200,7 +203,7 @@
           });
           choice.className = 'board-linear-result'; choice.disabled = Boolean(issue.linked_to);
           choice.append(el('strong', '', `${issue.identifier} · ${issue.title}`), el('span', '', ownerName(issue.assignee)));
-          if (issue.status === 'done' || issue.status === 'cancelled') choice.append(el('span', '', issue.status === 'done' ? 'Done in Linear' : 'Cancelled in Linear'));
+          if (statusText(issue)) choice.append(el('span', '', statusText(issue)));
           if (issue.linked_to) choice.append(el('span', '', `Already linked to ${issue.linked_to.title}.`));
           results.append(choice);
         }
@@ -318,6 +321,6 @@
     note.append(noteActions(retry, button('Dismiss', () => context.act('dismiss', { issue: item.create_failed.id, field: 'create' }))));
     return note;
   }
-  window.WCBoardLinear = { dialog, problemText, ownerName, issuePart, banner, menu, unlink, takeOn, failed, words };
+  window.WCBoardLinear = { dialog, problemText, ownerName, statusText, issuePart, banner, menu, unlink, takeOn, failed, words };
 
 })();

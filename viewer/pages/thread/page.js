@@ -66,7 +66,7 @@ export async function post(path, body, headers = {}) {
     body: JSON.stringify(body || {}),
   });
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; throw err; }
+  if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; err.body = out; throw err; }
   return out;
 }
 

@@ -54,7 +54,7 @@ test('the New thread page is served behind the remember cookie, with its assets'
     const page = await fetch(`${ctx.url}/app/new`, { headers: { cookie } });
     assert.equal(page.status, 200);
     assert.match(await page.text(), /id="nt-project"/);
-    for (const asset of ['pages/new.js', 'pages/new.css']) {
+    for (const asset of ['pages/new.js', 'pages/multi-repo-sheet.js', 'pages/new-linear.js', 'pages/new.css']) {
       assert.equal((await fetch(`${ctx.url}/assets/${asset}`)).status, 200, asset);
     }
   });

@@ -39,6 +39,17 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => { await close(ctx); await fake.close(); });
 
 
+const readThread = (page, id) => page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);
+const issueRow = id => fake.data.issues.find(row => row.id === id);
+const posts = (page, ending) => {
+  const sent = [];
+  page.on('request', request => { if (request.method() === 'POST' && ending.test(request.url())) sent.push(request.postDataJSON()); });
+  return sent;
+};
+async function startedThread(page) {
+  await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  return readThread(page, new URL(page.url()).searchParams.get('id'));
+}
 async function issuePage(page, id = 'gamma') {
   await page.goto(`${ctx.server.url}/app/new?machine=hub&project=${encodeURIComponent(project)}&linear_issue=${id}`);
   await expect(page.locator('.issue-hint')).toContainText('LNT-');
@@ -56,6 +67,42 @@ test('issue fills the message and preserves the ordinary draft', async ({ page }
   await page.goto(`${ctx.server.url}/app/new`);
   await expect(page.locator('#nt-message')).toHaveValue('A separate draft');
 });
+test('saving an issue for later keeps the ordinary draft', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/new`);
+  await page.locator('#nt-message').fill('A separate draft');
+  await issuePage(page);
+  await page.locator('#nt-save').click();
+  await startedThread(page);
+  await page.goto(`${ctx.server.url}/app/new`);
+  await expect(page.locator('#nt-message')).toHaveValue('A separate draft');
+});
+test('the message box waits for the issue text', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/linear-board/issues/**', async route => { await held; await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/new?machine=hub&project=${encodeURIComponent(project)}&linear_issue=gamma`);
+  await expect(page.locator('#nt-project')).toHaveValue(project);
+  await expect(page.locator('#nt-message')).toBeDisabled();
+  await expect(page.locator('#nt-go')).toBeDisabled();
+  release();
+  await expect(page.locator('#nt-message')).toHaveValue(/Invented gamma/);
+  await expect(page.locator('#nt-message')).toBeEnabled();
+  await expect(page.locator('#nt-go')).toBeEnabled();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+test('adding another project never moves the issue off its own', async ({ page }) => {
+  await issuePage(page);
+  if (await page.locator('#setup-body').isHidden()) await page.locator('#setup-toggle').click();
+  await page.locator('#tab-saved').click();
+  await page.locator('#add-name').fill('Elsewhere');
+  await page.locator('#add-path').fill('/tmp/elsewhere');
+  await page.locator('#add-go').click();
+  await expect(page.locator('#nt-project option', { hasText: 'Elsewhere' })).toHaveCount(1);
+  await expect(page.locator('#nt-project')).toHaveValue(project);
+  await expect(page.locator('#nt-project')).toBeDisabled();
+  await expect(page.locator('#nt-machine')).toBeDisabled();
+  await expect(page.locator('#nt-go')).toBeEnabled();
+});
 test('starting links the issue and assigns it to me', async ({ page }) => {
   await issuePage(page);
   const creates = [];
@@ -70,15 +117,48 @@ test('starting links the issue and assigns it to me', async ({ page }) => {
 test('changed owner can be confirmed without losing text', async ({ page }) => {
   await issuePage(page);
   await page.locator('#nt-message').fill('Typed while working');
+  const launches = () => ctx.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length;
+  const before = launches();
   fake.data.issues.find(row => row.id === 'gamma').assignee = { id: 'other' };
   await page.locator('#nt-go').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Ari Moss');
   await dialog.getByRole('button', { name: 'Go back' }).click();
   await expect(page.locator('#nt-message')).toHaveValue('Typed while working');
+  expect(launches()).toBe(before);
+  await page.locator('#nt-message').fill('Edited after going back');
   await page.locator('#nt-go').click();
   await dialog.getByRole('button', { name: 'Take it anyway' }).click();
-  await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  const saved = await startedThread(page);
+  expect(saved.issue.id).toBe('gamma');
+  expect(saved.title).toContain('Edited after going back');
+});
+
+test('an issue nobody has any more says so', async ({ page }) => {
+  await issuePage(page, 'beta');
+  await expect(page.locator('.issue-hint')).toContainText('Ari Moss has this now. Starting assigns it to you. Saving for later leaves it with Ari.');
+  issueRow('beta').assignee = null;
+  await page.locator('#nt-go').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Nobody has LNT-42 now');
+  await expect(dialog).toContainText('Its owner changed while you were writing.');
+  await dialog.getByRole('button', { name: 'Take it anyway' }).click();
+  const saved = await startedThread(page);
+  expect(saved.issue.id).toBe('beta');
+});
+
+test('an unavailable issue can be left behind when saving, with later edits', async ({ page }) => {
+  await issuePage(page);
+  issueRow('gamma').team = { id: 'team-b' };
+  await page.locator('#nt-save').click();
+  const without = page.getByRole('button', { name: 'Save without the issue' });
+  await expect(without).toBeVisible();
+  await page.locator('#nt-message').fill('Edited after the refusal');
+  await without.click();
+  const saved = await startedThread(page);
+  expect(saved.stub).toBe(true);
+  expect(saved.context).toBe('Edited after the refusal');
+  expect(saved.issue).toBeUndefined();
 });
 
 test('an unavailable issue can be left behind without losing the message', async ({ page }) => {
@@ -88,33 +168,37 @@ test('an unavailable issue can be left behind without losing the message', async
   await page.locator('#nt-go').click();
   await expect(page.locator('#form-error')).toContainText('team');
   await expect(page.locator('#nt-message')).toHaveValue('A message to keep');
+  await page.locator('#nt-message').fill('A message edited since');
   const created = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/threads'));
   await page.getByRole('button', { name: 'Start without the issue' }).click();
-  expect((await created).postDataJSON().message).toBe('A message to keep');
+  expect((await created).postDataJSON().message).toBe('A message edited since');
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
   const id = new URL(page.url()).searchParams.get('id');
   const saved = await page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);
   expect(saved.issue).toBeUndefined();
 });
 
-test('saving for later links the issue without sending a Linear change', async ({ page }) => {
-  await issuePage(page);
+test('saving for later keeps the issue where it is and sends no Linear change', async ({ page }) => {
+  await issuePage(page, 'beta');
   await page.locator('#nt-save').click();
-  await expect(page).toHaveURL(/\/app\/thread\?id=/);
-  const id = new URL(page.url()).searchParams.get('id');
-  const saved = await page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);
-  expect(saved.issue.id).toBe('gamma');
+  const saved = await startedThread(page);
+  expect(saved.issue.id).toBe('beta');
   expect(saved.stub).toBe(true);
+  const board = await page.evaluate(async projectPath => (await fetch('/wheelchair/api/boards?' + new URLSearchParams({ machine: 'hub', project: projectPath }))).json(), project);
+  expect(board.items.find(item => item.id === saved.id).lane).toBe('up_next');
   expect(fake.requests('UpdateIssue')).toHaveLength(0);
 });
 
 test('an attachment accompanies one linked start', async ({ page }) => {
   await issuePage(page);
   await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
-  const sent = page.waitForRequest(request => request.method() === 'POST' && /\/messages$/.test(request.url()));
+  const creates = posts(page, /\/api\/threads$/), messages = posts(page, /\/messages$/);
   await page.locator('#nt-go').click();
-  expect((await sent).postDataJSON().text).toContain('[attached: ');
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  expect(creates).toHaveLength(1);
+  expect(messages).toHaveLength(1);
+  expect(messages[0].text).toContain('Invented gamma\n\nA distinct description.');
+  expect(messages[0].text).toContain('[attached: ');
   const id = new URL(page.url()).searchParams.get('id');
   const saved = await page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);
   expect(saved.issue.id).toBe('gamma');
@@ -156,6 +240,7 @@ test('a changed owner on a saved idea must be confirmed before opening', async (
   await dialog.getByRole('button', { name: 'Take it anyway' }).click();
   await expect.poll(async () => page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id), { intervals: [50] }).toBe(1);
   await expect.poll(() => fake.requests('UpdateIssue').length, { intervals: [50] }).toBe(1);
+  await expect.poll(() => issueRow('gamma').assignee?.id, { intervals: [50] }).toBe('person');
 });
 
 test('a teammate owner is shown before opening an idea', async ({ page }) => {
@@ -168,6 +253,8 @@ test('a teammate owner is shown before opening an idea', async ({ page }) => {
   await page.getByRole('button', { name: 'Open and start' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Ari Moss has this. Starting it assigns it to you.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width <= innerWidth)).toBe(true);
   if (process.env.T8_CAPTURE) {
     await page.screenshot({ path: process.env.T8_CAPTURE + '/idea-dialog-built.png' });
     const mockup = await page.context().newPage();
@@ -178,6 +265,10 @@ test('a teammate owner is shown before opening an idea', async ({ page }) => {
   }
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Open and start' })).toBeFocused();
+  await page.getByRole('button', { name: 'Open and start' }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('#stub-open')).toBeHidden();
+  await expect.poll(() => issueRow('beta').assignee?.id, { intervals: [50] }).toBe('person');
 });
 
 async function groups(page) {
@@ -220,7 +311,12 @@ test('C5: a changed Linear label determines the new thread category', async ({ p
   const board = await page.evaluate(async projectPath => (await (await fetch('/wheelchair/api/boards?' + new URLSearchParams({ machine: 'hub', project: projectPath }))).json()), project);
   expect(board.items.find(item => item.id === id).group).toBe(blue);
   await expect.poll(() => fake.requests('UpdateIssue').length, { intervals: [50] }).toBe(1);
-  expect(fake.requests('UpdateIssue')[0].body.variables.input.labelIds).toBeUndefined();
+  await expect.poll(() => issueRow('gamma').assignee?.id, { intervals: [50] }).toBe('person');
+  const { input } = fake.requests('UpdateIssue')[0].body.variables;
+  expect(input.addedLabelIds).toBeUndefined();
+  expect(input.removedLabelIds).toBeUndefined();
+  expect(input.assigneeId).toBe('person');
+  expect(issueRow('gamma').labelIds).toEqual(['blue']);
 });
 
 
@@ -245,6 +341,7 @@ test('C3: a ready idea with a merged parent checks its new owner', async ({ page
   expect(await page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id)).toBe(0);
   await page.getByRole('dialog').getByRole('button', { name: 'Take it anyway' }).click();
   await expect.poll(() => fake.requests('UpdateIssue').length, { intervals: [50] }).toBe(1);
+  await expect.poll(() => issueRow('gamma').assignee?.id, { intervals: [50] }).toBe('person');
   await expect.poll(async () => page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()).sessions.length, id), { intervals: [50] }).toBe(1);
 });
 
@@ -279,18 +376,66 @@ test('an idea opens while its issue is being created', async ({ page }) => {
   } finally { held.release(); }
 });
 
+test('an open idea shows a new owner and a new issue number by itself', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/new`);
+  await page.locator('#nt-message').fill('A future issue');
+  await page.locator('#nt-save').click();
+  const { id } = await startedThread(page);
+  const line = page.locator('#stub-open .stub-issue');
+  await expect(line).toBeHidden();
+  const held = fake.hold('CreateIssue');
+  try {
+    await page.evaluate(({ id, projectPath }) => fetch('/wheelchair/api/linear-board/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: projectPath, thread: id, title: 'A future issue', description: '', team_id: 'team-a' }) }), { id, projectPath: project });
+    await held.waitUntilHeld;
+    await expect(line).toHaveText('Creating issue…', { timeout: 15000 });
+  } finally { held.release(); }
+  await expect(line).toContainText(/[A-Z]+-\d+ · Unassigned/, { timeout: 15000 });
+  const row = fake.data.issues.find(issue => issue.title === 'A future issue');
+  row.assignee = { id: 'other' };
+  row.updatedAt = new Date().toISOString();
+  await page.evaluate(projectPath => fetch('/wheelchair/api/linear-board/settings?' + new URLSearchParams({ machine: 'hub', project: projectPath, read: '1' })), project);
+  await expect(line).toContainText('Assigned to Ari Moss', { timeout: 15000 });
+});
+
+test('an idea whose first issue read failed still asks before taking a teammate\'s issue', async ({ page }) => {
+  await savedIdea(page, 'beta');
+  let failing = true;
+  await page.route(/\/api\/threads\/[^/?]+$/, route => failing ? route.fulfill({ status: 502, body: '{}' }) : route.continue());
+  await page.reload();
+  const open = page.getByRole('button', { name: 'Open and start' });
+  await expect(open).toBeEnabled();
+  await open.click();
+  await expect(page.getByText('Could not open: http 502')).toBeVisible();
+  failing = false;
+  await open.click();
+  await expect(page.getByRole('dialog')).toContainText('Ari Moss has this.');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a finished issue of a teammate opens without a dialog', async ({ page }) => {
+  await savedIdea(page, 'beta');
+  fake.data.states.push({ id: 'done-x', name: 'Done', type: 'completed', position: 9, team: { id: 'team-a' } });
+  Object.assign(issueRow('beta'), { state: { id: 'done-x' }, updatedAt: new Date().toISOString() });
+  await page.evaluate(projectPath => fetch('/wheelchair/api/linear-board/settings?' + new URLSearchParams({ machine: 'hub', project: projectPath, read: '1' })), project);
+  await expect(page.locator('#stub-open .stub-issue')).toContainText('Done in Linear', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Open and start' }).click();
+  await expect(page.locator('#stub-open')).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('a changed owner with an attachment sends the message once', async ({ page }) => {
   await issuePage(page);
   await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
   fake.data.issues.find(row => row.id === 'gamma').assignee = { id: 'other' };
-  const creates = [];
-  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/threads')) creates.push(request.postDataJSON()); });
+  const creates = posts(page, /\/api\/threads$/), messages = posts(page, /\/messages$/);
   await page.locator('#nt-go').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Take it anyway' }).click();
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
   expect(creates).toHaveLength(2);
   expect(creates[0].linear.seen.assignee_id).toBeNull();
   expect(creates[1].linear.seen.assignee_id).toBe('other');
+  expect(messages).toHaveLength(1);
+  expect(messages[0].text).toContain('Invented gamma');
   const id = new URL(page.url()).searchParams.get('id');
   const saved = await page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()), id);
   expect(saved.issue.id).toBe('gamma');
@@ -304,10 +449,11 @@ test('an unavailable issue with an attachment starts once without the link', asy
   fake.data.issues.find(row => row.id === 'gamma').team = { id: 'team-b' };
   await page.locator('#nt-go').click();
   await expect(page.locator('#form-error')).toContainText('team');
-  const sent = page.waitForRequest(request => request.method() === 'POST' && /\/messages$/.test(request.url()));
+  const messages = posts(page, /\/messages$/);
   await page.getByRole('button', { name: 'Start without the issue' }).click();
-  expect((await sent).postDataJSON().text).toContain('Keep this text');
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  expect(messages).toHaveLength(1);
+  expect(messages[0].text).toContain('Keep this text');
   const id = new URL(page.url()).searchParams.get('id');
   const saved = await page.evaluate(async id => (await (await fetch('/wheelchair/api/threads/' + id)).json()), id);
   expect(saved.issue).toBeUndefined();
