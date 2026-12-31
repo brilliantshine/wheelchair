@@ -64,7 +64,7 @@ test('checks are spaced at least one minute apart', async t => {
 });
 
 test('an issue and comment arrive once after reset with the read records', async t => {
-  const { service, workspace, advance } = await setup(t);
+  const { service, advance } = await setup(t);
   await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
   const events = [], target = { machine: 'hub', project: '/first', name: 'board' };
   await service.watch(target, event => events.push(event));
@@ -317,4 +317,35 @@ test('disconnecting a project or forgetting it stops checks and discards waiting
     assert.equal(ctx.workspace.requests('ChangedIssues').length, count);
     assert.equal(first.data.watchers.length, 0); assert.equal(events.length, 1);
   });
+});
+
+test('a malformed saved change is treated as absent and restarts with reset', async t => {
+  const ctx = await setup(t), events = [], reads = ctx.service.items.get('first').reads;
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const changes = await watching(ctx, event => { events.push(event); if (event.type === 'change') return held; });
+  await until(() => events.length === 1); ctx.advance(1000);
+  await reads.createIssue({ id: 'malformed', team_id: 'team', title: 'Before' });
+  ctx.advance(59000); await changes.tick(); await changes.ticking; await until(() => events.length === 2);
+  await ctx.service.close();
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), data = JSON.parse(await fs.readFile(file, 'utf8'));
+  delete Object.values(data.changes)[0].record.title; await fs.writeFile(file, JSON.stringify(data));
+  const service = await startService(ctx.hub, ctx.fake, { loopback: 'http://127.0.0.1:4567' }); t.after(() => service.close());
+  const resumed = []; await service.watch({ machine: 'hub', project: '/first', name: 'board' }, event => resumed.push(event));
+  const next = service.items.get('first').changes;
+  await until(() => !service.items.get('first').ticking && !next.ticking); await next.tick(); await next.ticking;
+  await until(() => resumed.length === 1); assert.equal(resumed[0].type, 'reset');
+});
+
+test('closing fences a save waiting behind another state operation', async t => {
+  const ctx = await setup(t), events = [], changes = await watching(ctx, event => events.push(event));
+  await until(() => events.length === 1 && !changes.handled.size && !changes.flushQueued);
+  const file = path.join(ctx.dir, 'linear/workspaces/first/changes.json'), before = await fs.readFile(file, 'utf8');
+  let release, entered; const held = new Promise(resolve => { release = resolve; }), ready = new Promise(resolve => { entered = resolve; });
+  t.after(release);
+  const blocker = ctx.hub.state.queued(file, async () => { entered(); await held; }); await ready;
+  const queuedBlocker = ctx.hub.state.writes.get(file);
+  await ctx.service.watch({ machine: 'hub', project: '/first', name: 'new' }, () => {});
+  changes.tick(); await until(() => ctx.hub.state.writes.get(file) !== queuedBlocker);
+  const closing = ctx.service.close(); release(); await blocker; await closing;
+  assert.equal(await fs.readFile(file, 'utf8'), before);
 });

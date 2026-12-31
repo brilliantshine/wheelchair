@@ -9,9 +9,20 @@ const string = value => typeof value === 'string' && value.length > 0;
 const time = value => string(value) && Number.isFinite(Date.parse(value));
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const changeKey = (kind, record) => `${kind}:${record.id}:${record.updated_at}`;
+const nullableString = value => value === null || typeof value === 'string';
+function validRecord(kind, record) {
+  if (!object(record) || !string(record.id) || !time(record.created_at) || !time(record.updated_at) || typeof record.agent_written !== 'boolean') return false;
+  if (kind === 'issue') return ['identifier', 'url', 'title'].every(key => typeof record[key] === 'string') && ['description', 'team_id', 'project_id', 'assignee_id', 'state_id'].every(key => nullableString(record[key])) && typeof record.priority === 'number' && Array.isArray(record.label_ids) && record.label_ids.every(string) && (record.archived_at === null || time(record.archived_at)) && typeof record.trashed === 'boolean';
+  return string(record.issue_id) && nullableString(record.parent_id) && typeof record.body === 'string' && (record.author === null || object(record.author) && string(record.author.id) && typeof record.author.name === 'string');
+}
+function validSeen(kind, key) {
+  if (!string(key) || !key.startsWith(`${kind}:`)) return false;
+  const separator = key.indexOf(':', kind.length + 1);
+  return separator > kind.length + 1 && time(key.slice(separator + 1));
+}
 function valid(data, projects) {
-  if (!object(data) || data.version !== 1 || !(data.positions === null || object(data.positions) && ['issue', 'comment'].every(k => data.positions[k] === null || time(data.positions[k]))) || !object(data.seen) || !['issue', 'comment'].every(k => Array.isArray(data.seen[k]) && data.seen[k].every(string)) || !Array.isArray(data.watchers) || !object(data.changes)) return false;
-  if (!Object.entries(data.changes).every(([key, c]) => object(c) && ['issue', 'comment'].includes(c.kind) && object(c.record) && string(c.record.id) && time(c.record.updated_at) && key === changeKey(c.kind, c.record))) return false;
+  if (!object(data) || data.version !== 1 || !(data.positions === null || object(data.positions) && ['issue', 'comment'].every(k => data.positions[k] === null || time(data.positions[k]))) || !object(data.seen) || !['issue', 'comment'].every(k => Array.isArray(data.seen[k]) && data.seen[k].every(key => validSeen(k, key))) || !Array.isArray(data.watchers) || !object(data.changes)) return false;
+  if (!Object.entries(data.changes).every(([key, c]) => object(c) && ['issue', 'comment'].includes(c.kind) && validRecord(c.kind, c.record) && key === changeKey(c.kind, c.record))) return false;
   const ids = new Set(), names = new Set();
   return data.watchers.every(w => {
     if (!object(w) || !string(w.id) || !string(w.project) || !projects.parts(w.project) || !string(w.name) || typeof w.reset !== 'boolean' || !Array.isArray(w.waiting) || !w.waiting.every(k => string(k) && Object.hasOwn(data.changes, k)) || new Set(w.waiting).size !== w.waiting.length || ids.has(w.id) || names.has(JSON.stringify([w.project, w.name]))) return false;
@@ -35,7 +46,11 @@ class Changes {
     });
     const used = new Set(watchers.flatMap(w => w.waiting));
     data = { ...data, watchers, changes: Object.fromEntries(Object.entries(data.changes).filter(([key]) => used.has(key))) };
-    await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify(data, null, 2)}\n`));
+    const saved = await this.hub.state.queued(this.file, async () => {
+      if (this.closed || this.closing()) return false;
+      await atomicWrite(this.file, `${JSON.stringify(data, null, 2)}\n`); return true;
+    });
+    if (!saved) return;
     this.data = data; this.cursors.clear();
     for (const [id, keys] of handled) {
       const current = this.handled.get(id); if (!current) continue;
@@ -49,10 +64,10 @@ class Changes {
     this.exclusive(async () => { this.flushQueued = false; if (this.handled.size) await this.save(this.data); }).catch(() => {});
   }
   async clear() {
-    this.generation++;
+    this.generation++; this.lastCheck = undefined;
     return this.exclusive(async () => {
       if (this.closed || this.closing()) return;
-      await this.hub.state.queued(this.file, () => fs.unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; }));
+      await this.hub.state.queued(this.file, () => { if (this.closed || this.closing()) return; return fs.unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; }); });
       this.data = empty(); this.left.clear(); this.handled.clear(); this.retries.clear();
     });
   }
