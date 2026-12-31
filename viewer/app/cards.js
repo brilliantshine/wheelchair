@@ -10,13 +10,10 @@ const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { appError, refusal } = require('./state.js');
-const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition']);
-const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
 // Spec §1 "The permit card": the hub's own checks on a pull request the lead wants to push to.
@@ -166,58 +163,7 @@ function visibleDone(card) {
   return card.kind === 'done' && !card.retracted_at && !card.replaced;
 }
 
-// Match complete row occurrences, excluding a shorter row embedded in another row.
-function summaryHasRow(summary, text, rows) {
-  if (typeof summary !== 'string') return false;
-  for (let pos = summary.indexOf(text); pos !== -1; pos = summary.indexOf(text, pos + 1)) {
-    const end = pos + text.length;
-    if ((pos && /[\p{L}\p{N}]/u.test(summary[pos - 1]) && /[\p{L}\p{N}]/u.test(text[0]))
-      || (end < summary.length && /[\p{L}\p{N}]/u.test(summary[end]) && /[\p{L}\p{N}]/u.test(text[text.length - 1]))) continue;
-    const embedded = rows.some(row => row !== text && row.includes(text) && (() => {
-      for (let at = summary.indexOf(row); at !== -1; at = summary.indexOf(row, at + 1)) {
-        if (at <= pos && at + row.length >= end) return true;
-      }
-      return false;
-    })());
-    if (!embedded) return true;
-  }
-  return false;
-}
-
-// Build the trusted notification index lazily and at most once per card admission.
-function legacyDoneRowLookup(thread) {
-  let notices;
-  return (done, text) => {
-    if (done.answered && done.answered_action === 'start-thread' && done.answered_value === text && !done.answered_by) return true;
-    if (!notices) {
-      notices = new Set();
-      const collect = item => {
-        if (item.source !== 'card' || typeof item.text !== 'string') return;
-        const match = /^(?:\[wc:(?:assistant|project-lead)\] )?\[card ([^\]]+)\] start thread about: ([\s\S]*)$/.exec(item.text);
-        if (match) notices.add(JSON.stringify([match[1], match[2]]));
-      };
-      for (const item of thread.sent || []) collect(item);
-      for (const queue of Object.values(thread.queues || {})) for (const item of queue) collect(item);
-      for (const session of thread.sessions || []) for (const item of session.queue || []) collect(item);
-    }
-    return notices.has(JSON.stringify([done.id, text]));
-  };
-}
-
-function doneRowPress(thread, done, text, legacyPress) {
-  if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
-  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
-  if (saved && !saved.legacy) return saved.used ? null : saved;
-  if (saved?.used || (!saved && !legacyPress(done, text))) return null;
-  const doneIndex = thread.cards.indexOf(done);
-  // Only an older press makes an ambiguous child summary evidence of replay.
-  const existing = thread.cards.slice(doneIndex + 1).some(card =>
-    card.kind === 'stub' && card.thread_id && !card.adds_to
-    && summaryHasRow(card.summary, text, [...(done.can_do || []), ...(done.left_as_is || [])]));
-  if (existing) return null;
-  if (saved) return saved.used ? null : saved;
-  return { card: done.id, text, legacy: true };
-}
+const { legacyDoneRowLookup, doneRowPress } = require('./linear-updates/card');
 
 // A build result is the sub-lead's saved verified-build claim. Bind the exact
 // missed commits to it and to the approval under which the lead started that build.
@@ -302,10 +248,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
-    if (special(thread)) {
-      const refused = thread.project_lead ? !PROJECT_LEAD_CARDS.has(payload.kind) : ASSISTANT_REFUSED_CARDS.has(payload.kind);
-      if (refused) throw (payload.kind === 'done' ? appError : refusal)(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post ${payload.kind}`);
-    }
+    require('./linear-updates/card').refuseSpecial(thread, payload.kind);
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
     if (['command', 'sudo'].includes(payload.kind) && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
@@ -356,6 +299,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
     if (!checked.ok) throw (payload.kind === 'done' ? appError : refusal)(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    if (payload.kind === 'issue') return { issue: { thread: structuredClone(thread), card: checked.card } };
     let comparisonReservation;
     if (comparisonWorker) {
       if (!authenticatedMachine || payload.delivery_id !== authenticatedMachine.id) throw appError(409, 'comparison result identity rejected');
@@ -898,11 +842,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
   } : undefined);
   require('./round-start.js').wake(hub, payload.thread_id);
   if (decidedBranch) hub.trackDelivery(() => require('./branch-name.js').settle(hub, payload.thread_id));
+  if (result.issue) return require('./linear-updates/card').accept(hub, result.issue.thread, result.issue.card);
   if (result.refusal) throw appError(result.refusalStatus || 422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
   if (result._privateSecretCancel) {
     return { ...result.card, _privateSecretCancel: result._privateSecretCancel };
   }
+  if (result.card?.kind === 'done') await require('./linear-updates/card').clearBlocked(hub, payload.thread_id);
   if (result.card?.kind === 'check') require('./auto-merge.js').afterCheck(hub, payload.thread_id, result.card.id);
   if (result.targetName) {
     const thread = await hub.thread(payload.thread_id);

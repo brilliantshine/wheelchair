@@ -1,0 +1,359 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { emptyEntry, emptyRun } = require('../app/linear-board/store');
+const { scope, ensureRun } = require('../app/linear-updates/runs');
+const { accept } = require('../app/linear-updates/card');
+
+function fixture() {
+  const entry = emptyEntry({ machine: 'hub', path: '/project' });
+  entry.on = true;
+  entry.updates.since = '2026-01-01T00:00:00Z';
+  const thread = { id: 't', machine: 'hub', project: '/project', sessions: [{ role: 'lead', created_at: '2026-02-01T00:00:00Z' }] };
+  const hub = { linearBoard: { project: async () => ({ key: 'x' }), store: { change: async (_, fn) => fn(entry) } } };
+  return { entry, thread, hub };
+}
+
+test('scope follows start time and keeps existing runs after switching back on', () => {
+  const { entry, thread } = fixture();
+  assert.equal(scope(entry, thread), 'saved');
+  thread.sessions[0].created_at = '2025-01-01T00:00:00Z';
+  assert.equal(scope(entry, thread), 'out-of-scope');
+  entry.updates.runs.t = { 1: emptyRun() };
+  assert.equal(scope(entry, thread), 'saved');
+  thread.handed_off = {};
+  assert.equal(scope(entry, thread), 'out-of-scope');
+  thread.handed_off = null;
+  thread.assistant = true;
+  assert.equal(scope(entry, thread), 'out-of-scope');
+  entry.on = false;
+  assert.equal(scope(entry, thread), 'off');
+});
+
+test('a later run keeps the earlier link and follows its issue', () => {
+  const { entry, thread } = fixture();
+  entry.links.t = { issue_id: 'old' };
+  entry.issues.old = { record: { url: 'https://example.invalid/old' } };
+  entry.updates.runs.t = { 1: { ...emptyRun(), issue_id: 'old' } };
+  thread.round = { n: 2, started_at: '2026-03-01T00:00:00Z' };
+  const run = ensureRun(entry, thread);
+  assert.equal(entry.links.t.issue_id, 'old');
+  assert.equal(entry.updates.runs.t[1].issue_id, 'old');
+  assert.equal(run.suffix, 'Follows https://example.invalid/old');
+});
+
+test('the hub reserves one issue from the lead text', async t => {
+  const { linkedSetup, boardRoute, until, thread: addThread, project } = require('./helpers/linear-board');
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.store.change(item.key, draft => { draft.updates.since = '2020-01-01T00:00:00Z'; });
+  const thread = await addThread(ctx, 'new-run', { sessions: [{ role: 'lead', created_at: '2026-01-01T00:00:00Z', live: false }], cards: [] });
+  await accept(ctx.hub, thread, { title: 'Public title' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await accept(ctx.hub, thread, { summary: 'Public summary', description: '' });
+  await ctx.hub.linearUpdates.tick();
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const request = ctx.fake.requests('CreateIssue')[0].body.variables.input;
+  assert.equal(request.title, 'Public title');
+  assert.match(request.description, /Public summary/);
+  assert.match(request.description, /Written by an agent in Wheelchair/);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.equal((await boardRoute(ctx, 'GET', 'settings')).new_issues, true);
+});
+
+async function machineRoute(ctx, route, value) {
+  const { Readable } = require('node:stream');
+  const req = Readable.from([Buffer.from(JSON.stringify(value))]);
+  req.method = 'POST'; req.headers = {};
+  let status, body;
+  const response = { writeHead(code) { status = code; }, end(raw) { body = JSON.parse(raw); } };
+  await require('../app/routes').handle(ctx.hub, req, response, new URL(`http://127.0.0.1:4567/wheelchair/api/machine/${route}`), true);
+  return { status, body };
+}
+
+async function liveThread(ctx, id, extra = {}) {
+  const { thread } = require('./helpers/linear-board');
+  return thread(ctx, id, { sessions: [{ name: `${id}-lead`, role: 'lead', created_at: '2026-01-01T00:00:00Z', live: true }], ...extra });
+}
+
+function postIssue(ctx, id, fields) {
+  return machineRoute(ctx, 'cards', { thread_id: id, session: `${id}-lead`, kind: 'issue', ...fields });
+}
+
+test('real card route saves public text and rejects credentials and non-coordinator parts', async t => {
+  const { linkedSetup, project } = require('./helpers/linear-board');
+  const ctx = await linkedSetup(t), owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.store.change(item.key, draft => { draft.updates.since = '2020-01-01T00:00:00Z'; });
+  await liveThread(ctx, 'route');
+  await assert.rejects(postIssue(ctx, 'route', { title: 'sk-' + 'Ab12Cd34Ef56Gh78Ij90Kl12Mn34' }), { status: 422 });
+  await assert.rejects(postIssue(ctx, 'route', { parts: [{ item: 'x', title: 'A' }] }), { status: 422 });
+  assert.deepEqual((await postIssue(ctx, 'route', { title: 'Public', summary: 'Summary' })).body, { ok: true, linear: 'saved' });
+  const thread = await ctx.hub.threadSnapshot('route');
+  assert.equal(thread.cards.some(card => card.kind === 'issue'), false);
+  const run = (await owner.store.get(item.key)).updates.runs.route[1];
+  assert.equal(run.text.title, 'Public');
+});
+
+async function enabled(t) {
+  const { linkedSetup, project } = require('./helpers/linear-board');
+  const ctx = await linkedSetup(t), owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.store.change(item.key, draft => { draft.updates.since = '2025-01-01T00:00:00Z'; });
+  return { ctx, owner, item };
+}
+
+test('only threads started after the switch receive a new issue', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'new');
+  await liveThread(ctx, 'old', { sessions: [{ name: 'old-lead', role: 'lead', created_at: '2024-01-01T00:00:00Z' }] });
+  assert.equal((await postIssue(ctx, 'old', { title: 'Old', summary: 'Old work' })).body.linear, 'out-of-scope');
+  await postIssue(ctx, 'new', { title: 'New', summary: 'New work' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+  assert.equal((await owner.store.get(item.key)).updates.runs.old, undefined);
+});
+
+test('a saved idea gains a run only when its lead starts', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await require('./helpers/linear-board').thread(ctx, 'idea', { stub: true, sessions: [] });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.runs.idea, undefined);
+  const idea = await ctx.hub.thread('idea');
+  idea.stub = false;
+  idea.sessions.push({ name: 'idea-lead', role: 'lead', created_at: '2026-01-01T00:00:00Z' });
+  await ctx.hub.save(idea);
+  await postIssue(ctx, 'idea', { title: 'Idea', summary: 'Work' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+});
+
+test('handed-off threads and special threads remain out of scope', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  for (const [id, extra] of [['assistant', { assistant: true }], ['project-lead', { project_lead: true }], ['away', { handed_off: { at: '2026-01-01' } }]]) {
+    await liveThread(ctx, id, extra);
+  }
+  await ctx.hub.linearUpdates.tick();
+  const runs = (await owner.store.get(item.key)).updates.runs;
+  for (const id of ['assistant', 'project-lead', 'away']) assert.equal(runs[id], undefined);
+});
+
+test('assistant and project lead issue cards are refused by the card route', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'assistant', { assistant: true });
+  await liveThread(ctx, 'project-lead', { project_lead: true });
+  await require('../app/settings').update(ctx.hub, value => { value.project_leads = 'on'; });
+  await assert.rejects(postIssue(ctx, 'assistant', { title: 'Public' }), { status: 422 });
+  await assert.rejects(postIssue(ctx, 'project-lead', { title: 'Public' }), { status: 422 });
+});
+
+test('off and out-of-scope receipts do not create a run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'outside', { sessions: [{ name: 'outside-lead', role: 'lead', created_at: '2020-01-01T00:00:00Z' }] });
+  assert.equal((await postIssue(ctx, 'outside', { title: 'Text' })).body.linear, 'out-of-scope');
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  await liveThread(ctx, 'disabled');
+  assert.equal((await postIssue(ctx, 'disabled', { title: 'Text' })).body.linear, 'off');
+  const runs = (await owner.store.get(item.key)).updates.runs;
+  assert.equal(runs.outside, undefined);
+  assert.equal(runs.disabled, undefined);
+});
+
+test('session list reports missing text and a reserved issue to the lead only', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'listing', { sessions: [
+    { name: 'listing-lead', role: 'lead', created_at: '2026-01-01T00:00:00Z' },
+    { name: 'listing-worker', role: 'worker', created_at: '2026-01-01T00:00:01Z' }
+  ] });
+  const list = name => machineRoute(ctx, 'session', { action: 'list', calling_session: name });
+  assert.deepEqual((await list('listing-lead')).body.linear.needs, ['title', 'description', 'summary']);
+  assert.equal((await list('listing-worker')).body.linear, undefined);
+  await postIssue(ctx, 'listing', { title: 'Public', description: 'Description', summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const result = (await list('listing-lead')).body.linear;
+  assert.deepEqual(result.needs, []);
+  assert.equal(result.issue.made_here, true);
+});
+
+test('linking and unlinking use the existing issue and preserve lead text', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until, issue } = require('./helpers/linear-board');
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await liveThread(ctx, 'linked');
+  await postIssue(ctx, 'linked', { title: 'Public' });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await postIssue(ctx, 'linked', { summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  let run = (await owner.store.get(item.key)).updates.runs.linked[1];
+  assert.equal(run.issue_id, 'first');
+  assert.equal(run.made_here, false);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'linked' });
+  assert.equal((await postIssue(ctx, 'linked', { title: 'Ignored' })).body.linear, 'unlinked');
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'second' });
+  await ctx.hub.linearUpdates.tick();
+  run = (await owner.store.get(item.key)).updates.runs.linked[1];
+  assert.equal(run.issue_id, 'second');
+  assert.equal(run.text.title, 'Public');
+  assert.equal(run.unlinked, false);
+  await until(() => ctx.fake.requests('CreateIssue').length === 0);
+});
+
+test('a failed create stays refused until the lead changes the title', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'refused');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'refused', { title: 'First', summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  await until(async () => (await owner.store.get(item.key)).updates.runs.refused[1]?.create_refused);
+  const boards = require('../app/boards');
+  const row = (await boards.getBoard(ctx.hub, require('./helpers/linear-board').project)).items.find(value => value.id === 'refused');
+  await require('./helpers/linear-board').boardRoute(ctx, 'POST', 'dismiss', { ...require('./helpers/linear-board').project, issue: row.create_failed.id, field: 'create' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  await postIssue(ctx, 'refused', { title: 'Second' });
+  await ctx.hub.linearUpdates.tick();
+  await until(() => ctx.fake.requests('CreateIssue').length === 2);
+});
+
+test('switching off stops creation and switching on resumes an existing run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'resume');
+  await postIssue(ctx, 'resume', { title: 'Public' });
+  await ctx.hub.linearUpdates.tick();
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  assert.equal((await postIssue(ctx, 'resume', { summary: 'Summary' })).body.linear, 'off');
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await owner.store.change(item.key, draft => { draft.updates.since = '2027-01-01T00:00:00Z'; });
+  await postIssue(ctx, 'resume', { summary: 'Summary' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+});
+
+test('accepting done clears the saved blocked reason', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'finished');
+  await postIssue(ctx, 'finished', { blocked: 'Waiting for a dependency' });
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  const gate = require('../app/pr-gate'), original = gate.checkPr;
+  gate.checkPr = async () => ({ ok: true });
+  try {
+    await machineRoute(ctx, 'cards', { thread_id: 'finished', session: 'finished-lead', kind: 'done', title: 'Done',
+      can_do: ['Use it'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), verified: true });
+  } finally { gate.checkPr = original; }
+  assert.equal((await owner.store.get(item.key)).updates.runs.finished[1].blocked, null);
+});
+
+test('a tick still performs a full pass while early visits are pending', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'full-one');
+  await liveThread(ctx, 'full-two');
+  await ctx.hub.linearUpdates.tick();
+  await owner.store.change(item.key, draft => { delete draft.updates.runs['full-two']; });
+  ctx.hub.linearUpdates.soon('full-one');
+  await ctx.hub.linearUpdates.tick();
+  assert.ok((await owner.store.get(item.key)).updates.runs['full-two']);
+});
+
+test('with every switch off the pass does not read threads', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  const all = ctx.hub.allThreads, snapshot = ctx.hub.threadSnapshot;
+  let reads = 0;
+  ctx.hub.allThreads = () => { reads++; throw Error('unexpected thread read'); };
+  ctx.hub.threadSnapshot = () => { reads++; throw Error('unexpected thread read'); };
+  try {
+    ctx.hub.linearUpdates.soon('unused');
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(reads, 0);
+  } finally { ctx.hub.allThreads = all; ctx.hub.threadSnapshot = snapshot; }
+});
+
+test('unknown roadmap items are refused on the real card route', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'coordinator', { package: { items: [{ id: 'known', title: 'Private' }] } });
+  await assert.rejects(postIssue(ctx, 'coordinator', { parts: [{ item: 'unknown', title: 'Public' }] }), { status: 422 });
+  assert.equal((await owner.store.get(item.key)).updates.parts.coordinator, undefined);
+});
+
+test('a signed-out lead can still save issue text', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await liveThread(ctx, 'signedout');
+  assert.equal((await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] })).revoked, true);
+  const receipt = await postIssue(ctx, 'signedout', { title: 'Public text' });
+  assert.equal(receipt.body.linear, 'saved');
+  assert.equal((await owner.store.get(item.key)).updates.runs.signedout[1].text.title, 'Public text');
+});
+
+test('private thread text never goes to Linear', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'private', { title: 'PRIVATE_THREAD_MARKER', context: 'PRIVATE_CONTEXT_MARKER',
+    cards: [{ id: 'private-card', kind: 'idea', summary: 'PRIVATE_CARD_MARKER' }],
+    round: { n: 1, title: 'PRIVATE_ROUND_MARKER' } });
+  await postIssue(ctx, 'private', { title: 'Public title', description: 'Public description', summary: 'Public summary' });
+  await ctx.hub.linearUpdates.tick();
+  await require('./helpers/linear-board').until(() => ctx.fake.requests('CreateIssue').length === 1);
+  const requests = JSON.stringify(ctx.fake.allRequests());
+  for (const marker of ['PRIVATE_THREAD_MARKER', 'PRIVATE_CONTEXT_MARKER', 'PRIVATE_CARD_MARKER', 'PRIVATE_ROUND_MARKER']) assert.equal(requests.includes(marker), false);
+});
+
+test('done remains accepted when clearing blocked fails', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'done-failure');
+  const gate = require('../app/pr-gate'), originalGate = gate.checkPr, originalClear = ctx.hub.linearUpdates.clearBlocked;
+  gate.checkPr = async () => ({ ok: true });
+  ctx.hub.linearUpdates.clearBlocked = async () => { throw Error('test failure'); };
+  try {
+    const result = await machineRoute(ctx, 'cards', { thread_id: 'done-failure', session: 'done-failure-lead', kind: 'done', title: 'Done',
+      can_do: ['Use it'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), verified: true });
+    assert.equal(result.body.kind, 'done');
+    assert.ok((await ctx.hub.thread('done-failure')).cards.some(card => card.kind === 'done'));
+  } finally { gate.checkPr = originalGate; ctx.hub.linearUpdates.clearBlocked = originalClear; }
+});
+
+test('manual creation racing the automatic pass reserves one issue', async t => {
+  const { ctx } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'race');
+  await postIssue(ctx, 'race', { title: 'Automatic' });
+  await postIssue(ctx, 'race', { summary: 'Summary' });
+  const manual = boardRoute(ctx, 'POST', 'create', { ...project, thread: 'race', title: 'Manual', description: 'Description' });
+  const results = await Promise.allSettled([manual, ctx.hub.linearUpdates.tick()]);
+  if (results[0].status === 'rejected') assert.equal(results[0].reason.status, 409);
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
+
+test('restart recovers a reserved automatic create before handover', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'restart');
+  clearInterval(ctx.hub.linearTimer);
+  const changes = require('../app/linear-board/changes'), original = changes.handOver;
+  changes.handOver = async () => {};
+  try {
+    await postIssue(ctx, 'restart', { title: 'Public', summary: 'Summary' });
+    await ctx.hub.linearUpdates.tick();
+    assert.ok((await owner.store.get(item.key)).updates.runs.restart[1].issue_id);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  } finally { changes.handOver = original; }
+  const dir = ctx.hub.stateDir;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: 'test', linearTickInterval: 10 });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  ctx.hub = restarted;
+  t.after(() => restarted.close());
+  await restarted.init();
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  await restarted.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});

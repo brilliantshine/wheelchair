@@ -1,0 +1,160 @@
+'use strict';
+
+const { Store, runOf } = require('../linear-board/store');
+const rounds = require('../rounds');
+const { special } = require('../assistant');
+const { scope, ensureRun, entryKey } = require('./runs');
+
+function needs(entry, thread, run) {
+  if (scope(entry, thread) !== 'saved' || run?.unlinked || rounds.imported(thread)) return [];
+  const result = [];
+  const linked = entry.links[thread.id];
+  if (!run?.issue_id && !(linked && (linked.round || 1) === rounds.number(thread))) {
+    for (const field of ['title', 'description']) if (!Object.hasOwn(run?.text || {}, field)) result.push(field);
+  }
+  if (!run?.summary) result.push('summary');
+  return result;
+}
+
+class LinearUpdates {
+  constructor(hub) {
+    this.hub = hub;
+    this.pending = new Set();
+    this.running = null;
+    this.closed = false;
+  }
+
+  async sessionField(thread) {
+    if (special(thread) || !thread.project) return undefined;
+    const owner = this.hub.linearBoard;
+    const key = await entryKey(this.hub, thread);
+    if (!key) return undefined;
+    const entry = await owner.store.get(key);
+    if (!entry?.on || !entry.updates?.since) return undefined;
+    const run = runOf(entry, thread.id, rounds.number(thread));
+    const link = entry.links[thread.id];
+    const id = run?.issue_id || ((link?.round || 1) === rounds.number(thread) && link?.issue_id);
+    const saved = id && require('../linear-board/changes').savedIssue(entry, id)?.record;
+    return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.made_here) } : null,
+      needs: needs(entry, thread, run), parts_missing: [], blocked: run?.blocked || null };
+  }
+
+  threadChanged(thread, previous) {
+    const fields = ['cards', 'archived', 'round', 'package', 'handed_off'];
+    const firstLead = value => value.sessions?.find(session => session.role === 'lead')?.created_at;
+    if (!previous || firstLead(thread) !== firstLead(previous) || fields.some(field => !require('node:util').isDeepStrictEqual(thread[field], previous[field]))) this.soon(thread.id);
+  }
+
+  soon(id) {
+    if (this.closed) return;
+    this.pending.add(id);
+    if (!this.scheduled) this.scheduled = setImmediate(() => {
+      this.scheduled = null;
+      this.start(false);
+    });
+  }
+
+  tick() { return this.start(true); }
+
+  start(full) {
+    if (this.closed) return Promise.resolve();
+    if (full) this.fullPending = true;
+    if (this.running) return this.running;
+    this.running = (async () => {
+      while (!this.closed && (this.fullPending || this.pending.size)) {
+        const all = this.fullPending;
+        this.fullPending = false;
+        const ids = [...this.pending];
+        this.pending.clear();
+        await this.pass(all ? null : ids);
+      }
+    })().catch(() => console.error('Linear updates pass failed')).finally(() => {
+      this.running = null;
+      if (!this.closed && (this.fullPending || this.pending.size)) this.start(false);
+    });
+    return this.running;
+  }
+
+  async pass(ids) {
+    const owner = this.hub.linearBoard;
+    const data = await owner.store.load();
+    const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
+    if (!enabled.size) return;
+    const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => null))) : await this.hub.allThreads();
+    const boards = new Map();
+    for (const thread of threads.filter(Boolean)) {
+      try {
+        if (!thread.project) continue;
+        const item = await owner.project({ machine: thread.machine, project: thread.project });
+        if (enabled.has(item.key)) await this.visit(thread, item, boards);
+      } catch { console.error('Linear updates: thread pass failed'); }
+    }
+  }
+
+  waitForEarlierLink(thread, entry) {
+    const link = entry.links[thread.id];
+    return Boolean(link && (link.round || 1) < rounds.number(thread));
+  }
+
+  due(thread, entry, run) {
+    return !run?.issue_id && !entry.links[thread.id] && !run?.unlinked && !run?.create_refused &&
+      !rounds.imported(thread) && !thread.archived && run?.text.title && run?.summary &&
+      !this.waitForPackage(thread, entry) && !this.waitForEarlierLink(thread, entry);
+  }
+
+  async visit(snapshot, item, boards) {
+    const hub = this.hub, owner = hub.linearBoard;
+    const initial = await owner.store.get(item.key);
+    if (scope(initial, snapshot) !== 'saved') return;
+    const existing = runOf(initial, snapshot.id, rounds.number(snapshot));
+    let local = null;
+    if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
+      if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
+      local = await boards.get(item.key);
+    }
+    let created;
+    await hub.withThread(snapshot.id, async () => {
+      const thread = await hub.threadSnapshot(snapshot.id);
+      await owner.store.change(item.key, draft => {
+        if (scope(draft, thread) !== 'saved') return Store.NO_CHANGE;
+        const before = JSON.stringify(draft.updates);
+        const run = ensureRun(draft, thread);
+        if (local && this.due(thread, draft, run)) {
+          const team = owner.newIssueTeam(draft);
+          if (team && local.items.some(row => row.id === thread.id)) {
+            created = require('../linear-board/actions').reserveCreate(owner, draft, local, {
+              target: { thread: thread.id, round: rounds.number(thread) }, team_id: team,
+              title: run.text.title, description: require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix })
+            });
+            run.issue_id = created;
+            run.made_here = true;
+          }
+        }
+        if (!created && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
+      });
+    });
+    if (created) await require('../linear-board/changes').handOver(owner, item, created);
+  }
+
+  async clearBlocked(thread) {
+    if (!thread.project || special(thread)) return;
+    const owner = this.hub.linearBoard;
+    const key = await entryKey(this.hub, thread);
+    if (!key) return;
+    await owner.store.change(key, draft => {
+      const run = runOf(draft, thread.id, rounds.number(thread));
+      if (!run?.blocked) return require('../linear-board/store').Store.NO_CHANGE;
+      run.blocked = null;
+    });
+  }
+
+  waitForPackage() { return false; }
+
+  async close() {
+    this.closed = true;
+    if (this.scheduled) clearImmediate(this.scheduled);
+    if (this.running) await this.running;
+  }
+}
+
+module.exports = { LinearUpdates, needs };
