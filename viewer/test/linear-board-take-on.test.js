@@ -769,3 +769,12 @@ test('retrying reopen leaves a teammate’s later state alone', async t => {
   assert.equal((await owner.store.get(item.key)).changes.first.sending, null);
   assert.equal((await owner.store.get(item.key)).problems.first, undefined);
 });
+
+test('a finish preserves the state guard of a waiting take-on', () => {
+  const changes = require('../app/linear-board/changes');
+  const entry = { changes: { first: { sending: { wishes: {} }, waiting: {
+    wishes: { take_on: {} }, expect: { state_id: 'open-a', assignee_id: null }, place: null
+  }, settled: {} } } };
+  changes.finish(entry, 'first', 'completed');
+  assert.equal(entry.changes.first.waiting.expect.state_id, 'open-a');
+});

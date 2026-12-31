@@ -71,7 +71,7 @@ function finish(entry, id, type, { state_id } = {}) {
   const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
   const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
   delete waiting.wishes.lane;
-  delete waiting.expect.state_id;
+  if (!waiting.wishes.take_on) delete waiting.expect.state_id;
   waiting.wishes.finish = { type, ...(type === 'started' ? { state_id } : {}) };
   promote(entry, id);
 }
