@@ -1,6 +1,6 @@
 ---
 slug: linear-thread-issues
-status: ready-for-review
+status: approved
 created: 2026-12-31
 ---
 
@@ -65,6 +65,27 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D28 | Keep reviewing after three unclean rounds | Pressed Keep going after round 3 (card 88684562-4e8d-89e0-0b2d-8116e72d4203) | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[A thread starts real work with the switch on] --> B{Does it already have an issue?}
+  B -- yes --> E[Use that issue, leave its title and description alone]
+  B -- no --> C[The lead writes a title, description and summary]
+  C --> P{Is it part of a package?}
+  P -- no --> D[The app creates the issue]
+  P -- yes --> Q[Wait for the package's own issue, then create it as a sub-issue]
+  Q -- Linear refuses the sub-issue --> R[Create an ordinary issue that links the package's]
+  D --> E2[Keep one status comment up to date as the thread moves]
+  E --> E2
+  Q --> E2
+  R --> E2
+  E2 --> F[Add a new comment only for pull request ready, blocked and merged]
+  F --> G{Merged, or package finished?}
+  G -- yes --> H[Move the issue to Done]
+  G -- archived without merging --> I[Status says stopped, issue stays where it is]
+  X[Linear is down or signed out] -.-> Y[Work carries on, the latest status is posted later]
+  Y -.-> E2
+```
 
 ### 1. Words used here
 
@@ -408,3 +429,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
+- Ready check 2026-12-31: hub and machine service answer; claude, codex and gh installed; GitHub signed in; Codex preflight passes. Ready.
