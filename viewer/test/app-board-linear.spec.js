@@ -304,6 +304,14 @@ test('creation waits for confirmation and preserves a refused form', async ({ pa
   await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
   await expect.poll(() => fake.requests('CreateIssue').length, { intervals: [50] }).toBe(2);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toMatch(/EX-\d+/);
+  const second = page.locator('.board-card').filter({ hasText: 'Second thread' });
+  await second.getByRole('button', { name: 'Actions for Second thread' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create an issue' }).click();
+  fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Create issue', exact: true }).click();
+  await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return second.textContent(); }, { intervals: [50] }).toContain('Linear refused to create');
+  await second.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(second).not.toContainText('Linear refused to create');
 });
 
 test('linked issue can be assigned to a teammate, nobody and me', async ({ page }) => {
@@ -333,6 +341,7 @@ test('creation chooses a team and shows its pending state', async ({ page }) => 
   await page.getByRole('dialog').getByRole('button', { name: 'Create an issue' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Team').selectOption('team-b');
+  await dialog.getByLabel('Description').fill('Details for a future issue.');
   await capture(page, 'create-multiple');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(fake.requests('CreateIssue')).toHaveLength(0);
@@ -398,7 +407,7 @@ test('a refused change can be retried and dismissed', async ({ page }) => {
   await expect(card).not.toContainText('Linear refused this change.');
 });
 
-test('owner conflict can be retried and dismissed', async ({ page }) => {
+test('owner conflict can be retried', async ({ page }) => {
   const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
   await card.getByRole('button', { name: 'Reassign Invented alpha' }).click();
   fake.data.issues.find(issue => issue.id === 'alpha').assignee = { id: 'other' };
@@ -525,20 +534,24 @@ test('late issue search results do not replace newer results', async ({ page }) 
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   const baseline = fake.requests('Issues').length;
-  const held = fake.hold('Issues');
+  const first = fake.hold('Issues');
+  let second;
   try {
+    const oldResponse = page.waitForResponse(response => response.url().includes('/linear-board/issues?') && new URL(response.url()).searchParams.get('text') === '');
     await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-    const search = page.getByRole('dialog').getByLabel('Search issues');
     await expect.poll(() => fake.requests('Issues').length, { intervals: [50] }).toBeGreaterThan(baseline);
-    const newer = page.waitForRequest(request => request.url().includes('/linear-board/issues?') && request.url().includes('LNT-42'));
+    second = fake.hold('Issues');
+    const search = page.getByRole('dialog').getByLabel('Search issues');
     await search.fill('LNT-42');
-    await newer;
-    held.release();
+    await expect.poll(() => fake.requests('Issues').length, { intervals: [50] }).toBeGreaterThan(baseline + 1);
+    second.release();
     await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-42/ })).toBeVisible();
+    first.release();
+    await oldResponse;
     await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-41/ })).toHaveCount(0);
-  } finally { held.release(); }
+    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-42/ })).toBeVisible();
+  } finally { first.release(); second?.release(); }
 });
-
 test('a failed take-on explains whether the issue was assigned to me', async ({ page }) => {
   fake.data.issues.find(issue => issue.id === 'alpha').state = { id: 'back-a' };
   fake.data.issues.find(issue => issue.id === 'alpha').updatedAt = new Date().toISOString();
@@ -666,4 +679,7 @@ test('creating from a saved idea pre-fills its text', async ({ page }) => {
   await card.getByRole('button', { name: /Actions for/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Create an issue' }).click();
   await expect(page.getByRole('dialog').getByLabel('Description')).toHaveValue('Invented idea\n\nDetails for a future issue.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, 'create-issue');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
