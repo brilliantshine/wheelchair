@@ -10,6 +10,7 @@
 .linear-board-mapping label { min-width: 0; font-size: 12px; }
 .linear-board-mapping select { width: 100%; min-width: 0; }
 .linear-board-follow > button { min-width: 220px; text-align: left; }
+.linear-board-follow > button::after { content: '▾' / ''; float: right; margin-left: 12px; }
 .linear-board-team { display: block; margin: 14px 0 4px; }
 .linear-board-picker::backdrop { background: #0009; }
 .linear-board-picker { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 20px; width: 480px; max-width: calc(100vw - 40px); max-height: 80vh; overflow-y: auto; }

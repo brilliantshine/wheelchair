@@ -602,14 +602,42 @@ test('unchanged board refresh preserves the focused lane and dialog scroll', asy
   let refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
   await page.clock.runFor(60000); await refresh;
   expect(await active.evaluate(element => element.testMarker)).toBe(true); await expect(active).toBeFocused();
+  const toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' });
+  await toggle.focus(); await active.evaluate(element => { element.testMarker = 'unfocused'; });
+  refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await (await refresh).finished(); await page.clock.runFor(100);
+  expect(await active.evaluate(element => element.testMarker)).toBe('unfocused');
   await page.getByRole('button', { name: 'Team: Orchard' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Team: Garden 39' })).toBeAttached();
+  const option = dialog.getByRole('button', { name: 'Team: Garden 39' });
+  await option.evaluate(element => { element.testMarker = true; });
   const position = await dialog.evaluate(element => { element.testMarker = true; element.scrollTop = 200; return element.scrollTop; });
   refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
   expect(await dialog.evaluate(element => element.testMarker)).toBe(true);
   expect(await dialog.evaluate(element => element.scrollTop)).toBe(position);
+  expect(await option.evaluate(element => element.testMarker)).toBe(true);
+});
+
+test('board choices wait for a slow save and show its error in the dialog', async ({ page }) => {
+  boardFixtures(); await connectBoard(page);
+  await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click();
+  const dialog = page.getByRole('dialog'), choice = dialog.getByRole('button', { name: 'Team: Orchard' });
+  await expect(choice).toBeEnabled();
+  fake.fail('Teams', { status: 503, times: 1 });
+  const hold = fake.hold('Teams');
+  try {
+    await choice.click();
+    await expect(choice).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  } finally { hold.release(); }
+  await expect(dialog.getByText('Linear is unavailable.')).toBeVisible();
+  const refresh = page.waitForResponse(response => response.url().includes('/linear-board/settings?'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await (await refresh).finished();
+  await dialog.getByLabel('Search teams and projects').fill('Orch');
+  await expect(dialog.getByText('Linear is unavailable.')).toBeVisible();
+  await choice.click(); await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
 });
 
 test('failed board choices show a retry inside the dialog', async ({ page }) => {

@@ -4,7 +4,7 @@
     const query = new URLSearchParams({ machine: project.machine, project: project.path });
     const base = '/wheelchair/api/linear-board/';
     const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
-    let data = null, busy = false, alive = true, picker = false, choices = null, search = '', message = '', sequence = 0, dirty = false;
+    let data = null, busy = false, alive = true, picker = false, choices = null, search = '', message = '', pickerMessage = '', sequence = 0, dirty = false;
     const node = (tag, text, cls) => {
       const element = document.createElement(tag);
       if (text != null) element.textContent = text;
@@ -36,7 +36,8 @@
           data = result; message = '';
           if (changed) {
             const active = document.activeElement;
-            if (host.contains(active) && active.tagName === 'SELECT') {
+            if (picker) dirty = true;
+            else if (host.contains(active) && active.tagName === 'SELECT') {
               dirty = true;
               active.addEventListener('blur', () => setTimeout(() => {
                 if (alive && dirty && !picker && !busy) { dirty = false; draw(); }
@@ -51,7 +52,7 @@
     }
     async function save(on, follow, updatedLanes) {
       const focus = document.activeElement?.dataset.boardKey;
-      busy = true; message = ''; ++sequence; draw();
+      busy = true; message = ''; pickerMessage = ''; ++sequence; draw(); updatePicker();
       try {
         data = await request('settings', { machine: project.machine, project: project.path, rev: data.rev, on, follow: follow && { kind: follow.kind, id: follow.id }, ...(updatedLanes ? { lanes: updatedLanes } : {}) });
         picker = false;
@@ -64,9 +65,11 @@
         } else message = error.message;
       } finally {
         busy = false;
+        if (picker) { pickerMessage = message; message = ''; }
         if (!picker && dialog.open) dialog.close();
         draw(picker ? focus : focus?.startsWith('team:') || focus?.startsWith('project:') ? 'follow' : focus);
         updatePicker();
+        if (picker) input.focus();
       }
     }
     const dialog = node('dialog', null, 'linear-board-picker');
@@ -89,8 +92,8 @@
       if (!picker) return;
       results.replaceChildren();
       input.disabled = busy; cancel.disabled = busy;
-      if (message) {
-        results.append(node('p', message, 'v-error'));
+      if (pickerMessage) {
+        results.append(node('p', pickerMessage, 'v-error'));
         if (!choices) {
           const retry = node('button', 'Try again'); retry.type = 'button';
           retry.onclick = loadChoices; results.append(retry);
@@ -105,12 +108,12 @@
       }
     }
     async function loadChoices() {
-      choices = null; message = ''; updatePicker();
-      try { choices = await request('choices'); } catch (error) { message = error.message; }
+      choices = null; pickerMessage = ''; updatePicker();
+      try { choices = await request('choices'); } catch (error) { pickerMessage = error.message; }
       if (alive && picker) updatePicker();
     }
     function choose() {
-      picker = true; search = ''; input.value = ''; message = '';
+      picker = true; search = ''; input.value = '';
       dialog.showModal(); input.focus(); loadChoices();
     }
     function draw(focus) {
@@ -129,7 +132,7 @@
       toggle.setAttribute('aria-label', 'Show Linear issues on the board'); toggle.dataset.boardKey = 'toggle'; toggle.disabled = busy || !data.on && data.state !== 'ok';
       toggle.onclick = () => data.on ? save(false, data.followed) : data.followed ? save(true, data.followed) : choose();
       row.append(title, toggle); box.append(row, node('p', 'Follow issues in a team or project on this board.', 'hint'));
-      if (data.state !== 'ok') box.append(node('p', data.state === 'ended' ? 'The Linear sign-in ended. Reconnect to change these settings.' : 'Linear is unreachable. You can turn this off, but other changes have to wait.', 'linear-notice'));
+      if (data.state !== 'ok') box.append(node('p', data.state === 'ended' ? 'The Linear sign-in ended. Reconnect to change these settings.' : data.on ? 'Linear is unreachable. You can turn this off, but other changes have to wait.' : 'Linear is unreachable. You can turn this on when it is back.', 'linear-notice'));
       if (data.on && data.followed) {
         const label = node('div', 'Follow', 'linear-board-follow');
         const change = node('button', `${data.followed.kind === 'team' ? 'Team' : 'Project'}: ${data.followed.name}`);
