@@ -400,6 +400,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | Setup and a card creating the same new name at once can make two | Needs both approved for the same name in one short window | review-round-1 |
 | A crash right after a merge saves its text, plus an edit to the merged idea before the restart finishes, archives that edit | Two unlikely events in a moment | review-round-1 |
 | A hub restart between saving the board setting and saving the setup leaves no setup started | A moment-long gap; **Start setup** is on the same page | review-round-3 |
+| A label archived in Linear between an uncertain create and its retry is shown as refused | Someone must archive it within seconds of a lost reply | build |
 
 ## Check Once Built
 
@@ -527,9 +528,9 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra), attempt 2 on a rewritten brief | wc-2b3878b37f0c-worker-3 | S11 row S1; existing linear tests | in_progress |
+| T1 | Linear service can create labels, teams, states and projects | `viewer/app/linear/`, `viewer/test/helpers/linear.js`, `linear-service.js`, `linear-resource-writes.test.js`, `linear-fake.test.js` | Standard (gpt-6.1-terra), attempt 2 on a rewritten brief | wc-2b3878b37f0c-worker-3 | S11 row S1; existing linear tests | done |
 | T2 | Board link store: reserve step, create options, addLabel, turned-on hook | `viewer/app/linear-board/`, `viewer/test/linear-board*.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-2 | `linear-board-create.test.js`, board tests | done |
-| T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard | – | `linear-setup.test.js` | pending |
+| T3 | Setup job: saved state, item rules, browser routes, list upkeep, idea append | `viewer/app/linear-setup/` (seams for T4–T6), `stub-append.js`, `hub.js`, `routes.js`, `cards.js` append, `linear-setup.test.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-4 | `linear-setup.test.js` | in_progress |
 | T4 | Setup runner and the ready/stopped notice | `linear-setup/runner.js`, `notice.js`, `linear-setup-runner.test.js` | Standard | – | `linear-setup-runner.test.js`; Check Once Built 1 | pending |
 | T5 | Project lead: wake, actions, turn limits, restart | `linear-setup/wake.js`, `project-lead*.js`, `project-follow-delivery.js`, `sessions/`, `wc.js`, `machine/`, `project-lead-linear.test.js` | Standard | – | `project-lead-linear.test.js`, native tests; Check Once Built 2 | pending |
 | T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard | – | `linear-create-card.test.js` | pending |
@@ -553,3 +554,10 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T2, turned-on hook: handlers run in order, each awaited; a failure is logged without its details.
 - 2026-12-31 — Choice: T2, tests: hook tests are in a new `linear-board-on.test.js`; several numbered cases share one test.
 - 2026-12-31 — T1 attempt 1 sent back (band: bigger-scout): its lookup by id would not recognise a missing id on the real service, so an uncertain create would never be resent, and one stuck label held up every other resource. Attempt 2 restores its files and corrects these.
+- 2026-12-31 — T1 accepted on attempt 2 (band: bigger-scout): 299 of 299 Linear tests rerun by the sub-lead passed. Three small leftovers (a dead mapping in `reads.js`, two loose assertions) go to T3.
+- 2026-12-31 — Choice: T1, `resources.js`: label length counts code points; ©, ® and ™ are allowed, other emoji-capable symbols are not.
+- 2026-12-31 — Choice: T1, `resources.js`: `findExisting` reads every page and filters itself; an optional field given as `null` is refused, so callers omit it.
+- 2026-12-31 — Choice: T1, `writes.js`: setup resources keep order only per resource id, so one stuck label does not hold up the next.
+- 2026-12-31 — Choice: T1, `refusals.js`: the guest sentence follows only refusals by Linear.
+- 2026-12-31 — Choice: T1, fake: a repeated id is refused as invalid input; a team without a key gets one from its name.
+- 2026-12-31 — Rare path: a label archived in Linear between an uncertain create and its retry is read as missing, sent again and shown as refused. Added to Accepted Risks.
