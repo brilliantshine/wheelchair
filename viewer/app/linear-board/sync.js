@@ -152,7 +152,10 @@ class Sync {
     this.touched.set(item.key, touched);
     try {
       const filter = { [entry.follow.kind === 'team' ? 'team_id' : 'project_id']: entry.follow.id, mine: identity.person.id, open: true };
-      const linked = [...new Set(Object.values(entry.links).map(link => link.issue_id))];
+      const outstanding = Object.entries(entry.changes)
+        .filter(([, change]) => change.sending || change.waiting).map(([id]) => id);
+      const linked = [...new Set([...Object.values(entry.links).map(link => link.issue_id),
+        ...outstanding, ...Object.keys(entry.problems)])];
       const teams = entry.follow.kind === 'team'
         ? await allPages(after => linear.teams({ teamId: entry.follow.id, after }))
         : await allPages(after => linear.projectTeams(entry.follow.id, { after }));
@@ -178,7 +181,9 @@ class Sync {
         for (const [id, saved] of Object.entries(draft.issues)) {
           if (found.has(id) || touched.has(id)) continue;
           if (linkedThread(draft, id)) { saved.record.trashed = true; delete draft.changes[id]; delete draft.problems[id]; }
-          else if (!draft.changes[id]?.sending && !draft.changes[id]?.waiting && !draft.problems[id]?.length) { delete draft.issues[id]; delete draft.placements[id]; }
+          else {
+            delete draft.issues[id]; delete draft.placements[id]; delete draft.changes[id]; delete draft.problems[id];
+          }
         }
         for (const issue of issues) if (!touched.has(issue.id)) await applyIssue(this.hub, draft, issue, board, { baseline: draft.baseline });
         draft.baseline = false;

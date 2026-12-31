@@ -453,16 +453,17 @@ test('unreachable Linear and an ended sign-in retain moves until the same person
   const ctx = await linkedSetup(t);
   const boards = require('../app/boards');
   const read = () => boards.getBoard(ctx.hub, project);
-  ctx.fake.fail('Issues', { status: 503, times: 100 });
-  ctx.fake.fail('Viewer', { status: 503 });
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  for (const op of ['Issues', 'Viewer', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 100 });
   const workspace = ctx.hub.linear.items.get('workspace');
+  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  await until(() => workspace.writes.entries.some(entry => entry.retryAt > 0));
   workspace.lastCheck = null;
   await workspace.check();
-  await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
   await until(async () => (await read()).linear.state === 'offline');
   assert.equal((await read()).linear.waiting, 1);
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'active' });
-  ctx.fake.fail('Issues', { status: 503, times: 0 });
+  for (const op of ['Issues', 'Viewer', 'ChangedIssues', 'ChangedComments']) ctx.fake.fail(op, { status: 503, times: 0 });
   ctx.advance(300000);
   await until(async () => (await read()).linear.waiting === 0);
   assert.equal(ctx.fake.data.issues[0].state.id, 'open-a');
@@ -589,4 +590,31 @@ test('finished linked issues keep category moves local and reject an empty place
   await until(async () => !(await read()).issue.waiting);
   assert.equal((await read()).group, group.id);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+});
+
+test('a full read removes a permanently deleted issue card even while its move waits', async t => {
+  const ctx = await linkedSetup(t);
+  await until(() => !ctx.hub.linearBoard.sync.running.size);
+  const writes = ctx.hub.linear.items.get('workspace').writes;
+  let release;
+  const blocked = writes.exclusive(() => new Promise(resolve => { release = resolve; }));
+  await until(() => Boolean(release));
+  t.after(() => release());
+  const moving = appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
+  const item = await ctx.hub.linearBoard.project(project);
+  await until(async () => Boolean((await ctx.hub.linearBoard.store.get(item.key)).changes.first?.sending));
+  ctx.fake.data.issues.splice(0, 1);
+  let board, saved;
+  try {
+    await ctx.hub.linearBoard.sync.request(item);
+    board = await require('../app/boards').getBoard(ctx.hub, project);
+    saved = await ctx.hub.linearBoard.store.get(item.key);
+  } finally {
+    release();
+    await blocked;
+    await moving;
+  }
+  assert.equal(board.items.length, 0);
+  assert.equal(saved.changes.first, undefined);
+  assert.equal(saved.issues.first, undefined);
 });
