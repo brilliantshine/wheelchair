@@ -124,7 +124,12 @@ class LinearReads {
     const filter = !teamId ? undefined : name === 'Teams' ? { id: { eq: teamId } } : name === 'Projects' ? { accessibleTeams: { some: { id: { eq: teamId } } } } : name === 'Labels' ? { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] } : { team: { id: { eq: teamId } } };
     const variables = name === 'People' ? { after } : { filter, after };
     const result = (await this.send(name, variables))[root];
-    return { items: connection(result).nodes.map(row => { const { team, isGroup, ...rest } = row; const result = team === undefined ? rest : { ...rest, team_id: team?.id || null }; return isGroup === undefined ? result : { ...result, is_group: isGroup }; }), next: next(result) };
+    const items = connection(result).nodes.map(row => {
+      const { team, isGroup, ...rest } = row;
+      const result = team === undefined ? rest : { ...rest, team_id: team?.id || null };
+      return isGroup === undefined ? result : { ...result, is_group: isGroup };
+    });
+    return { items, next: next(result) };
   }
   async people({ teamId, after = null } = {}) {
     if (!teamId) return this.list('People', 'users', { after });

@@ -270,7 +270,10 @@ class Writes {
       const otherAt = this.otherSuccessAt(e);
       let record;
       try { record = await this.lookup(e); }
-      catch (error) { if (error.kind === 'not-found') return this.finish(e, false, 'not-found'); return this.retry(e, error, e.status); }
+      catch (error) {
+        if (error.kind === 'not-found') return this.finish(e, false, 'not-found');
+        return this.retry(e, error, e.status);
+      }
       const decision = guard(e, record);
       if (decision === 'success') return this.finish(e, true, record);
       if (decision === 'conflict') return this.finish(e, false, { kind: 'conflict', record });
