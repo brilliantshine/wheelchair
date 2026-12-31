@@ -675,3 +675,19 @@ test('unlink removes waiting outbox rows in the same board change', async t => {
   assert.equal(entry.updates.outbox.length, 0);
   assert.equal(entry.updates.runs['unlink-rows'][1].unlinked, true);
 });
+
+test('an archived unmerged run posts Stopped and leaves the issue state alone', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'stopped', { round: { n: 1, work: 'fix' } });
+  await postIssue(ctx, 'stopped', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs.stopped[1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  const thread = await ctx.hub.thread('stopped');
+  const issue = (await run()).issue_id;
+  const before = ctx.fake.data.issues.find(value => value.id === issue).state.id;
+  thread.archived = true;
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Stopped**'); });
+  assert.equal(ctx.fake.data.issues.find(value => value.id === issue).state.id, before);
+});

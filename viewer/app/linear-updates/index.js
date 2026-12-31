@@ -127,7 +127,8 @@ class LinearUpdates {
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
-    if (snapshot.archived && !archivedRun?.issue_id && !initial.links[snapshot.id]) return;
+    const priorPending = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.finished && !run.unlinked);
+    if (snapshot.archived && !priorPending && (!archivedRun?.issue_id && !initial.links[snapshot.id] || archivedRun?.status.body?.startsWith('**Stopped**'))) return;
     const views = require('../views');
     snapshot = await views.noticePlan(hub, snapshot);
     const planStatus = await views.currentStatus(hub, snapshot, { list: true });
