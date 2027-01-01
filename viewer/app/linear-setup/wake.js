@@ -163,7 +163,6 @@ function schedule(owner, key) {
   owner.wakeRunning ||= new Map();
   if (owner.wakeRunning.has(key)) return owner.wakeRunning.get(key);
   const work = Promise.resolve().then(() => owner.closed ? undefined : run(owner, key))
-    .catch(() => { console.error('linear setup wake: internal'); })
     .finally(() => owner.wakeRunning.delete(key));
   owner.wakeRunning.set(key, work);
   return work;
@@ -175,9 +174,12 @@ async function initialize(owner, key) {
     job.wake.cycle = crypto.randomUUID();
   });
 }
+function background(owner, key) {
+  schedule(owner, key).catch(error => { console.error('linear setup wake:', error.name); });
+}
 async function started(owner, key) {
   await initialize(owner, key);
-  schedule(owner, key);
+  background(owner, key);
 }
 async function tick(owner) {
   await Promise.all((await owner.store.all()).map(([key]) => schedule(owner, key)));
@@ -197,7 +199,7 @@ async function ask(owner, input) {
     draft.wake.problem = 'restarting';
   });
   await notice.changed(owner, key);
-  schedule(owner, key);
+  background(owner, key);
   return { ok: true };
 }
 module.exports = { started, tick, ask };
