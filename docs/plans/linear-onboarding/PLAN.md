@@ -558,7 +558,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
 | T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | done |
-| T29 | Seventh verification fixes: label scope for a followed project, small layout differences, one test map entry | `linear-setup/labels.js`, `viewer/pages/linear-setup.css`, `linear-setup-proposal.js`, `linear-create-card.css`, `test-support/test-map.json`, their tests | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-39 | setup node tests, picker tests, three browser specs | in_progress |
+| T29 | Seventh verification fixes: label scope for a followed project, small layout differences, one test map entry | `linear-setup/labels.js`, `viewer/pages/linear-setup.css`, `linear-setup-proposal.js`, `linear-create-card.css`, `test-support/test-map.json`, their tests | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-39 | setup node tests, picker tests, three browser specs | done |
 
 ## Log
 
@@ -719,3 +719,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — T28 accepted (band: scout). Its new check for two dividers failed outside screenshot mode; the sub-lead gave the test the same sample data in both modes and reran the four browser specs (95 passed).
 - 2026-12-31 — Choice: T28, `linear-setup.spec.js` (seen in the diff; its report says none): the finished page test expects exactly two dividers.
 - 2026-12-31 — Verification attempt 7 on 18656c65a: GPT FAIL with four gaps, Gemini PASS. All four go to remediation (`REMEDIATION-7.md`, T29), with three small differences the sub-lead measured. The test map gap is on its second fix attempt.
+- 2026-12-31 — T29 accepted (band: scout). The sub-lead moved two inline imports in its new runner test to the top of the file; Linear node tests, picker tests and four browser specs pass on the merged build.
+- 2026-12-31 — Choice: T29, `linear-setup.spec.js`: the merge row's reason line has its own spacing check, beside the warning's.
+- 2026-12-31 — Choice: T29, picker evidence: taken from a temporary copy of the picker that prints each test's reason, since the normal output groups reasons by suite.
+- 2026-12-31 — Choice: T29, `project-linear.spec.js`: the entry's text colour is checked as the dark theme's RGB value.

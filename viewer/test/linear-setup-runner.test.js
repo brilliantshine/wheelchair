@@ -3,15 +3,15 @@ process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const boards = require('../app/boards');
-const { setup, idea, project, job, propose, drive } = require('./helpers/linear-setup');
+const { setup, idea, project, job, propose, drive, key, deadline, until, boardRoute } = require('./helpers/linear-setup');
 
 test('following a single-team project creates a workspace label', async t => {
   const ctx = await setup(t); await idea(ctx, 'project-item');
   const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Project label' });
   await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'project-item', group: group.id }] });
   ctx.fake.data.projects.push({ id: 'one-team-project', name: 'One team', teamIds: ['team-a'] });
-  const settings = await require('./helpers/linear-setup').boardRoute(ctx, 'GET', 'settings');
-  await require('./helpers/linear-setup').boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'one-team-project' } });
+  const settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'one-team-project' } });
   await propose(ctx, [{ item: 'project-item', action: 'create', team: 'team-a', title: 'Project issue', description: 'Details' }]);
   const finished = await drive(ctx, current => current.state === 'finished');
   const label = finished.labels.find(row => row.category === group.id);
@@ -42,7 +42,6 @@ test('created issue uses reviewed text, agent line and the newly created label',
   assert.equal((await job(ctx)).rev, finished.rev);
 });
 
-const { key, deadline, until, boardRoute } = require('./helpers/linear-setup');
 const proposal = (item, action = 'create') => ({ item, action, ...(action === 'create' ? { team: 'team-a', title: `Title ${item}`, description: 'Details' } : {}) });
 
 async function resume(ctx) {

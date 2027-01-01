@@ -39,6 +39,12 @@ verified-by:
   - round: 6
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 7
+    lane: GPT top tier (FAIL, four gaps)
+    checks: standard (GPT and Gemini)
+  - round: 7
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -97,7 +103,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S3 Link needs an open issue in the followed scope that no item or other row uses | this run | `viewer/app/linear-setup/edits.js:49-51`; `viewer/app/linear-setup/items.js:52-67` | `viewer/test/linear-setup.test.js` "browser row edits validate creates, links, merge targets and row conflicts" |
 | S3 Merge needs an unopened, non-package saved idea that stays (or already has an issue) | this run | `viewer/app/linear-setup/items.js:41-50`; `viewer/app/linear-setup/edits.js:55-56` | `viewer/test/linear-setup.test.js` "row recheck sees a merge target opened or removed after the proposal" |
 | S3 Changing a merge target to merge or drop is refused 409 "{title} is being merged into this item. Change that first." | this run | `viewer/app/linear-setup/edits.js:38-40` | `viewer/test/linear-setup.test.js` "browser row edits validate creates, links, merge targets and row conflicts" (asserts the sentence, line 439) |
-| S3 Labels derived with `missingLabels` from create rows: team label when one team followed, else workspace label | this run | `viewer/app/linear-setup/labels.js:6-17` | `viewer/test/linear-setup.test.js` "labels follow used teams, retain choices, refuse emoji, and freeze on approval" |
+| S3 Labels derived with `missingLabels` from create rows: team label when one team followed, else workspace label | this run | `viewer/app/linear-setup/labels.js:6-17` | `viewer/test/linear-setup.test.js` "labels follow used teams, retain choices, refuse emoji, and freeze on approval"; `viewer/test/linear-setup-runner.test.js` "following a single-team project creates a workspace label" |
 | S3 "Can't be a Linear label" for a category Linear cannot hold | this run | `viewer/app/linear-setup/labels.js:20-25` | `viewer/test/linear-setup.test.js` "labels follow used teams, retain choices, refuse emoji, and freeze on approval" (line 149) |
 | S3 "Change labels" toggles `wanted`; recalculated until Approve then fixed; toggles allowed while paused or stopped | this run | `viewer/app/linear-setup/edits.js:12, 18-21, 78, 129-141`; `viewer/app/linear-setup/labels.js:7`; `viewer/app/linear-setup/upkeep.js:77-80` | `viewer/test/linear-setup-edits.test.js` "approved labels retain their saved choices and results through board changes and row edits" |
 | S3 Issue limit: active_issues plus creates over 250 shows the warning; approval stays possible | this run | `viewer/app/linear-setup/view.js:27-28`; `viewer/app/linear-setup/upkeep.js:19-30`; `viewer/pages/linear-setup-proposal.js:294` | `viewer/test/linear-setup.spec.js` "search reasons, issue identifiers, action filter and label and attachment warnings" (asserts "past 250 active issues", line 246) |
@@ -333,7 +339,7 @@ Attempt 1 checked b6ade96e7. GPT found eight gaps; Gemini passed. The sub-lead's
 | Finished page counted kept ideas as removed | `viewer/pages/linear-setup-progress.js:5-7, 121-140` | `viewer/test/linear-setup.spec.js` "finished counts exclude items that already had issues" |
 | Guide left out reading issue descriptions | `docs/guide/linear.md:105` | read against `viewer/app/project-lead-linear.js`; `Source:` check 1732 checked, 0 bad |
 | Edit issue above an open editor | `viewer/pages/linear-setup-proposal.js:61-73` | `viewer/test/linear-setup.spec.js` "open editor and search preserve focus and caret across polls, setOpen and row conflict" |
-| Progress spacing | `viewer/pages/linear-setup.css:34, 70` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
+| Progress spacing | `viewer/pages/linear-setup.css:35, 72` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
 | Stopped page order | `viewer/pages/linear-setup-progress.js:88` | `viewer/test/linear-setup.spec.js` "stopped and paused progress explains resume after the bar" |
 | Settings row place | `viewer/pages/project-linear-board.js:140` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
 | Settings panel test | `viewer/pages/projects.html:180` | `viewer/test/background-settings-surfaces.spec.js:197`, unchanged |
@@ -358,7 +364,7 @@ Attempt 2 checked 1342f7f0f. GPT found five gaps; Gemini passed. The sub-lead th
 | A Leave row that gained an issue was counted twice. Every count now comes from one function that gives each row one outcome | `viewer/pages/linear-setup-progress.js:5` | `viewer/test/linear-setup.spec.js` "finished outcomes partition done actions, existing issues and skipped rows" (the numbers add up to the rows) |
 | Lookup by id written in two more places | `viewer/app/linear/resources.js:48`, used by `viewer/app/linear-setup/runner-labels.js` and `creations-run.js` | `viewer/test/linear-resource-writes.test.js` "findById reads each resource and distinguishes missing from failed requests"; `linear-setup-runner.test.js` "an expired label receipt is recovered by id without a second create"; `linear-create-card.test.js` "expired sending receipt uses one id lookup and retries a failed lookup" |
 | Change issue above the reason | `viewer/pages/linear-setup-proposal.js:62-74` | `viewer/test/linear-setup.spec.js` "row edit buttons follow their explanation on the same line and hide in editors" |
-| Small desktop buttons | `viewer/pages/linear-setup.css:78-84` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
+| Small desktop buttons | `viewer/pages/linear-setup.css:80-86` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
 | No divider under Needs attention | `viewer/pages/linear-setup-progress.js:112-123` | `viewer/test/linear-setup.spec.js` "stopped attention group divides each refused item from its heading" |
 
 The finished page also gained a line with the number of skipped items, when there are any, so its numbers add up.
@@ -379,8 +385,8 @@ Attempt 3 checked be52dd974. GPT confirmed every fix from Remediation 2 with rea
 
 | Gap | Fixed at | Validated by |
 |---|---|---|
-| The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:19-22`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
-| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:49`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
+| The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:20-23`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
+| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:50`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
 | Smaller spacing differences | `viewer/pages/linear-setup.css` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
 
 On the merged fixes:
@@ -399,7 +405,7 @@ Attempt 4 checked e8bc3cd01. GPT found three gaps; Gemini passed and saw one new
 | Gap | Fixed at | Validated by |
 |---|---|---|
 | Turning the board off and on again settled a waiting create before Resume. The reason for the pause is now saved on a job the user had already paused too, and a paused job with a reason waits for Resume | `viewer/app/linear-setup/runner.js:22`, `viewer/app/linear-setup/upkeep.js:49-51` | `viewer/test/linear-setup-runner.test.js` "board off holds an in-flight create until resume", and the same "after user pause" |
-| Setup entry text smaller than the mockup | `viewer/pages/linear-setup.css:14-17`, `viewer/pages/linear-setup.js:123` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" (sizes measured at both widths) |
+| Setup entry text smaller than the mockup | `viewer/pages/linear-setup.css:15-18`, `viewer/pages/linear-setup.js:123` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" (sizes measured at both widths) |
 | Test map repeated links the picker infers | `test-support/test-map.json`, two entries removed | picker output before and after, in `reports/T25.md`. The `viewer/app/linear/**` entry stays: the picker cannot infer that suite for `reads.js`, `index.js`, `client.js` or `refusals.js`. The create card page entry stays: browser specs are not inferred by name |
 | Recovery tests failed at random under load | `viewer/test/helpers/linear.js:237` (a failure can name the request it is for) | both recovery tests, 20 of 20 runs with every CPU busy; `viewer/test/linear-fake.test.js` "matched failures leave other requests alone and remain available" |
 
@@ -447,8 +453,8 @@ Attempt 6 checked c343fe7a9. GPT confirmed both fixes from Remediation 5 and fou
 
 | Gap | Fixed at | Validated by |
 |---|---|---|
-| The divider on the moving and finished pages was fainter than the mockups | `viewer/pages/linear-setup.css:75` | `viewer/test/linear-setup.spec.js` "pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again" |
-| Small text inside rows darker than the mockups (found by the sub-lead) | `viewer/pages/linear-setup.css:30` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
+| The divider on the moving and finished pages was fainter than the mockups | `viewer/pages/linear-setup.css:77` | `viewer/test/linear-setup.spec.js` "pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again" |
+| Small text inside rows darker than the mockups (found by the sub-lead) | `viewer/pages/linear-setup.css:31` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
 
 T28's report says 82 browser tests passed, but its check for two dividers relied on sample labels that existed only in screenshot mode, so it failed on the merged build. The sub-lead gave both modes the same sample data.
 
@@ -458,4 +464,28 @@ On the merged fixes:
 node test-support/code-checks.js
 code checks: passed
 linear-setup, linear-create-card, project-linear, background-settings-surfaces browser specs: 95 passed
+```
+
+### Remediation 7
+
+Attempt 7 checked 18656c65a. GPT confirmed the fix from Remediation 6 and found four gaps; Gemini passed. None was a rare path. The sub-lead then measured the text, colours, borders, sizes and distances of every built screen against its mockup and added three small differences. The list and brief are in `REMEDIATION-7.md`, the causes in the fix commit and `reports/T29.md`.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| A followed project with one team got a team label instead of a workspace label, because the rule counted the board's teams instead of looking at what it follows | `viewer/app/linear-setup/labels.js:16` | `viewer/test/linear-setup-runner.test.js` "following a single-team project creates a workspace label"; `viewer/test/linear-setup.test.js` "labels follow used teams, retain choices, refuse emoji, and freeze on approval" (a followed team still gets a team label) |
+| The gap above Approve and start on the phone was 28px, not 18px | `viewer/pages/linear-setup.css:93` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
+| The line above Move board to Linear was fainter than the mockup | `viewer/pages/linear-setup.css:13` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
+| The test map named a test the picker already finds for files it imports (second fix; attempt 4 reported it first). The `linear/**` entry is as on main again, and a new entry covers only `client.js`, `index.js` and `reads.js`, which the test reaches through the hub | `test-support/test-map.json:9-10` | `reports/T29.md`, Picker evidence: `resources.js`, `writes.js`, `refusals.js` and `routes.js` select it by import only; the other three by the map only |
+| Settings entry text dimmer, and its button's corners and weight different (found by the sub-lead) | `viewer/pages/linear-setup.css:13-14` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
+| Extra space under the issue link and the "Into" line of a row (found by the sub-lead) | `viewer/pages/linear-setup-proposal.js:63, 75-77`; `viewer/pages/linear-setup.css:60` | `viewer/test/linear-setup.spec.js` "phone proposal controls fit and remain usable" |
+| Chat card buttons at 13px, not 14px (found by the sub-lead) | `viewer/pages/linear-create-card.css:23` | `viewer/test/linear-create-card.spec.js` "thread renders waiting and partly done cards at phone width, disables on press, and escapes text" |
+
+On the merged fixes:
+
+```
+node test-support/code-checks.js
+code checks: passed
+every linear*.test.js and project-lead-linear.test.js: # tests 689  # pass 689  # fail 0
+test-support/test/pick-tests.test.js: # pass 32  # fail 0
+linear-setup, linear-create-card, project-linear, linear-settings browser specs: 106 passed
 ```
