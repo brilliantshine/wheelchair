@@ -116,6 +116,11 @@ test.describe('Create in Linear card and setup notice', () => {
     await expect(waiting).toContainText('Approval needed');
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
+    await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
+    await expect(partial.locator('.lc-tag')).toHaveCSS('background-color', 'color(srgb 0.140392 0.227451 0.181961)');
     await expect(waiting.locator('.lc-scope')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
     await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
     await expect(partial.locator('.lc-kind.good').first()).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
@@ -194,8 +199,13 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
-    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', /color\(srgb/);
-    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', /color\(srgb/);
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
+    await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
+    await expect(partial.locator('.lc-tag')).toHaveCSS('background-color', 'color(srgb 0.140392 0.227451 0.181961)');
+    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
     await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(waiting).toContainText('Workflow state · In progress');
@@ -240,8 +250,13 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
-    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', /color\(srgb/);
-    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', /color\(srgb/);
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
+    await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
+    await expect(partial.locator('.lc-tag')).toHaveCSS('background-color', 'color(srgb 0.140392 0.227451 0.181961)');
+    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
     await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(partial.locator('h3')).toHaveText('2 created, 1 not created');

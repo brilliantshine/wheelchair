@@ -1,19 +1,19 @@
-.card-linear_create, .wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid var(--warn-line); border-radius: 12px; padding: 16px; }
+.card-linear_create, .wc-asst-card.wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid color-mix(in srgb, var(--warn-line) 85%, var(--ink-2)); border-radius: 12px; padding: 16px; }
 .card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card.wc-asst-card-linear_create.is-answered, .wc-asst-card.wc-asst-card-linear_create.is-retracted { border-color: var(--line-2); }
-.card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: var(--warn); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }
+.card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: color-mix(in srgb, var(--warn) 65%, CanvasText); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }
 .card-linear_create.is-answered .lc-eyebrow, .card-linear_create.is-retracted .lc-eyebrow, .wc-asst-card-linear_create.is-answered .lc-eyebrow, .wc-asst-card-linear_create.is-retracted .lc-eyebrow { color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); }
 .card-linear_create h3, .wc-asst-card-linear_create h3 { font-size: 15px; font-weight: 700; line-height: 1.4; margin: 0; color: var(--ink); }
 .card-linear_create .lc-why, .card-linear_create .lc-reason, .wc-asst-card-linear_create .lc-why, .wc-asst-card-linear_create .lc-reason { font-size: 13px; line-height: 1.5; margin: 8px 0; color: var(--ink-2); }
 .card-linear_create .lc-scope, .wc-asst-card-linear_create .lc-scope { margin: 12px 0 8px; font-size: 12px; color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); }
-.card-linear_create .lc-list, .wc-asst-card-linear_create .lc-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }
-.card-linear_create .lc-list li, .wc-asst-card-linear_create .lc-list li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-.card-linear_create .lc-list b, .wc-asst-card-linear_create .lc-list b { display: block; color: var(--ink); font-weight: 600; }
+.card-linear_create .lc-list, .wc-asst-card-linear_create .lc-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid color-mix(in srgb, var(--line) 30%, var(--line-2)); }
+.card-linear_create .lc-list li, .wc-asst-card-linear_create .lc-list li { padding: 9px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 30%, var(--line-2)); font-size: 13px; }
+.card-linear_create .lc-list b, .wc-asst-card-linear_create .lc-list b { display: block; color: var(--ink); font-weight: 700; }
 .card-linear_create .lc-kind, .wc-asst-card-linear_create .lc-kind { color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); font-size: 12px; }
 .card-linear_create .lc-kind.good, .wc-asst-card-linear_create .lc-kind.good { color: color-mix(in srgb, var(--good-text) 85%, var(--ink)); }
 .card-linear_create .lc-kind.warn, .wc-asst-card-linear_create .lc-kind.warn { color: color-mix(in srgb, var(--warn) 50%, CanvasText); }
 .card-linear_create .lc-actions, .wc-asst-card-linear_create .lc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .card-linear_create .lc-actions button, .wc-asst-card-linear_create .lc-actions button { min-height: 44px; padding: 10px 15px; border-radius: 8px; font-weight: 600; }
-.card-linear_create .lc-tag, .wc-asst-card-linear_create .lc-tag { display: inline-block; color: color-mix(in srgb, var(--good-text) 85%, var(--ink)); background: var(--good-soft); border-radius: 20px; padding: 4px 10px; font-size: 12px; margin-top: 12px; }
+.card-linear_create .lc-tag, .wc-asst-card-linear_create .lc-tag { display: inline-block; color: color-mix(in srgb, var(--good-text) 85%, var(--ink)); background: color-mix(in srgb, var(--good-soft) 80%, var(--good-line)); border-radius: 20px; padding: 4px 10px; font-size: 12px; margin-top: 12px; }
 .card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); background: var(--panel-2); }
 .wc-setup-open-link { text-decoration: none; display: inline-flex; align-items: center; }
 .wc-asst-card-needs .wc-setup-open-link { margin: 8px 8px 0 0; }
