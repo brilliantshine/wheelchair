@@ -108,7 +108,9 @@ async function restartLead(owner, key, job, thread) {
 }
 
 async function run(owner, key) {
-  const job = await owner.store.get(key);
+  let job = await owner.store.get(key);
+  if (!job || job.state !== 'comparing') return;
+  if (!job.wake.cycle) { await initialize(owner, key); job = await owner.store.get(key); }
   if (!job || job.state !== 'comparing' || !job.wake.cycle) return;
   const [machine, project] = JSON.parse(key);
   const context = await owner.context({ machine, project });
@@ -151,11 +153,14 @@ function schedule(owner, key) {
   return work;
 }
 
-async function started(owner, key) {
+async function initialize(owner, key) {
   await owner.store.change(key, job => {
-    if (!job || job.state !== 'comparing') return Store.NO_CHANGE;
+    if (!job || job.state !== 'comparing' || job.wake.cycle) return Store.NO_CHANGE;
     job.wake.cycle = crypto.randomUUID();
   });
+}
+async function started(owner, key) {
+  await initialize(owner, key);
   schedule(owner, key);
 }
 async function tick(owner) {

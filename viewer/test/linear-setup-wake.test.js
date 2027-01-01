@@ -94,3 +94,15 @@ test('compare new resets the wake clocks and sends a fresh request', async t => 
   assert.notEqual(wake.sent_at, first); assert.equal(wake.saved_at, null); assert.equal(wake.problem, null);
   assert.equal((await ctx.hub.thread('compare-lead')).sessions[0].queue.length, 2);
 });
+
+test('tick recovers a saved setup whose wake was not initialized', async t => {
+  const ctx = await setup(t); await idea(ctx, 'recover-idea');
+  await thread(ctx, 'recover-lead', { project_lead: true, sessions: [{ name: 'recover-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  await start(ctx); await ctx.hub.linearSetup.tick();
+  const { key } = require('./helpers/linear-setup');
+  await ctx.hub.linearSetup.store.change(await key(ctx), draft => { delete draft.wake.cycle; });
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 1);
+  assert.equal((await ctx.hub.thread('recover-lead')).sessions[0].queue.length, 1);
+});
