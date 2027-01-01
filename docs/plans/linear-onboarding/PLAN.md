@@ -1,6 +1,6 @@
 ---
 slug: linear-onboarding
-status: implementing
+status: verifying
 created: 2026-12-31
 ---
 
@@ -546,7 +546,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | done |
 | T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | done |
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | done |
-| T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | in_progress |
+| T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | done |
 
 ## Log
 
@@ -653,3 +653,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T8, `test-map.json`: which tests the new setup files select; `linear-create-card.test.js` and `linear-setup-wake.test.js` also run for session changes.
 - 2026-12-31 — Choice: T8, `cards-lead.md`: the "stopped before finishing" card is described with the creation card.
 - 2026-12-31 — Found while checking: Start could replace a proposal still being compared or reviewed (S2 allows only finished or stopped); a workflow state without a colour was refused although S1 gives a default; `linear-board-create.test.js` "create refuses settings changed" failed 7 of 25 runs because the board's background read used up the test's hook. T19 fixes all three.
+- 2026-12-31 — T19 accepted (band: bigger-scout). The sub-lead then corrected one guide sentence, removed a repeated length limit from the rules, and made a test use Start instead of calling the board hook by hand.
+- 2026-12-31 — Choice: T19, `linear-setup.test.js`: the route test changes the followed team to end the running comparison before starting again.
+- 2026-12-31 — Choice: T19, `linear-create-card.test.js`: a state without a colour is no longer expected to be refused.
+- 2026-12-31 — Choice: T19, `special.js`: the two tool descriptions also name the fields each action needs.
+- 2026-12-31 — Checks on the merged build: both Check Once Built rows pass. Evidence is in COMPLETION.md.
