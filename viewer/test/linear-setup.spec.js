@@ -171,9 +171,21 @@ test('stale approval reloads, marks changed rows past first five and keeps scrol
   expect(scroll).toBeGreaterThan(0);
   await approve.evaluate(element => element.click());
   await expect(page.locator('.linear-setup-approve').getByText('The proposal changed while you were looking. Check it and approve again.')).toBeVisible();
+  await expect(page.locator('.linear-setup-approve').getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await expect(page.locator('.linear-setup-approve').getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await expect(page.locator('.linear-setup-row').filter({ hasText: 'idea-0' }).locator('.linear-setup-warning')).toHaveText('Changed');
   expect(await page.evaluate(() => scrollY)).toBe(scroll);
   await expect(approve).toBeEnabled();
+
+  await page.route('**/wheelchair/api/linear-setup/approve', route => route.fulfill({ status: 503, json: { detail: 'Linear is unavailable.' } }));
+  await approve.click();
+  await expect(page.locator('.linear-setup-approve').getByText('Linear is unavailable.')).toBeVisible();
+  await expect(page.locator('.linear-setup-approve').getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await expect(page.locator('.linear-setup-approve').getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await firstRow.getByRole('button', { name: 'Edit issue' }).click();
+  await firstRow.getByLabel('Title').fill('Unsaved while failed');
+  await expect(approve).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 });
 
 test('actions create, link, merge, drop and leave save to server including Change issue and Change item', async ({ page }) => {
@@ -470,7 +482,7 @@ test('refused direct action reverts menu, shows error and Try again saves it', a
   await page.route('**/wheelchair/api/linear-setup/row', route => {
     if (failOnce) {
       failOnce = false;
-      return route.fulfill({ status: 500, json: { detail: 'Could not save that action.' } });
+      return route.fulfill({ status: 503, json: { detail: 'Could not save that action.' } });
     }
     return route.continue();
   });
@@ -503,32 +515,83 @@ test('row save 409 reloads the newer setup immediately without polling', async (
   await expect(page.locator('.linear-setup-group[data-action="drop"]').getByText('idea-6', { exact: true })).toBeVisible({ timeout: 2000 });
   await expect(page.locator('.linear-setup-group[data-action="drop"]').getByText('idea-7', { exact: true })).toBeVisible({ timeout: 2000 });
   await expect(page.locator('.linear-setup-group[data-action="drop"]').filter({ hasText: 'idea-7' }).getByText('Your project lead changed this row. Check it and save again.')).toBeVisible();
+  const conflictRow = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });
+  await expect(conflictRow.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await expect(conflictRow.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   page.off('request', onReq);
   expect(reads).toBe(1);
 });
 
 test('open editor stays visible through search, filter and collapse until closed', async ({ page }) => {
   await seed(visual); await open(page);
-  const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-1' });
+  const createGroup = page.locator('.linear-setup-group[data-action="create"]');
+  const row = page.locator('.linear-setup-row[data-item="idea-1"]');
   await row.getByRole('button', { name: 'Edit issue' }).click();
   await expect(row.getByLabel('Title')).toBeVisible();
 
   await page.getByLabel('Search board items').fill('no-such-item-anywhere');
   await expect(row).toBeVisible();
   await expect(row.getByLabel('Title')).toBeVisible();
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(createGroup).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await page.getByLabel('Search board items').fill('');
+  await expect(row).toBeVisible();
 
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByLabel('Title')).toBeVisible();
   await page.getByLabel('Filter actions').selectOption('drop');
   await expect(row).toBeVisible();
   await expect(row.getByLabel('Title')).toBeVisible();
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(createGroup).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await page.getByLabel('Filter actions').selectOption('');
+  await expect(row).toBeVisible();
 
-  const groupToggle = page.locator('.linear-setup-group[data-action="create"] .linear-setup-group-toggle');
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByLabel('Title')).toBeVisible();
+  const groupToggle = createGroup.locator('.linear-setup-group-toggle');
   await groupToggle.click();
   await expect(row).toBeVisible();
   await expect(row.getByLabel('Title')).toBeVisible();
-
   await row.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('.linear-setup-group[data-action="create"]')).toHaveCount(0);
-  await expect(row).toHaveCount(0);
+  await expect(createGroup.locator('.linear-setup-rows')).toBeHidden();
+  await expect(row).toBeHidden();
+});
+
+test('expanded group of seven collapses to edited row, filter leaves only it, and Show less keeps sixth row', async ({ page }) => {
+  await seed(job => { ready(job); job.rows.find(row => row.item === 'idea-0').action = 'leave'; });
+  await open(page);
+  const createGroup = page.locator('.linear-setup-group[data-action="create"]');
+  await createGroup.getByRole('button', { name: 'Show all 7' }).click();
+  await expect(createGroup.locator('.linear-setup-row')).toHaveCount(7);
+
+  const sixth = createGroup.locator('.linear-setup-row').nth(5);
+  const editedItem = await sixth.getAttribute('data-item');
+  const editedTitle = await sixth.locator('.linear-setup-row-copy > strong').textContent();
+  const edited = createGroup.locator(`.linear-setup-row[data-item="${editedItem}"]`);
+  await edited.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(edited.getByLabel('Title')).toBeVisible();
+
+  await createGroup.locator('.linear-setup-group-toggle').click();
+  await expect(createGroup.locator('.linear-setup-row')).toHaveCount(1);
+  await expect(createGroup.locator('.linear-setup-row').first()).toContainText(editedTitle);
+  await expect(edited.getByLabel('Title')).toBeVisible();
+  await edited.getByRole('button', { name: 'Cancel' }).click();
+  await expect(createGroup.locator('.linear-setup-rows')).toBeHidden();
+
+  await createGroup.locator('.linear-setup-group-toggle').click();
+  await expect(createGroup.locator('.linear-setup-row')).toHaveCount(7);
+  await edited.getByRole('button', { name: 'Edit issue' }).click();
+  await createGroup.getByRole('button', { name: 'Show less' }).click();
+  await expect(createGroup.locator('.linear-setup-row')).toHaveCount(6);
+  await expect(edited.getByLabel('Title')).toBeVisible();
+
+  await page.getByLabel('Filter actions').selectOption('leave');
+  await expect(createGroup.locator('.linear-setup-row')).toHaveCount(1);
+  await expect(createGroup.locator('.linear-setup-row').first()).toContainText(editedTitle);
+  await expect(edited.getByLabel('Title')).toBeVisible();
 });
 
 test('ready page uses singular and plural wording for newly added items', async ({ page }) => {
@@ -540,6 +603,16 @@ test('ready page uses singular and plural wording for newly added items', async 
   await seed(job => { ready(job); job.rows = job.rows.filter(row => !['idea-0', 'idea-1'].includes(row.item)); });
   await open(page);
   await expect(page.getByText('2 items were added since.')).toBeVisible();
+
+  await seed(job => {
+    ready(job);
+    job.state = 'finished';
+    job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z';
+    job.rows = job.rows.filter(row => row.item !== 'idea-0');
+    for (const row of job.rows) row.result = { status: 'done', text: 'Created.', at: job.finished_at };
+  });
+  await open(page);
+  await expect(page.getByText('1 item was added since. Start again to include it.')).toBeVisible();
 });
 
 test('group headings align flush with row titles at 15px on desktop and phone', async ({ page }) => {

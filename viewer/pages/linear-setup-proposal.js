@@ -120,9 +120,12 @@
       const activeGroups = [];
       for (const [action, title] of actions) {
         const hasEditing = Boolean(editingId && job.rows.some(item => item.action === action && item.item === editingId));
-        if (filter && filter !== action && !hasEditing) continue;
+        const filteredOut = Boolean(filter && filter !== action);
+        if (filteredOut && !hasEditing) continue;
         const list = job.rows.filter(item => item.action === action && (
-          item.item === editingId || !term || [item.title, item.reason, item.issue?.identifier].some(v => v?.toLowerCase().includes(term))
+          filteredOut
+            ? item.item === editingId
+            : (item.item === editingId || !term || [item.title, item.reason, item.issue?.identifier].some(v => v?.toLowerCase().includes(term)))
         ));
         if (!list.length) continue;
         let group = existingGroups.get(action);
@@ -149,9 +152,11 @@
         more.onclick = () => { isExpanded ? expanded.delete(action) : expanded.add(action); updateGroups(host, api.data().job, api.data()); };
         rowsHost.hidden = isCollapsed && !hasEditing;
         if (!rowsHost.hidden) {
-          const shown = isExpanded ? list : isCollapsed
+          const shown = isCollapsed
             ? list.filter(item => item.item === editingId)
-            : [...list.slice(0, 5), ...list.slice(5).filter(item => changedRows.has(item.item) || item.item === editingId)];
+            : isExpanded
+              ? list
+              : [...list.slice(0, 5), ...list.slice(5).filter(item => changedRows.has(item.item) || item.item === editingId)];
           const existingRows = new Map([...rowsHost.children].map(node => [node.dataset.item, node]));
           const nextRows = shown.map(item => {
             const node = existingRows.get(item.item) || buildRow(item, job, data);
