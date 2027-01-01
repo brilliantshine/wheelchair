@@ -30,7 +30,7 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
     const states = packages.itemStates(thread, members);
     return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
       archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.confirmed_rev) }),
-    prs: [], parts: { merged: states.filter(item => item.state === 'merged').length, total: states.length } };
+    prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
   }
   const status = require('../status');
   const stage = packages.memberStage(thread, planStatus).key;

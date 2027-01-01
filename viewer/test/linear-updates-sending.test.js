@@ -813,3 +813,17 @@ test('an edited confirmed package stays Building while a never confirmed package
   await ctx.hub.save(thread);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Planning**'); });
 });
+
+test('package status omits the parts count until it has items', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'empty-package', { package: { rev: 0, confirmed_rev: null, items: [] } });
+  await postIssue(ctx, 'empty-package', { title: 'Package', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['empty-package'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run())?.status.comment_id); });
+  assert.doesNotMatch((await run()).status.body, /parts merged/);
+  const thread = await ctx.hub.thread('empty-package');
+  thread.package.items.push({ id: 'a', needs: [] });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('0 of 1 parts merged'); });
+});
