@@ -827,3 +827,23 @@ test('package status omits the parts count until it has items', async t => {
   await ctx.hub.save(thread);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('0 of 1 parts merged'); });
 });
+
+test('handoff drops comments that were never handed to the write queue', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'away-queued', { cards: [{ kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'away-queued', { title: 'Public', summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs['away-queued'][1].status.comment_id; });
+  await until(async () => !(await entry()).updates.outbox.length);
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  await postIssue(ctx, 'away-queued', { blocked: 'Waiting' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'moment' && !row.handed); });
+  await ctx.hub.withThread('away-queued', () => ctx.hub.updateThread('away-queued', thread => { thread.handed_off = { at: '2026-01-01' }; }));
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
+  assert.equal(ctx.fake.data.comments.some(row => row.body.includes('The work is blocked.')), false);
+});

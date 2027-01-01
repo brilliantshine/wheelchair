@@ -26,6 +26,17 @@ function reserve(entry, owner, slot, issueId, request) {
 async function handOver(updates, item, row) {
   const board = updates.hub.linearBoard, entry = await board.store.get(item.key);
   if (!entry?.updates?.since || !await board.on(item, entry) || !entry.updates.outbox.some(value => value.key === row.key)) return;
+  if (row.handed === false) {
+    const thread = await updates.hub.threadSnapshot(row.owner.thread || row.owner.coordinator);
+    if (thread.handed_off) {
+      await board.store.change(item.key, draft => {
+        const index = draft.updates.outbox.findIndex(value => value.key === row.key && value.handed === false);
+        if (index < 0) return Store.NO_CHANGE;
+        draft.updates.outbox.splice(index, 1);
+      });
+      return;
+    }
+  }
   const linear = await board.handle(item);
   if (!linear) return;
   let request, newlyHanded = false;
