@@ -555,7 +555,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | done |
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
 | T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
-| T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | in_progress |
+| T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
 
 ## Log
 
@@ -705,3 +705,10 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T26, `signin.js`: a sign-out reports its projects after its final wait, still before the request is answered.
 - 2026-12-31 — Choice: T26, `linear-board-on.test.js`: a separate test for the switched-off handlers.
 - 2026-12-31 — Choice: T26, `linear-setup-runner.test.js`: a sign-out test was added, and workspace moves go through the real route.
+- 2026-12-31 — T27 accepted (band: scout). The sub-lead named each repeated shade once, replaced a fixed colour offset with a theme blend, folded a test block written three times into one helper, and reran the four browser specs (95 passed).
+- 2026-12-31 — Choice: T27, both stylesheets: shades between two theme colours are blended from them instead of fixed.
+- 2026-12-31 — Choice: T27, `linear-setup.css`: the group heading fill and the main button's text keep the app's colours, within a few steps of the mockup.
+- 2026-12-31 — Choice: T27, `linear-setup.css`: checkboxes keep the browser's look.
+- 2026-12-31 — Choice: T27, `linear-setup.spec.js`: the proposal test's sample data gained a label, and the progress track's colour is read from a screenshot.
+- 2026-12-31 — Choice: T27, `linear-create-card.spec.js`: the popup cards are checked for the same colours, because its stylesheet loads later.
+- 2026-12-31 — Choice: T27, measuring: the proposal table uses the eight-item sample, and the moving page the 60-item one.
