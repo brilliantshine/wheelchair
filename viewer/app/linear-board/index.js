@@ -20,7 +20,7 @@ async function allPages(read) {
 class LinearBoard {
   constructor(hub) {
     this.hub = hub;
-    this.turnedOnHandlers = [];
+    this.turnedOnHandlers = []; this.turnedOffHandlers = [];
     this.store = new Store(hub);
     this.interval = hub.linearBoardInterval ?? 3600000;
     this.sync = new (require('./sync').Sync)(this);
@@ -219,6 +219,13 @@ class LinearBoard {
   create(input, options) { return require('./actions').create(this, input, options); }
   sendingCreate(entry, thread) { return Boolean(entry?.changes[entry.links[thread]?.issue_id]?.sending?.wishes.create); }
   onTurnedOn(handler) { this.turnedOnHandlers.push(handler); }
+  onTurnedOff(handler) { this.turnedOffHandlers.push(handler); }
+  async notifyTurned(handlers, item, direction) {
+    for (const handler of handlers) {
+      try { await handler({ machine: item.machine, project: item.path }); }
+      catch { console.error(`linear board turned ${direction}: internal`); }
+    }
+  }
 
   async addLabel(input, record) {
     const item = await this.project(input);
@@ -291,12 +298,9 @@ class LinearBoard {
       wasOn = await this.on(item, entry);
       Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
     });
-    if (!wasOn && await this.on(item, await this.store.get(item.key))) {
-      for (const handler of this.turnedOnHandlers) {
-        try { await handler({ machine: item.machine, project: item.path }); }
-        catch { console.error('linear board turned on: internal'); }
-      }
-    }
+    const isOn = await this.on(item, await this.store.get(item.key));
+    if (!wasOn && isOn) await this.notifyTurned(this.turnedOnHandlers, item, 'on');
+    if (wasOn && !isOn) await this.notifyTurned(this.turnedOffHandlers, item, 'off');
     this.sync.last.delete(item.key);
     const running = this.sync.running.get(item.key);
     await this.sync.tick();

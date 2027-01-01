@@ -15,9 +15,10 @@ const noticeView = notice => notice && ({ kind: notice.kind, person: notice.pers
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
-    this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
+    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
+    this.projects.onWorkspaceLost = keys => this.workspaceLost(keys);
     this.projects.onChoice = key => this.attempts.clear(this.attempts.projectKey(key)); this.lastSnapshot = null; this.closed = false;
   }
   async init() {
@@ -112,6 +113,12 @@ class Linear {
     if (registration) registration.forgotten = true;
     this.registrations.delete(key);
     for (const workspace of this.items.values()) await workspace.changes.unwatch(item.key, name);
+  }
+  onWorkspaceLost(handler) { this.workspaceLostHandlers.add(handler); return () => this.workspaceLostHandlers.delete(handler); }
+  async workspaceLost(keys) {
+    for (const key of keys) for (const handler of this.workspaceLostHandlers) {
+      try { await handler(key); } catch { console.error('linear workspace lost: internal'); }
+    }
   }
   onSettled(prefix, handler) {
     if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');

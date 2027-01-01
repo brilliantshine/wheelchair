@@ -48,7 +48,8 @@ class Projects {
   async move(project, { from, to, waiting, clearSetup = false }) {
     const admitted = typeof project === 'string' ? this.parts(project) : project;
     const input = admitted && { machine: admitted.machine, path: admitted.path ?? admitted.project };
-    return this.exclusive(async () => {
+    let lost = null;
+    const result = await this.exclusive(async () => {
       if (this.readable()) await this.dropLeft();
       const item = await this.admit(input || {}), key = item.key;
       const current = this.current(key), old = current && this.workspace(current);
@@ -64,6 +65,7 @@ class Projects {
           await this.changed();
           return;
         }
+        if (current) lost = key;
         if (next && this.readable()) await next.writes.exclusive(() => next.writes.drop(e => e.project === key));
         await this.save({ ...this.entries, [key]: { machine: item.machine, path: item.path, workspace_id: to, setup: clearSetup ? null : this.entries[key]?.setup || null } });
         if (this.onChoice) { this.onChoice(key); await this.changed(); }
@@ -71,6 +73,8 @@ class Projects {
       };
       return old ? old.writes.exclusive(change) : change();
     });
+    if (lost && this.onWorkspaceLost) await this.onWorkspaceLost([lost]);
+    return result;
   }
   async saveSetup(project, client_id, fence = null) {
     return this.exclusive(async () => {
@@ -87,8 +91,10 @@ class Projects {
     });
   }
   async clearWorkspace(id) {
+    const lost = Object.keys(this.entries).filter(key => this.entries[key].workspace_id === id);
     const entries = Object.fromEntries(Object.entries(this.entries).map(([key, item]) => [key, item.workspace_id === id ? { ...item, workspace_id: null } : item]));
-    if (Object.keys(entries).some(key => entries[key] !== this.entries[key])) await this.save(entries);
+    if (lost.length) await this.save(entries);
+    return lost;
   }
   async forget(project) {
     if (!this.readable()) return;
