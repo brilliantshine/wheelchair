@@ -115,6 +115,14 @@ test('an unstarted part remembers a refused cancellation', async t => {
   await changes.handOver(owner, item, 'first');
   await until(async () => (await owner.store.get(item.key)).updates.parts.coordinator.item.finish_refused);
   assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+  for (let pass = 0; pass < 2; pass++) {
+    let ids;
+    await owner.store.change(item.key, draft => { ids = require('../app/linear-updates/parts').cancelRemoved(draft,
+      { id: 'coordinator', package: { rev: 1, confirmed_rev: 1, items: [] } }); });
+    for (const id of ids) await changes.handOver(owner, item, id);
+    if (ids.length) await until(() => ctx.fake.requests('UpdateIssue').length > 1);
+  }
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
 
 test('offline, signed out, and conflicts do not mark a finish refused', async t => {
