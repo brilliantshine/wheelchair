@@ -77,6 +77,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does an approval card do?](cards.md#what-does-an-approval-card-do)
 - [What does Needs you mean?](cards.md#what-does-needs-you-mean)
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
+- [What is a Create in Linear card?](cards.md#what-is-a-create-in-linear-card)
 - [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
 - [Can I see what verification found?](cards.md#can-i-see-what-verification-found)
@@ -259,6 +260,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do categories match Linear labels?](linear.md#how-do-categories-match-linear-labels)
 - [What do the Linear notes and banners mean?](linear.md#what-do-the-linear-notes-and-banners-mean)
 - [What can the project lead see and do with Linear?](linear.md#what-can-the-project-lead-see-and-do-with-linear)
+- [How do I move my existing board to Linear?](linear.md#how-do-i-move-my-existing-board-to-linear)
+- [How do I ask the project lead to create labels, teams, states or projects in Linear?](linear.md#how-do-i-ask-the-project-lead-to-create-labels-teams-states-or-projects-in-linear)
 
 ## How do I approach…
 

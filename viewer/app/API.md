@@ -486,6 +486,33 @@ Errors are `LinearError` with fixed text and `kind`: `signed-out`, `not-connecte
 
 State lives under `<hub state>/linear/`: `projects.json` stores project choices and setup, and `workspaces/<workspace id>/registration.json`, `signin.json`, `writes.json`, and `changes.json` store each workspace's registration, credentials, write queue, and change positions with the records not yet handed over. Sign-out deletes `changes.json`. The previous layout's unused `registration.json` can remain as a remembered client ID. Folders are private (0700), files 0600. Startup moves an earlier sign-in without choosing it for a project and removes the earlier write queue. `hub.linear.workspaces()` lists signed-in workspace entries and `secretsToRedact()` returns stored and in-flight tokens.
 
+### Linear setup
+
+All routes below are under `/wheelchair/api/linear-setup` and use existing browser API authentication and origin checks. Unknown fields return 400; errors map through `viewer/app/linear/route-errors.js`.
+
+| Route | Request | Response |
+|---|---|---|
+| `GET /` | Query `machine`, `project` | Setup view including `job`, `teams`, `merge_targets` and project-leads status |
+| `GET /issues` | Query `machine`, `project`, optional `query`, `after` | Paged open issues in the followed scope for "Change issue" |
+| `POST /start` | `{machine,project}` | `{ok:true}` |
+| `POST /pause`, `POST /wake`, `POST /compare-new` | `{machine,project,id}` | `{ok:true}` |
+| `POST /approve`, `POST /resume` | `{machine,project,id,rev}` | `{ok:true}`; stale `id` or `rev` returns 409 |
+| `POST /row` | `{machine,project,id,item,row_rev,action,...}` | `{ok:true}`; `action` is `create` (`team_id,title,description`), `link` (`issue`), `merge` (`into`), `leave` or `drop`; stale `row_rev` returns 409 |
+| `POST /label` | `{machine,project,id,category,wanted,rev}` | `{ok:true}`; stale `id` or `rev` returns 409 |
+
+`GET` returns saved ideas that already have an issue as merge targets only. Every `POST` except `start` requires the job `id`; a different `id` returns 409. While Linear is off or signed out, `approve` and `resume` return 409 (`Turn Linear on for this project first.` or `Sign in to Linear again first.`).
+
+**Lead actions** (through `POST /api/machine/project-lead`, scoped to the calling session's project; supplying `machine` or `project` returns 400):
+
+- `linear-setup` (read): `{ok,state,counts,rev,already_linked,new_items,active_issues,reason,labels,note}`.
+- `linear-items` (read): optional `after`, `missing_only`; 25 a page. Cursors have the form `row:<item>` or `target:<item>` (`target:` starts merge targets).
+- `linear-issues` (read): optional `query`, `identifiers`, `include_finished`, `after`; 50 a page. Items include `linked_item` and `proposed_for`.
+- `linear-lists` (read): `kind` (`teams`, `projects`, `labels`, `states`), optional `after`.
+- `linear-setup-save` (write): `rows` (1–50 of `{item,action,reason,issue?,team?,title?,description?,into?}`). Only in `comparing` or `ready`; user-edited rows are refused. Allowed alongside the four reads after a setup wake message in a follow-update turn.
+- `linear-create-ask` (write): `{why,items}` (1–20 of `{resource,name,team?,type?,key?,color?}`). Refused in follow-update turns. Posts a `linear_create` card. An item's `team` is a team key or `#n` counting from 1 (`#1` is the first item on the card), naming an earlier team item on the same card; anything else is refused with 422 (`<value> is not a team earlier on this card.`). A team item itself cannot name a team (`A team cannot belong to another team.`).
+
+**`linear_create` card** (hub-only; never postable by agents): fields `why`, `workspace`, `team`, `items`, `results`, `approved`, `sending`, `finished_at`. Press accepts `picked` with `create` or `don't create`; assistant and project-lead presses return 403 `that needs you`.
+
 ### Updates
 
 `GET /wheelchair/api/settings/updates` returns the hub machine update status, preferences, active turns and updates revision. `POST /wheelchair/api/settings/updates/check` checks the selected channel. `POST /wheelchair/api/settings/updates/run` checks and starts an update, accepting `{ "force": true }` to confirm updating during active turns. Machine refusals retain their HTTP status and error body. Update preferences are set through `PUT /wheelchair/api/settings/preferences` as `auto_update: { enabled, channel }`, with channel `release` or `main`.
