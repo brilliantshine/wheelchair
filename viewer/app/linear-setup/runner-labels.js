@@ -4,12 +4,7 @@ const state = require('./runner-state');
 
 async function label(owner, key, job, index, context) {
   const row = job.labels[index], handle = context.linear;
-  if (row.result?.status === 'refused') {
-    if (job.state !== 'running') return false;
-    if (!await state.reserve(owner, key, job, 'label', index)) return false;
-    return true;
-  }
-  if (!row.attempt) {
+  if (!row.attempt || row.result?.status === 'refused') {
     if (job.state !== 'running') return false;
     const found = await handle.findExisting('label', { name: row.name, team_id: row.team_id });
     if (found) {
