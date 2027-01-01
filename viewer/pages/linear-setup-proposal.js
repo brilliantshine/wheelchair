@@ -239,7 +239,7 @@
         readyUi.counts.replaceChildren();
         for (const [name, count] of [['items', job.rows.length], ...countOrder.map(id => [id, job.counts[id]])]) {
           const chip = el('span', null, 'linear-setup-count');
-          chip.append(el('b', String(count)), document.createTextNode(name));
+          chip.append(el('b', String(count)), document.createTextNode(' ' + name));
           readyUi.counts.append(chip);
         }
       }

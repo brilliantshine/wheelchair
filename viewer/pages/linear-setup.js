@@ -146,7 +146,7 @@
       host.parentElement.classList.toggle('linear-setup-open', selected);
       if (!selected) return;
       if (header.parentNode !== host) host.replaceChildren(header, body);
-      const metaText = [data?.workspace?.name, data?.follow?.name].filter(Boolean).join(' · ');
+      const metaText = [data?.workspace?.name, (data?.followed || data?.follow)?.name].filter(Boolean).join(' · ');
       meta.textContent = metaText; meta.hidden = !metaText;
       if (!data) {
         const sig = JSON.stringify(['empty', loadError, busy]);

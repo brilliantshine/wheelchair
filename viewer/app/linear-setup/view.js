@@ -18,7 +18,7 @@ async function view(owner, input) {
   return {
     project_leads: await require('../project-lead').isOn(owner.hub),
     on: context.on, hold: context.hold, workspace: context.identity?.workspace || null,
-    follow: context.entry?.follow || null, teams: context.entry?.teams || [],
+    follow: context.entry?.follow || null, followed: context.entry?.follow || null, teams: context.entry?.teams || [],
     job: job && {
       id: job.id, state: job.state, reason: job.reason, waiting: job.waiting, rev: job.rev,
       can_resume: Boolean(job.approved_at) && !upkeep.scopeChanged(job, context),
