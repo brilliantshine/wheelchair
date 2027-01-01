@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { liveThread, postIssue, enabled } = require('./helpers/linear-updates');
+const { machineRoute, liveThread, postIssue, enabled } = require('./helpers/linear-updates');
 const { boardRoute, project, until } = require('./helpers/linear-board');
 
 const url = 'https://github.com/o/r/pull/1';
@@ -83,6 +83,16 @@ async function action(ctx, id, name, seq) {
   }));
 }
 
+async function acceptDone(ctx, id) {
+  const gate = require('../app/pr-gate'), check = gate.checkPr;
+  gate.checkPr = async () => ({ ok: true });
+  try {
+    const result = await machineRoute(ctx, 'cards', { thread_id: id, session: `${id}-lead`, kind: 'done', title: 'Done',
+      can_do: ['Use it'], left_as_is: [], pr_url: url, head: 'a'.repeat(40), verified: true });
+    assert.equal(result.status, 202);
+  } finally { gate.checkPr = check; }
+}
+
 async function flush(ctx, owner, item, id, step, round = 1) {
   await until(async () => {
     await ctx.hub.linear.tick();
@@ -100,8 +110,14 @@ test('key moments follow the current step through reachable lifecycle changes', 
     for (const [index, [label, actions, seen, delayed, final]] of cases.entries()) {
       // An archived thread cannot be linked on the board.
       if (condition === 'linked late' && actions.includes('archive')) continue;
-      // The card route does not save blocker changes while the switch is off.
-      if (condition === 'switch off' && actions.some(value => value.startsWith('block') || value === 'clear')) continue;
+      // Cards cannot raise, reword, or clear a blocker while the switch is off; three transitions below start blocked before switch-off.
+      const offBlocked = {
+        'ready blocked then cleared': { before: ['ready1', 'block1'], after: ['accepted-done'] },
+        'blocked archived': { before: ['block1'], after: ['archive'] },
+        'blocked then ready': { before: ['block1'], after: ['accepted-done'] },
+        'blocked then merged': { before: ['ready1', 'block1'], after: ['merge1'] }
+      }[label];
+      if (condition === 'switch off' && !offBlocked && actions.some(value => value.startsWith('block') || value === 'clear')) continue;
       if (previous && !previous.archived) await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: previous.id });
       const id = `${condition.replaceAll(' ', '-')}-${index}`;
       await liveThread(ctx, id, { sessions: [{ name: `${id}-lead`, role: 'lead', created_at: '2030-01-01T00:00:00Z', live: true }],
@@ -112,9 +128,14 @@ test('key moments follow the current step through reachable lifecycle changes', 
       if (condition !== 'linked late') await flush(ctx, owner, item, id, 'Building');
       const before = ctx.fake.data.comments.length;
       if (condition === 'signed out') await signOut(ctx, item);
+      if (condition === 'switch off' && offBlocked) {
+        for (const [seq, name] of offBlocked.before.entries()) await action(ctx, id, name, seq + 1);
+      }
       if (condition === 'switch off') await setSwitch(ctx, false);
-      for (const [seq, name] of actions.entries()) {
-        await action(ctx, id, name, seq + 1);
+      const steps = condition === 'switch off' && offBlocked ? offBlocked.after : actions;
+      for (const [seq, name] of steps.entries()) {
+        if (name === 'accepted-done') await acceptDone(ctx, id);
+        else await action(ctx, id, name, seq + (condition === 'switch off' ? offBlocked?.before.length || 0 : 0) + 1);
         if (condition === 'seen') {
           if (name === 'round') { await flush(ctx, owner, item, id, 'Merged'); continue; }
           const step = name.startsWith('ready') ? 'Pull request ready'
@@ -267,4 +288,29 @@ test('restart recovers a moment saved before and after marking it handed', async
     await flush(ctx, hub.linearBoard, item, id, 'Blocked');
     assert.deepEqual(ctx.fake.data.comments.map(value => moment(value.body)).filter(Boolean), ['block1']);
   });
+});
+
+test('an issue card sent with the switch off leaves an existing run unchanged', async t => {
+  const id = 'off-card', { ctx, owner, item } = await linked(t, id);
+  await postIssue(ctx, id, { blocked: 'Waiting' });
+  await setSwitch(ctx, false);
+  const before = (await owner.store.get(item.key)).updates.runs[id][1];
+  const receipt = await postIssue(ctx, id, { summary: 'Changed', blocked: null });
+  assert.equal(receipt.body.linear, 'off');
+  assert.deepEqual((await owner.store.get(item.key)).updates.runs[id][1], before);
+});
+
+test('a blocker followed by a merge and next round while off is reconciled on the earlier issue', async t => {
+  const id = 'off-blocked-round', { ctx, owner, item } = await linked(t, id);
+  await action(ctx, id, 'ready1', 1);
+  await action(ctx, id, 'block1', 2);
+  await setSwitch(ctx, false);
+  await action(ctx, id, 'merge1', 3);
+  await action(ctx, id, 'round', 4);
+  await setSwitch(ctx, true);
+  await flush(ctx, owner, item, id, 'Merged');
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs[id][1].issue_id, 'first');
+  assert.deepEqual(ctx.fake.data.comments.map(row => moment(row.body)).filter(Boolean), ['merged1']);
+  assert.equal(ctx.fake.data.comments.find(row => moment(row.body) === 'merged1').issueId, 'first');
 });
