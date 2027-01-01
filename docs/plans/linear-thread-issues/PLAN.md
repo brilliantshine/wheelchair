@@ -202,7 +202,7 @@ A thread waiting on the user keeps the step it is in. Accepting a `done` card cl
 - **Ready for review:** the pull request addresses and the summary. Once per pull request in a run; a fix to the same pull request only rewrites the status.
 - **Blocked:** the reason. Once each time the run goes from not blocked to blocked; rewording the reason only rewrites the status.
 - **Merged:** the pull request addresses. Once per run.
-- If several are due at once, such as after an outage, only the latest is posted and the others are marked as told.
+- A key-moment comment is posted only while its moment is the run's current step: ready for review only at Pull request ready, for that step's own pull requests; blocked only at Blocked; merged only at Merged. This is checked again just before the comment enters the write queue. One that is no longer true is dropped and not marked as told, so it is posted if it becomes true again. A moment is marked told when its comment enters the write queue. A comment already in the write queue goes out as it is.
 
 **Done.** When a run is merged, the issue is moved to the team's first `completed` state by position. Nothing is sent if the issue is already finished, or no such state exists. If a finished run's work is reopened, so that its step is no longer Merged (or Finished for a package), the issue goes back to in progress (`finish` with `started`), but only while it is still in the finished state it had when the run finished. `finished` records that state, whoever moved it there. If someone has moved it since, it is left alone. Either way `finished` is cleared, so the next merge is handled afresh.
 
@@ -450,6 +450,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T14 | Fix the six code gaps from verification attempt 1 (`REMEDIATION-1.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, `packages.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-19 | linear-updates, linear-board, app-packages | done |
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
 | T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | done |
+| T17 | One rule for when a key-moment comment may be sent, and the five other gaps from verification attempt 3 (`REMEDIATION-3.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, their tests, `docs/guide/linear.md` | Standard, effort xhigh (gpt-6.1-terra) | pending | all linear tests, app-packages, project-linear.spec | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -559,3 +560,5 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Spec 3's record shape now lists the outbox row's `moment`, which T16 needed to drop a blocked comment that is no longer true. Behaviour is unchanged.
 - 2026-12-31 — Verification attempt 3 starts with a GPT and a Claude verifier. Gemini built T9, but its top tier had reached its usage limit, and the lead chose Claude in its place for attempt 2.
 - 2026-12-31 — Verification attempt 3 on `ff7ad567b`: both verifiers FAIL. One fault, a key-moment comment that is no longer true, survived two fix attempts in new forms, so it went to the lead with a proposed rule for Spec 6. Five other gaps to fix, three rare, and two machine test failures shown to be on main. `REMEDIATION-3.md` has them all.
+- 2027-01-01 — Clarification (user, card 6d9810b0-2981-1f2a-0a27-e13ceb05f4c0, "Fix it"): Spec 6 now says a key-moment comment is posted only while it is true, checked again just before sending, and marked told only when it enters the write queue. It replaces "If several are due at once, ... the others are marked as told" and the matching part of the earlier clarification; a comment already in the write queue still goes out as it is. The five other gaps are fixed in the same task. If this gap shows up again in any form, stop and message the lead before another fix.
+- 2027-01-01 — T17 starts at effort xhigh: the comment gap came back after T14 and T16.
