@@ -154,7 +154,7 @@ test('offline, signed out, and conflicts do not mark a finish refused', async t 
 });
 
 test('package status counts merged parts and Finished precedes archive', () => {
-  const { runStep } = require('../app/linear-updates');
+  const { runStep } = require('../app/linear-updates/steps');
   const coordinator = { id: 'coordinator', cards: [], package: { rev: 1, confirmed_rev: 1,
     items: [{ id: 'a', needs: [], merged_url: 'https://example.invalid/pr', thread: 'away' }, { id: 'b', needs: [] }] } };
   const state = runStep(coordinator, 1, null, {}, new Map());

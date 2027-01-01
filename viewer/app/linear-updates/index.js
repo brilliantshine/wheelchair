@@ -4,6 +4,7 @@ const { Store, runOf } = require('../linear-board/store');
 const rounds = require('../rounds');
 const { special } = require('../assistant');
 const { scope, ensureRun, entryKey } = require('./runs');
+const { runStep } = require('./steps');
 
 function needs(entry, thread, run) {
   if (scope(entry, thread) !== 'saved' || run?.unlinked || rounds.imported(thread)) return [];
@@ -14,27 +15,6 @@ function needs(entry, thread, run) {
   }
   if (!run?.summary) result.push('summary');
   return result;
-}
-
-function runStep(thread, round, planStatus, run, members = new Map()) {
-  const steps = require('./steps');
-  if (round < rounds.number(thread)) {
-    const saved = (thread.rounds || []).find(value => value.n === round);
-    return saved ? { step: 'Merged', prs: (saved.prs || []).map(pr => pr.pr_url).filter(Boolean) } : null;
-  }
-  const packages = require('../packages');
-  if (thread.package) {
-    const pkg = thread.package, closing = packages.closingCard(thread);
-    const states = packages.itemStates(thread, members);
-    return { step: steps.packageStep({ finished: Boolean(closing), abandoned: closing?.abandoned, stopped: pkg.stopped_at,
-      archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.confirmed_rev) }),
-    prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
-  }
-  const status = require('../status');
-  const stage = thread.package_of ? packages.memberStage(thread, planStatus).key : status.resolveThreadStatus(thread, planStatus).key;
-  const boundary = status.doneBoundary(thread);
-  const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
-  return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
 }
 
 function earlierPending(entry, thread) {
@@ -456,4 +436,4 @@ class LinearUpdates {
   }
 }
 
-module.exports = { LinearUpdates, needs, runStep };
+module.exports = { LinearUpdates, needs };

@@ -903,5 +903,5 @@ test('ordinary completed post-verification keeps the done stage', async t => {
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.comment_id; });
   assert.match((await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.body, /^\*\*Pull request ready\*\*/);
   const member = { ...(await ctx.hub.threadSnapshot('ordinary-stage')), package_of: 'coordinator' };
-  assert.equal(require('../app/linear-updates').runStep(member, 1, null, {}).step, 'Building');
+  assert.equal(require('../app/linear-updates/steps').runStep(member, 1, null, {}).step, 'Building');
 });
