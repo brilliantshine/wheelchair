@@ -318,6 +318,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; if (process.env.T7_CAPTURE) job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
   await page.clock.install(); await open(page);
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
+  await expect(page.locator('.linear-setup-done')).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
   await expect(page.getByRole('link', { name: 'Go to board' })).toHaveCSS('border-radius', '7px');
   await capture(page, 'finished-phone', 390, 1000);
   await page.getByRole('button', { name: 'View details' }).click();
@@ -786,6 +787,8 @@ test('proposal filter sizes to its choice and search fills its row', async ({ pa
 test('phone approval padding and editor to select spacing', async ({ page }) => {
   await seed(job => { visual(job); job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  await expect(page.locator('.linear-setup-meta')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+  await expect(page.locator('.linear-setup-warning').first()).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
   await expect(page.getByLabel('Search board items')).toHaveCSS('border-radius', '7px');
   await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('background-color', 'rgb(42, 47, 56)');
   await expect(page.locator('.linear-setup-group-toggle').first()).toHaveCSS('font-weight', '700');

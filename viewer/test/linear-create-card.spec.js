@@ -116,6 +116,9 @@ test.describe('Create in Linear card and setup notice', () => {
     await expect(waiting).toContainText('Approval needed');
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
+    await expect(partial.locator('.lc-kind.good').first()).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
     await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(waiting).toContainText('Acme Studio workspace · Engineering team');
@@ -191,6 +194,8 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', /color\(srgb/);
+    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', /color\(srgb/);
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
     await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(waiting).toContainText('Workflow state · In progress');
@@ -235,6 +240,8 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.locator('.lc-scope')).toHaveCSS('color', /color\(srgb/);
+    await expect(partial.locator('.lc-kind.warn')).toHaveCSS('color', /color\(srgb/);
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
     await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(partial.locator('h3')).toHaveText('2 created, 1 not created');
