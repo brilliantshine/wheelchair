@@ -173,7 +173,51 @@ Screens: the Linear settings section with the new switch and team choice, on des
 
 ### Full run and later checks
 
-- Full run: pending; the starter runs it after the verifiers pass.
+The full run of record tested `caf19cae8d70e59f5ffc032bbeabbd8ca4432c26`, from cold (`WHEELCHAIR_NO_CACHE=1`), with each Node test file's whole output saved:
+
+```text
+commit caf19cae8d70e59f5ffc032bbeabbd8ca4432c26
+suite viewer-browser exit 1 seconds 990
+suite viewer-node exit 0 seconds 522
+suite machine exit 0 seconds 535
+suite test-support exit 1 seconds 70
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 43
+suite sudo-helper exit 0 seconds 2
+suite secret-helper exit 0 seconds 11
+suite code-checks exit 0 seconds 32
+```
+
+Both failures were confirmed on `ea3b574c6`, same test and same error:
+
+| Failure | On `ea3b574c6` |
+|---------|----------------|
+| `viewer/test/app-mockup-split.spec.js:588` "legacy image card pictures open the pair and its actions stay separate": `browserContext.waitForEvent: Test timeout of 30000ms exceeded` at line 612 | 8 of 40 runs fail, 4 with this error at this line and 4 waiting for the new tab's address one line later |
+| `test-support/test/test-cache.test.js:423` "cached-run supports external repos via --repo …": `0 !== 1` at line 478 | Fails the same way whenever `WHEELCHAIR_NO_CACHE=1` is set, which is how this run was made cold. Without it the test passes on both commits, and the whole suite passed in the earlier run below |
+
+An earlier full run of the same commit, with the cache, came first:
+
+```text
+commit caf19cae8d70e59f5ffc032bbeabbd8ca4432c26
+suite viewer-browser exit 1 seconds 1079
+suite viewer-node exit 1 seconds 568
+suite machine exit 1 seconds 600
+suite test-support exit 0 seconds 73
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 33
+```
+
+It had six failing tests. Three were browser tests, all confirmed on `ea3b574c6` with the same error at the same line: the one above, `app-mockup-split.spec.js:573` "modified and middle comparison picture presses reach their picture pages" and `app-mockups.spec.js:1605` "comparison treats a missing Mockup as terminal". The other three were one test each in `viewer/test/app-hub.test.js`, `machine/test/screen.test.js` and `machine/test/service.test.js`. The runner's log keeps only the last 40 lines of a failed file, so **their names are not known and they are not claimed to be main's**. What is known:
+
+- All three files passed in the run of record.
+- `screen.test.js` under load: "focus failure after a new window opens still returns a successful run" fails 1 of 16 here and 2 of 16 on `ea3b574c6` with the same error.
+- `service.test.js` under load: 1 of 8 here and 2 of 8 on `ea3b574c6`, in different tests. Two of the three were a port already in use; the third, on `ea3b574c6`, was the known "an unconfirmed first message never sends what someone typed while it was pending".
+- `app-hub.test.js` under load: 0 of 32 on either commit.
 
 Focused checks on later commits: None.
 
