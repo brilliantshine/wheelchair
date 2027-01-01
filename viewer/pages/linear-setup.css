@@ -67,6 +67,7 @@
 #linear-setup .btn,
 #linear-setup select,
 #linear-setup input:not([type="checkbox"]) { min-height: 42px; padding: 10px; font-size: 14px; }
+#linear-setup button:where(:not(.primary, .link, .linear-setup-group-toggle, .linear-setup-inline-btn)) { background: var(--panel); border-color: var(--line-2); border-radius: 7px; color: var(--ink); }
 #linear-setup button.primary { border-radius: 7px; font-weight: 650; }
 #linear-setup .linear-setup-more, #linear-setup .linear-setup-editor button,
 #linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select, #linear-setup .linear-setup-editor textarea { font-size: 12px; }
