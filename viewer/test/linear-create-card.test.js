@@ -1,0 +1,420 @@
+'use strict';
+process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { makeTemp } = require('../../test-support/run-dir');
+const { setup, thread, project, appRoute, deadline, until, restart, ORIGIN } = require('./helpers/linear-setup');
+const { Readable } = require('node:stream');
+const settings = require('../app/settings');
+const { dispatch: leadDispatch } = require('../app/project-lead-actions');
+const { validate } = require('../app/card');
+const { projectChat, normalizeQuery } = require('../app/compact');
+const { collectNeeds } = require('../app/status');
+const { filterLeadQueueItems } = require('../app/threads');
+const { acceptCard } = require('../app/cards');
+
+const execFileAsync = promisify(execFile);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function setupLead(t, options) {
+  const ctx = await setup(t, options);
+  ctx.hub.deliver = async () => {};
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  const leadThread = await thread(ctx, 'project-lead-card', {
+    project_lead: true,
+    title: 'Project lead',
+    sessions: [{ name: 'wc-pl-lead', role: 'lead', live: true, ready: true, status: 'ready', turn_ended: true, machine: 'hub', worktree: '/test/project-lead-project-lead-card', queue: [] }],
+  });
+  const ask = (why, items) => leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'linear-create-ask', why, items }, 'hub');
+  const press = async (cardId, value) => {
+    try { return await appRoute(ctx, 'POST', `threads/${leadThread.id}/cards/${cardId}/press`, { action: 'picked', value }); }
+    catch (error) { if (Number.isInteger(error?.status)) return { status: error.status, body: { error: error.message } }; throw error; }
+  };
+  const getCard = async id => (await ctx.hub.thread(leadThread.id)).cards.find(card => card.id === id);
+  const driveCard = async (id, pred = card => Boolean(card.finished_at)) => {
+    const end = Date.now() + 5000;
+    while (Date.now() < end) {
+      ctx.hub.linear.tick();
+      await ctx.hub.linearSetup.creations.tick();
+      const card = await getCard(id);
+      if (pred(card)) return card;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('creation card did not settle');
+  };
+  const disconnect = async () => {
+    const view = await ctx.hub.linear.projectView({ machine: 'hub', path: '/project' });
+    const req = Readable.from([Buffer.from(JSON.stringify({ project: { machine: 'hub', path: '/project' }, from: view.workspace.id, workspace_id: null, waiting: view.waiting }))]);
+    req.method = 'PUT'; req.headers = { origin: ORIGIN };
+    await require('../app/linear/routes').handle(ctx.hub, req, {}, new URL(ORIGIN), ['settings', 'linear', 'project'], () => {});
+  };
+  return { ...ctx, leadId: leadThread.id, ask, press, getCard, driveCard, disconnect };
+}
+
+test('1. ask posts one card with chosen ids for each resource and #n; invalid and existing return 422', async t => {
+  const ctx = await setupLead(t);
+  const created = await ctx.ask('Match the board setup.', [
+    { resource: 'team', name: 'Platform', key: 'PLAT' },
+    { resource: 'label', name: 'Ops', team: '#0' },
+    { resource: 'state', name: 'Review', team: '#0', type: 'started', color: '#3b82f6' },
+    { resource: 'project', name: 'Launch', team: '#0' },
+    { resource: 'label', name: 'Urgent', team: 'ABC' },
+    { resource: 'label', name: 'Global' },
+  ]);
+  const card = await ctx.getCard(created.id);
+  assert.equal(card.kind, 'linear_create');
+  assert.equal(card.system, false);
+  assert.equal(card.why, 'Match the board setup.');
+  assert.equal(card.workspace, 'Workspace');
+  assert.equal(card.team, 'Alpha');
+  assert.equal(card.approved, null);
+  assert.equal(card.finished_at, null);
+  assert.deepEqual(card.results, []);
+  assert.equal(card.items.length, 6);
+  for (const item of card.items) assert.match(item.id, UUID);
+  assert.equal(card.items[1].team_id, card.items[0].id);
+  assert.equal(card.items[2].team_id, card.items[0].id);
+  assert.deepEqual(card.items[3].team_ids, [card.items[0].id]);
+  assert.equal(card.items[4].team_id, 'team-a');
+  assert.equal(card.items[5].team_id, undefined);
+  assert.equal(card.items[5].color, '#6b7280');
+
+  const beforeCount = (await ctx.hub.thread(ctx.leadId)).cards.length;
+  const invalids = [
+    [{ resource: 'label', name: 'Bad 🔥' }],
+    [{ resource: 'label', name: 'a'.repeat(81) }],
+    [{ resource: 'label', name: 'Color', color: 'red' }],
+    [{ resource: 'state', name: 'State', team: 'ABC', type: 'bogus', color: '#112233' }],
+    [{ resource: 'state', name: 'State', team: 'ABC', type: 'started' }],
+    [{ resource: 'project', name: 'NoTeam' }],
+    [{ resource: 'team', name: 'Nested', team: 'ABC' }],
+    [{ resource: 'label', name: 'Forward', team: '#1' }, { resource: 'team', name: 'Later' }],
+    [{ resource: 'label', name: 'NotTeam', team: '#0' }],
+    [{ resource: 'label', name: 'Missing', team: 'NOPE' }],
+  ];
+  for (const items of invalids) {
+    await assert.rejects(ctx.ask('Bad request', items), error => error.status === 422);
+  }
+  assert.equal((await ctx.hub.thread(ctx.leadId)).cards.length, beforeCount);
+
+  // Existing names return the exact 422 for each resource.
+  ctx.fake.data.teams.push({ id: 'existing-team', name: 'Existing Team', key: 'EXT' });
+  ctx.fake.data.labels.push({ id: 'existing-label', name: 'Existing Label', color: '#123456', isGroup: false, team: null });
+  ctx.fake.data.states.push({ id: 'existing-state', name: 'Existing State', type: 'started', position: 9, team: { id: 'team-a' } });
+  ctx.fake.data.projects.push({ id: 'existing-proj', name: 'Existing Project', teamIds: ['team-a'] });
+  for (const [item, message] of [
+    [{ resource: 'label', name: '  existing label  ' }, 'Linear already has a label named existing label.'],
+    [{ resource: 'team', name: 'existing team' }, 'Linear already has a team named existing team.'],
+    [{ resource: 'state', name: 'existing state', team: 'ABC', type: 'started', color: '#112233' }, 'Linear already has a workflow state named existing state.'],
+    [{ resource: 'project', name: 'existing project', team: 'ABC' }, 'Linear already has a project named existing project.'],
+  ]) {
+    await assert.rejects(ctx.ask('Dup', [item]), error => error.status === 422 && error.message === message);
+  }
+  assert.equal((await ctx.hub.thread(ctx.leadId)).cards.length, beforeCount);
+});
+
+test('2. card.js refuses linear_create from any agent and via CLI', async t => {
+  const ctx = await setupLead(t);
+  const sample = { why: 'Need label', workspace: 'Workspace', items: [{ resource: 'label', name: 'Ops' }] };
+  for (const role of [undefined, 'lead', 'sub-lead', 'worker', 'mapper', 'designer']) {
+    const res = validate('linear_create', sample, role);
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /may not post linear_create/);
+  }
+  const dir = await makeTemp('card-cli-');
+  const file = path.join(dir, 'card.json');
+  await fs.writeFile(file, JSON.stringify({ kind: 'linear_create', ...sample }));
+  await assert.rejects(
+    execFileAsync(process.execPath, [path.join(__dirname, '../app/card.js'), 'linear_create', file]),
+    error => error.code !== 0 && /may not post linear_create/.test(error.stderr),
+  );
+  await assert.rejects(
+    ctx.hub.acceptCard({ thread_id: ctx.leadId, session: 'wc-pl-lead', kind: 'linear_create', ...sample }),
+    error => error.status === 422 && /doesn't post linear_create/.test(error.message),
+  );
+  await thread(ctx, 'ordinary', { sessions: [{ name: 'ord-lead', role: 'lead', live: true, queue: [] }] });
+  await assert.rejects(
+    ctx.hub.acceptCard({ thread_id: 'ordinary', session: 'ord-lead', kind: 'linear_create', ...sample }),
+    error => error.status === 422 && /may not post linear_create/.test(error.message),
+  );
+});
+
+test('3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Set up workflow.', [
+    { resource: 'team', name: 'Platform', key: 'PLAT' },
+    { resource: 'label', name: 'Shipping', team: '#0' },
+    { resource: 'state', name: 'Ready for review', team: '#0', type: 'started', color: '#22c55e' },
+  ]);
+  const holdTeam = ctx.fake.hold('CreateTeam');
+  const holdLabel = ctx.fake.hold('CreateLabel');
+  ctx.fake.fail('CreateWorkflowState', { code: 'FORBIDDEN' });
+
+  let saves = 0;
+  const origSave = ctx.hub.save.bind(ctx.hub);
+  ctx.hub.save = async (...args) => { saves++; return origSave(...args); };
+  const reqBefore = ctx.fake.allRequests().length;
+  const pressed = await ctx.press(id, 'create');
+  assert.equal(pressed.status, 202);
+  assert.equal(saves, 1);
+  assert.equal(ctx.fake.allRequests().length, reqBefore);
+  ctx.hub.save = origSave;
+
+  // Strictly sequential: while team is held, label has not been sent.
+  await deadline(holdTeam.waitUntilHeld, 'team held');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+  holdTeam.release();
+
+  // After team settles, its result is saved before label is sent.
+  await deadline(holdLabel.waitUntilHeld, 'label held');
+  const mid = await ctx.getCard(id);
+  assert.equal(mid.results[0]?.status, 'created');
+  assert.equal(mid.results[1], undefined);
+  holdLabel.release();
+
+  const finished = await ctx.driveCard(id);
+  assert.deepEqual(finished.results.map(r => r.status), ['created', 'created', 'refused']);
+  const teamId = finished.items[0].id;
+  assert.equal(ctx.fake.requests('CreateLabel')[0].body.variables.input.teamId, teamId);
+  assert.equal(ctx.fake.requests('CreateWorkflowState')[0].body.variables.input.teamId, teamId);
+
+  const msg = (await ctx.hub.thread(ctx.leadId)).sessions[0].queue.at(-1).text;
+  assert.equal(
+    msg.split('\n')[0],
+    `[card ${id}] Linear: 2 created, 1 not created`,
+  );
+  assert.match(msg, /- Platform: Created/);
+  assert.match(msg, /- Shipping: Created/);
+  assert.match(msg, /- Ready for review: Not created — Linear refused the workflow state\. Ask a workspace admin or Platform team owner to create Ready for review as a state of type started, or give you permission to create workflow states for Platform\./);
+  assert.equal(msg.includes(teamId), false);
+  for (const item of finished.items) assert.equal(msg.includes(item.id), false);
+});
+
+test('4. pressing again changes nothing', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('One label', [{ resource: 'label', name: 'Ops' }]);
+  assert.equal((await ctx.press(id, 'create')).status, 202);
+  const before = await ctx.getCard(id);
+  const queueBefore = structuredClone((await ctx.hub.thread(ctx.leadId)).sessions[0].queue);
+  const repeat = await ctx.press(id, "don't create");
+  assert.equal(repeat.status, 422);
+  assert.equal(repeat.body.error, 'card is already answered');
+  assert.deepEqual(await ctx.getCard(id), before);
+  assert.deepEqual((await ctx.hub.thread(ctx.leadId)).sessions[0].queue, queueBefore);
+  await ctx.driveCard(id);
+});
+
+test("5. don't create sets finished_at, ticks send nothing, and notifies the lead", async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Skip this', [{ resource: 'label', name: 'Nope' }]);
+  const pressed = await ctx.press(id, "don't create");
+  assert.equal(pressed.status, 202);
+  const card = await ctx.getCard(id);
+  assert.ok(card.finished_at);
+  assert.equal(card.approved, null);
+  assert.equal((await ctx.hub.thread(ctx.leadId)).sessions[0].queue.at(-1).text, `[card ${id}] picked: don't create`);
+  await ctx.hub.linearSetup.creations.tick();
+  ctx.hub.linear.tick();
+  await ctx.hub.linearSetup.creations.tick();
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+});
+
+test('6. partial result: refused team marks #n items with parent sentence while unrelated items succeed', async t => {
+  const ctx = await setupLead(t);
+  ctx.fake.fail('CreateTeam', { code: 'FORBIDDEN' });
+  const { id } = await ctx.ask('Mixed batch', [
+    { resource: 'team', name: 'Platform', key: 'PLAT' },
+    { resource: 'label', name: 'Ops', team: '#0' },
+    { resource: 'state', name: 'Review', team: '#0', type: 'started', color: '#22c55e' },
+    { resource: 'label', name: 'Global' },
+  ]);
+  await ctx.press(id, 'create');
+  const finished = await ctx.driveCard(id);
+  assert.deepEqual(finished.results.map(r => r.status), ['refused', 'refused', 'refused', 'created']);
+  assert.equal(finished.results[1].text, 'Not created, because Platform was not created.');
+  assert.equal(finished.results[2].text, 'Not created, because Platform was not created.');
+  assert.equal(finished.results[3].text, 'Created.');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  assert.equal(ctx.fake.requests('CreateWorkflowState').length, 0);
+  const summary = (await ctx.hub.thread(ctx.leadId)).sessions[0].queue.at(-1).text;
+  assert.equal(summary.split('\n')[0], `[card ${id}] Linear: 1 created, 3 not created`);
+});
+
+test('7. existing item settles as Already there and #n children use its real id', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Existing team later', [
+    { resource: 'team', name: 'Platform', key: 'PLAT' },
+    { resource: 'label', name: 'Ops', team: '#0' },
+  ]);
+  ctx.fake.data.teams.push({ id: 'real-platform-id', name: 'Platform', key: 'PLAT' });
+  await ctx.press(id, 'create');
+  const finished = await ctx.driveCard(id);
+  assert.equal(finished.results[0].status, 'already');
+  assert.equal(finished.results[0].text, 'Already there.');
+  assert.equal(finished.results[1].status, 'created');
+  assert.equal(ctx.fake.requests('CreateTeam').length, 0);
+  assert.equal(ctx.fake.requests('CreateLabel')[0].body.variables.input.teamId, 'real-platform-id');
+});
+
+test('8. hub restart while an item is being sent leaves one record and finishes the card', async t => {
+  const ctx = await setupLead(t, { outageWorkspace: true });
+  const { id } = await ctx.ask('Restart test', [{ resource: 'label', name: 'Survives' }]);
+  const held = ctx.fake.holdAfterApplying('CreateLabel');
+  ctx.fake.dropReplyAfterApplying('CreateLabel');
+  await ctx.press(id, 'create');
+  await deadline(held.waitUntilHeld, 'CreateLabel applied and held');
+  await restart(t, ctx, held);
+  ctx.hub.deliver = async () => {};
+  const end = Date.now() + 5000;
+  let card;
+  while (Date.now() < end) {
+    ctx.hub.linear.tick();
+    await ctx.hub.linearSetup.creations.tick();
+    card = (await ctx.hub.thread(ctx.leadId)).cards.find(item => item.id === id);
+    if (card.finished_at) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(card.finished_at);
+  assert.equal(card.results[0].status, 'created');
+  assert.equal(ctx.fake.data.labels.filter(label => label.name === 'Survives').length, 1);
+});
+
+test('9. disconnect mid-card finishes with workspace sentence (may exist only on sending item); offline retries', async t => {
+  const ctx = await setupLead(t, { outageWorkspace: true });
+  const { id } = await ctx.ask('Outage and disconnect', [
+    { resource: 'team', name: 'First', key: 'FST' },
+    { resource: 'label', name: 'Second' },
+    { resource: 'label', name: 'Third' },
+  ]);
+  const holdFirst = ctx.fake.hold('CreateTeam');
+  const holdSecond = ctx.fake.hold('CreateLabel');
+  await ctx.press(id, 'create');
+  await deadline(holdFirst.waitUntilHeld, 'first team held');
+  // Offline while sending keeps the card unfinished and retries on tick.
+  ctx.fake.outage(true);
+  holdFirst.release();
+  await ctx.hub.linearSetup.creations.tick();
+  assert.equal((await ctx.getCard(id)).finished_at, null);
+  ctx.fake.outage(false);
+  ctx.advance(6000);
+  const afterFirst = await ctx.driveCard(id, card => Boolean(card.results[0]));
+  assert.equal(afterFirst.results[0].status, 'created');
+
+  // Disconnect Linear while the second label is being sent.
+  await deadline(holdSecond.waitUntilHeld, 'second label held');
+  await ctx.disconnect();
+  holdSecond.release();
+  const finished = await ctx.driveCard(id);
+  assert.equal(finished.results[0].status, 'created');
+  assert.equal(finished.results[1].text, 'The Linear workspace changed before this finished. It may exist in the old workspace.');
+  assert.equal(finished.results[1].may_exist, true);
+  assert.equal(finished.results[2].text, 'The Linear workspace changed before this finished.');
+  assert.equal(finished.results[2].may_exist, undefined);
+});
+
+test('10. another workspace before the press gives the exact 409', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Old workspace', [{ resource: 'label', name: 'Old' }]);
+  const other = ctx.fake.workspace({ id: 'ws-other', name: 'Other', urlKey: 'other', clientId: 'other-client', person: { id: 'p2', name: 'Other Person' } });
+  ctx.fake.approveIn(other);
+  const auth = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'other-client', from: 'workspace', waiting: 0 });
+  const redirect = new URL((await fetch(auth.url, { redirect: 'manual' })).headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  const res = await ctx.press(id, 'create');
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error, 'This project now uses another Linear workspace. Ask your project lead again.');
+  assert.equal((await ctx.getCard(id)).answered, false);
+  assert.equal((await ctx.getCard(id)).approved, null);
+});
+
+test('11. assistant and project lead presses are 403 that needs you', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Needs human', [{ resource: 'label', name: 'Human' }]);
+  await assert.rejects(
+    ctx.hub.press(ctx.leadId, id, { action: 'picked', value: 'create' }, 'assistant'),
+    error => error.status === 403 && error.message === 'that needs you',
+  );
+  await thread(ctx, 'target-thread', { cards: [{ id: 'tc-1', kind: 'linear_create', answered: false }] });
+  await assert.rejects(
+    leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'press', thread: 'target-thread', card: 'tc-1', press_action: 'picked', value: 'create' }, 'hub'),
+    error => error.status === 403 && error.message === 'that needs you',
+  );
+});
+
+test('12. lead can retract an unanswered card but not an answered one', async t => {
+  const ctx = await setupLead(t);
+  const open = await ctx.ask('Open card', [{ resource: 'label', name: 'Temp' }]);
+  await ctx.hub.acceptCard({ thread_id: ctx.leadId, session: 'wc-pl-lead', kind: 'retract', card: open.id, note: 'No longer needed' });
+  assert.ok((await ctx.getCard(open.id)).retracted_at);
+  assert.equal((await ctx.press(open.id, 'create')).status, 422);
+
+  const answered = await ctx.ask('Answered card', [{ resource: 'label', name: 'Keep' }]);
+  assert.equal((await ctx.press(answered.id, "don't create")).status, 202);
+  await assert.rejects(
+    ctx.hub.acceptCard({ thread_id: ctx.leadId, session: 'wc-pl-lead', kind: 'retract', card: answered.id, note: 'Too late' }),
+    error => error.status === 422 && error.message === 'card is already answered',
+  );
+});
+
+test('kind lists and linear_setup queue exclusions', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Check lists', [{ resource: 'label', name: 'Listed' }]);
+  const lead = await ctx.hub.thread(ctx.leadId);
+  assert.equal(collectNeeds(lead).find(item => item.card_id === id)?.title, 'Create in Linear?');
+  const compact = projectChat({ thread: lead, cards: lead.cards, items: [], asides: [], taken_back: [], documents: [], queued: [], pinned: [] }, normalizeQuery(new URLSearchParams({ compact: '1' })));
+  assert.ok(compact.active.includes(id));
+  assert.ok(compact.page.rows.some(row => row.card_id === id));
+
+  // Idle lead reminder ignores a thread while linear_create is open, and fires once it is answered.
+  const quiet = require('../app/quiet');
+  const leadWithProgress = await ctx.hub.thread(ctx.leadId);
+  const idleAt = new Date(ctx.hub.now() - 1000).toISOString();
+  leadWithProgress.pinned = { progress: { stage: 'build', done: 0, total: 1 } };
+  leadWithProgress.sessions[0]._idle_check_at = idleAt;
+  await ctx.hub.save(leadWithProgress);
+  await quiet.checkQuiet(ctx.hub);
+  assert.equal((await ctx.hub.thread(ctx.leadId)).sessions[0].queue.length, 0);
+  assert.equal((await ctx.hub.thread(ctx.leadId)).sessions[0]._idle_check_at, idleAt);
+  const answeredLead = await ctx.hub.thread(ctx.leadId);
+  answeredLead.cards.find(card => card.id === id).answered = true;
+  await ctx.hub.save(answeredLead);
+  await quiet.checkQuiet(ctx.hub);
+  assert.equal((await ctx.hub.thread(ctx.leadId)).sessions[0].queue.length, 1);
+
+  // threads.js:685 excludes linear_setup queue messages on special threads.
+  const filtered = filterLeadQueueItems({ project_lead: true }, [
+    { source: 'user', linear_setup: true, text: 'setup' },
+    { source: 'user', text: 'real user message' },
+  ]);
+  assert.deepEqual(filtered.map(item => item.text), ['real user message']);
+
+  // cards.js:705 and :709 exclude linear_setup entries from the user-chat check when posting a follow-up stub.
+  for (const place of ['sent', 'queues']) {
+    for (const [label, entry, shouldFail] of [
+      ['setup', { source: 'user', linear_setup: true, text: 'setup' }, false],
+      ['chat', { source: 'user', text: 'real chat' }, true],
+    ]) {
+      const tId = `stub-host-${place}-${label}`;
+      const leadSession = { name: `lead-${tId}`, role: 'lead', live: true, ready: true, queue: [] };
+      const host = {
+        id: tId, machine: 'hub', project: '/project', slug: 's', cli: 'codex',
+        sessions: [leadSession], cards: [], pinned: {},
+        sent: place === 'sent' ? [entry] : [],
+        queues: place === 'queues' ? { [leadSession.name]: [entry] } : {},
+        follow_through: [],
+      };
+      await ctx.hub.save(host);
+      const postStub = () => acceptCard(ctx.hub, { thread_id: tId, session: leadSession.name, kind: 'stub', title: 'New', summary: 'Later', depends_on_parent: false });
+      if (shouldFail) {
+        await assert.rejects(postStub(), error => error.status === 422 && /linked affirmative decision/.test(error.message));
+      } else {
+        assert.equal((await postStub()).kind, 'stub');
+      }
+    }
+  }
+  await until(() => true);
+});

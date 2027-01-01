@@ -29,6 +29,7 @@
       '.card-linear_create .lc-tag, .wc-asst-card-linear_create .lc-tag { display: inline-block; color: var(--good-text); background: var(--good-soft); border-radius: 20px; padding: 4px 10px; font-size: 12px; margin-top: 12px; }',
       '.card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: var(--dim); background: var(--panel-2); }',
       '.wc-setup-open-link { text-decoration: none; display: inline-flex; align-items: center; }',
+      '.wc-asst-card-needs .wc-setup-open-link { margin: 8px 8px 0 0; }',
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -111,9 +112,10 @@
       li.appendChild(el('b', '', item.name || ''));
       const res = results[index];
       const base = kindLabel(item);
-      if (res && res.status === 'created') li.appendChild(el('span', 'lc-kind good', base + ' · Created'));
-      else if (res && res.status === 'already') li.appendChild(el('span', 'lc-kind good', base + ' · Already there'));
-      else if (res && res.status === 'refused') li.appendChild(el('span', 'lc-kind warn', base + ' · Not created'));
+      const resBase = RESOURCE_LABEL[item.resource] || item.resource || 'Item';
+      if (res && res.status === 'created') li.appendChild(el('span', 'lc-kind good', resBase + ' · Created'));
+      else if (res && res.status === 'already') li.appendChild(el('span', 'lc-kind good', resBase + ' · Already there'));
+      else if (res && res.status === 'refused') li.appendChild(el('span', 'lc-kind warn', resBase + ' · Not created'));
       else li.appendChild(el('span', 'lc-kind', base));
       list.appendChild(li);
     });
