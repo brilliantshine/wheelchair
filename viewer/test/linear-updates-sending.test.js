@@ -798,3 +798,18 @@ test('a user can retry a refused finish', async t => {
   assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'done-a');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
 });
+
+test('an edited confirmed package stays Building while a never confirmed package is Planning', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'edited-package', { package: { rev: 2, confirmed_rev: 1,
+    items: [{ id: 'a', needs: [], thread: 'started-part' }] } });
+  await postIssue(ctx, 'edited-package', { title: 'Package', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['edited-package'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run())?.status.comment_id); });
+  assert.match((await run()).status.body, /^\*\*Building\*\*/);
+  const thread = await ctx.hub.thread('edited-package');
+  thread.package.confirmed_rev = null;
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Planning**'); });
+});
