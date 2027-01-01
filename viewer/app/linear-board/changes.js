@@ -262,9 +262,9 @@ async function settle(owner, result) {
         promote(draft, id, board);
         return;
       }
-      if (sending.wishes.finish?.type === 'completed') {
+      if (sending.wishes.finish && ['invalid', 'not-allowed'].includes(result.kind)) {
         const target = sending.wishes.finish.run;
-        for (const holder of holdersOf(draft, id)) if (holder.kind === 'run' && holder.thread === target?.thread && holder.round === target.round) holder.record.finish_refused = true;
+        for (const holder of holdersOf(draft, id)) if (holder.record && (holder.kind === 'run' && holder.thread === target?.thread && holder.round === target.round || holder.kind === 'part' && holder.coordinator === target?.coordinator && holder.item === target.item)) holder.record.finish_refused = true;
       }
       const affected = sending.wishes.take_on ? ['take-on'] : Object.keys(sending.wishes);
       const visible = board.items.some(row => draft.links[row.id]?.issue_id === id) || Boolean(draft.placements[id]);
@@ -363,6 +363,8 @@ async function resolve(owner, input, retrying) {
         place.group = match.groupForNewCard({ now: problem.wish.value, matching: saved.matching });
       }
       if (input.field === 'finish') {
+        const target = problem.wish.run;
+        for (const holder of holdersOf(draft, id)) if (holder.kind === 'run' && holder.thread === target?.thread && holder.round === target.round) delete holder.record.finish_refused;
         finish(draft, id, problem.wish.type, problem.wish);
       } else if (input.field === 'take-on') {
         wish(draft, id, { take_on: problem.wish }, seen, null);

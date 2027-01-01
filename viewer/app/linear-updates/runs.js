@@ -31,6 +31,7 @@ function ensureRun(entry, thread) {
     const old = run.issue_id;
     const { text, summary, blocked, told, reminded } = run;
     Object.assign(run, emptyRun(), { text, summary, blocked, told, reminded, issue_id: current.issue_id });
+    delete run.finish_refused;
     if (old) updates.outbox = updates.outbox.filter(row => !(row.issue_id === old && row.owner?.thread === thread.id && row.owner?.round === round));
   }
   return run;

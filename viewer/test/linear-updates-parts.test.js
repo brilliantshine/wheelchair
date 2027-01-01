@@ -61,3 +61,86 @@ test('a handed status survives restart ahead of a newer status', async t => {
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   assert.equal(ctx.fake.requests('UpdateComment').length, 1);
 });
+
+test('retry clears the refusal on the run that requested the finish', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'retry-clear', { round: { n: 1, work: 'fix' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'retry-clear', issue: 'first' });
+  await postIssue(ctx, 'retry-clear', { summary: 'Public' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['retry-clear'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  const thread = await ctx.hub.thread('retry-clear');
+  thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }, { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1' });
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).finish_refused; });
+  const held = ctx.fake.hold('UpdateIssue');
+  await boardRoute(ctx, 'POST', 'retry', { ...project, issue: 'first', field: 'finish' });
+  assert.equal((await run()).finish_refused, undefined);
+  held.release();
+});
+
+test('reopening work and linking a different issue clear a finish refusal', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyRun } = require('../app/linear-board/store');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    const thread = { id: 'different-link', sessions: [], round: { n: 1 } };
+    const run = emptyRun(); run.issue_id = 'first'; run.finish_refused = true;
+    draft.updates.runs[thread.id] = { 1: run };
+    ctx.hub.linearUpdates.finishRun(draft, run, 'Building', { thread: thread.id, round: 1 });
+    assert.equal(run.finish_refused, undefined);
+    run.finish_refused = true;
+    draft.links[thread.id] = { issue_id: 'different', round: 1 };
+    assert.equal(ensureRun(draft, thread).finish_refused, undefined);
+  });
+});
+
+test('an unstarted part remembers a refused cancellation', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyPart } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    draft.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team_id: 'team-a' });
+    const part = emptyPart(); part.issue_id = 'first';
+    draft.updates.parts.coordinator = { item: part };
+    delete draft.placements.first;
+    changes.finish(draft, 'first', 'canceled', { run: { coordinator: 'coordinator', item: 'item' } });
+  });
+  ctx.fake.data.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team: { id: 'team-a' } });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await changes.handOver(owner, item, 'first');
+  await until(async () => (await owner.store.get(item.key)).updates.parts.coordinator.item.finish_refused);
+  assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+});
+
+test('offline, signed out, and conflicts do not mark a finish refused', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyRun } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    const run = emptyRun(); run.issue_id = 'first';
+    draft.updates.runs.waiting = { 1: run };
+    changes.finish(draft, 'first', 'completed', { run: { thread: 'waiting', round: 1 } });
+  });
+  const realHandle = owner.handle.bind(owner);
+  for (const kind of ['signed-out', 'linear-error']) {
+    owner.handle = async (...args) => {
+      const linear = await realHandle(...args);
+      linear.writes.add = async () => { throw Object.assign(new Error(kind), { kind }); };
+      return linear;
+    };
+    await changes.handOver(owner, item, 'first');
+    assert.equal((await owner.store.get(item.key)).updates.runs.waiting[1].finish_refused, undefined);
+  }
+  owner.handle = realHandle;
+  const entry = await owner.store.get(item.key);
+  const saved = entry.issues.first.record;
+  const key = entry.changes.first.sending.key;
+  await changes.settle(owner, { machine: item.machine, project: item.path, key, ok: false, kind: 'conflict', record: saved });
+  assert.equal((await owner.store.get(item.key)).updates.runs.waiting[1].finish_refused, undefined);
+});
