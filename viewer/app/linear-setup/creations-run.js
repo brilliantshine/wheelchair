@@ -1,7 +1,7 @@
 'use strict';
 
 const { table, findExisting } = require('../linear/resources');
-const { sentence } = require('../linear/refusals');
+const { sentence, isRefusal } = require('../linear/refusals');
 const { snapshotsFor, isPendingLinearCreate } = require('../thread-work');
 
 const states = new WeakMap();
@@ -153,6 +153,13 @@ async function markSending(owner, threadId, cardId, index) {
   });
 }
 
+async function refuseItem(owner, threadId, cardId, index, card, item, context, kind) {
+  const role = await context.linear.role();
+  const text = sentence({ kind, resource: item.resource, name: item.name, type: item.type,
+    team: itemTeamName(card, item), workspace: context.identity.workspace.name, role });
+  await saveItemResult(owner, threadId, cardId, index, { status: 'refused', kind, text, at: nowIso(owner) });
+}
+
 async function stepCard(owner, threadId, cardId) {
   if (owner.closed) return false;
   const thread = await owner.hub.thread(threadId);
@@ -200,26 +207,26 @@ async function stepCard(owner, threadId, cardId) {
       await finishWorkspaceChanged(owner, threadId, cardId, receipt.may_exist ? index : null);
       return false;
     }
-    const role = await context.linear.role();
-    const text = sentence({
-      kind: receipt.kind, resource: item.resource, name: item.name, type: item.type,
-      team: itemTeamName(card, item), workspace: context.identity.workspace.name, role,
-    });
-    await saveItemResult(owner, threadId, cardId, index, { status: 'refused', kind: receipt.kind, text, at: nowIso(owner) });
+    await refuseItem(owner, threadId, cardId, index, card, item, context, receipt.kind);
     return true;
   }
   const spec = table[item.resource];
-  if (card.sending === index) {
-    const existingById = await context.linear.findById(item.resource, item.id);
-    if (existingById) {
-      if (item.resource === 'label') await addBoardLabel(owner, thread, existingById);
-      await saveItemResult(owner, threadId, cardId, index, {
-        status: 'created', text: 'Created.', real_id: existingById.id, at: nowIso(owner),
-      });
-      return true;
-    }
+  let existing, existingById;
+  try {
+    if (card.sending === index) existingById = await context.linear.findById(item.resource, item.id);
+    if (!existingById) existing = await findExisting(context.linear, item.resource, built.lookup);
+  } catch (error) {
+    if (!isRefusal(error.kind)) throw error;
+    await refuseItem(owner, threadId, cardId, index, card, item, context, error.kind);
+    return true;
   }
-  const existing = await findExisting(context.linear, item.resource, built.lookup);
+  if (existingById) {
+    if (item.resource === 'label') await addBoardLabel(owner, thread, existingById);
+    await saveItemResult(owner, threadId, cardId, index, {
+      status: 'created', text: 'Created.', real_id: existingById.id, at: nowIso(owner),
+    });
+    return true;
+  }
   if (existing) {
     if (item.resource === 'label') await addBoardLabel(owner, thread, existing);
     await saveItemResult(owner, threadId, cardId, index, {
@@ -241,12 +248,7 @@ async function stepCard(owner, threadId, cardId) {
     });
   } catch (error) {
     if (error?.kind === 'invalid') {
-      const role = await latest.linear.role();
-      const text = sentence({
-        kind: 'invalid', resource: item.resource, name: item.name, type: item.type,
-        team: itemTeamName(card, item), workspace: latest.identity.workspace.name, role,
-      });
-      await saveItemResult(owner, threadId, cardId, index, { status: 'refused', kind: 'invalid', text, at: nowIso(owner) });
+      await refuseItem(owner, threadId, cardId, index, card, item, latest, 'invalid');
       return true;
     }
     if (['signed-out', 'ended', 'not-connected', 'workspace-changed'].includes(error?.kind)) {

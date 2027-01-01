@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { atomicWrite, readJson } = require('../state');
 const { LinearError } = require('./client');
+const { isRefusal } = require('./refusals');
 const { byOperation, validateResource } = require('./resources');
 const AGENT_LINE = 'Written by an agent in Wheelchair.';
 function isAgentWritten(text) { return typeof text === 'string' && (text.trimEnd() === AGENT_LINE || text.trimEnd().endsWith(`\n\n${AGENT_LINE}`)); }
@@ -9,7 +10,6 @@ function withAgentLine(text) { return isAgentWritten(text) ? text : `${text || '
 const sameOwner = (a, b) => Boolean(a && b && a.person_id === b.person_id && a.workspace_id === b.workspace_id);
 const DAY = 86400000, KEEP = 30 * DAY;
 const FIRST_RETRY = 5000, MAX_RETRY = 300000;
-const permanent = ['invalid', 'not-allowed', 'not-found'];
 const fields = {
   createIssue: ['team_id', 'title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'priority'],
   updateIssue: ['title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'add_label_ids', 'remove_label_ids', 'priority'],
@@ -340,7 +340,7 @@ class Writes {
       if (!e) return;
     }
     if (kind === 'workspace-changed' && error?.sent === false) return this.update(e, { status: 'waiting', retryAt: 0 });
-    if (error?.sent !== false && permanent.includes(kind)) {
+    if (error?.sent !== false && isRefusal(kind)) {
       if (e.resent && e.op.startsWith('create')) return this.update(e, { status: 'uncertain', refusal: kind, retryAt: 0 });
       return this.finish(e, false, kind);
     }
