@@ -873,3 +873,48 @@ test('a member gets no parent after its package issue is unlinked', async t => {
   assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, undefined);
   assert.equal((await owner.store.get(item.key)).updates.runs['unlinked-package'][1].unlinked, true);
 });
+
+test('full passes skip finished packages unless a part has queued work or the thread changes', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const stamp = '2026-01-01T00:00:00Z';
+  await liveThread(ctx, 'skip-pkg-member', { archived: true, package_of: 'skip-pkg', package_item: 'a' });
+  await liveThread(ctx, 'skip-pkg', { package: { rev: 1, confirmed_rev: 1, finished_at: stamp,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: 'skip-pkg-member', merged_url: 'https://github.com/o/r/pull/1' }] },
+  cards: [{ id: 'pkg-done', kind: 'package_done', title: 'Done', shipped: ['Part'], finished_at: stamp, at: stamp }] });
+  await postIssue(ctx, 'skip-pkg', { summary: 'Public package' });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'skip-pkg', issue: 'first' });
+  await until(async () => {
+    await ctx.hub.linearUpdates.tick();
+    const entry = await owner.store.get(item.key);
+    const value = entry.updates.runs['skip-pkg']?.[1];
+    return value?.finished && value.status.body?.startsWith('**Finished**') && !entry.updates.outbox.length;
+  });
+  const views = require('../app/views'), status = views.currentStatus;
+  const writes = [...ctx.hub.linear.items.values()][0].writes, kick = writes.kick;
+  let calls = 0;
+  views.currentStatus = async (...args) => { calls++; return status(...args); };
+  try {
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(calls, 0);
+    writes.kick = () => {};
+    await owner.store.change(item.key, draft => {
+      draft.updates.outbox.push({ key: 'updates:part-pending', owner: { coordinator: 'skip-pkg', item: 'a' }, slot: 'title', issue_id: 'first', request: { op: 'updateIssue', input: { title: 'Part' } }, handed: false });
+    });
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(calls, 1);
+    await owner.store.change(item.key, draft => { draft.updates.outbox = []; });
+    writes.kick = kick;
+    calls = 0;
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(calls, 0);
+    const thread = await ctx.hub.thread('skip-pkg');
+    thread.package.finished_at = null;
+    thread.cards[0].retracted_at = '2026-01-02T00:00:00Z';
+    await ctx.hub.save(thread);
+    await until(async () => calls >= 1);
+    assert.equal((await owner.store.get(item.key)).updates.runs['skip-pkg'][1].finished, null);
+    assert.equal(calls, 1);
+  } finally { views.currentStatus = status; writes.kick = kick; }
+});

@@ -210,9 +210,18 @@ they queued; a later stop or correction of theirs still wins.
 
 ## Keeping the Linear issue current
 
-When `session list` shows fields in `linear.needs`, send an `issue` card with those fields once the thread has work to do: at the start of a small fix or once planning is agreed. A thread that only answers a question sends none.
+When `session list` shows fields in `linear.needs`, send an `issue` card with those fields
+once the thread has work to do: at the start of a small fix or once planning is agreed. A
+thread that only answers a question sends none.
 
-Write for a teammate who has never seen the thread: what is being done and why it matters to them. Never quote or paraphrase the user's private words, a stub or package summary, reviewer findings, agent names, local paths, or anything the user would not have said in public. Do not log steps; the app adds the stage. Refresh `summary` when it stops being true and just before `done`, so it says what changed. Set `blocked` only when work cannot go on, never for a question or approval waiting on the user; clear it when work resumes. Never hold up work for Linear or mention a Linear problem to the user unless they ask; the board shows it.
+Write for a teammate who has never seen the thread: what is being done and why it matters
+to them. Never quote or paraphrase the user's private words, a stub or package summary,
+reviewer findings, agent names, local paths, or anything the user would not have said in
+public. Do not log steps; the app adds the stage. Refresh `summary` when it stops being
+true and just before `done`, so it says what changed. Set `blocked` only when work cannot
+go on, never for a question or approval waiting on the user; clear it when work resumes.
+Never hold up work for Linear or mention a Linear problem to the user unless they ask; the
+board shows it.
 
 ## What you may start and stop
 

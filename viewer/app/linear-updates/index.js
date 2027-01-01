@@ -129,10 +129,11 @@ class LinearUpdates {
     const round = rounds.number(thread), runs = entry.updates.runs[thread.id] || {};
     const run = runs[round], link = entry.links[thread.id];
     if (!run?.issue_id || run.unlinked || link?.issue_id !== run.issue_id || (link.round || 1) !== round) return false;
-    if (entry.updates.outbox.some(row => row.owner?.thread === thread.id)) return false;
+    if (entry.updates.outbox.some(row => row.owner?.thread === thread.id || row.owner?.coordinator === thread.id)) return false;
     if (Object.entries(runs).some(([n, prior]) => Number(n) < round && prior.issue_id && !prior.unlinked &&
       (!prior.finished || !prior.told.merged || !prior.status.body?.startsWith('**Merged**')))) return false;
     if (thread.archived && run.status.body?.startsWith('**Stopped**')) return true;
+    if (thread.package) return Boolean(run.finished && run.status.body?.startsWith('**Finished**'));
     return Boolean(run.finished && run.told.merged && run.status.body?.startsWith('**Merged**'));
   }
 

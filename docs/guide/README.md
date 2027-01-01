@@ -259,6 +259,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do categories match Linear labels?](linear.md#how-do-categories-match-linear-labels)
 - [What do the Linear notes and banners mean?](linear.md#what-do-the-linear-notes-and-banners-mean)
 - [What can the project lead see and do with Linear?](linear.md#what-can-the-project-lead-see-and-do-with-linear)
+- [What does Give new threads an issue do?](linear.md#what-does-give-new-threads-an-issue-do)
+- [How are automatic issues updated for rounds, packages and outages?](linear.md#how-are-automatic-issues-updated-for-rounds-packages-and-outages)
 
 ## How do I approach…
 
