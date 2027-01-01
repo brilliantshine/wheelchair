@@ -291,6 +291,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
   await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('border-radius', '9px');
   await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('background-color', 'color(srgb 0.202353 0.221961 0.257255)');
+  await expect(page.locator('.linear-setup-progress hr').first()).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
   const barImage = (await page.locator('.linear-setup-progress progress').screenshot()).toString('base64');
   const trackPixel = await page.evaluate(async data => {
     const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
@@ -331,6 +332,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
   await expect(page.locator('.linear-setup-done')).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
   await expect(page.getByRole('link', { name: 'Go to board' })).toHaveCSS('border-radius', '7px');
+  expect(await page.locator('.linear-setup-progress hr').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderTopColor))).toEqual(Array(2).fill('rgb(58, 63, 72)'));
   await capture(page, 'finished-phone', 390, 1000);
   await page.getByRole('button', { name: 'View details' }).click();
   await expect(page.getByText('idea-6: Created.')).toBeVisible();
@@ -798,6 +800,7 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   await seed(job => { visual(job); job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
   await expect(page.locator('.linear-setup-meta')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+  await expect(page.locator('.linear-setup-row-copy .linear-setup-muted').first()).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
   await expect(page.locator('.linear-setup-warning').first()).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
   await expect(page.getByLabel('Search board items')).toHaveCSS('border-radius', '7px');
   await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('background-color', 'rgb(42, 47, 56)');
