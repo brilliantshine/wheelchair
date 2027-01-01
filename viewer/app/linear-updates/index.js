@@ -29,8 +29,8 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
       (card.finished_at ? card.finished_at === pkg.finished_at : !thread._package_reconcile?.require_closing_finished_at && card.at >= pkg.finished_at));
     const states = packages.itemStates(thread, members);
     return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
-      archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.rev && pkg.rev === pkg.confirmed_rev) }),
-    prs: [], parts: { merged: states.filter(item => item.state === 'merged').length, total: states.length } };
+      archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.confirmed_rev) }),
+    prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
   }
   const status = require('../status');
   const stage = packages.memberStage(thread, planStatus).key;
