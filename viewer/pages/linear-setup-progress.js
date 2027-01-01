@@ -105,6 +105,7 @@
       frag.append(box);
       if (moving) {
         const details = card('Completed', `${plural(createdLabels, 'label')} created · ${plural(createdIssues, 'issue')} created · ${plural(linked, 'item')} linked`);
+        details.classList.add('linear-setup-progress-details');
         details.append(el('hr'), el('h3', 'Up next'), el('p',
           `${plural(pending.filter(r => rowOutcome(r, true) === 'create').length, 'issue')} to create · ${plural(pending.filter(r => rowOutcome(r, true) === 'link').length, 'item')} to link · ${plural(pending.filter(r => rowOutcome(r, true) === 'merge').length, 'idea')} to merge · ${plural(pending.filter(r => rowOutcome(r, true) === 'drop').length, 'idea')} to drop · ${plural(pending.filter(r => rowOutcome(r, true) === 'leave').length, 'item')} to leave`));
         frag.append(details);

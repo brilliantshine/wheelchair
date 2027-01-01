@@ -216,9 +216,9 @@
         }
       }
       if (anyEditable) {
-        const actionsRow = el('div', null, 'linear-setup-actions');
-        actionsRow.append(api.button(labelsOpen ? 'Done' : 'Change labels', () => { labelsOpen = !labelsOpen; updateLabels(host, api.data().job); }));
-        box.append(actionsRow);
+        const button = api.button(labelsOpen ? 'Done' : 'Change labels', () => { labelsOpen = !labelsOpen; updateLabels(host, api.data().job); });
+        if (labelsOpen) { const actionsRow = el('div', null, 'linear-setup-actions'); actionsRow.append(button); box.append(actionsRow); }
+        else box.append(document.createTextNode(' '), button);
       }
       const err = api.errorNode('labels'); if (err) box.append(err);
       host.replaceChildren(box);
