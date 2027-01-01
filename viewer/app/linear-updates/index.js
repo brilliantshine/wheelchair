@@ -338,12 +338,7 @@ class LinearUpdates {
       return true;
     }
     delete run.finish_refused;
-    const waiting = draft.changes[run.issue_id]?.waiting;
-    const wish = waiting?.wishes.finish;
-    if (wish?.type === 'completed' && wish.run?.thread === owner.thread && wish.run?.round === owner.round) {
-      delete waiting.wishes.finish;
-      if (!Object.keys(waiting.wishes).length && !waiting.place) draft.changes[run.issue_id].waiting = null;
-    }
+    changes.cancelWaitingFinish(draft, run.issue_id, owner);
     if (run.finished) {
       const expected = run.finished.state_id;
       run.finished = null;

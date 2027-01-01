@@ -894,6 +894,7 @@ test('clearing a blocker while signed out removes its unsent status edit', async
 test('reopening cancels a waiting finish or reverses one already sending', async t => {
   const { until, boardRoute, project } = require('./helpers/linear-board');
   const changes = require('../app/linear-board/changes');
+  assert.equal(typeof changes.cancelWaitingFinish, 'function');
   for (const waiting of [true, false]) await t.test(waiting ? 'waiting' : 'sending', async t => {
     const { ctx, owner, item } = await enabled(t);
     const id = waiting ? 'waiting-finish' : 'sending-finish';
