@@ -154,7 +154,7 @@ class LinearUpdates {
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
-    const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(() => null) : null;
+    const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(error => { if (error.status === 404) return null; throw error; }) : null;
     if (coordinator) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
@@ -176,7 +176,7 @@ class LinearUpdates {
       local = await boards.get(item.key);
     }
     const members = new Map(await Promise.all((snapshot.package?.items || []).filter(part => part.thread).map(async part =>
-      [part.thread, await hub.threadSnapshot(part.thread).catch(() => null)])));
+      [part.thread, await hub.threadSnapshot(part.thread).catch(error => { if (error.status === 404) return null; throw error; })])));
     let created;
     const finishes = new Set();
     await hub.withThread(snapshot.id, async () => {
@@ -383,6 +383,7 @@ class LinearUpdates {
     const round = rounds.number(coordinator);
     const run = runOf(entry, coordinator.id, round);
     const link = entry.links[coordinator.id];
+    if (run?.unlinked && !link) return { id: null, waiting: false };
     const id = (link?.round || 1) === round && link?.issue_id || run?.issue_id;
     if (id && entry.changes[id]?.sending?.request.op === 'createIssue') return { id: null, waiting: true };
     if (id && entry.issues[id]) return { id, waiting: false };

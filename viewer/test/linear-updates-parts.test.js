@@ -222,11 +222,14 @@ test('a removed part is cancelled and gets a new issue when restored', async t =
     await dispatch(ctx.hub, { action: 'roadmap', calling_session: 'roadmap-lead', items: next });
     await ctx.hub.withThread('roadmap', () => ctx.hub.updateThread('roadmap', thread => { thread.package.confirmed_rev = thread.package.rev; }));
   };
-  await saveRoadmap(items);
+  await saveRoadmap(items.slice(0, 2));
   await postIssue(ctx, 'roadmap', { summary: 'Public', parts: [{ item: 'a', title: 'Public A', description: 'Description A' }, { item: 'b', title: 'Public B' }] });
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'roadmap', issue: 'first' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); const record = (await owner.store.get(item.key)).updates.parts.roadmap.a; return record?.issue_id && ctx.fake.data.issues.some(i => i.id === record.issue_id); });
   const old = (await owner.store.get(item.key)).updates.parts.roadmap.a.issue_id;
+  await saveRoadmap(items);
+  await postIssue(ctx, 'roadmap', { parts: [{ item: 'c', title: 'Public C', description: 'Description C' }] });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts.roadmap.c?.linear.title); });
   await until(async () => Boolean((await owner.store.get(item.key)).updates.parts.roadmap.a.linear.title));
   await postIssue(ctx, 'roadmap', { parts: [{ item: 'a', title: 'Revised public A', description: 'Revised description A' }] });
   await until(async () => { await ctx.hub.linearUpdates.tick(); const issue = ctx.fake.data.issues.find(i => i.id === old); return issue?.title === 'Revised public A' && issue.description.includes('Revised description A'); });
@@ -754,6 +757,8 @@ test('retrying package Open keeps its one issue and retries the handoff', async 
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'retry-package', issue: 'first' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['retry-package'].a?.linear.title); });
   const partIssue = (await owner.store.get(item.key)).updates.parts['retry-package'].a.issue_id;
+  await ctx.hub.linearUpdates.tick();
+  ctx.hub.linearUpdates.soon = () => {};
   const handoff = ctx.hub.linearUpdates.partStarted.bind(ctx.hub.linearUpdates);
   let calls = 0;
   ctx.hub.linearUpdates.partStarted = async (...args) => { calls++; return handoff(...args); };
@@ -763,7 +768,7 @@ test('retrying package Open keeps its one issue and retries the handoff', async 
   machine.startFailure = null;
   const result = await packages.dispatch(ctx.hub, { action: 'open', calling_session: 'retry-package-lead', item: 'a' });
   assert.equal(result.thread, id);
-  assert.ok(calls >= 2);
+  assert.equal(calls, 2);
   assert.equal((await owner.store.get(item.key)).links[id].issue_id, partIssue);
   await until(() => ctx.fake.data.issues.find(issue => issue.id === partIssue)?.assignee?.id === 'person');
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
@@ -817,4 +822,46 @@ test('a coordinator rewords a part after it has started', async t => {
   const entry = await owner.store.get(item.key);
   assert.equal(entry.updates.parts['edit-started'].a, undefined);
   assert.equal(entry.updates.runs[opened.thread][1].tried.title, 'Coordinator revision');
+});
+
+test('an offline finish stays pending without a refusal mark', async t => {
+  const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  const { emptyRun } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    const run = emptyRun(); run.issue_id = 'first'; draft.updates.runs.offline = { 1: run };
+    changes.finish(draft, 'first', 'completed', { run: { thread: 'offline', round: 1 } });
+  });
+  const before = ctx.fake.requests('Issues').length;
+  ctx.fake.outage(true);
+  await changes.handOver(owner, item, 'first');
+  await until(() => ctx.fake.requests('Issues').length > before || ctx.fake.requests('UpdateIssue').length > 0);
+  const saved = await owner.store.get(item.key);
+  assert.equal(saved.updates.runs.offline[1].finish_refused, undefined);
+  assert.ok(saved.changes.first.sending);
+  ctx.fake.outage(false);
+});
+
+test('a member gets no parent after its package issue is unlinked', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  const updates = ctx.hub.linearUpdates;
+  updates.soon = () => {};
+  await liveThread(ctx, 'unlinked-package', { package: { rev: 1, confirmed_rev: null,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'unlinked-package', { summary: 'Public', parts: [{ item: 'a', title: 'Public part', description: 'Details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'unlinked-package', issue: 'first' });
+  await updates.visit(await ctx.hub.threadSnapshot('unlinked-package'), item, new Map());
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'unlinked-package' });
+  await ctx.hub.withThread('unlinked-package', () => ctx.hub.updateThread('unlinked-package', thread => { thread.package.confirmed_rev = 1; }));
+  const opened = await require('../app/packages').dispatch(ctx.hub, { action: 'open', calling_session: 'unlinked-package-lead', item: 'a' });
+  const member = await ctx.hub.thread(opened.thread), lead = member.sessions.find(session => session.role === 'lead');
+  await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Member summary' });
+  await until(async () => { await updates.tick(); return ctx.fake.requests('CreateIssue').length === 1; });
+  assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, undefined);
+  assert.equal((await owner.store.get(item.key)).updates.runs['unlinked-package'][1].unlinked, true);
 });
