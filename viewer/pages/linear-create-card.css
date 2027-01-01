@@ -1,8 +1,8 @@
 .card-linear_create, .wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid var(--warn-line); border-radius: 12px; padding: 16px; }
-.card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card-linear_create.is-answered, .wc-asst-card-linear_create.is-retracted { border-color: var(--line); }
+.card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card-linear_create.is-answered, .wc-asst-card-linear_create.is-retracted { border-color: var(--line-2); }
 .card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: var(--warn); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }
 .card-linear_create.is-answered .lc-eyebrow, .card-linear_create.is-retracted .lc-eyebrow, .wc-asst-card-linear_create.is-answered .lc-eyebrow, .wc-asst-card-linear_create.is-retracted .lc-eyebrow { color: var(--dim); }
-.card-linear_create h3, .wc-asst-card-linear_create h3 { font-size: 15px; font-weight: 600; line-height: 1.4; margin: 0; color: var(--ink); }
+.card-linear_create h3, .wc-asst-card-linear_create h3 { font-size: 15px; font-weight: 700; line-height: 1.4; margin: 0; color: var(--ink); }
 .card-linear_create .lc-why, .card-linear_create .lc-reason, .wc-asst-card-linear_create .lc-why, .wc-asst-card-linear_create .lc-reason { font-size: 13px; line-height: 1.5; margin: 8px 0; color: var(--ink-2); }
 .card-linear_create .lc-scope, .wc-asst-card-linear_create .lc-scope { margin: 12px 0 8px; font-size: 12px; color: var(--dim); }
 .card-linear_create .lc-list, .wc-asst-card-linear_create .lc-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }
@@ -17,3 +17,5 @@
 .card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: var(--dim); background: var(--panel-2); }
 .wc-setup-open-link { text-decoration: none; display: inline-flex; align-items: center; }
 .wc-asst-card-needs .wc-setup-open-link { margin: 8px 8px 0 0; }
+
+.card-linear_create .lc-actions button:not(.primary), .wc-asst-card-linear_create .lc-actions button:not(.primary) { background: var(--panel-2); border-color: var(--line-2); color: var(--ink); }

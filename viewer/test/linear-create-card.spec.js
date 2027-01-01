@@ -115,6 +115,9 @@ test.describe('Create in Linear card and setup notice', () => {
     const partial = page.locator('#card-lc-partial');
     await expect(waiting).toContainText('Approval needed');
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
+    await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
+    await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(waiting).toContainText('Acme Studio workspace · Engineering team');
     await expect(waiting).toContainText('Shipping');
     await expect(waiting).toContainText('Operations');
@@ -187,6 +190,9 @@ test.describe('Create in Linear card and setup notice', () => {
     const notice = panel.locator('[data-card="lc-notice"]');
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
+    await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
+    await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(waiting).toContainText('Workflow state · In progress');
     await expect(partial.locator('h3')).toHaveText('2 created, 1 not created');
     await expect(partial).toContainText('Create approved');
@@ -228,6 +234,9 @@ test.describe('Create in Linear card and setup notice', () => {
     const notice = panel.locator('[data-card="lc-notice"]');
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
+    await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
+    await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('background-color', 'rgb(35, 38, 45)');
+    await expect(partial).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     await expect(partial.locator('h3')).toHaveText('2 created, 1 not created');
     await expect(notice.getByRole('link', { name: 'Open setup' })).toHaveAttribute(
       'href',
