@@ -40,6 +40,14 @@ async function resolveIssues(linear, entry, rows) {
   return found;
 }
 
+async function openLinear(hub, scope) {
+  const ctx = await hub.linearSetup.context(scope);
+  if (ctx.hold) throw appError(409, HOLD[ctx.hold]);
+  if (!ctx.on) throw appError(409, HOLD['linear-off']);
+  const scoped = await hub.linearBoard.scoped(scope);
+  return { ...scoped, workspace: ctx.identity?.workspace?.id || null };
+}
+
 async function save(hub, source, input) {
   if (Object.keys(input).some(key => !['calling_session', 'action', 'follow_update_submit_id', 'rows'].includes(key))) throw appError(400, 'Unknown input field.');
   if (!Array.isArray(input.rows) || input.rows.length < 1 || input.rows.length > 50) throw appError(400, 'Choose 1–50 rows.');
@@ -47,10 +55,7 @@ async function save(hub, source, input) {
   const item = await hub.linearBoard.project(scope);
   const job = await hub.linearSetup.store.get(item.key);
   if (!job || !['comparing', 'ready'].includes(job.state) || job.approved_at) throw appError(409, 'This setup has already started.');
-  const ctx = await hub.linearSetup.context(scope);
-  if (ctx.hold) throw appError(409, HOLD[ctx.hold]);
-  if (!ctx.on) throw appError(409, HOLD['linear-off']);
-  const { entry, linear } = await hub.linearBoard.scoped(scope);
+  const { entry, linear } = await openLinear(hub, scope);
   let issues, lookupError;
   try { issues = await resolveIssues(linear, entry, input.rows); }
   catch (error) { if (!error.kind && !error.status) throw error; lookupError = error; }
@@ -61,7 +66,7 @@ async function save(hub, source, input) {
       failures[index] = appError(422, 'Invalid proposal.'); rows.push({ item: row?.item }); continue;
     }
     const translated = { ...row };
-    const used = ACTION_USED_KEYS[row.action] || [];
+    const used = Object.hasOwn(ACTION_USED_KEYS, row.action) ? ACTION_USED_KEYS[row.action] : [];
     for (const key of ['issue', 'team', 'title', 'description', 'into']) {
       if (translated[key] === null && !used.includes(key)) delete translated[key];
     }
@@ -128,14 +133,18 @@ async function itemView(hub, source, input) {
   let targetStart = 0;
 
   if (cursor.list === 'target') {
-    const idx = linked.findIndex(target => target.item === cursor.id);
-    if (idx >= 0) {
-      targetStart = idx + 1;
+    if (!cursor.id) {
+      targetStart = 0;
     } else {
-      const remembered = cache.get(`${cursorPrefix}:target:${cursor.id}`);
-      if (!remembered) throw appError(400, LIST_CHANGED);
-      const nextIdx = linked.findIndex(target => remembered.has(target.item));
-      targetStart = nextIdx >= 0 ? nextIdx : linked.length;
+      const idx = linked.findIndex(target => target.item === cursor.id);
+      if (idx >= 0) {
+        targetStart = idx + 1;
+      } else {
+        const remembered = cache.get(`${cursorPrefix}:target:${cursor.id}`);
+        if (!remembered) throw appError(400, LIST_CHANGED);
+        const nextIdx = linked.findIndex(target => remembered.has(target.item));
+        targetStart = nextIdx >= 0 ? nextIdx : linked.length;
+      }
     }
   } else {
     let fetchRows = true;
@@ -145,11 +154,23 @@ async function itemView(hub, source, input) {
       if (idx >= 0) {
         rowAfter = cursor.id;
       } else {
-        const remembered = cache.get(`${cursorPrefix}:row:${cursor.id}`);
-        if (!remembered) throw appError(400, LIST_CHANGED);
-        const nextIdx = allRows.findIndex(row => remembered.has(row.item));
-        if (nextIdx < 0) fetchRows = false;
-        else if (nextIdx > 0) rowAfter = allRows[nextIdx - 1].item;
+        const unfilteredRows = view.job?.rows || [];
+        const rawIdx = input.missing_only ? unfilteredRows.findIndex(row => row.item === cursor.id) : -1;
+        if (rawIdx >= 0) {
+          const nextRow = unfilteredRows.slice(rawIdx + 1).find(row => !row.action);
+          if (!nextRow) {
+            fetchRows = false;
+          } else {
+            const nextIdx = allRows.findIndex(row => row.item === nextRow.item);
+            if (nextIdx > 0) rowAfter = allRows[nextIdx - 1].item;
+          }
+        } else {
+          const remembered = cache.get(`${cursorPrefix}:row:${cursor.id}`);
+          if (!remembered) throw appError(400, LIST_CHANGED);
+          const nextIdx = allRows.findIndex(row => remembered.has(row.item));
+          if (nextIdx < 0) fetchRows = false;
+          else if (nextIdx > 0) rowAfter = allRows[nextIdx - 1].item;
+        }
       }
     }
     if (fetchRows) {
@@ -172,10 +193,14 @@ async function itemView(hub, source, input) {
   }));
   values.push(...targetValues);
   let next = null;
-  if (targetStart + targets.length < linked.length && targets.length > 0) {
-    const lastId = targets.at(-1).item;
-    next = `target:${lastId}`;
-    remember(cache, `${cursorPrefix}:target:${lastId}`, new Set(linked.slice(targetStart + targets.length).map(target => target.item)));
+  if (targetStart + targets.length < linked.length) {
+    if (targets.length > 0) {
+      const lastId = targets.at(-1).item;
+      next = `target:${lastId}`;
+      remember(cache, `${cursorPrefix}:target:${lastId}`, new Set(linked.slice(targetStart + targets.length).map(target => target.item)));
+    } else {
+      next = 'target:';
+    }
   }
   return { ok: true, items: values, next, note: NOTE };
 }
@@ -195,22 +220,24 @@ async function pageAt(hub, cacheKey, read, after) {
       page = await read(cursor);
       cursor = page.next;
       if (cursor) remember(cache, keyFor(index + 1), cursor);
+      else cache.delete(keyFor(index + 1));
       if (!cursor && index < wanted) throw appError(400, 'Invalid page.');
     }
   }
   if (page.next) remember(cache, keyFor(wanted + 1), page.next);
+  else cache.delete(keyFor(wanted + 1));
   return { items: page.items, next: page.next ? String(wanted + 1) : null };
 }
 async function issueView(hub, source, input) {
   validate(input, ['query', 'identifiers', 'include_finished', 'after']);
   if (input.query !== undefined && typeof input.query !== 'string' || input.identifiers !== undefined && (!Array.isArray(input.identifiers) || !input.identifiers.length || input.identifiers.length > 50 || input.identifiers.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9]*-\d+$/i.test(id))) || input.include_finished !== undefined && typeof input.include_finished !== 'boolean') throw appError(400, 'Invalid issue search.');
   const scope = scopeOf(source);
-  const { item, entry, linear } = await hub.linearBoard.scoped(scope);
+  const { item, entry, linear, workspace } = await openLinear(hub, scope);
   const filter = { [entry.follow.kind === 'team' ? 'team_id' : 'project_id']: entry.follow.id };
   if (input.query) filter.text = input.query;
   if (input.identifiers) filter.identifiers = input.identifiers;
   if (!input.include_finished) filter.open = true;
-  const cacheKey = JSON.stringify([source.machine, source.project, 'linear-issues', filter]);
+  const cacheKey = JSON.stringify([source.machine, source.project, workspace, 'linear-issues', filter]);
   const [page, board, job, states, labels] = await Promise.all([
     pageAt(hub, cacheKey, after => linear.issues({ filter, after }), input.after), require('./boards').getLocalBoard(hub, scope),
     hub.linearSetup.store.get(item.key), require('./linear-board').allPages(after => linear.workflowStates({ after })),
@@ -218,7 +245,7 @@ async function issueView(hub, source, input) {
   ]);
   return { ok: true, items: page.items.map(issue => {
     const savedItem = board.items.find(candidate => entry.links[candidate.id]?.issue_id === issue.id);
-    const proposedRow = job?.rows.find(candidate => candidate.action === 'link' && candidate.issue?.id === issue.id && !['skipped', 'refused'].includes(candidate.result?.status));
+    const proposedRow = job?.rows.find(candidate => candidate.action === 'link' && candidate.issue?.id === issue.id && candidate.item !== savedItem?.id && !['done', 'skipped', 'refused'].includes(candidate.result?.status));
     return { identifier: issue.identifier, title: issue.title,
       description: (issue.description || '').slice(0, 1000), state: states.find(state => state.id === issue.state_id)?.name || null,
       labels: issue.label_ids.map(id => labels.find(label => label.id === id)?.name).filter(Boolean),
@@ -230,8 +257,8 @@ async function listView(hub, source, input) {
   validate(input, ['kind', 'after']);
   const methods = { teams: 'teams', projects: 'projects', labels: 'labels', states: 'workflowStates' };
   if (!Object.hasOwn(methods, input.kind)) throw appError(400, 'Choose teams, projects, labels or states.');
-  const { linear } = await hub.linearBoard.scoped(scopeOf(source));
-  const cacheKey = JSON.stringify([source.machine, source.project, 'linear-lists', input.kind]);
+  const { linear, workspace } = await openLinear(hub, scopeOf(source));
+  const cacheKey = JSON.stringify([source.machine, source.project, workspace, 'linear-lists', input.kind]);
   const page = await pageAt(hub, cacheKey, after => linear[methods[input.kind]]({ after }), input.after);
   const teams = page.items.some(row => 'team_id' in row) ? await require('./linear-board').allPages(after => linear.teams({ after })) : [];
   return { ok: true, items: page.items.map(row => ({ name: row.name, ...(row.key ? { key: row.key } : {}),
