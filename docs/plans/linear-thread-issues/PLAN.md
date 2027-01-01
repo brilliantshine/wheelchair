@@ -435,7 +435,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | done |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-13 | linear-updates | done |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-14 | linear-updates-parts, app-packages | done |
-| T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard, effort high (gemini-helium) | wc-2ab380abd9d0-worker-15 | code checks, pick-tests | in_progress |
+| T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard, effort high (gemini-helium) | wc-2ab380abd9d0-worker-15 | code checks, pick-tests | done |
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 
@@ -510,3 +510,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — T8's review found that a finished package is never skipped by the background pass. T9 fixes it first.
 - 2026-12-31 — Checked before verification: the values the tests set by hand against what the app really saves. No field name, type or shape read by `linear-updates/` is wrong. Many tests give a first-round thread a `round`, which the app only writes from round 2. In a scratch copy, those tests were switched to a real progress card and dated `done` and `merged` cards: 118 of 120 pass, and the other two fail only because that edit also added `at` to cards posted through the card route, which refuses it.
 - 2026-12-31 — T9's worker runs on Gemini, so two providers have built: verification uses two verifiers, GPT and Gemini.
+- 2026-12-31 — T9 accepted (band: bigger-scout): Finished packages are skipped by the background pass; guide, routers, test map, moved source references and the settings spacing. The scout found wrong sentences and citations in the new guide text, which T12 corrects.
+- 2026-12-31 — Choice: T9, project-linear.css: the second switch gets 20px above it through a sibling selector, to match the rule above the first
+- 2026-12-31 — Choice: T9, test-map.json: changes to linear-updates/ also run app-packages.test.js
+- 2026-12-31 — Choice: T9, docs/guide/linear.md: two question sections cover the switch; the sentence that finishing sends nothing now says when the switch is off
+- 2026-12-31 — Choice: T9, docs/guide/linear.md: role files are cited as sources for what leads are told to write
+- 2026-12-31 — Choice: T9, linear-updates/index.js: a package counts as settled on its saved finish and Finished status, with no merged comment expected
