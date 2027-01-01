@@ -35,6 +35,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
+| `app/card-admission.js`, `done-rows.js` | Which cards the assistant and project leads may not post, and matching a pressed `done` row to its saved text. |
 | `app/lead-recipient.js` | Same-thread delivery to the thread's active lead (including leads that took over by account succession) and designer feedback eligibility. |
 | `app/succession.js` | Lead account succession: attempt reservation, candidate preparation and fence, atomic promotion, the initialization gate, gated recovery and Restart, Archive/Freeze cancellation, and the handoff context. |
 | `app/succession-policy.js` | Pure succession policy: usage trigger, receipt capability, approval hold and successor choice. |
