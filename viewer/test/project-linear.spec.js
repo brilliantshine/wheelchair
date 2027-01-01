@@ -481,6 +481,16 @@ test('board project shows each team and saves a lane', async ({ page }) => {
     await page.setViewportSize({ width, height: 1100 });
     const hint = page.getByText('Lane moves on items with an issue appear in Linear for your teammates.');
     const entry = page.locator('.linear-setup-entry');
+    const heading = entry.locator('strong'), description = entry.locator('p'), button = entry.getByRole('button');
+    await expect(heading).toHaveCSS('font-size', '15px');
+    await expect(description).toHaveCSS('font-size', '14px');
+    await expect(button).toHaveCSS('font-size', '14px');
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(42);
+    if (width === 390) {
+      const paragraph = await description.boundingBox(), action = await button.boundingBox();
+      expect(action.y - (paragraph.y + paragraph.height)).toBe(8);
+      if (process.env.T25_CAPTURE) { await entry.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.T25_CAPTURE + '/settings-phone.png' }); }
+    }
     const teamHint = page.getByText('Choose states for each team.');
     const mapping = page.locator('.linear-board-mapping').first();
     expect((await hint.boundingBox()).y).toBeLessThan((await entry.boundingBox()).y);
