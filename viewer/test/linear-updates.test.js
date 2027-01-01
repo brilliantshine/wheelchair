@@ -895,3 +895,30 @@ test('an archived round still reconciles an earlier finished issue with comments
     assert.ok(ctx.fake.data.comments.some(comment => comment.body.includes('was merged')));
   } finally { ctx.hub.linearUpdates.soon = soon; }
 });
+
+
+test('a deleted issue receives neither a finish nor a reopening', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const id = 'deleted-finish';
+  const progress = { id: 'build', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' };
+  await liveThread(ctx, id, { cards: [progress] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+  await owner.store.change(item.key, draft => { draft.issues.first.record.trashed = true; });
+  const sent = ctx.fake.requests('UpdateIssue').length;
+  await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+    thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
+    const completion = require('../app/completion-merges');
+    completion.record(thread, completion.canonical(thread), [{ pr_url: 'https://github.com/o/r/pull/1', head: 'abc', state: 'MERGED' }]);
+  }));
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.body?.startsWith('**Merged**'); });
+  assert.equal((await entry()).updates.runs[id][1].finished, null);
+  await owner.store.change(item.key, draft => { draft.updates.runs[id][1].finished = { state_id: 'open-a' }; });
+  await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => { thread.cards.push({ ...progress, id: 'reopen', at: '2026-01-01T00:00:03Z' }); }));
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.body?.startsWith('**Building**'); });
+  assert.deepEqual((await entry()).updates.runs[id][1].finished, { state_id: 'open-a' });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, sent);
+});
