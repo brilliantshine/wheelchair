@@ -475,6 +475,7 @@
     "tests": [
       "viewer/test/linear-setup.test.js",
       "viewer/test/linear-setup-edits.test.js",
+      "viewer/test/linear-setup-refusals.test.js",
       "viewer/test/linear-setup-runner.test.js",
       "viewer/test/linear-setup-wake.test.js",
       "viewer/test/linear-create-card.test.js",

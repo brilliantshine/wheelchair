@@ -54,8 +54,11 @@ async function waiting(owner, key, job, text) {
 async function refusal(owner, key, job, kind, index, failure, context) {
   const row = pick(job, kind, index);
   const team = context.entry.teams.find(value => value.id === row.team_id)?.name;
-  const text = sentence({ kind: failure, resource: kind === 'label' ? 'label' : row.action === 'link' ? 'link' : 'issue',
-    name: kind === 'label' ? row.name : row.action === 'link' ? row.issue.identifier : row.title_new, team: kind === 'label' ? team : undefined,
+  // Only a create asks Linear to make something; other rows were refused while reading an issue.
+  const subject = kind === 'label' ? { resource: 'label', name: row.name, team } :
+    row.action === 'create' ? { resource: 'issue', name: row.title_new } :
+      { resource: 'link', name: row.issue?.identifier || `the issue for ${row.title}` };
+  const text = sentence({ kind: failure, ...subject,
     workspace: context.identity.workspace.name, role: await context.linear.role() });
   await result(owner, key, job, kind, index, 'refused', text, { kind: failure });
 }
