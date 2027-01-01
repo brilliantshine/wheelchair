@@ -20,7 +20,7 @@ Verification attempt 3 checked `ff7ad567bb9b8739323882aa6186915978c3b36c`. The C
 
 - Turning the switch off while an earlier edit to the same issue is still sending, with a merge in between, can still move the issue to Done (GPT, Spec §4). It needs a slow or unreachable Linear, a merge and the switch turned off together.
 - A ready comment can be lost after a sign-out, a pull request, and a blocker raised and cleared, all before signing in (Claude, marked rare).
-- An old blocked comment can go out when the switch comes back on, after a sign-out, a blocker, the switch off and a merge (Claude, marked rare).
+- An old blocked comment can go out when the switch comes back on, after a sign-out, a blocker, the switch off and a merge (Claude, marked rare). The new Spec 6 rule closes this one, because the step is then Merged. It does not cover a blocker the lead clears while the switch is off: the card stores nothing then, so the thread still counts as blocked until the lead sends the card again. That is in Accepted Risks.
 
 ## Not a gap
 
