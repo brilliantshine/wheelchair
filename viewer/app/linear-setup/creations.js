@@ -5,11 +5,12 @@ const { appError } = require('../state');
 const { addCard } = require('../cards');
 const { allPages } = require('../linear-board');
 const { validateResource, findExisting } = require('../linear/resources');
+const { HOLD } = require('./upkeep');
 
 const ALLOWED_KEYS = ['resource', 'name', 'team', 'type', 'key', 'color'];
 const RESOURCE_NOUN = { label: 'label', team: 'team', state: 'workflow state', project: 'project' };
 const WORKSPACE_CHANGED_PRESS = 'This project now uses another Linear workspace. Ask your project lead again.';
-const SIGNED_OUT = 'Sign in to Linear again first.';
+const SIGNED_OUT = HOLD['signed-out'];
 
 function parseTeamRef(value) {
   const match = /^#(\d+)$/.exec(value);

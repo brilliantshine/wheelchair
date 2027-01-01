@@ -120,4 +120,7 @@ async function tick(owner) {
     catch { console.error(`linear setup ${name}: internal`); }
   }
 }
-module.exports = { refresh, queue, tick, HOLD, SCOPE_CHANGED, scopeChanged };
+function requireReady(context) {
+  if (context.hold || !context.on) throw require('../state').appError(409, HOLD[context.hold || 'linear-off']);
+}
+module.exports = { refresh, queue, tick, HOLD, SCOPE_CHANGED, scopeChanged, requireReady };

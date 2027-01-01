@@ -3,9 +3,9 @@
 const { allPages } = require('../linear-board');
 const { table, findExisting } = require('../linear/resources');
 const { sentence } = require('../linear/refusals');
+const { snapshotsFor, isPendingLinearCreate } = require('../thread-work');
 const { currentLiveLead } = require('../lead-recipient');
 
-const WORKSPACE_CHANGED_PENDING = 'The Linear workspace changed before this finished.';
 const states = new WeakMap();
 
 const nowIso = owner => new Date(owner.hub.now()).toISOString();
@@ -70,20 +70,18 @@ function workspaceRefusal(mayExist, at) {
     status: 'refused',
     kind: 'workspace-changed',
     ...(mayExist ? { may_exist: true } : {}),
-    text: mayExist ? sentence({ kind: 'workspace-changed' }) : WORKSPACE_CHANGED_PENDING,
+    text: sentence({ kind: 'workspace-changed', may_exist: Boolean(mayExist) }),
     at,
   };
 }
 
 async function addBoardLabel(owner, thread, record) {
   if (!record) return;
-  try {
-    const scope = { machine: thread.machine, project: thread.project };
-    const project = await owner.hub.linearBoard.project(scope);
-    if (await owner.hub.linearBoard.store.get(project.key)) {
-      await owner.hub.linearBoard.addLabel(scope, record);
-    }
-  } catch { /* board may not be configured for this project */ }
+  const scope = { machine: thread.machine, project: thread.project };
+  const project = await owner.hub.linearBoard.project(scope);
+  if (await owner.hub.linearBoard.store.get(project.key)) {
+    await owner.hub.linearBoard.addLabel(scope, record);
+  }
 }
 
 async function finishLocked(owner, threadId, cardId, mutate) {
@@ -99,10 +97,10 @@ async function finishLocked(owner, threadId, cardId, mutate) {
     card.finished_at = nowIso(owner);
     const followRecovery = require('../project-follow-recovery');
     const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-    const lead = recoveryHold ? followRecovery.heldQueueTarget(thread) : currentLiveLead(thread);
+    const lead = followRecovery.heldQueueTarget(thread) || currentLiveLead(thread);
     if (lead) {
       await hub.enqueue(thread, lead.name, summaryText(card), 'card', false, { save: false, deliver: false });
-      if (!recoveryHold) deliverTo = lead.name;
+      if (!recoveryHold && lead.live) deliverTo = lead.name;
     }
     await hub.save(thread);
   });
@@ -183,7 +181,11 @@ async function stepCard(owner, threadId, cardId) {
   }
   if (receipt && receipt.status === 'settled') {
     if (receipt.ok) {
-      if (item.resource === 'label') await addBoardLabel(owner, thread, receipt.record);
+      if (item.resource === 'label') {
+        const record = receipt.record
+          || (await allPages(after => context.linear.labels({ after }))).find(row => row.id === item.id);
+        await addBoardLabel(owner, thread, record);
+      }
       await saveItemResult(owner, threadId, cardId, index, {
         status: 'created', text: 'Created.', real_id: receipt.record?.id || item.id, at: nowIso(owner),
       });
@@ -265,12 +267,15 @@ async function runCard(owner, threadId, cardId) {
 }
 
 async function runAll(owner) {
-  const threads = (await owner.hub.allThreads()).filter(t => t.project_lead && !t.archived && !t.handed_off);
+  const threads = await snapshotsFor(owner.hub, 'linear_create');
   for (const thread of threads) {
     if (owner.closed) return;
     for (const card of thread.cards || []) {
-      if (card.kind === 'linear_create' && card.approved && !card.finished_at && !card.retracted_at && !card.replaced) {
+      if (!isPendingLinearCreate(card)) continue;
+      try {
         await runCard(owner, thread.id, card.id);
+      } catch (error) {
+        console.error('linear creation card:', error?.name || 'Error');
       }
     }
   }
@@ -302,4 +307,4 @@ async function close(owner) {
   if (state) await state.promise;
 }
 
-module.exports = { kick, tick, close, summaryText, WORKSPACE_CHANGED_PENDING };
+module.exports = { kick, tick, close, summaryText };

@@ -607,7 +607,7 @@ test('7: restarting a busy lead that never received the message gives the replac
   t.after(() => { restart.startOrReplay = origRestart; });
   assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
   await until(async () => { const w = (await job(ctx)).wake; return w.problem === null && !w.restart && w.attempts === 1; });
-  assert.equal(oldQueuedAtRestart, 0);
+  assert.equal(oldQueuedAtRestart, 1);
   const replacement = (await ctx.hub.thread(id)).sessions.find(s => s.role === 'lead' && s.live && s.name !== old.name);
   assert.ok(replacement);
   const restartCtx = machine.calls.find(call => call.path.endsWith('/submit') && call.body?.restart_context);
@@ -773,4 +773,27 @@ test('attempt 2 #6: first lead waiting then failing or dying while starting show
   assert.equal((await appRoute(ctxB, 'POST', 'linear-setup/wake', { ...project, id: savedB.id })).status, 200);
   await until(async () => { const w = (await job(ctxB)).wake; return w.problem === null && !w.restart && w.attempts === 1; });
   assert.equal(setupSubmits(machineB).length, 1);
+});
+
+test('refused restart leaves waiting setup message in live lead queue and delivers it once', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'refused-keep');
+  const { id, lead } = await startBusyLead(ctx);
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  assert.equal((await ctx.hub.thread(id)).sessions.find(s => s.name === lead.name).queue.filter(e => e.linear_setup).length, 1);
+  const origStartOrReplay = require('../app/live-restart').startOrReplay;
+  require('../app/live-restart').startOrReplay = async () => ({ state: 'failed', error: 'Refused.' });
+  try {
+    assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+    await until(async () => (await job(ctx)).wake.problem?.kind === 'restart-failed');
+  } finally {
+    require('../app/live-restart').startOrReplay = origStartOrReplay;
+  }
+  const queued = (await ctx.hub.thread(id)).sessions.find(s => s.name === lead.name).queue.filter(e => e.linear_setup);
+  assert.equal(queued.length, 1);
+  await sessions.event(ctx.hub, { thread_id: id, session: lead.name, type: 'turn-ended' });
+  await until(() => setupSubmits(machine).length === 1);
+  await ctx.hub.linearSetup.tick();
+  assert.equal(setupSubmits(machine).length, 1);
 });

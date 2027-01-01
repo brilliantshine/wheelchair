@@ -152,7 +152,9 @@ test('refusal sentences match each specified case', () => {
     [{ kind: 'linear-error' }, "Linear refused Name. If Acme is on Linear's free plan, it may have reached the limit of 250 active issues or 2 teams."],
     [{ kind: 'unknown' }, "Linear refused Name. If Acme is on Linear's free plan, it may have reached the limit of 250 active issues or 2 teams."],
     [{ kind: 'parent-failed' }, 'Not created, because Parent was not created.'],
-    [{ kind: 'workspace-changed' }, 'The Linear workspace changed before this finished. It may exist in the old workspace.']
+    [{ kind: 'workspace-changed' }, 'The Linear workspace changed before this finished. It may exist in the old workspace.'],
+    [{ kind: 'workspace-changed', may_exist: true }, 'The Linear workspace changed before this finished. It may exist in the old workspace.'],
+    [{ kind: 'workspace-changed', may_exist: false }, 'The Linear workspace changed before this finished.']
   ];
   for (const [args, expected] of checks) {
     assert.equal(sentence({ ...base, ...args }), expected);
