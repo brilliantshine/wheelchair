@@ -114,7 +114,7 @@ You can edit any row's action, text or target before approving. Only unopened sa
 
 After approval, the hub works through the list alone—labels, then creates and links in board order, then merges, then drops—settling about one created issue every ten seconds. You can **Pause** and **Resume** at any time; an item already being sent finishes or settles before stopping. If Linear is off or signed out, setup cannot approve or resume until you fix it ("Turn Linear on for this project first." or "Sign in to Linear again first."). If Linear refuses a write, setup stops and shows the reason so you can adjust the row and resume. On Linear's free plan (250 active issues and 2 teams), the page warns before approval when planned creates would pass 250 active issues.
 
-Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:16-19`, `viewer/app/linear-setup/runner.js:9-18`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:85`, `protocol/app/project-lead.md:186-218`
+Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:16-19`, `viewer/app/linear-setup/runner.js:9-18`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:85`, `protocol/app/project-lead.md:186-217`
 
 ### How do I ask the project lead to create labels, teams, states or projects in Linear?
 
