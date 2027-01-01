@@ -1479,8 +1479,10 @@ async function press(hub, id, cardId, input, by) {
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (card.kind === 'question' && card.mockups?.read_only) throw appError(409, 'an imported mockup approval is read-only');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
+  if (by === 'assistant' && card.kind === 'linear_create') throw appError(403, 'that needs you');
   if (card.kind === 'reach') return require('./card-press-requests.js').pressReach(hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
   if (card.kind === 'permit') return require('./card-press-requests.js').pressPermit(hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
+  if (card.kind === 'linear_create') return require('./linear-setup/creations.js').press(hub.linearSetup, hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
   // A press is the user acting in the thread, so it moves the thread up the list like a message.
   thread.user_at = new Date().toISOString();
   const roundStart = require('./round-start.js');

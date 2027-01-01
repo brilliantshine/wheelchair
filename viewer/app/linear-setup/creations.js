@@ -157,13 +157,52 @@ async function ask(owner, source, input) {
   });
 }
 
+async function press(owner, hub, thread, card, input, { prefix, attribute, recoveryHoldTarget }) {
+  if (thread.archived) throw appError(409, 'thread is archived');
+  if (input.action !== 'picked' || !['create', "don't create"].includes(input.value)) throw appError(400, 'unknown card press');
+  if (card.answered) throw appError(422, 'card is already answered');
+  const at = new Date(owner.hub.now()).toISOString();
+  if (input.value === 'create') {
+    const context = await owner.context({ machine: thread.machine, project: thread.project });
+    if (!context.linear || context.signedOut || !context.identity) throw appError(409, SIGNED_OUT);
+    if (context.identity.workspace.id !== card.workspace_id || context.identity.person.id !== card.person_id) {
+      throw appError(409, WORKSPACE_CHANGED_PRESS);
+    }
+    card.answered = true;
+    card.answered_at = at;
+    attribute();
+    card.answered_action = 'picked';
+    card.answered_value = input.value;
+    card.approved = { workspace_id: context.identity.workspace.id, person_id: context.identity.person.id, at };
+    thread.user_at = at;
+    await hub.save(thread);
+    setImmediate(() => { if (!owner.closed) kick(owner); });
+    return { queued: false, approved: true };
+  }
+  const { recoveryHold, lead } = recoveryHoldTarget(thread);
+  card.answered = true;
+  card.answered_at = at;
+  attribute();
+  card.answered_action = 'picked';
+  card.answered_value = input.value;
+  card.finished_at = at;
+  thread.user_at = at;
+  const text = "picked: don't create";
+  await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, recoveryHold ? { deliver: false } : {});
+  return { queued: true, text };
+}
+
+function kick() {}
+
 function tick() {}
 
 function bind(owner) {
   return {
     ask: (source, input) => ask(owner, source, input),
+    press: (hub, thread, card, input, helpers) => press(owner, hub, thread, card, input, helpers),
+    kick: () => kick(owner),
     tick: () => tick(owner),
   };
 }
 
-module.exports = { ask, tick, bind, RESOURCE_NOUN, WORKSPACE_CHANGED_PRESS, SIGNED_OUT };
+module.exports = { ask, press, kick, tick, bind, RESOURCE_NOUN, WORKSPACE_CHANGED_PRESS, SIGNED_OUT };
