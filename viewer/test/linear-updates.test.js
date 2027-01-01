@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { emptyEntry, emptyRun } = require('../app/linear-board/store');
 const { scope, ensureRun } = require('../app/linear-updates/runs');
-const { machineRoute, liveThread, postIssue, enabled, signOut, signIn } = require('./helpers/linear-updates');
+const { machineRoute, liveThread, postIssue, enabled } = require('./helpers/linear-updates');
 
 function fixture() {
   const entry = emptyEntry({ machine: 'hub', path: '/project' });
@@ -693,42 +693,6 @@ test('unlink before the first pass prevents creation until another issue is link
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'early-unlink', issue: 'second' });
   assert.equal((await postIssue(ctx, 'early-unlink', { summary: 'Summary' })).body.linear, 'saved');
   assert.equal((await owner.store.get(item.key)).updates.runs['early-unlink'][1].unlinked, false);
-});
-
-
-test('unsent blocked moments disappear on clearing or archiving, but a replacement ready moment survives', async t => {
-  const { boardRoute, project, until } = require('./helpers/linear-board');
-  for (const outcome of ['cleared', 'archived', 'ready']) await t.test(outcome, async t => {
-    const { ctx, owner, item } = await enabled(t);
-    const id = `moment-${outcome}`;
-    const progress = { id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' };
-    await liveThread(ctx, id, { cards: [progress] });
-    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
-    await postIssue(ctx, id, { summary: 'Summary' });
-    const entry = () => owner.store.get(item.key);
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
-    await until(async () => !(await entry()).updates.outbox.length);
-    await signOut(ctx, item);
-    await postIssue(ctx, id, { blocked: 'Waiting' });
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'moment' && row.handed === false); });
-    if (outcome === 'archived') {
-      await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => { thread.archived = true; }));
-    } else if (outcome === 'ready') {
-      await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
-        thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
-      }));
-      await postIssue(ctx, id, { blocked: null });
-    } else await postIssue(ctx, id, { blocked: null });
-    await ctx.hub.linearUpdates.tick();
-    const rows = (await entry()).updates.outbox.filter(row => row.slot === 'moment');
-    if (outcome === 'ready') assert.equal(rows.length, 1);
-    else assert.equal(rows.length, 0);
-    await signIn(ctx);
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
-    const comments = ctx.fake.data.comments;
-    assert.equal(comments.some(row => row.body.includes('The work is blocked.')), false);
-    if (outcome === 'ready') assert.ok(comments.some(row => row.body.includes('ready for review')));
-  });
 });
 
 

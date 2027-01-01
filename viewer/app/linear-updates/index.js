@@ -40,7 +40,8 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
 function earlierPending(entry, thread) {
   return Object.entries(entry.updates.runs[thread.id] || {}).some(([n, run]) =>
     Number(n) < rounds.number(thread) && run.issue_id && !run.unlinked &&
-    (!run.finished || !run.told.merged || !run.status.body?.startsWith('**Merged**')));
+    (!run.finished || !run.told.merged || !run.status.body?.startsWith('**Merged**') ||
+      entry.updates.outbox.some(row => row.owner?.thread === thread.id && row.owner.round === Number(n) && row.handed === false)));
 }
 
 class LinearUpdates {
@@ -113,7 +114,24 @@ class LinearUpdates {
     for (const [key, entry] of Object.entries(data.projects)) {
       if (!enabled.has(key)) continue;
       const item = { key, machine: entry.machine, path: entry.path };
-      for (const row of entry.updates.outbox) await this.handOver(item, row);
+      for (const row of entry.updates.outbox) {
+        try {
+          if (row.handed !== false || !['status', 'moment'].includes(row.slot)) {
+            await this.handOver(item, row);
+            continue;
+          }
+          const thread = await this.hub.threadSnapshot(row.owner.thread || row.owner.coordinator)
+            .catch(error => { if (error.status === 404) return null; throw error; });
+          if (!thread || thread.handed_off) await this.handOver(item, row);
+          else if (special(thread) || (scope(entry, thread) !== 'saved' && (row.owner.round || 1) >= rounds.number(thread))) {
+            await owner.store.change(key, draft => {
+              const index = draft.updates.outbox.findIndex(value => value.key === row.key && value.handed === false);
+              if (index < 0) return Store.NO_CHANGE;
+              draft.updates.outbox.splice(index, 1);
+            });
+          }
+        } catch { console.error('Linear updates: outbox sweep failed'); }
+      }
     }
     const boards = new Map();
     for (const thread of threads.filter(Boolean)) {
@@ -254,7 +272,10 @@ class LinearUpdates {
   updateRun(draft, thread, run, round, planStatus, finishes, members) {
     if (!run.issue_id || run.unlinked) return;
     const state = runStep(thread, round, planStatus, run, members);
-    if (!state?.step) return;
+    if (!state?.step) {
+      for (const slot of ['status', 'moment']) require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, slot);
+      return;
+    }
     const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
     this.keyMoments(draft, thread, run, state, round);
     if (this.finishRun(draft, run, state.step, { thread: thread.id, round })) finishes.add(run.issue_id);
@@ -368,22 +389,21 @@ class LinearUpdates {
   keyMoments(draft, thread, run, state, round = rounds.number(thread)) {
     const { step, prs } = state, told = run.told;
     if (step !== 'Blocked') told.blocked = false;
-    const ready = prs.filter(url => !told.ready.includes(url));
-    const blocked = step === 'Blocked' && !told.blocked;
-    const merged = step === 'Merged' && !told.merged;
-    if (!ready.length && !blocked && !merged) {
-      if (step !== 'Blocked') require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, 'moment', 'blocked');
+    const ready = step === 'Pull request ready' ? prs.filter(url => !told.ready.includes(url)) : [];
+    const moment = step === 'Merged' && !told.merged ? 'merged'
+      : step === 'Blocked' && !told.blocked ? 'blocked'
+        : ready.length ? 'ready' : null;
+    const owner = { thread: thread.id, round }, outbox = require('./outbox');
+    if (!moment) {
+      outbox.discardUnsent(draft, owner, run.issue_id, 'moment');
       return;
     }
     const words = require('./steps');
-    const body = merged ? words.mergedBody({ prs }) : blocked ? words.blockedBody({ reason: run.blocked }) : words.readyBody({ prs, summary: run.summary });
-    const row = require('./outbox').reserve(draft, { thread: thread.id, round }, 'moment', run.issue_id,
-      { op: 'createComment', input: { body } }, merged ? 'merged' : blocked ? 'blocked' : 'ready');
-    if (step !== 'Blocked') require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, 'moment', 'blocked');
-    if (!row) return;
-    told.ready.push(...ready);
-    if (blocked) told.blocked = true;
-    if (merged) told.merged = true;
+    const body = moment === 'merged' ? words.mergedBody({ prs }) : moment === 'blocked'
+      ? words.blockedBody({ reason: run.blocked }) : words.readyBody({ prs: ready, summary: run.summary });
+    outbox.reserve(draft, owner, 'moment', run.issue_id,
+      { op: 'createComment', input: { body } }, moment, ready);
+
   }
 
   recordResult(record, row, result) {

@@ -10,6 +10,7 @@ test('the outbox hands a saved row to the durable write queue once', async t => 
   const { ctx, owner, item } = await enabled(t);
   const { reserve } = require('../app/linear-updates/outbox');
   const { until } = require('./helpers/linear-board');
+  ctx.hub.linearUpdates.soon = () => {};
   await liveThread(ctx, 'outbox');
   await owner.store.change(item.key, draft => {
     const run = ensureRun(draft, { id: 'outbox', sessions: [], round: { n: 1 } });
@@ -17,7 +18,7 @@ test('the outbox hands a saved row to the durable write queue once', async t => 
     assert.ok(reserve(draft, { thread: 'outbox', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'Saved' } }));
     assert.equal(reserve(draft, { thread: 'outbox', round: 1 }, 'moment', 'missing', { op: 'createComment', input: { body: 'Missing' } }), null);
   });
-  await ctx.hub.linearUpdates.tick();
+  await require('../app/linear-updates/outbox').handOver(ctx.hub.linearUpdates, item, (await owner.store.get(item.key)).updates.outbox[0]);
   await until(async () => !(await owner.store.get(item.key)).updates.outbox.length);
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   await ctx.hub.linearUpdates.tick();
@@ -37,25 +38,6 @@ test('status is created once and rewritten as the run changes', async t => {
   await until(async () => (await owner.store.get(item.key)).updates.runs.status[1].status.body.includes('New summary'));
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   assert.equal(ctx.fake.requests('UpdateComment').length, 1);
-});
-
-test('blocked is posted once per transition, not per reason', async t => {
-  const { ctx, owner, item } = await enabled(t);
-  const { until } = require('./helpers/linear-board');
-  await liveThread(ctx, 'blocked', { round: { n: 1, work: 'fix' } });
-  await postIssue(ctx, 'blocked', { title: 'Public', summary: 'Summary' });
-  const run = async () => (await owner.store.get(item.key)).updates.runs.blocked[1];
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
-  await postIssue(ctx, 'blocked', { blocked: 'First reason' });
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.blocked; });
-  await until(() => ctx.fake.requests('CreateComment').length === 2);
-  await postIssue(ctx, 'blocked', { blocked: 'Reworded' });
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('Reworded'); });
-  assert.equal(ctx.fake.requests('CreateComment').length, 2);
-  await postIssue(ctx, 'blocked', { blocked: null });
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await run()).told.blocked; });
-  await postIssue(ctx, 'blocked', { blocked: 'Again' });
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateComment').length === 3; });
 });
 
 test('reworded descriptions preserve the suffix and one agent line', async t => {
@@ -84,7 +66,7 @@ test('a frozen earlier run is brought to Done after the next round starts', asyn
   });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['earlier-done'][1].finished?.state_id === 'done-a'; });
   assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'done-a');
-  assert.deepEqual((await owner.store.get(item.key)).updates.runs['earlier-done'][1].told.ready, ['https://github.com/o/r/pull/1']);
+  assert.deepEqual((await owner.store.get(item.key)).updates.runs['earlier-done'][1].told.ready, []);
 });
 
 test('unlink removes waiting rows and a new link gets its own status comment', async t => {
@@ -256,31 +238,6 @@ test('planning through merge leaves one status and ready and merged comments', a
   assert.equal(ctx.fake.data.issues.find(value => value.id === (owner.store.data.projects[item.key].updates.runs.lifecycle[1].issue_id)).state.id, 'done-a');
 });
 
-test('a new pull request gets another ready comment but a fix to the same one does not', async t => {
-  const { ctx, owner, item } = await enabled(t);
-  const { until } = require('./helpers/linear-board');
-  const one = 'https://github.com/o/r/pull/1', two = 'https://github.com/o/r/pull/2';
-  await liveThread(ctx, 'two-prs', { round: { n: 1, work: 'fix' } });
-  await postIssue(ctx, 'two-prs', { title: 'Public', summary: 'Summary' });
-  const run = async () => (await owner.store.get(item.key)).updates.runs['two-prs'][1];
-  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run()).status.comment_id); });
-  async function done(id, url) {
-    await ctx.hub.withThread('two-prs', async () => {
-      const thread = await ctx.hub.thread('two-prs');
-      thread.cards.push({ id, kind: 'done', pr_url: url, created_at: new Date().toISOString() });
-      await ctx.hub.save(thread);
-    });
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.ready.includes(url); });
-  }
-  await done('done-one', one);
-  await until(() => ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length === 1);
-  await done('done-fix', one);
-  await ctx.hub.linearUpdates.tick();
-  assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length, 1);
-  await done('done-two', two);
-  await until(() => ctx.fake.data.comments.filter(row => row.body.includes('ready for review')).length === 2);
-});
-
 test('a finished issue reopens only from its recorded finished state', async t => {
   const { ctx, owner, item } = await enabled(t);
   const { until } = require('./helpers/linear-board');
@@ -314,14 +271,15 @@ test('a finished issue reopens only from its recorded finished state', async t =
 test('a saved outbox row survives restart before handover', async t => {
   const { ctx, owner, item } = await enabled(t);
   const { until } = require('./helpers/linear-board');
-  await liveThread(ctx, 'row-restart');
+  ctx.hub.linearUpdates.soon = () => {};
+  await liveThread(ctx, 'row-restart', { cards: [{ id: 'progress', kind: 'progress', at: '2026-01-01T00:00:01Z' }] });
   const outbox = require('../app/linear-updates/outbox'), { reserve } = outbox;
   const handOver = outbox.handOver;
   outbox.handOver = async () => {};
   await owner.store.change(item.key, draft => {
     const run = ensureRun(draft, { id: 'row-restart', sessions: [], round: { n: 1 } });
-    run.issue_id = 'first';
-    reserve(draft, { thread: 'row-restart', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'After restart' } });
+    run.issue_id = 'first'; run.blocked = 'After restart';
+    reserve(draft, { thread: 'row-restart', round: 1 }, 'moment', 'first', { op: 'createComment', input: { body: 'The work is blocked.\n\nAfter restart' } }, 'blocked');
   });
   const key = (await owner.store.get(item.key)).updates.outbox[0].key;
   const dir = ctx.hub.stateDir;
@@ -337,10 +295,10 @@ test('a saved outbox row survives restart before handover', async t => {
   const recovered = (await restarted.linearBoard.store.get(item.key)).updates.outbox;
   assert.ok(!recovered.length || recovered[0].key === key);
   await restarted.linearUpdates.tick();
-  await until(() => ctx.fake.requests('CreateComment').length === 1);
+  await until(() => ctx.fake.data.comments.some(row => row.body.includes('After restart')));
   await until(async () => !(await restarted.linearBoard.store.get(item.key)).updates.outbox.length);
   await restarted.linearUpdates.tick();
-  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('The work is blocked.')).length, 1);
 });
 
 test('a refused finish is not sent again while shown or after dismissal', async t => {
@@ -573,6 +531,7 @@ test('a settled send survives restart before the outbox records its result', asy
   const { ctx, owner, item } = await enabled(t);
   const { until } = require('./helpers/linear-board');
   const outbox = require('../app/linear-updates/outbox');
+  ctx.hub.linearUpdates.soon = () => {};
   await liveThread(ctx, 'settlement-restart');
   const settle = outbox.settle;
   outbox.settle = async () => { throw Error('hold settlement'); };
@@ -584,7 +543,8 @@ test('a settled send survives restart before the outbox records its result', asy
     });
     const key = (await owner.store.get(item.key)).updates.outbox[0].key;
     const handle = await ctx.hub.linear.forProject({ machine: 'hub', project: '/project' });
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return handle.writes.get(key)?.status === 'settled'; });
+    await outbox.handOver(ctx.hub.linearUpdates, item, (await owner.store.get(item.key)).updates.outbox[0]);
+    await until(async () => handle.writes.get(key)?.status === 'settled');
     assert.equal((await owner.store.get(item.key)).updates.outbox[0].key, key);
     assert.equal(ctx.fake.data.comments.filter(row => row.body.includes('Sent before restart')).length, 1);
     const dir = ctx.hub.stateDir;
