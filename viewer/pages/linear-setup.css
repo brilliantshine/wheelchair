@@ -7,7 +7,7 @@
 #panel-settings.linear-setup-open { max-width: none; }
 #linear-setup { max-width: 100%; gap: 0; }
 #linear-setup .linear-setup-meta { margin: 0; }
-#linear-setup :is(input:not([type="checkbox"]), select, textarea) { background: var(--panel); border-color: var(--line-2); }
+#linear-setup :is(input:not([type="checkbox"]), select, textarea) { background: var(--panel); border-color: var(--line-2); border-radius: 7px; }
 #linear-setup h2 { font-size: 24px; margin: 12px 0 8px; }
 #linear-setup h3 { font-size: 18px; margin: 0 0 8px; }
 #linear-setup p { margin: 8px 0; line-height: 1.5; }
@@ -31,12 +31,12 @@
 .linear-setup-count, .linear-setup-chip { border: 1px solid var(--line-2); background: var(--panel); }
 .linear-setup-count { border-radius: 8px; padding: 9px 12px; }
 .linear-setup-count b { font-size: 17px; margin-right: 5px; }
-.linear-setup-chip { display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
+.linear-setup-chip { background: var(--line); border-color: color-mix(in srgb, var(--line-2) 92%, var(--ink)); display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
 .linear-setup-controls { display: flex; gap: 8px; margin: 18px 0; }
 .linear-setup-controls input { flex: 1; min-width: 0; }
 @supports (field-sizing: content) { .linear-setup-controls select { field-sizing: content; flex: none; } }
 .linear-setup-group-head { display: flex; align-items: center; gap: 8px; padding: 13px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
-#linear-setup .linear-setup-group-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-weight: 600; font-size: 15px; min-height: 0; }
+#linear-setup .linear-setup-group-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-weight: 700; font-size: 15px; min-height: 0; }
 #linear-setup .linear-setup-group-head h4 { font-size: 15px; margin: 0; }
 .linear-setup-group-head .linear-setup-more { margin-left: auto; }
 .linear-setup-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -67,6 +67,7 @@
 #linear-setup .btn,
 #linear-setup select,
 #linear-setup input:not([type="checkbox"]) { min-height: 42px; padding: 10px; font-size: 14px; }
+#linear-setup button.primary { border-radius: 7px; font-weight: 650; }
 #linear-setup .linear-setup-more, #linear-setup .linear-setup-editor button,
 #linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select, #linear-setup .linear-setup-editor textarea { font-size: 12px; }
 

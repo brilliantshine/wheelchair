@@ -398,6 +398,7 @@ test('ready and settings captures use the real page', async ({ page }) => {
   await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-desktop', 1280, 2200);
+
   await page.getByRole('link', { name: '← Linear settings' }).click();
   await expect(page.locator('.linear-setup-entry')).toContainText('Review the proposed changes for 8 board items.');
   await capture(page, 'settings-phone', 390, 1100, '.linear-setup-entry');
@@ -779,8 +780,12 @@ test('proposal filter sizes to its choice and search fills its row', async ({ pa
 });
 
 test('phone approval padding and editor to select spacing', async ({ page }) => {
-  await seed(visual); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
+  await seed(job => { visual(job); job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  await expect(page.getByLabel('Search board items')).toHaveCSS('border-radius', '7px');
+  await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('background-color', 'rgb(42, 47, 56)');
+  await expect(page.locator('.linear-setup-group-toggle').first()).toHaveCSS('font-weight', '700');
+  await expect(page.locator('.linear-setup-approve button.primary')).toHaveCSS('border-radius', '7px');
   const card = page.locator('.linear-setup-approve');
   await page.evaluate(() => document.fonts.ready);
   const padding = await card.evaluate((node) => { const a = node.getBoundingClientRect(), b = node.querySelector('button.primary').getBoundingClientRect(); return a.bottom - b.bottom; });
