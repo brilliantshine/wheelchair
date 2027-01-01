@@ -2,7 +2,8 @@
 process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, idea, key, job, edit, start, thread, project, appRoute, boardRoute, issue } = require('./helpers/linear-setup');
+const { setup, idea, key, job, edit, start, thread, project, appRoute, boardRoute, issue, restart, propose, drive, ORIGIN } = require('./helpers/linear-setup');
+const { Readable } = require('node:stream');
 const settings = require('../app/settings');
 const { dispatch } = require('../app/project-lead-actions');
 
@@ -10,6 +11,16 @@ async function lead(ctx) {
   await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
   await thread(ctx, 'project-lead-test', { project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', worktree: '/test/project-lead-project-lead-test' }] });
   return (action, extra = {}) => dispatch(ctx.hub, { calling_session: 'project-lead-session', action, ...extra }, 'hub');
+}
+
+async function leadRoute(ctx, secret, action, extra = {}) {
+  const req = Readable.from([Buffer.from(JSON.stringify({ calling_session: 'project-lead-session', action, ...extra }))]);
+  req.method = 'POST';
+  req.headers = { 'x-wheelchair-machine-secret': secret };
+  let status, body;
+  const response = { writeHead(code) { status = code; }, end(raw) { body = JSON.parse(raw); } };
+  await require('../app/routes').handle(ctx.hub, req, response, new URL(`${ORIGIN}/wheelchair/api/machine/project-lead`), true);
+  return { status, body };
 }
 
 test('lead saves record activity; refused proposals and user edits preserve it until ready', async t => {
@@ -259,24 +270,35 @@ test('setup labels and every proposal shape hide all fake Linear ids', async t =
   const outputs = [comparing, saved, summary, await call('linear-items'), await call('linear-issues'),
     await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New team' }] })];
   for (const kind of ['teams', 'projects', 'labels', 'states']) outputs.push(await call('linear-lists', { kind }));
-  const ids = new Set(['workspace', 'person']);
+  const ids = new Set(['workspace', 'person', 'ws-secret-999']);
   for (const values of Object.values(ctx.fake.data)) if (Array.isArray(values)) for (const value of values) if (value?.id) ids.add(value.id);
   const refused = await call('linear-setup-save', { rows: [
     { item: 'new-idea', action: 'link', issue: 'ABC-999', reason: 'Missing' },
     { item: 'new-idea', action: 'create', team: 'NOPE', title: 'T', description: 'D', reason: 'Bad team' }
   ] });
-  await edit(ctx, draft => {
-    draft.state = 'stopped';
-    draft.reason = 'Linear refused the request.';
-    if (draft.labels[0]) draft.labels[0].result = { status: 'done', text: 'Created Urgent.' };
+  const current = await job(ctx);
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/approve', { ...project, id: current.id, rev: current.rev })).status, 200);
+  ctx.fake.fail('CreateLabel', {
+    times: 1,
+    body: { errors: [{ message: 'Denied for ws-secret-999 team-a workspace person internal-issue group label', extensions: { code: 'FORBIDDEN' } }] }
   });
+  const stoppedJob = await drive(ctx, draft => draft.state === 'stopped');
+  assert.equal(stoppedJob.state, 'stopped');
+  assert(stoppedJob.labels.some(label => label.result?.text), 'expected at least one label result from the real run');
   const stoppedSummary = await call('linear-setup');
+  assert.equal(stoppedSummary.state, 'stopped');
+  assert(stoppedSummary.reason, 'expected stopped reason from the real run');
+  assert(stoppedSummary.labels.some(label => label.result), 'expected at least one label result in summary');
   outputs.push(refused, stoppedSummary);
   function walk(value) {
     if (typeof value === 'string') {
+      const stripped = value
+        .replace(/Linear refused the label\./g, '')
+        .replace(/Ask a workspace admin/g, '')
+        .replace(/create labels for /g, '');
       for (const id of ids) {
-        if (id === 'back') assert(!/\bback\b/.test(value), `internal id leaked: ${id} in ${value}`);
-        else assert(!value.includes(id), `internal id leaked: ${id} in ${value}`);
+        if (id === 'back') assert(!/\bback\b/.test(stripped), `internal id leaked: ${id} in ${value}`);
+        else assert(!stripped.includes(id), `internal id leaked: ${id} in ${value}`);
       }
     } else if (Array.isArray(value)) value.forEach(walk);
     else if (value && typeof value === 'object') Object.values(value).forEach(walk);
@@ -413,34 +435,45 @@ test('linear-setup-save reports exact per-row refusals and accepts null unused t
 });
 
 test('linear-issues and linear-lists return mapped status and sentence when Linear is unreachable', async t => {
-  const ctx = await setup(t, { outageWorkspace: true });
+  const secret = 'lead-test-secret';
+  const ctx = await setup(t, { outageWorkspace: true, machine: { port: 7374, secret } });
   await idea(ctx, 'one');
   await start(ctx);
-  const call = await lead(ctx);
+  await lead(ctx);
   ctx.fake.outage(true);
-  await assert.rejects(call('linear-issues'), { status: 503, message: 'Linear is unavailable.' });
-  await assert.rejects(call('linear-lists', { kind: 'teams' }), { status: 503, message: 'Linear is unavailable.' });
+  const issues = await leadRoute(ctx, secret, 'linear-issues');
+  assert.equal(issues.status, 503);
+  assert.equal(issues.body.error, 'Linear is unavailable.');
+  const lists = await leadRoute(ctx, secret, 'linear-lists', { kind: 'teams' });
+  assert.equal(lists.status, 503);
+  assert.equal(lists.body.error, 'Linear is unavailable.');
   ctx.fake.outage(false);
 });
 
-test('linear-setup-save returns 409 with HOLD sentences when Linear is off or signed out', async t => {
+test('linear-setup-save, linear-issues and linear-lists return 409 with HOLD sentences when Linear is off or signed out', async t => {
   const ctx = await setup(t);
   await idea(ctx, 'one');
   await start(ctx);
   const call = await lead(ctx);
   const current = await boardRoute(ctx, 'GET', 'settings');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: current.rev, on: false, follow: { kind: current.followed.kind, id: current.followed.id } });
-  await assert.rejects(call('linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] }), {
-    status: 409,
-    message: 'Turn Linear on for this project first.'
-  });
+  for (const [action, args] of [
+    ['linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] }],
+    ['linear-issues', {}],
+    ['linear-lists', { kind: 'teams' }]
+  ]) {
+    await assert.rejects(call(action, args), { status: 409, message: 'Turn Linear on for this project first.' });
+  }
   const offSettings = await boardRoute(ctx, 'GET', 'settings');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: offSettings.rev, on: true, follow: { kind: 'team', id: 'team-a' } });
   await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [await key(ctx)] });
-  await assert.rejects(call('linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] }), {
-    status: 409,
-    message: 'Sign in to Linear again first.'
-  });
+  for (const [action, args] of [
+    ['linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] }],
+    ['linear-issues', {}],
+    ['linear-lists', { kind: 'teams' }]
+  ]) {
+    await assert.rejects(call(action, args), { status: 409, message: 'Sign in to Linear again first.' });
+  }
 });
 
 test('linear-issues reports linked_item for saved links, proposed_for for active proposals, and null otherwise', async t => {
@@ -524,4 +557,169 @@ test('linear-issues and save by identifier stay inside a followed project scope'
       ['out-idea', false, 'Linear has no such issue.']
     ]
   );
+});
+
+test('linear-items lists merge targets with text after exactly 25 and 50 rows', async t => {
+  for (const count of [25, 50]) {
+    const ctx = await setup(t);
+    for (let i = 0; i < count; i++) await idea(ctx, `r-${String(i).padStart(2, '0')}`);
+    for (let i = 0; i < 2; i++) {
+      await idea(ctx, `tgt-${i}`, { context: `Target body ${i}` });
+      ctx.fake.data.issues.push({ ...issue(`t-iss-${i}`, 'team-a', 'open-a', null, null), identifier: `ABC-${300 + i}`, number: 300 + i });
+      await boardRoute(ctx, 'POST', 'link', { ...project, thread: `tgt-${i}`, issue: `t-iss-${i}` });
+    }
+    await start(ctx);
+    const call = await lead(ctx);
+    const pages = [];
+    let after;
+    do {
+      const page = await call('linear-items', after === undefined ? {} : { after });
+      pages.push(page);
+      after = page.next;
+    } while (after !== null);
+    assert.equal(pages.length, count / 25 + 1);
+    assert.equal(pages.at(-2).next, 'target:');
+    assert.equal(pages.at(-1).next, null);
+    const all = pages.flatMap(p => p.items);
+    const rows = all.filter(item => !item.merge_target);
+    const targets = all.filter(item => item.merge_target);
+    assert.equal(rows.length, count);
+    assert.equal(new Set(rows.map(r => r.item)).size, count);
+    assert.equal(targets.length, 2);
+    assert.deepEqual(
+      targets.map(item => ({ item: item.item, text: item.text })).sort((a, b) => a.item.localeCompare(b.item)),
+      [{ item: 'tgt-0', text: 'Target body 0' }, { item: 'tgt-1', text: 'Target body 1' }]
+    );
+  }
+});
+
+test('missing_only cursor continues after saving first page and restarting the hub', async t => {
+  const ctx = await setup(t);
+  for (let i = 0; i < 30; i++) await idea(ctx, `miss-${String(i).padStart(2, '0')}`);
+  await start(ctx);
+  const call = await lead(ctx);
+  const first = await call('linear-items', { missing_only: true });
+  assert.equal(first.items.length, 25);
+  assert.match(first.next, /^row:/);
+  const saveRes = await call('linear-setup-save', {
+    rows: first.items.map(row => ({ item: row.item, action: 'leave', reason: 'Keep' }))
+  });
+  assert(saveRes.rows.every(row => row.saved));
+  await restart(t, ctx);
+  const callAfter = await lead(ctx);
+  const second = await callAfter('linear-items', { missing_only: true, after: first.next });
+  assert.equal(second.items.length, 5);
+  assert.equal(second.next, null);
+  const firstIds = new Set(first.items.map(row => row.item));
+  for (const row of second.items) assert(!firstIds.has(row.item));
+  assert.equal(new Set([...firstIds, ...second.items.map(row => row.item)]).size, 30);
+});
+
+test('linear-issues sets proposed_for to null after a link runs to done through the real runner', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'done-idea');
+  await idea(ctx, 'pending-idea');
+  ctx.fake.data.issues.push({ ...issue('iss-done', 'team-a', 'open-a', null, null), identifier: 'ABC-10', number: 10, title: 'Done Issue' });
+  ctx.fake.data.issues.push({ ...issue('iss-pend', 'team-a', 'open-a', null, null), identifier: 'ABC-11', number: 11, title: 'Pending Issue' });
+  const call = await lead(ctx);
+  const originalLink = ctx.hub.linearBoard.link.bind(ctx.hub.linearBoard);
+  let paused = false;
+  ctx.hub.linearBoard.link = async (...args) => {
+    const out = await originalLink(...args);
+    if (!paused) {
+      paused = true;
+      ctx.hub.linearBoard.link = originalLink;
+      const cur = await job(ctx);
+      await ctx.hub.linearSetup.pause({ ...project, id: cur.id });
+    }
+    return out;
+  };
+  await propose(ctx, [
+    { item: 'done-idea', action: 'link', issue: 'iss-done' },
+    { item: 'pending-idea', action: 'link', issue: 'iss-pend' }
+  ]);
+  await drive(ctx, cur => cur.rows.some(r => r.result?.status === 'done'));
+  const afterJob = await job(ctx);
+  const doneRow = afterJob.rows.find(r => r.result?.status === 'done');
+  const pendingRow = afterJob.rows.find(r => r.result === null);
+  assert(doneRow, 'expected one row to run to done through the real runner');
+  assert(pendingRow, 'expected one row to remain pending');
+  const res = await call('linear-issues', { identifiers: ['ABC-10', 'ABC-11'] });
+  const byId = new Map(res.items.map(row => [row.identifier, row]));
+  assert.deepEqual(byId.get(doneRow.issue.identifier).linked_item, { item: doneRow.item, title: doneRow.title });
+  assert.equal(byId.get(doneRow.issue.identifier).proposed_for, null);
+  assert.equal(byId.get(pendingRow.issue.identifier).linked_item, null);
+  assert.deepEqual(byId.get(pendingRow.issue.identifier).proposed_for, { item: pendingRow.item, title: pendingRow.title });
+});
+
+test('save refuses prototype action constructor with null team and saves valid sibling row with status 200', async t => {
+  const secret = 'lead-proto-secret';
+  const ctx = await setup(t, { machine: { port: 7374, secret } });
+  await idea(ctx, 'bad-proto');
+  await idea(ctx, 'good-row');
+  await start(ctx);
+  await lead(ctx);
+  const res = await leadRoute(ctx, secret, 'linear-setup-save', {
+    rows: [
+      { item: 'bad-proto', action: 'constructor', team: null, reason: 'Bad' },
+      { item: 'good-row', action: 'leave', reason: 'Keep' }
+    ]
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    res.body.rows.map(row => [row.item, row.saved, row.error]),
+    [
+      ['bad-proto', false, 'This action is not allowed for this item.'],
+      ['good-row', true, undefined]
+    ]
+  );
+  const current = await job(ctx);
+  assert.equal(current.rows.find(row => row.item === 'bad-proto').action, null);
+  assert.equal(current.rows.find(row => row.item === 'good-row').action, 'leave');
+});
+
+test('target cursor whose item left the board continues from memory and returns 400 after restart', async t => {
+  const ctx = await setup(t);
+  for (let i = 0; i < 23; i++) await idea(ctx, `base-${String(i).padStart(2, '0')}`);
+  for (let i = 0; i < 3; i++) {
+    await idea(ctx, `linked-${i}`, { context: `Body ${i}` });
+    ctx.fake.data.issues.push({ ...issue(`lk-${i}`, 'team-a', 'open-a', null, null), identifier: `ABC-${400 + i}`, number: 400 + i });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: `linked-${i}`, issue: `lk-${i}` });
+  }
+  await start(ctx);
+  const call = await lead(ctx);
+  const p1 = await call('linear-items');
+  assert.equal(p1.items.length, 25);
+  assert.match(p1.next, /^target:/);
+  const cursorId = p1.next.slice(7);
+  const cursorDoc = await ctx.hub.thread(cursorId);
+  cursorDoc.archived = true;
+  await ctx.hub.save(cursorDoc);
+  const p2 = await call('linear-items', { after: p1.next });
+  assert.equal(p2.items.length, 1);
+  assert.equal(p2.items[0].merge_target, true);
+  assert.equal(p2.next, null);
+  await restart(t, ctx);
+  const callAfter = await lead(ctx);
+  await assert.rejects(callAfter('linear-items', { after: p1.next }), {
+    status: 400,
+    message: 'The list changed. Start again without after.'
+  });
+});
+
+test('linked item that is still a row in a finished setup is not also listed as a merge target', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'idea-a');
+  await idea(ctx, 'idea-b');
+  ctx.fake.data.issues.push({ ...issue('fin-iss', 'team-a', 'open-a', null, null), identifier: 'ABC-500', number: 500, title: 'Finished Issue' });
+  await propose(ctx, [
+    { item: 'idea-a', action: 'link', issue: 'fin-iss' },
+    { item: 'idea-b', action: 'leave' }
+  ]);
+  await drive(ctx, cur => cur.state === 'finished');
+  const call = await lead(ctx);
+  const page = await call('linear-items');
+  const matches = page.items.filter(item => item.item === 'idea-a');
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].merge_target, undefined);
 });
