@@ -192,9 +192,13 @@ async function press(owner, hub, thread, card, input, { prefix, attribute, recov
   return { queued: true, text };
 }
 
-function kick() {}
+const runner = require('./creations-run');
 
-function tick() {}
+function kick(owner) { return runner.kick(owner); }
+
+function tick(owner) { return runner.tick(owner); }
+
+function close(owner) { return runner.close(owner); }
 
 function bind(owner) {
   return {
@@ -202,7 +206,8 @@ function bind(owner) {
     press: (hub, thread, card, input, helpers) => press(owner, hub, thread, card, input, helpers),
     kick: () => kick(owner),
     tick: () => tick(owner),
+    close: () => close(owner),
   };
 }
 
-module.exports = { ask, press, kick, tick, bind, RESOURCE_NOUN, WORKSPACE_CHANGED_PRESS, SIGNED_OUT };
+module.exports = { ask, press, kick, tick, close, bind, RESOURCE_NOUN, WORKSPACE_CHANGED_PRESS, SIGNED_OUT };
