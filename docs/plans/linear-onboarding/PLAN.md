@@ -401,6 +401,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | A crash right after a merge saves its text, plus an edit to the merged idea before the restart finishes, archives that edit | Two unlikely events in a moment | review-round-1 |
 | A hub restart between saving the board setting and saving the setup leaves no setup started | A moment-long gap; **Start setup** is on the same page | review-round-3 |
 | A label archived in Linear between an uncertain create and its retry is shown as refused | Someone must archive it within seconds of a lost reply | build |
+| Removing a project and adding it again, or renewing a sign-in Linear itself ended, within one ten-second tick does not pause a running setup | Two unlikely steps within ten seconds, and the setup only goes on as approved | build |
 
 ## Check Once Built
 
@@ -553,6 +554,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | done |
 | T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | done |
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
+| T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) |  | `linear-setup-runner.test.js`, `linear-board-on.test.js` | pending |
+| T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) |  | `linear-setup.spec.js`, `linear-create-card.spec.js` | pending |
 
 ## Log
 
@@ -696,3 +699,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T25, `test-map.json`: the create card page entry and the broad Linear entry stay, because removing them loses tests.
 - 2026-12-31 — Choice: T25, commits: the flaky test took two commits, the second after the load run showed another cause.
 - 2026-12-31 — Choice: T25, `upkeep.js`, `runner.js` (seen in the diff, not in its report): the pause reason stays on the page after Linear is back on, until Resume.
+- 2026-12-31 — Verification attempt 5 on a926781bb: GPT FAIL with two gaps, Gemini PASS. Both go to remediation (`REMEDIATION-5.md`, T26 and T27); neither is a rare path. The pause gap is on its second and last fix attempt.
