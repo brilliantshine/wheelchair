@@ -144,3 +144,18 @@ test('offline, signed out, and conflicts do not mark a finish refused', async t 
   await changes.settle(owner, { machine: item.machine, project: item.path, key, ok: false, kind: 'conflict', record: saved });
   assert.equal((await owner.store.get(item.key)).updates.runs.waiting[1].finish_refused, undefined);
 });
+
+test('package status counts merged parts and Finished precedes archive', () => {
+  const { runStep } = require('../app/linear-updates');
+  const coordinator = { id: 'coordinator', cards: [], package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', needs: [], merged_url: 'https://example.invalid/pr', thread: 'away' }, { id: 'b', needs: [] }] } };
+  const state = runStep(coordinator, 1, null, {}, new Map());
+  assert.equal(state.step, 'Building');
+  assert.deepEqual(state.parts, { merged: 1, total: 2 });
+  coordinator.package.finished_at = '2026-01-01T00:00:00Z';
+  coordinator.cards.push({ kind: 'package_done', finished_at: coordinator.package.finished_at });
+  coordinator.archived = true;
+  assert.equal(runStep(coordinator, 1, null, {}, new Map()).step, 'Finished');
+  coordinator.cards[0].abandoned = true;
+  assert.equal(runStep(coordinator, 1, null, {}, new Map()).step, 'Stopped');
+});

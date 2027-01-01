@@ -16,14 +16,24 @@ function needs(entry, thread, run) {
   return result;
 }
 
-function runStep(thread, round, planStatus, run) {
+function runStep(thread, round, planStatus, run, members = new Map()) {
   const steps = require('./steps');
   if (round < rounds.number(thread)) {
     const saved = (thread.rounds || []).find(value => value.n === round);
     return saved ? { step: 'Merged', prs: (saved.prs || []).map(pr => pr.pr_url).filter(Boolean) } : null;
   }
+  const packages = require('../packages');
+  if (thread.package) {
+    const pkg = thread.package, closed = packages.hasClosing(thread);
+    const closing = (thread.cards || []).find(card => card.kind === 'package_done' && !card.retracted_at && !card.replaced &&
+      (card.finished_at ? card.finished_at === pkg.finished_at : !thread._package_reconcile?.require_closing_finished_at && card.at >= pkg.finished_at));
+    const states = packages.itemStates(thread, members);
+    return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
+      archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.rev && pkg.rev === pkg.confirmed_rev) }),
+    prs: [], parts: { merged: states.filter(item => item.state === 'merged').length, total: states.length } };
+  }
   const status = require('../status');
-  const stage = require('../packages').memberStage(thread, planStatus).key;
+  const stage = packages.memberStage(thread, planStatus).key;
   const boundary = status.doneBoundary(thread);
   const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
   return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
@@ -163,6 +173,8 @@ class LinearUpdates {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
       local = await boards.get(item.key);
     }
+    const members = new Map(await Promise.all((snapshot.package?.items || []).filter(part => part.thread).map(async part =>
+      [part.thread, await hub.threadSnapshot(part.thread).catch(() => null)])));
     let created;
     const finishes = new Set();
     await hub.withThread(snapshot.id, async () => {
@@ -183,7 +195,7 @@ class LinearUpdates {
           }
         }
         this.reword(draft, thread, run);
-        this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes);
+        this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes, members);
         for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
           if (Number(n) >= rounds.number(thread)) continue;
           this.updateRun(draft, thread, prior, Number(n), planStatus, finishes);
@@ -198,9 +210,9 @@ class LinearUpdates {
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }
 
-  updateRun(draft, thread, run, round, planStatus, finishes) {
+  updateRun(draft, thread, run, round, planStatus, finishes, members) {
     if (!run.issue_id || run.unlinked) return;
-    const state = runStep(thread, round, planStatus, run);
+    const state = runStep(thread, round, planStatus, run, members);
     if (!state?.step) return;
     const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
     this.keyMoments(draft, thread, run, state, round);
@@ -251,7 +263,7 @@ class LinearUpdates {
     const changes = require('../linear-board/changes');
     const state = draft.states.find(value => value.id === issue.state_id);
     const finished = ['completed', 'canceled'].includes(state?.type);
-    if (step === 'Merged') {
+    if (step === 'Merged' || step === 'Finished') {
       if (run.finished) return false;
       if (finished) { run.finished = { state_id: issue.state_id }; return false; }
       if (run.finish_refused || draft.problems[run.issue_id]?.some(problem => problem.field === 'finish')) return false;
