@@ -50,13 +50,15 @@
 .linear-setup-progress hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .linear-setup-stopped { border-color: var(--warn-line); background: var(--warn-bg); }
 
+#linear-setup button:not(.link):not(.linear-setup-group-toggle):not(.linear-setup-inline-btn),
+#linear-setup .btn,
+#linear-setup select,
+#linear-setup input:not([type="checkbox"]) { min-height: 42px; padding: 10px; font-size: 14px; }
+#linear-setup .linear-setup-more, #linear-setup .linear-setup-editor button,
+#linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select { font-size: 12px; }
+
 @media (max-width: 600px) {
   #linear-setup, .linear-setup-card, .linear-setup-group, .linear-setup-editor { min-width: 0; overflow-wrap: anywhere; }
-  #linear-setup button:not(.link):not(.linear-setup-group-toggle):not(.linear-setup-inline-btn),
-  #linear-setup .btn,
-  #linear-setup select,
-  #linear-setup input:not([type="checkbox"]),
-  .linear-setup-entry button:not(.link) { min-height: 42px; }
   .linear-setup-approve, .linear-setup-controls, .linear-setup-row { flex-direction: column; align-items: stretch; }
   .linear-setup-approve-side { align-items: stretch; }
   .linear-setup-row select { max-width: 100%; width: 100%; }
