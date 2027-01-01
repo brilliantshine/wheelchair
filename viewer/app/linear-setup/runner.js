@@ -2,6 +2,7 @@
 
 const items = require('./items');
 const state = require('./runner-state');
+const { isRefusal } = require('../linear/refusals');
 const { label } = require('./runner-labels');
 const rows = require('./runner-rows');
 const active = new WeakMap();
@@ -48,6 +49,10 @@ async function step(owner, key) {
     if (['signed-out', 'ended', 'not-connected', 'workspace-changed'].includes(error.kind)) {
       await owner.refresh(key);
       return false;
+    }
+    if (isRefusal(error.kind)) {
+      await state.refusal(owner, key, job, selected.kind, selected.index, error.kind, context);
+      return true;
     }
     throw error;
   }

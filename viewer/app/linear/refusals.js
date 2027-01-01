@@ -1,8 +1,10 @@
 'use strict';
+const isRefusal = kind => ['invalid', 'not-allowed', 'not-found'].includes(kind);
 function sentence({ kind, resource, name, type, team, workspace, role, parent, may_exist }) {
   let text;
   if (kind === 'parent-failed') text = `Not created, because ${parent} was not created.`;
   else if (kind === 'workspace-changed') text = `The Linear workspace changed before this finished.${may_exist === false ? '' : ' It may exist in the old workspace.'}`;
+  else if (resource === 'link') text = `Linear would not open ${name}. Ask a workspace admin to give you access to it.`;
   else if (kind === 'not-allowed') {
     if (resource === 'team' || resource === 'project') {
       const plural = resource === 'team' ? 'teams' : 'projects';
@@ -17,4 +19,4 @@ function sentence({ kind, resource, name, type, team, workspace, role, parent, m
   if (role === 'guest' && !['parent-failed', 'workspace-changed'].includes(kind)) text += ' You are a guest in this workspace.';
   return text;
 }
-module.exports = { sentence };
+module.exports = { sentence, isRefusal };

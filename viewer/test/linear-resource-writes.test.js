@@ -160,6 +160,8 @@ test('refusal sentences match each specified case', () => {
     [{ kind: 'not-allowed', resource: 'state' }, 'Linear refused the workflow state. Ask a workspace admin or Alpha team owner to create Name as a state of type started, or give you permission to create workflow states for Alpha.'],
     [{ kind: 'not-allowed', resource: 'label' }, 'Linear refused the label. Ask a workspace admin or Alpha team owner to create Name, or give you permission to create labels for Alpha.'],
     [{ kind: 'not-allowed', resource: 'label', team: null }, 'Linear refused Name. Ask a workspace admin to give you permission to create labels.'],
+    [{ kind: 'not-allowed', resource: 'link' }, 'Linear would not open Name. Ask a workspace admin to give you access to it.'],
+    [{ kind: 'invalid', resource: 'link' }, 'Linear would not open Name. Ask a workspace admin to give you access to it.'],
     [{ kind: 'not-allowed', resource: 'issue' }, "Linear refused Name. Ask a workspace admin to give you permission to create issues. If Acme is on Linear's free plan, it may also have reached its limit of 250 active issues."],
     [{ kind: 'invalid' }, "Linear refused Name. If Acme is on Linear's free plan, it may have reached the limit of 250 active issues or 2 teams."],
     [{ kind: 'linear-error' }, "Linear refused Name. If Acme is on Linear's free plan, it may have reached the limit of 250 active issues or 2 teams."],

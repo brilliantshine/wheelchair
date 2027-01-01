@@ -773,3 +773,28 @@ test('pressing a creation card with an unexpected value is 400 and creates nothi
   assert.equal(card.approved, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 0);
 });
+
+test('refused label lookup lets an independent team be created', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Set up resources', [{ resource: 'label', name: 'Queue label' }, { resource: 'team', name: 'Independent', key: 'IND' }]);
+  ctx.fake.fail('Labels', { code: 'FORBIDDEN', times: 100 });
+  assert.equal((await ctx.press(id, 'create')).status, 202);
+  const finished = await ctx.driveCard(id);
+  assert.deepEqual(finished.results.map(row => row.status), ['refused', 'created']);
+  assert.equal(finished.results[0].kind, 'not-allowed');
+  assert.equal(finished.results[0].text, 'Linear refused Queue label. Ask a workspace admin to give you permission to create labels.');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+  assert.equal(ctx.fake.requests('CreateTeam').length, 1);
+});
+
+test('refused team lookup fails its dependent state without sending either', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Set up workflow', [{ resource: 'team', name: 'Platform', key: 'PLAT' }, { resource: 'state', name: 'Review', team: '#1', type: 'started' }]);
+  ctx.fake.fail('Teams', { code: 'FORBIDDEN', times: 100 });
+  assert.equal((await ctx.press(id, 'create')).status, 202);
+  const finished = await ctx.driveCard(id);
+  assert.deepEqual(finished.results.map(row => row.kind), ['not-allowed', 'parent-failed']);
+  assert.equal(finished.results[1].text, 'Not created, because Platform was not created.');
+  assert.equal(ctx.fake.requests('CreateTeam').length, 0);
+  assert.equal(ctx.fake.requests('CreateWorkflowState').length, 0);
+});
