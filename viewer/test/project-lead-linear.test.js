@@ -124,3 +124,11 @@ test('creation request validates its shape and waits for the card owner', async 
   assert.deepEqual(await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { id: 'card-1' });
   assert.deepEqual(received, { source: 'project-lead-test', input: { why: 'Needed', items: [{ resource: 'team', name: 'New' }] } });
 });
+
+test('all Linear actions derive project scope from the authenticated lead', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
+  for (const action of ['linear-setup', 'linear-items', 'linear-issues', 'linear-lists', 'linear-setup-save', 'linear-create-ask']) {
+    for (const field of ['machine', 'project']) await assert.rejects(call(action, { [field]: 'elsewhere' }), { status: 400, message: 'machine and project come from the session' });
+    await assert.rejects(dispatch(ctx.hub, { calling_session: 'other-session', action }, 'hub'), { status: 403 });
+  }
+});
