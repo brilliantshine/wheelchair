@@ -402,6 +402,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | A hub restart between saving the board setting and saving the setup leaves no setup started | A moment-long gap; **Start setup** is on the same page | review-round-3 |
 | A label archived in Linear between an uncertain create and its retry is shown as refused | Someone must archive it within seconds of a lost reply | build |
 | Removing a project and adding it again, or renewing a sign-in Linear itself ended, within one ten-second tick does not pause a running setup | Two unlikely steps within ten seconds, and the setup only goes on as approved | build |
+| Switching Linear off and on while one setup lookup is still being answered can let that one approved create go out, or its refusal show, before Resume | Two presses inside a fraction of a second; at most one approved issue, never a second | verification-6 |
 
 ## Check Once Built
 
@@ -556,6 +557,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
 | T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
+| T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) |  | `linear-setup.spec.js` | pending |
 
 ## Log
 
@@ -712,3 +714,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T27, `linear-setup.spec.js`: the proposal test's sample data gained a label, and the progress track's colour is read from a screenshot.
 - 2026-12-31 — Choice: T27, `linear-create-card.spec.js`: the popup cards are checked for the same colours, because its stylesheet loads later.
 - 2026-12-31 — Choice: T27, measuring: the proposal table uses the eight-item sample, and the moving page the 60-item one.
+- 2026-12-31 — Verification attempt 6 on c343fe7a9: GPT FAIL with two gaps, Gemini PASS. The round-five fixes hold. The divider goes to remediation (`REMEDIATION-6.md`, T28). The pause crossed by a lookup already under way is a rare path, recorded in Accepted Risks; it has a different cause from the two earlier pause gaps.
