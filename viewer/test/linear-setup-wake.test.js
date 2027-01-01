@@ -3,7 +3,7 @@ process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const settings = require('../app/settings');
-const { setup, idea, job, start, thread, until } = require('./helpers/linear-setup');
+const { setup, idea, job, start, thread, until, appRoute, project } = require('./helpers/linear-setup');
 
 test('a saved setup queues one hidden message for the live lead', async t => {
   const ctx = await setup(t);
@@ -51,4 +51,29 @@ test('project leads off is visible and turning them on wakes the setup', async t
   await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.problem, null);
   assert.equal((await job(ctx)).wake.attempts, 1);
+});
+
+
+test('restart route rejects a different job or a completed comparison', async t => {
+  const ctx = await setup(t); await idea(ctx, 'restart-check');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'restart-check-lead', { project_lead: true, sessions: [{ name: 'restart-check-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  const saved = await start(ctx); await until(async () => (await job(ctx)).wake.attempts === 1);
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: 'another-job' }), { status: 409 });
+  await ctx.hub.linearSetup.saveRow({ ...project, id: saved.id, item: 'restart-check', row_rev: 1, action: 'leave' });
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id }), { status: 409 });
+});
+
+test('a refused live restart shows a reason and a new press makes a new attempt', async t => {
+  const ctx = await setup(t); await idea(ctx, 'restart-fails');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'restart-fail-lead', { project_lead: true, sessions: [{ name: 'restart-fail-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  const saved = await start(ctx); await until(async () => (await job(ctx)).wake.attempts === 1);
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+  const first = (await job(ctx)).wake.restart.id;
+  await until(async () => (await job(ctx)).wake.problem?.kind === 'restart-failed');
+  assert.ok((await job(ctx)).wake.problem.reason);
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+  assert.notEqual((await job(ctx)).wake.restart.id, first);
+  await until(async () => (await job(ctx)).wake.problem?.kind === 'restart-failed');
 });

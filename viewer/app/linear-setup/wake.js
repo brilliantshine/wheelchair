@@ -1,6 +1,8 @@
 'use strict';
 const crypto = require('node:crypto');
 const { Store } = require('./store');
+const { appError } = require('../state');
+const { requireJob } = require('./edits');
 const leads = require('../project-lead');
 const restart = require('../live-restart');
 const { scopeChanged } = require('./upkeep');
@@ -58,6 +60,53 @@ async function stopped(owner, key, job) {
   if (changed) await notice.changed(owner, key);
 }
 
+async function failed(owner, key, job, reason) {
+  let changed = false;
+  await owner.store.change(key, draft => {
+    if (!draft || draft.id !== job.id || draft.wake.restart?.id !== job.wake.restart.id) return Store.NO_CHANGE;
+    draft.wake.problem = { kind: 'restart-failed', reason }; changed = true;
+  });
+  if (changed) await notice.changed(owner, key);
+}
+
+async function restartLead(owner, key, job, thread) {
+  const attempt = job.wake.restart;
+  if (attempt.expected) {
+    let result;
+    try { result = await restart.startOrReplay(owner.hub, thread.id, { expected_lead: attempt.expected, attempt_id: attempt.id }); }
+    catch (error) { await failed(owner, key, job, error.message); return; }
+    if (result.state === 'failed') { await failed(owner, key, job, result.error || 'Restart failed.'); return; }
+    if (result.state !== 'succeeded') return;
+    thread = await owner.hub.thread(thread.id);
+    const replacement = thread.sessions.find(session => session.name === result.replacement);
+    if (!replacement?.live || !replacement.ready) return;
+  } else {
+    let replacement = [...thread.sessions].reverse().find(session => session.role === 'lead' && session.name !== attempt.previous);
+    if (!replacement) {
+      try {
+        await owner.hub.withThread(thread.id, async () => {
+          const current = await owner.hub.thread(thread.id);
+          if (restart.isPending(current)) return;
+          await leads.guard(owner.hub, current);
+          if (![...current.sessions].some(session => session.role === 'lead' && session.name !== attempt.previous)) await leads.startLead(owner.hub, current);
+        });
+      } catch (error) { await failed(owner, key, job, error.message); return; }
+      thread = await owner.hub.thread(thread.id);
+      replacement = [...thread.sessions].reverse().find(session => session.role === 'lead' && session.name !== attempt.previous);
+    }
+    if (!replacement) return;
+    if (!replacement.live && replacement.status === 'stopped') { await failed(owner, key, job, replacement.error || 'Lead could not be started.'); return; }
+    if (!replacement.live || !replacement.ready) return;
+  }
+  let changed = false;
+  await owner.store.change(key, draft => {
+    if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.restart?.id !== attempt.id) return Store.NO_CHANGE;
+    Object.assign(draft.wake, { cycle: attempt.id, sent_at: null, saved_at: null, attempts: 0, problem: null });
+    delete draft.wake.restart; changed = true;
+  });
+  if (changed) { await notice.changed(owner, key); await run(owner, key); }
+}
+
 async function run(owner, key) {
   const job = await owner.store.get(key);
   if (!job || job.state !== 'comparing' || !job.wake.cycle) return;
@@ -66,6 +115,12 @@ async function run(owner, key) {
   if (context.hold || !context.on || scopeChanged(job, context)) return;
   if (!await leads.isOn(owner.hub)) { await problem(owner, key, job, 'project-leads-off'); return; }
   if (job.wake.problem === 'project-leads-off') await problem(owner, key, job, null);
+  if (job.wake.problem === 'restarting') {
+    const thread = await leads.ensure(owner.hub, { machine, path: project });
+    await restartLead(owner, key, job, thread);
+    return;
+  }
+  if (job.wake.problem?.kind === 'restart-failed') return;
   if (job.wake.sent_at && owner.hub.now() - Math.max(Date.parse(job.wake.sent_at), Date.parse(job.wake.saved_at) || 0) >= 900000) {
     await stopped(owner, key, job);
     return;
@@ -106,5 +161,22 @@ async function started(owner, key) {
 async function tick(owner) {
   await Promise.all((await owner.store.all()).map(([key]) => schedule(owner, key)));
 }
-function ask() {}
+async function ask(owner, input) {
+  const { key } = await owner.hub.linearBoard.project(input);
+  const existing = await owner.store.get(key);
+  requireJob(existing, input.id);
+  if (existing.state !== 'comparing') throw appError(409, 'This setup is not comparing.');
+  const thread = await leads.ensure(owner.hub, { machine: input.machine, path: input.project });
+  const latest = [...thread.sessions].reverse().find(session => session.role === 'lead');
+  const attempt = { id: crypto.randomUUID(), expected: latest?.live ? latest.name : null, previous: latest?.name || null };
+  await owner.store.change(key, draft => {
+    requireJob(draft, input.id);
+    if (draft.state !== 'comparing') throw appError(409, 'This setup is not comparing.');
+    draft.wake.restart = attempt;
+    draft.wake.problem = 'restarting';
+  });
+  await notice.changed(owner, key);
+  schedule(owner, key);
+  return { ok: true };
+}
 module.exports = { started, tick, ask };
