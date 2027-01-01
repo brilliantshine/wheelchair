@@ -56,14 +56,14 @@ function moveStarted(draft, coordinator, item, member) {
   const run = ensureRun(draft, member);
   if (run.issue_id && part.issue_id && run.issue_id !== part.issue_id) return false;
   run.text = { ...part.text, ...run.text };
+  run.linear = { ...part.linear, ...run.linear };
+  run.tried = { ...part.tried, ...run.tried };
+  run.hands_off = [...new Set([...part.hands_off, ...run.hands_off])];
+  run.suffix = part.suffix || run.suffix;
+  if (part.finish_refused) run.finish_refused = true;
   if (part.issue_id) {
     run.issue_id = part.issue_id;
     run.made_here = true;
-    run.linear = { ...part.linear, ...run.linear };
-    run.tried = { ...part.tried, ...run.tried };
-    run.hands_off = [...new Set([...part.hands_off, ...run.hands_off])];
-    run.suffix = part.suffix || run.suffix;
-    if (part.finish_refused) run.finish_refused = true;
     draft.links[member.id] = { issue_id: part.issue_id, round: rounds.number(member) };
   }
   for (const row of draft.updates.outbox) {

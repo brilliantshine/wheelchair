@@ -291,7 +291,8 @@ test('real package Open moves one sub-issue to its member and takes it on', asyn
   await require('./helpers/linear-updates').machineRoute(ctx, 'cards',
     { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Public member update' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[member.id][1].status.body?.includes('Public member update'); });
-  assert.doesNotMatch(JSON.stringify(ctx.fake.allRequests()), /Private package title|Private part title|Private part scope|Private member title|Private member summary/);
+  const requests = [...new Set(ctx.fake.allRequests().map(request => request.op))].flatMap(op => ctx.fake.requests(op).map(request => request.body));
+  assert.doesNotMatch(JSON.stringify(requests), /Private package title|Private part title|Private part scope|Private member title|Private member summary/);
 });
 
 test('the pass repairs a member saved before partStarted', async t => {
@@ -398,4 +399,244 @@ test('missing and refused parts are listed with one reminder per confirmed revis
   await confirm(2);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['missing-package'][1].reminded.parts_rev === 2; });
   assert.equal((await reminders()).length, 2);
+});
+
+function latch() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('Check Once Built 1: package pass and Open overlap in both orders', async t => {
+  const { deadline, boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  for (const order of ['pass first', 'open first']) await t.test(order, async t => {
+    const machine = await require('./helpers/app-machine').startMachine();
+    t.after(() => machine.stop());
+    const { ctx, owner, item } = await enabled(t, { machine });
+    const updates = ctx.hub.linearUpdates;
+    updates.soon = () => {};
+    const id = order === 'pass first' ? 'overlap-pass' : 'overlap-open';
+    await liveThread(ctx, id, { package: { rev: 1, confirmed_rev: 1,
+      items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+    await postIssue(ctx, id, { summary: 'Public package', parts: [{ item: 'a', title: 'Public part', description: 'Public description' }] });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+    const held = latch(), release = latch(), waiting = latch();
+    const originalLock = ctx.hub.withThread.bind(ctx.hub);
+    let visits = 0;
+    ctx.hub.withThread = (thread, fn) => {
+      if (thread === id && ++visits === 2) waiting.resolve();
+      return originalLock(thread, fn);
+    };
+    let pass, open;
+    if (order === 'pass first') {
+      const change = owner.store.change.bind(owner.store);
+      let armed = true;
+      owner.store.change = async (...args) => {
+        if (armed) { armed = false; held.resolve(); await release.promise; }
+        return change(...args);
+      };
+      pass = updates.visit(await ctx.hub.threadSnapshot(id), item, new Map());
+      await deadline(held.promise);
+      open = dispatch(ctx.hub, { action: 'open', calling_session: `${id}-lead`, item: 'a' });
+      await deadline(waiting.promise);
+      release.resolve();
+    } else {
+      const handoff = updates.partStarted.bind(updates);
+      updates.partStarted = async (...args) => { held.resolve(); await release.promise; return handoff(...args); };
+      open = dispatch(ctx.hub, { action: 'open', calling_session: `${id}-lead`, item: 'a' });
+      await deadline(held.promise);
+      pass = updates.visit(await ctx.hub.threadSnapshot(id), item, new Map());
+      await deadline(waiting.promise);
+      release.resolve();
+    }
+    const [, opened] = await deadline(Promise.all([pass, open]), 'pass and Open');
+    const member = await ctx.hub.thread(opened.thread);
+    const lead = member.sessions.find(session => session.role === 'lead');
+    await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Public member summary' });
+    await until(async () => { await updates.tick(); return Boolean((await owner.store.get(item.key)).links[member.id]?.issue_id); });
+    await until(() => ctx.fake.requests('CreateIssue').length === 1);
+    const entry = await owner.store.get(item.key), issue = entry.links[member.id].issue_id;
+    assert.equal(entry.updates.runs[member.id][1].issue_id, issue);
+    assert.equal(entry.updates.parts[id]?.a, undefined);
+    assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, 'first');
+  });
+});
+
+test('a part edit already in the queue settles on the opened member', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { deadline, boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  await liveThread(ctx, 'queued-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'queued-package', { summary: 'Package', parts: [{ item: 'a', title: 'Original', description: 'Public description' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'queued-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['queued-package'].a?.linear.title); });
+  const held = ctx.fake.hold('UpdateIssue');
+  await postIssue(ctx, 'queued-package', { parts: [{ item: 'a', title: 'Reworded' }] });
+  await deadline(held.waitUntilHeld);
+  const opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'queued-package-lead', item: 'a' });
+  const row = (await owner.store.get(item.key)).updates.outbox.find(value => value.slot === 'title');
+  assert.deepEqual(row.owner, { thread: opened.thread, round: 1 });
+  held.release();
+  await until(async () => (await owner.store.get(item.key)).updates.runs[opened.thread][1].linear.title === 'Reworded');
+  assert.equal((await owner.store.get(item.key)).updates.parts['queued-package'].a, undefined);
+});
+
+test('a refused parent falls back without losing an opened part or its updates', async t => {
+  const { deadline, boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  for (const scenario of ['unstarted', 'opened', 'restart']) await t.test(scenario, async t => {
+    const machine = await require('./helpers/app-machine').startMachine();
+    t.after(() => machine.stop());
+    const setup = await enabled(t, { machine });
+    const { ctx, item } = setup;
+    let owner = setup.owner;
+    await liveThread(ctx, 'fallback', { package: { rev: 1, confirmed_rev: 1,
+      items: [{ id: 'a', title: 'Private', scope: 'Private scope', needs: [], thread: null }] } });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'fallback', issue: 'first' });
+    let held;
+    if (scenario === 'restart') [...ctx.hub.linear.items.values()][0].writes.kick = () => {};
+    else { held = ctx.fake.hold('CreateIssue'); ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' }); }
+    await postIssue(ctx, 'fallback', { summary: 'Package', parts: [{ item: 'a', title: 'Public part', description: 'Public details' }] });
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts.fallback.a?.issue_id); });
+    const issue = (await owner.store.get(item.key)).updates.parts.fallback.a.issue_id;
+    if (held) await deadline(held.waitUntilHeld);
+    let opened;
+    if (scenario !== 'unstarted') opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'fallback-lead', item: 'a' });
+    if (scenario === 'restart') {
+      const dir = ctx.hub.stateDir;
+      await ctx.hub.close();
+      held = ctx.fake.hold('CreateIssue'); ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+      const { Hub } = require('../app/hub');
+      const restarted = new Hub({ stateDir: dir, origins: { loopback: 'http://127.0.0.1:4567' }, codeVersion: require('./helpers/app-machine').REPO_HEAD, linearTickInterval: 10 });
+      restarted.linear.baseUrl = ctx.fake.url; restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+      ctx.hub = restarted; t.after(() => restarted.close());
+      await restarted.init(); owner = restarted.linearBoard;
+      await deadline(held.waitUntilHeld);
+    }
+    held.release();
+    await until(() => ctx.fake.requests('CreateIssue').length === 2 && ctx.fake.data.issues.some(value => value.id === issue));
+    const raw = ctx.fake.data.issues.find(value => value.id === issue);
+    assert.equal(raw.parent, undefined);
+    assert.match(raw.description, /Part of https:\/\/example.invalid\/first/);
+    if (!opened) {
+      assert.equal((await owner.store.get(item.key)).updates.parts.fallback.a.suffix, 'Part of https://example.invalid/first');
+      return;
+    }
+    await until(() => raw.assignee?.id === 'person');
+    const member = await ctx.hub.thread(opened.thread);
+    await ctx.hub.withThread(member.id, () => ctx.hub.updateThread(member.id, thread => { thread.round = { n: 1, work: 'fix' }; }));
+    const lead = member.sessions.find(session => session.role === 'lead');
+    await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Public update', description: 'Reworded details' });
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return raw.description.includes('Reworded details') && (await owner.store.get(item.key)).updates.runs[member.id][1].status.body?.includes('Public update'); });
+    assert.match(raw.description, /Reworded details\n\nPart of https:\/\/example.invalid\/first/);
+    const comments = ctx.fake.data.comments.filter(comment => comment.issueId === issue && comment.body.startsWith('**'));
+    assert.equal(comments.length, 1);
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(ctx.fake.data.comments.filter(comment => comment.issueId === issue && comment.body.startsWith('**')).length, 1);
+  });
+});
+
+test('a member opens independently after its package issue is refused', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'refused-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'refused-package', { title: 'Parent', summary: 'Package', parts: [{ item: 'a', title: 'Public part', description: 'Public details' }] });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['refused-package'][1].create_refused; });
+  const opened = await require('../app/packages').dispatch(ctx.hub, { action: 'open', calling_session: 'refused-package-lead', item: 'a' });
+  const member = await ctx.hub.thread(opened.thread), lead = member.sessions.find(session => session.role === 'lead');
+  await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Member summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 2; });
+  assert.equal(ctx.fake.requests('CreateIssue')[1].body.variables.input.parentId, undefined);
+  assert.equal(ctx.fake.requests('CreateIssue')[1].body.variables.input.title, 'Public part');
+});
+
+test('board Link and Start refuse an unstarted package part', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, appRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'board-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await liveThread(ctx, 'board-target');
+  await postIssue(ctx, 'board-package', { summary: 'Package', parts: [{ item: 'a', title: 'Public', description: 'Details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'board-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['board-package'].a?.linear.title); });
+  const issue = (await owner.store.get(item.key)).updates.parts['board-package'].a.issue_id;
+  const expected = { status: 409, message: "The package's coordinator starts this part." };
+  await assert.rejects(boardRoute(ctx, 'POST', 'link', { ...project, thread: 'board-target', issue }), expected);
+  await assert.rejects(appRoute(ctx, 'POST', 'threads', { ...project, message: 'Start', linear: { issue_id: issue } }), expected);
+});
+
+test('finished package and merged part reopen their own issues', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  const packages = require('../app/packages');
+  await liveThread(ctx, 'finish-package', { package: { rev: 1, confirmed_rev: 1, finished_at: null,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'finish-package', { summary: 'Package summary', parts: [{ item: 'a', title: 'Public part', description: 'Public details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'finish-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['finish-package'].a?.linear.title); });
+  const opened = await packages.dispatch(ctx.hub, { action: 'open', calling_session: 'finish-package-lead', item: 'a' });
+  const member = await ctx.hub.thread(opened.thread), lead = member.sessions.find(session => session.role === 'lead');
+  await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Part summary' });
+  const issue = (await owner.store.get(item.key)).links[member.id].issue_id;
+  await until(() => ctx.fake.data.issues.find(value => value.id === issue)?.assignee?.id === 'person');
+  const pr = 'https://github.com/example/project/pull/1';
+  await ctx.hub.withThread(member.id, () => ctx.hub.updateThread(member.id, thread => {
+    thread.cards.push({ id: 'done', kind: 'done', pr_url: pr, head: 'abc', created_at: new Date().toISOString() });
+    const completion = require('../app/completion-merges');
+    completion.record(thread, completion.canonical(thread), [{ pr_url: pr, head: 'abc', state: 'MERGED' }]);
+  }));
+  let finished;
+  await until(async () => {
+    await ctx.hub.linearUpdates.tick();
+    finished = (await packages.dispatch(ctx.hub, { action: 'status', calling_session: 'finish-package-lead' })).finished_at;
+    return finished && (await owner.store.get(item.key)).updates.runs[member.id][1].finished;
+  });
+  const closed = await machineRoute(ctx, 'cards', { thread_id: 'finish-package', session: 'finish-package-lead', kind: 'package_done', title: 'Done', shipped: ['Part'], finished_at: finished });
+  assert.equal(closed.status, 202);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['finish-package'][1].finished; });
+  assert.equal(ctx.fake.data.issues.find(value => value.id === issue).state.id, 'done-a');
+  assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'done-a');
+  const comments = ctx.fake.data.comments.filter(value => value.issueId === 'first');
+  assert.equal(comments.filter(value => value.body.startsWith('**Finished**')).length, 1);
+  assert.equal(comments.length, 1);
+  await ctx.hub.withThread(member.id, () => ctx.hub.updateThread(member.id, thread => {
+    thread.cards.push({ id: 'reopen', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, created_at: new Date().toISOString() });
+  }));
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.data.issues.find(value => value.id === issue).state.id === 'open-a' && ctx.fake.data.issues.find(value => value.id === 'first').state.id === 'open-a'; });
+});
+
+test('partStarted keeps all part fields even before an issue exists', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyPart } = require('../app/linear-board/store');
+  await ctx.hub.linearUpdates.close();
+  await liveThread(ctx, 'uncreated-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: 'uncreated-member' }] } });
+  await liveThread(ctx, 'uncreated-member', { package_of: 'uncreated-package', package_item: 'a' });
+  await owner.store.change(item.key, draft => {
+    const part = emptyPart(); part.text = { title: 'Public' }; part.linear = { title: 'Known' };
+    part.tried = { title: 'Attempt' }; part.hands_off = ['description']; part.suffix = 'Part of https://example.invalid/first';
+    draft.updates.parts['uncreated-package'] = { a: part };
+  });
+  await ctx.hub.linearUpdates.partStarted('uncreated-package', 'a', 'uncreated-member');
+  const run = (await owner.store.get(item.key)).updates.runs['uncreated-member'][1];
+  assert.deepEqual(run.text, { title: 'Public' });
+  assert.deepEqual(run.linear, { title: 'Known' });
+  assert.deepEqual(run.tried, { title: 'Attempt' });
+  assert.deepEqual(run.hands_off, ['description']);
+  assert.equal(run.suffix, 'Part of https://example.invalid/first');
 });
