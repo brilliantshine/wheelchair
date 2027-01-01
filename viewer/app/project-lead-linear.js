@@ -133,3 +133,11 @@ async function listView(hub, source, input) {
     ...(row.type ? { type: row.type } : {}), ...('team_id' in row ? { team: teamKey(teams, row.team_id) } : {}) })), next: page.next, note: NOTE };
 }
 Object.assign(module.exports, { setupView, itemView, issueView, listView });
+
+async function createAsk(hub, source, input) {
+  validate(input, ['why', 'items']);
+  if (typeof input.why !== 'string' || !input.why.trim() || input.why.length > 300 || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20 || input.items.some(item => !item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(key => !['resource', 'name', 'team', 'type', 'key', 'color'].includes(key)) || !['label', 'team', 'state', 'project'].includes(item.resource) || Object.values(item).some(value => typeof value !== 'string'))) throw appError(400, 'Invalid creation request.');
+  if (typeof hub.linearSetup.creations?.ask !== 'function') throw appError(501, 'Linear creation requests are not available yet.');
+  return hub.linearSetup.creations.ask(source, { why: input.why, items: input.items });
+}
+module.exports.createAsk = createAsk;

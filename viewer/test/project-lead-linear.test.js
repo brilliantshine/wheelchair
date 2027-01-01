@@ -114,3 +114,13 @@ test('lead reads setup, item pages, issues and lists without Linear ids', async 
   }
   for (const result of [setupResult, first, second, issues]) for (const id of ['team-a', 'open-a', 'label', 'private-issue', 'workspace']) assert(!JSON.stringify(result).includes(`"${id}"`));
 });
+
+test('creation request validates its shape and waits for the card owner', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
+  await assert.rejects(call('linear-create-ask', { why: '', items: [] }), { status: 400 });
+  await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { status: 501 });
+  let received;
+  ctx.hub.linearSetup.creations = { ask: async (source, input) => { received = { source: source.id, input }; return { id: 'card-1' }; } };
+  assert.deepEqual(await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { id: 'card-1' });
+  assert.deepEqual(received, { source: 'project-lead-test', input: { why: 'Needed', items: [{ resource: 'team', name: 'New' }] } });
+});
