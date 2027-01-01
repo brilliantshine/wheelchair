@@ -649,3 +649,21 @@ test('opening a create row editor shows the proposed title and saved idea descri
   await expect(row.getByLabel('Title')).toHaveValue('Proposed issue title');
   await expect(row.getByLabel('Description')).toHaveValue('Proposed saved idea description');
 });
+
+test('finished counts exclude items that already had issues', async ({ page }) => {
+  await seed(job => {
+    ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z';
+    for (const row of job.rows) row.result = { status: 'done', text: 'Created.', at: job.finished_at };
+    for (const [row, action] of job.rows.slice(0, 3).map((row, i) => [row, ['drop', 'merge', 'link'][i]])) {
+      row.action = action; row.result.text = 'Already has ABC-first.';
+    }
+  });
+  await open(page);
+  await expect(page.getByText('0 items linked to existing issues')).toBeVisible();
+  await expect(page.getByText('0 ideas merged and permanently removed from the board')).toBeVisible();
+  await expect(page.getByText('0 redundant ideas permanently removed from the board')).toBeVisible();
+  await expect(page.getByText('3 items already had an issue')).toBeVisible();
+  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; for (const row of job.rows) row.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
+  await page.reload();
+  await expect(page.getByText('already had an issue')).toHaveCount(0);
+});
