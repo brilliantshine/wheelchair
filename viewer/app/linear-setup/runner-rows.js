@@ -89,7 +89,8 @@ async function other(owner, key, job, index) {
     const source = await owner.hub.thread(row.item);
     const target = row.action === 'merge' ? await owner.hub.thread(row.into) : null;
     const applied = row.action === 'link' ? Boolean(entry.links[row.item]) :
-      source.archived || (target && (target.merged_from || []).includes(row.item));
+      row.action === 'merge' ? Boolean(target && (target.merged_from || []).includes(row.item)) :
+        source.archived;
     if (!applied) {
       const checked = await items.checkRow(owner, key, job, row);
       if (checked?.wait) return false;
@@ -118,9 +119,8 @@ async function other(owner, key, job, index) {
   }
   if (row.action === 'merge' && row.step !== 'appended') {
     const source = await owner.hub.thread(row.item);
-    const target = await owner.hub.thread(row.into);
     try {
-      if (!(target.merged_from || []).includes(row.item)) await require('../stub-append').append(owner.hub, row.into, { title: row.title,
+      await require('../stub-append').append(owner.hub, row.into, { title: row.title,
         date: (source.created_at || state.now(owner)).slice(0, 10), text: threads.stubParts(source).text,
         label: 'Added from', source: row.item });
     } catch (error) {

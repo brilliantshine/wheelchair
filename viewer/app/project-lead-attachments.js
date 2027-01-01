@@ -12,6 +12,7 @@ const PRIVATE_THREAD_FIELDS = new Set([
   '_project_lead_uploads',
   '_project_lead_file_handoffs',
   'project_lead_handoff_receipts',
+  '_linear_setup_wakes',
 ]);
 
 function safeDisplayName(name, file) {

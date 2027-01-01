@@ -3,7 +3,7 @@ process.env.WHEELCHAIR_LINEAR_TEST_URL = 'http://127.0.0.1:9';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const settings = require('../app/settings');
-const { setup, idea, job, start, thread, until, appRoute, project } = require('./helpers/linear-setup');
+const { setup, idea, key, job, start, thread, until, appRoute, project } = require('./helpers/linear-setup');
 
 test('a saved setup queues one hidden message for the live lead', async t => {
   const ctx = await setup(t);
@@ -275,9 +275,9 @@ test('a hub restart resumes a pending lead restart without a duplicate wake', as
   assert.equal(wake.problem, null); assert.equal(wake.cycle, attempt); assert.equal(wake.attempts, 1);
   const after = await restarted.thread(leadThread.id);
   assert.equal(after.sessions.filter(item => item.role === 'lead' && item.live).length, 1);
-  assert.equal(Object.keys(after._linear_setup_wakes).length, 2);
+  assert.equal(Object.keys(after._linear_setup_wakes).length, 1);
   await restarted.linearSetup.tick();
-  assert.equal(Object.keys((await restarted.thread(leadThread.id))._linear_setup_wakes).length, 2);
+  assert.equal(Object.keys((await restarted.thread(leadThread.id))._linear_setup_wakes).length, 1);
 });
 
 test('an early partial save does not prevent the first wake', async t => {
@@ -362,4 +362,292 @@ test('tick reports an unexpected wake failure to its caller', async t => {
   owner.context = async () => { throw new Error('simulated internal failure'); };
   try { await assert.rejects(require('../app/linear-setup/wake').tick(owner), /simulated internal failure/); }
   finally { owner.context = original; }
+});
+
+test('1: leads turned off for 20 minutes then on through the settings route wakes a new lead', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'off-on-idea');
+  await appRoute(ctx, 'PUT', 'settings/preferences', { project_leads: 'on' });
+  await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  const firstLead = (await ctx.hub.allThreads()).find(item => item.project_lead);
+  assert.ok(firstLead.sessions.some(item => item.role === 'lead' && item.live));
+  const off = await appRoute(ctx, 'PUT', 'settings/preferences', { project_leads: 'off' });
+  assert.equal(off.status, 200);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, 'project-leads-off');
+  assert.equal((await ctx.hub.thread(firstLead.id)).sessions.some(item => item.role === 'lead' && item.live), false);
+  ctx.advance(20 * 60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, 'project-leads-off');
+  const beforeSubmits = machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length;
+  const on = await appRoute(ctx, 'PUT', 'settings/preferences', { project_leads: 'on' });
+  assert.equal(on.status, 200);
+  await ctx.hub.linearSetup.tick();
+  await until(async () => (await job(ctx)).wake.problem === null && (await job(ctx)).wake.attempts === 1);
+  const afterLead = await ctx.hub.thread(firstLead.id);
+  const live = afterLead.sessions.find(item => item.role === 'lead' && item.live);
+  assert.ok(live);
+  const afterSubmits = machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length;
+  assert.equal(afterSubmits + live.queue.filter(entry => entry.linear_setup).length, beforeSubmits + 1);
+});
+
+test('2: a refused first start stops after one attempt and the restart button then works', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'refuse-first');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  const originalCall = ctx.hub.call.bind(ctx.hub);
+  let refuse = true;
+  ctx.hub.call = async (target, route, method, body, timeout) => {
+    if (refuse && method === 'POST' && route === '/v1/sessions') {
+      const error = new Error('Machine refused start.'); error.status = 409; throw error;
+    }
+    return originalCall(target, route, method, body, timeout);
+  };
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.problem?.kind === 'restart-failed');
+  const startsAfterFailure = machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').length;
+  for (let i = 0; i < 10; i++) await ctx.hub.linearSetup.tick();
+  assert.equal(machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').length, startsAfterFailure);
+  const page = await appRoute(ctx, 'GET', 'linear-setup?machine=hub&project=%2Fproject');
+  assert.equal(page.status, 200);
+  assert.equal(page.body.job.wake.problem.kind, 'restart-failed');
+  assert.equal(page.body.job.wake.problem.reason, 'Machine refused start.');
+  refuse = false;
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+  await until(async () => { const wake = (await job(ctx)).wake; return wake.problem === null && !wake.restart && wake.attempts === 1; });
+  assert.equal(machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').length, 1);
+  assert.equal(machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length, 1);
+});
+
+test('3: a lead waiting for a slot for 20 minutes is not stopped, then stops 15 minutes after ready', async t => {
+  const ctx = await setup(t); await idea(ctx, 'slot-wait');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'slot-lead', { project_lead: true, sessions: [{ name: 'slot-session', role: 'lead', live: true, ready: false, status: 'waiting', queue: [] }] });
+  await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  ctx.advance(20 * 60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, null);
+  assert.equal((await job(ctx)).wake.attempts, 1);
+  assert.equal((await ctx.hub.thread('slot-lead')).sessions.length, 1);
+  assert.equal((await ctx.hub.thread('slot-lead')).sessions[0].queue.filter(entry => entry.linear_setup).length, 1);
+  await ctx.hub.withThread('slot-lead', async () => {
+    const lead = await ctx.hub.thread('slot-lead');
+    Object.assign(lead.sessions[0], { status: 'ready', ready: true, turn_ended: false });
+    await ctx.hub.save(lead);
+  });
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, null);
+  ctx.advance(14 * 60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, null);
+  ctx.advance(60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.problem, 'stopped');
+});
+
+test('4: rows saved then idle 5 minutes sends one reminder and never a second', async t => {
+  const ctx = await setup(t); await idea(ctx, 'rem-one'); await idea(ctx, 'rem-two');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'rem-lead', { project_lead: true, sessions: [{ name: 'rem-session', role: 'lead', live: true, ready: true, turn_ended: false, status: 'ready', worktree: '/test/project-lead-rem-lead', queue: [] }] });
+  await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  ctx.advance(60000);
+  const save = await require('../app/project-lead-actions').dispatch(ctx.hub, { calling_session: 'rem-session', action: 'linear-setup-save', rows: [{ item: 'rem-one', action: 'leave', reason: 'Keep' }] }, 'hub');
+  assert.equal(save.rows[0].saved, true);
+  await ctx.hub.withThread('rem-lead', async () => {
+    const lead = await ctx.hub.thread('rem-lead');
+    Object.assign(lead.sessions[0], { ready: true, turn_ended: true });
+    await ctx.hub.save(lead);
+  });
+  ctx.advance(4 * 60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 1);
+  assert.equal((await ctx.hub.thread('rem-lead')).sessions[0].queue.filter(entry => entry.linear_setup).length, 1);
+  ctx.advance(60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 2);
+  assert.equal((await ctx.hub.thread('rem-lead')).sessions[0].queue.filter(entry => entry.linear_setup).length, 2);
+  ctx.advance(5 * 60000);
+  await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).wake.attempts, 2);
+  assert.equal((await ctx.hub.thread('rem-lead')).sessions[0].queue.filter(entry => entry.linear_setup).length, 2);
+});
+
+test('5: replacement failing before ready on live, no-live, and post-restart paths shows reason', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); machine.status.live_restart = 1;
+  t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'fail-rep-idea');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  const leadThread = (await ctx.hub.allThreads()).find(item => item.project_lead);
+  const oldLive = leadThread.sessions[0].name;
+  // Live path: replacement succeeds launch but fails before ready.
+  const attemptLive = 'attempt-live-fail';
+  await ctx.hub.linearSetup.store.change(await key(ctx), draft => {
+    draft.wake.restart = { id: attemptLive, expected: oldLive, previous: oldLive };
+    draft.wake.problem = 'restarting';
+  });
+  await ctx.hub.withThread(leadThread.id, async () => {
+    const current = await ctx.hub.thread(leadThread.id);
+    current.sessions.push({ name: 'rep-live-failed', role: 'lead', live: false, ready: false, status: 'failed', error: 'Live replacement crashed.' });
+    current._live_restart = { attempt_id: attemptLive, expected_lead: oldLive, state: 'succeeded', replacement: 'rep-live-failed' };
+    await ctx.hub.save(current);
+  });
+  await ctx.hub.linearSetup.tick();
+  assert.deepEqual((await job(ctx)).wake.problem, { kind: 'restart-failed', reason: 'Live replacement crashed.' });
+  // No-live path: replacement saved as failed before ready.
+  const attemptNoLive = 'attempt-nolive-fail';
+  await ctx.hub.linearSetup.store.change(await key(ctx), draft => {
+    draft.wake.restart = { id: attemptNoLive, expected: null, previous: 'rep-live-failed' };
+    draft.wake.problem = 'restarting';
+  });
+  await ctx.hub.withThread(leadThread.id, async () => {
+    const current = await ctx.hub.thread(leadThread.id);
+    current.sessions.push({ name: 'rep-nolive-failed', role: 'lead', live: false, ready: false, status: 'failed', error: 'No-live replacement failed.' });
+    await ctx.hub.save(current);
+  });
+  await ctx.hub.linearSetup.tick();
+  assert.deepEqual((await job(ctx)).wake.problem, { kind: 'restart-failed', reason: 'No-live replacement failed.' });
+  // Post-restart path: found failed after a hub restart.
+  const attemptRestart = 'attempt-after-restart-fail';
+  await ctx.hub.linearSetup.store.change(await key(ctx), draft => {
+    draft.wake.restart = { id: attemptRestart, expected: null, previous: 'rep-nolive-failed' };
+    draft.wake.problem = 'restarting';
+  });
+  await ctx.hub.withThread(leadThread.id, async () => {
+    const current = await ctx.hub.thread(leadThread.id);
+    current.sessions.push({ name: 'rep-post-restart', role: 'lead', live: false, ready: false, status: 'ended', error: 'Exited before ready.' });
+    await ctx.hub.save(current);
+  });
+  const stateDir = ctx.hub.stateDir, now = ctx.hub.now;
+  await ctx.hub.close();
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({ stateDir, codeVersion: require('./helpers/app-machine').REPO_HEAD, now, linearTickInterval: 600000 });
+  restarted.linear.baseUrl = ctx.fake.url; restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  await restarted.init(); t.after(() => restarted.close()); clearInterval(restarted.linearTimer);
+  await restarted.linearSetup.tick();
+  const k = (await restarted.linearBoard.project(project)).key;
+  assert.deepEqual((await restarted.linearSetup.store.get(k)).wake.problem, { kind: 'restart-failed', reason: 'Exited before ready.' });
+  assert.equal(saved.id, (await restarted.linearSetup.store.get(k)).id);
+});
+
+test('6: a row saved while restart is pending still wakes replacement once and second press is 409', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); machine.status.live_restart = 1;
+  t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'save-r1'); await idea(ctx, 'save-r2');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  const leadThread = (await ctx.hub.allThreads()).find(item => item.project_lead);
+  const oldLead = leadThread.sessions[0].name;
+  machine.stopOk = false;
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+  await until(async () => (await ctx.hub.thread(leadThread.id))._live_restart?.state === 'pending');
+  await until(async () => !ctx.hub.linearSetup.wakeRunning?.size);
+  const pendingAttempt = (await job(ctx)).wake.restart.id;
+  await assert.rejects(appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id }), { status: 409, message: 'Your project lead is already restarting.' });
+  assert.equal((await job(ctx)).wake.restart.id, pendingAttempt);
+  // Save a row while restart is pending; edits.js sets wake.problem = null.
+  await ctx.hub.linearSetup.saveProposals({ ...project, id: saved.id, rows: [{ item: 'save-r1', action: 'leave', reason: 'Keep' }] });
+  assert.equal((await job(ctx)).wake.problem, null);
+  assert.equal((await job(ctx)).wake.restart.id, pendingAttempt);
+  const submitsBefore = machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length;
+  machine.stopOk = true;
+  for (let i = 0; i < 6; i++) {
+    await ctx.hub.linearSetup.tick();
+    const cur = await job(ctx);
+    if (!cur.wake.restart && cur.wake.attempts === 1) break;
+  }
+  const after = await job(ctx);
+  assert.equal(after.wake.restart, undefined);
+  assert.equal(after.wake.attempts, 1);
+  assert.equal(after.wake.cycle, pendingAttempt);
+  const updated = await ctx.hub.thread(leadThread.id);
+  const replacement = updated.sessions.find(item => item.role === 'lead' && item.live && item.name !== oldLead);
+  assert.ok(replacement);
+  const submitsAfter = machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length;
+  assert.equal(submitsAfter + replacement.queue.filter(entry => entry.linear_setup).length, submitsBefore + 1);
+});
+
+test('7: restarting a busy lead that never received the message gives the replacement one copy', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); machine.status.live_restart = 1;
+  t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'busy-restart');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'busy-lead', { project_lead: true, sessions: [{ name: 'busy-session', role: 'lead', cli: 'codex', provider: 'gpt', account: 'acct-1', live: true, ready: true, turn_ended: false, status: 'ready', worktree: '/test/project-lead-busy-lead', queue: [] }] });
+  const originalCall = ctx.hub.call.bind(ctx.hub);
+  let holdSubmit = true;
+  ctx.hub.call = async (target, route, method, body, timeout) => {
+    if (holdSubmit && route.endsWith('/submit')) return {};
+    return originalCall(target, route, method, body, timeout);
+  };
+  await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  // Ensure the undelivered linear_setup entry is on the busy lead's queue before restart.
+  await ctx.hub.withThread('busy-lead', async () => {
+    const current = await ctx.hub.thread('busy-lead');
+    const lead = current.sessions[0];
+    if (!lead.queue.some(entry => entry.linear_setup)) {
+      lead.queue.push({ id: 'undelivered-setup', text: 'Linear setup has started', source: 'app', at: new Date(ctx.hub.now()).toISOString(), linear_setup: true });
+      current.queues ||= {}; current.queues[lead.name] = lead.queue;
+      await ctx.hub.save(current);
+    }
+  });
+  holdSubmit = false;
+  const before = await ctx.hub.thread('busy-lead');
+  const attempt = 'attempt-busy-migrate';
+  await ctx.hub.linearSetup.store.change(await key(ctx), draft => {
+    draft.wake.restart = { id: attempt, expected: 'busy-session', previous: 'busy-session' };
+    draft.wake.problem = 'restarting';
+  });
+  // Simulate live restart completion having migrated the undelivered linear_setup entry to the replacement.
+  await ctx.hub.withThread('busy-lead', async () => {
+    const current = await ctx.hub.thread('busy-lead');
+    const old = current.sessions[0];
+    const migrated = old.queue.filter(entry => entry.linear_setup);
+    old.live = false; old.status = 'stopped'; old.queue = [];
+    const replacement = { name: 'busy-replacement', role: 'lead', live: true, ready: true, turn_ended: false, status: 'ready', queue: migrated };
+    current.sessions.push(replacement);
+    current.queues ||= {}; current.queues[old.name] = []; current.queues[replacement.name] = migrated;
+    current._live_restart = { attempt_id: attempt, expected_lead: 'busy-session', state: 'succeeded', replacement: 'busy-replacement' };
+    await ctx.hub.save(current);
+  });
+  assert.ok(before.sessions[0].queue.some(entry => entry.linear_setup));
+  await ctx.hub.linearSetup.tick();
+  const afterJob = await job(ctx);
+  assert.equal(afterJob.wake.attempts, 1);
+  assert.equal(afterJob.wake.cycle, attempt);
+  const after = await ctx.hub.thread('busy-lead');
+  const replacement = after.sessions.find(item => item.name === 'busy-replacement');
+  const submits = machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes('Linear setup has started')).length;
+  assert.equal(submits + replacement.queue.filter(entry => entry.linear_setup).length, 1);
+});
+
+test('8: thread route and list hide _linear_setup_wakes and compare-new keeps only one cycle of receipts', async t => {
+  const ctx = await setup(t); await idea(ctx, 'priv-1');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'priv-lead', { project_lead: true, sessions: [{ name: 'priv-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  for (let round = 1; round <= 3; round++) {
+    const newId = `priv-new-${round}`;
+    await ctx.hub.linearSetup.saveProposals({ ...project, id: saved.id, rows: (await job(ctx)).rows.filter(r => !r.action).map(r => ({ item: r.item, action: 'leave', reason: 'Keep' })) });
+    await idea(ctx, newId);
+    ctx.advance(1000);
+    await ctx.hub.linearSetup.compareNew({ ...project, id: saved.id });
+    await until(async () => (await job(ctx)).wake.attempts === 1);
+  }
+  const lead = await ctx.hub.thread('priv-lead');
+  assert.equal(Object.keys(lead._linear_setup_wakes || {}).length, 1);
+  const single = await appRoute(ctx, 'GET', 'threads/priv-lead');
+  assert.equal(single.status, 200);
+  assert.equal(Object.hasOwn(single.body, '_linear_setup_wakes'), false);
+  const list = await appRoute(ctx, 'GET', 'threads');
+  assert.equal(list.status, 200);
+  const listed = (list.body.threads || list.body).find(item => item.id === 'priv-lead');
+  assert.ok(listed);
+  assert.equal(Object.hasOwn(listed, '_linear_setup_wakes'), false);
 });

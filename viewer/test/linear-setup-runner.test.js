@@ -746,3 +746,24 @@ for (const initiallyWanted of [false, true]) {
     assert.equal(ctx.fake.requests('CreateLabel').length, 1);
   });
 }
+
+test('9: merge source archived by user before append is skipped without copying text', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine });
+  await idea(ctx, 'source', { context: 'Must not be copied' });
+  await idea(ctx, 'target', { context: 'Target stays clean' });
+  const append = require('../app/stub-append'), original = append.append;
+  let arrive; const entered = new Promise(resolve => { arrive = resolve; });
+  append.append = async () => { append.append = original; arrive(); throw new Error('interrupted before append'); };
+  t.after(() => { append.append = original; });
+  await propose(ctx, [proposal('target', 'leave'), { item: 'source', action: 'merge', into: 'target' }]);
+  await deadline(entered);
+  assert.equal((await job(ctx)).rows.find(row => row.item === 'source').step, 'starting');
+  await ctx.hub.archive('source', 'user');
+  await require('./helpers/linear-setup').restart(t, ctx);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  const result = finished.rows.find(row => row.item === 'source').result;
+  assert.deepEqual([result.status, result.text], ['skipped', 'This item is no longer on the board.']);
+  assert.equal((await ctx.hub.thread('target')).context, 'Target stays clean');
+  assert.deepEqual((await ctx.hub.thread('target')).merged_from || [], []);
+});

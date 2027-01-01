@@ -29,9 +29,9 @@ async function append(hub, stubId, input) {
     await require('./follow-up-children.js').assertPublished(hub, target);
     require('./handoff.js').refuseFrozen(hub, target);
     if (target.package_of) throw appError(409, 'package parts are managed by the coordinator');
+    if (alreadyMerged(target, input.source)) return { appended: false };
     const threads = require('./threads.js');
     if (!threads.isUnopenedStub(hub, target)) throw appError(409, 'this thread is not an unopened stub');
-    if (alreadyMerged(target, input.source)) return { appended: false };
     if (containsCredential(input.title || '') || containsCredential(input.text || '')) {
       const error = appError(400, 'Remove the credential from your saved idea before saving. Use a private secret request card instead.');
       error.credential = true;
