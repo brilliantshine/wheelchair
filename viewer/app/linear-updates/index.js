@@ -232,6 +232,7 @@ class LinearUpdates {
     if (this.finishRun(draft, run, state.step, { thread: thread.id, round })) finishes.add(run.issue_id);
     if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round }, 'status', run.issue_id,
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
+    else require('./outbox').discardUnsentStatus(draft, { thread: thread.id, round }, run.issue_id);
   }
 
   partsMissing(entry, thread, run) {

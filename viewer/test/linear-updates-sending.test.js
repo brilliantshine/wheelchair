@@ -847,3 +847,26 @@ test('handoff drops comments that were never handed to the write queue', async t
   await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
   assert.equal(ctx.fake.data.comments.some(row => row.body.includes('The work is blocked.')), false);
 });
+
+test('clearing a blocker while signed out removes its unsent status edit', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'cleared-status', { cards: [{ kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'cleared-status', { title: 'Public', summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs['cleared-status'][1].status.comment_id; });
+  await until(async () => !(await entry()).updates.outbox.length);
+  const edits = ctx.fake.requests('UpdateComment').length;
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  await postIssue(ctx, 'cleared-status', { blocked: 'Waiting' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'status' && !row.handed); });
+  await postIssue(ctx, 'cleared-status', { blocked: null });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await entry()).updates.outbox.some(row => row.slot === 'status'), false);
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
+  assert.equal(ctx.fake.requests('UpdateComment').length, edits);
+});
