@@ -109,10 +109,16 @@
           `${plural(pending.filter(r => rowOutcome(r, true) === 'create').length, 'issue')} to create · ${plural(pending.filter(r => rowOutcome(r, true) === 'link').length, 'item')} to link · ${plural(pending.filter(r => rowOutcome(r, true) === 'merge').length, 'idea')} to merge · ${plural(pending.filter(r => rowOutcome(r, true) === 'drop').length, 'idea')} to drop · ${plural(pending.filter(r => rowOutcome(r, true) === 'leave').length, 'item')} to leave`));
         frag.append(details);
       } else if (refused.length) {
-        const attention = el('section', null, 'linear-setup-card');
-        const h = el('h3', 'Needs attention '); h.append(el('span', String(refused.length), 'linear-setup-muted'));
-        attention.append(h);
-        for (const item of refused) attention.append(el('strong', item.title), el('p', item.text, 'linear-setup-warning'));
+        const attention = el('section', null, 'linear-setup-group');
+        const head = el('div', null, 'linear-setup-group-head');
+        const h = el('h4', 'Needs attention '); h.append(el('span', String(refused.length), 'linear-setup-muted'));
+        head.append(h); attention.append(head);
+        for (const item of refused) {
+          const row = el('div', null, 'linear-setup-row');
+          const copy = el('div', null, 'linear-setup-row-copy');
+          copy.append(el('strong', item.title), el('div', item.text, 'linear-setup-warning'));
+          row.append(copy); attention.append(row);
+        }
         frag.append(attention);
       }
       host.replaceChildren(frag);
