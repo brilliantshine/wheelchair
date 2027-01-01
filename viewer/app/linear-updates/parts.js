@@ -1,7 +1,7 @@
 'use strict';
 
 const { emptyPart } = require('../linear-board/store');
-const { ensureRun } = require('./runs');
+const { ensureRun, scope } = require('./runs');
 const rounds = require('../rounds');
 const { describe } = require('./steps');
 const { reserveCreate } = require('../linear-board/actions');
@@ -73,4 +73,14 @@ function moveStarted(draft, coordinator, item, member) {
   return true;
 }
 
-module.exports = { reserveParts, cancelRemoved, moveStarted };
+function missing(entry, thread, run, stopped) {
+  if (!thread.package || stopped || scope(entry, thread) !== 'saved' || run?.unlinked || rounds.imported(thread)) return [];
+  const records = entry.updates?.parts?.[thread.id] || {};
+  return thread.package.items.filter(item => {
+    if (item.thread) return false;
+    const part = records[item.id];
+    return !part?.text.title || !part?.text.description || part.create_refused;
+  }).map(item => item.id);
+}
+
+module.exports = { reserveParts, cancelRemoved, moveStarted, missing };

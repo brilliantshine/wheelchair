@@ -360,3 +360,33 @@ test('a member gets its own issue when its package has no issue text', async t =
   await until(() => ctx.fake.requests('CreateIssue').length === 1);
   assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, undefined);
 });
+
+test('missing and refused parts are listed with one reminder per confirmed revision', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'missing-package', { package: { rev: 1, confirmed_rev: null,
+    items: [{ id: 'a', title: 'Private A', scope: 'Private', needs: [] }, { id: 'b', title: 'Private B', scope: 'Private', needs: [] }] } });
+  await postIssue(ctx, 'missing-package', { summary: 'Public', parts: [{ item: 'a', title: 'Public A' }, { item: 'b', title: 'Public B', description: 'Details B' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'missing-package', issue: 'first' });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN', times: 2 });
+  const confirm = async rev => ctx.hub.withThread('missing-package', () => ctx.hub.updateThread('missing-package', thread => {
+    thread.package.rev = rev; thread.package.confirmed_rev = rev;
+  }));
+  await confirm(1);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.parts['missing-package'].b.create_refused; });
+  const listing = () => machineRoute(ctx, 'session', { action: 'list', calling_session: 'missing-package-lead' });
+  assert.deepEqual((await listing()).body.linear.parts_missing, ['a', 'b']);
+  await until(async () => (await owner.store.get(item.key)).updates.runs['missing-package'][1].reminded.parts_rev === 1);
+  const reminders = async () => (await ctx.hub.thread('missing-package')).sessions[0].queue.filter(row => row.text.includes('parts:'));
+  assert.equal((await reminders()).length, 1);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await reminders()).length, 1);
+  await postIssue(ctx, 'missing-package', { parts: [{ item: 'b', title: 'Public B' }] });
+  assert.equal((await owner.store.get(item.key)).updates.parts['missing-package'].b.create_refused, true);
+  await postIssue(ctx, 'missing-package', { parts: [{ item: 'b', title: 'Revised B' }] });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await listing()).body.linear.parts_missing.includes('b'); });
+  await confirm(2);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['missing-package'][1].reminded.parts_rev === 2; });
+  assert.equal((await reminders()).length, 2);
+});

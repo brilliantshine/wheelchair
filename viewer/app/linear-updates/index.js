@@ -61,7 +61,7 @@ class LinearUpdates {
     const id = run?.unlinked && !link ? null : ((link?.round || 1) === rounds.number(thread) && link?.issue_id) || run?.issue_id;
     const saved = id && require('../linear-board/changes').savedIssue(entry, id)?.record;
     return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.made_here) } : null,
-      needs: needs(entry, thread, run), parts_missing: [], blocked: run?.blocked || null };
+      needs: needs(entry, thread, run), parts_missing: this.partsMissing(entry, thread, run), blocked: run?.blocked || null };
   }
 
   threadChanged(thread, previous) {
@@ -233,11 +233,19 @@ class LinearUpdates {
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
   }
 
+  partsMissing(entry, thread, run) {
+    const stopped = thread.package && runStep(thread, rounds.number(thread), null, run).step === 'Stopped';
+    return require('./parts').missing(entry, thread, run, stopped);
+  }
+
   reminderDue(thread, entry, run, planStatus) {
-    if (run?.reminded.issue) return false;
     const lead = require('../lead-recipient').currentLiveLead(thread);
     const { step } = runStep(thread, rounds.number(thread), planStatus, run);
-    return Boolean(lead && step && needs(entry, thread, run).length);
+    if (!lead || !step) return false;
+    const issue = !run?.reminded.issue && needs(entry, thread, run).length;
+    const pkg = thread.package;
+    const parts = pkg?.rev && pkg.rev === pkg.confirmed_rev && run?.reminded.parts_rev !== pkg.rev && this.partsMissing(entry, thread, run).length;
+    return Boolean(issue || parts);
   }
 
   async remind(thread, item, planStatus) {
@@ -248,13 +256,24 @@ class LinearUpdates {
     const lead = require('../lead-recipient').currentLiveLead(thread);
     if (!lead) return;
     const fields = needs(entry, thread, run);
-    await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
-    await store.change(item.key, draft => {
-      const current = runOf(draft, thread.id, round);
-      if (!current || current.reminded.issue) return Store.NO_CHANGE;
-      current.reminded.issue = true;
-    });
-    if (lead) await hub.deliver(thread, lead.name);
+    if (!run.reminded.issue && fields.length) {
+      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
+      await store.change(item.key, draft => {
+        const current = runOf(draft, thread.id, round);
+        if (!current || current.reminded.issue) return Store.NO_CHANGE;
+        current.reminded.issue = true;
+      });
+    }
+    const pkg = thread.package, missing = this.partsMissing(entry, thread, run);
+    if (pkg?.rev && pkg.rev === pkg.confirmed_rev && run.reminded.parts_rev !== pkg.rev && missing.length) {
+      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with titles and descriptions for parts: ${missing.join(', ')}.`, 'app', false, { deliver: false });
+      await store.change(item.key, draft => {
+        const current = runOf(draft, thread.id, round);
+        if (!current || current.reminded.parts_rev === pkg.rev) return Store.NO_CHANGE;
+        current.reminded.parts_rev = pkg.rev;
+      });
+    }
+    await hub.deliver(thread, lead.name);
   }
 
   async clearBlocked(thread) {
