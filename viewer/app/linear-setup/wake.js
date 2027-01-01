@@ -69,6 +69,12 @@ async function failed(owner, key, job, reason) {
   if (changed) await notice.changed(owner, key);
 }
 
+function replacementAfter(thread, previous) {
+  const sessions = thread.sessions || [];
+  const position = previous ? sessions.findIndex(session => session.name === previous) : -1;
+  return sessions.slice(position + 1).find(session => session.role === 'lead') || null;
+}
+
 async function restartLead(owner, key, job, thread) {
   const attempt = job.wake.restart;
   if (attempt.expected) {
@@ -81,18 +87,18 @@ async function restartLead(owner, key, job, thread) {
     const replacement = thread.sessions.find(session => session.name === result.replacement);
     if (!replacement?.live || !replacement.ready) return;
   } else {
-    let replacement = [...thread.sessions].reverse().find(session => session.role === 'lead' && session.name !== attempt.previous);
+    let replacement = replacementAfter(thread, attempt.previous);
     if (!replacement) {
       try {
         await owner.hub.withThread(thread.id, async () => {
           const current = await owner.hub.thread(thread.id);
           if (restart.isPending(current)) return;
           await leads.guard(owner.hub, current);
-          if (![...current.sessions].some(session => session.role === 'lead' && session.name !== attempt.previous)) await leads.startLead(owner.hub, current);
+          if (!replacementAfter(current, attempt.previous)) await leads.startLead(owner.hub, current);
         });
       } catch (error) { await failed(owner, key, job, error.message); return; }
       thread = await owner.hub.thread(thread.id);
-      replacement = [...thread.sessions].reverse().find(session => session.role === 'lead' && session.name !== attempt.previous);
+      replacement = replacementAfter(thread, attempt.previous);
     }
     if (!replacement) return;
     if (!replacement.live && replacement.status === 'stopped') { await failed(owner, key, job, replacement.error || 'Lead could not be started.'); return; }
@@ -127,14 +133,14 @@ async function run(owner, key) {
     await stopped(owner, key, job);
     return;
   }
-  if (job.wake.attempts >= 2 || job.wake.saved_at || job.wake.attempts === 1 && owner.hub.now() - Date.parse(job.wake.sent_at) < 300000) return;
+  if (job.wake.attempts >= 2 || job.wake.attempts === 1 && (job.wake.saved_at || owner.hub.now() - Date.parse(job.wake.sent_at) < 300000)) return;
   const leadThread = await leads.ensure(owner.hub, { machine, path: project });
   await owner.hub.withThread(leadThread.id, async () => {
     const current = await owner.hub.thread(leadThread.id);
     if (restart.isPending(current)) return;
     await leads.guard(owner.hub, current);
     const latest = await owner.store.get(key);
-    if (!latest || latest.id !== job.id || latest.state !== 'comparing' || latest.wake.cycle !== job.wake.cycle || latest.wake.attempts !== job.wake.attempts || latest.wake.saved_at) return;
+    if (!latest || latest.id !== job.id || latest.state !== 'comparing' || latest.wake.cycle !== job.wake.cycle || latest.wake.attempts !== job.wake.attempts || latest.wake.problem === 'restarting' || latest.wake.problem?.kind === 'restart-failed' || latest.wake.attempts && latest.wake.saved_at) return;
     const attempt = latest.wake.attempts + 1;
     const receiptKey = `${job.id}:${job.wake.cycle}:${attempt}`;
     const lead = [...current.sessions].reverse().find(item => item.role === 'lead' && item.live);
