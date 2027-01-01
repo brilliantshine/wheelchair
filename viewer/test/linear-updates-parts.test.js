@@ -198,3 +198,35 @@ test('confirmed roadmap reserves all available sub-issues only after the parent 
   assert.ok(parts.a.issue_id && parts.b.issue_id);
   assert.equal(parts.c.issue_id, null);
 });
+
+test('a removed part is cancelled and gets a new issue when restored', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  const items = [{ id: 'a', title: 'Private A', scope: 'Private A scope', needs: [] },
+    { id: 'b', title: 'Private B', scope: 'Private B scope', needs: [] },
+    { id: 'c', title: 'Private C', scope: 'Private C scope', needs: [] }];
+  ctx.fake.data.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team: { id: 'team-a' } });
+  await owner.store.change(item.key, draft => { draft.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team_id: 'team-a' }); });
+  await liveThread(ctx, 'roadmap', { package: { rev: 0, confirmed_rev: null, items: [] } });
+  const saveRoadmap = async next => {
+    await dispatch(ctx.hub, { action: 'roadmap', calling_session: 'roadmap-lead', items: next });
+    await ctx.hub.withThread('roadmap', () => ctx.hub.updateThread('roadmap', thread => { thread.package.confirmed_rev = thread.package.rev; }));
+  };
+  await saveRoadmap(items);
+  await postIssue(ctx, 'roadmap', { summary: 'Public', parts: [{ item: 'a', title: 'Public A', description: 'Description A' }, { item: 'b', title: 'Public B' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'roadmap', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const record = (await owner.store.get(item.key)).updates.parts.roadmap.a; return record?.issue_id && ctx.fake.data.issues.some(i => i.id === record.issue_id); });
+  const old = (await owner.store.get(item.key)).updates.parts.roadmap.a.issue_id;
+  await saveRoadmap([items[2]]);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.data.issues.find(i => i.id === old)?.state.id === 'cancel'; });
+  let parts = (await owner.store.get(item.key)).updates.parts.roadmap;
+  assert.equal(parts.a.cancelled, true);
+  assert.equal(parts.b, undefined);
+  await saveRoadmap(items);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const current = (await owner.store.get(item.key)).updates.parts.roadmap.a; return current.issue_id && current.issue_id !== old && ctx.fake.data.issues.some(i => i.id === current.issue_id); });
+  parts = (await owner.store.get(item.key)).updates.parts.roadmap;
+  assert.equal(parts.a.cancelled, false);
+  assert.equal(ctx.fake.data.issues.find(i => i.id === old).state.id, 'cancel');
+});

@@ -194,6 +194,7 @@ class LinearUpdates {
             run.made_here = true;
           }
         }
+        for (const id of require('./parts').cancelRemoved(draft, thread)) finishes.add(id);
         for (const id of require('./parts').reserveParts(owner, draft, thread, run)) finishes.add(id);
         this.reword(draft, thread, run);
         this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes, members);

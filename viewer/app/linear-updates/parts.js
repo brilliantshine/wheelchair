@@ -3,6 +3,7 @@
 const { emptyPart } = require('../linear-board/store');
 const { describe } = require('./steps');
 const { reserveCreate } = require('../linear-board/actions');
+const changes = require('../linear-board/changes');
 
 function reserveParts(owner, draft, thread, run) {
   const pkg = thread.package;
@@ -27,4 +28,21 @@ function reserveParts(owner, draft, thread, run) {
   return created;
 }
 
-module.exports = { reserveParts };
+function cancelRemoved(draft, thread) {
+  const pkg = thread.package;
+  if (!pkg?.rev || pkg.rev !== pkg.confirmed_rev) return [];
+  const records = draft.updates.parts[thread.id] || {};
+  const present = new Set(pkg.items.map(item => item.id));
+  const changed = [];
+  for (const [item, record] of Object.entries(records)) {
+    if (present.has(item) || record.cancelled) continue;
+    if (!record.issue_id) { delete records[item]; continue; }
+    record.cancelled = true;
+    if (record.finish_refused) continue;
+    changes.finish(draft, record.issue_id, 'canceled', { run: { coordinator: thread.id, item } });
+    changed.push(record.issue_id);
+  }
+  return changed;
+}
+
+module.exports = { reserveParts, cancelRemoved };
