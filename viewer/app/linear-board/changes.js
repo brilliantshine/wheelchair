@@ -67,6 +67,14 @@ function wish(entry, id, wishes, seen, place) {
   if (!Object.keys(waiting.wishes).length && !place) state.waiting = null;
 }
 
+function cancelWaitingFinish(entry, id, owner) {
+  const waiting = entry.changes[id]?.waiting;
+  const wish = waiting?.wishes.finish;
+  if (wish?.type !== 'completed' || wish.run?.thread !== owner.thread || wish.run?.round !== owner.round) return;
+  delete waiting.wishes.finish;
+  if (!Object.keys(waiting.wishes).length && !waiting.place) entry.changes[id].waiting = null;
+}
+
 function finish(entry, id, type, { state_id, run } = {}) {
   const state = entry.changes[id] ||= { sending: null, waiting: null, settled: {} };
   const waiting = state.waiting ||= { key: null, wishes: {}, expect: {}, request: null, place: null };
@@ -392,6 +400,6 @@ async function resolve(owner, input, retrying) {
   return { ok: true };
 }
 
-module.exports = { savedIssue, heading, wish, finish, promote, handOver, settle, resume,
+module.exports = { savedIssue, heading, wish, finish, cancelWaitingFinish, promote, handOver, settle, resume,
   retry: (owner, input) => resolve(owner, input, true),
   dismiss: (owner, input) => resolve(owner, input, false) };

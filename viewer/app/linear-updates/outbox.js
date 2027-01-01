@@ -7,7 +7,7 @@ function recordOf(entry, owner) {
   return owner.thread ? runOf(entry, owner.thread, owner.round) : partOf(entry, owner.coordinator, owner.item);
 }
 
-function reserve(entry, owner, slot, issueId, request) {
+function reserve(entry, owner, slot, issueId, request, moment) {
   if (!entry.issues[issueId] || entry.changes[issueId]?.sending?.request.op === 'createIssue') return null;
   const rows = entry.updates.outbox;
   const existing = rows.find(row => row.issue_id === issueId && row.slot === slot &&
@@ -16,15 +16,17 @@ function reserve(entry, owner, slot, issueId, request) {
   if (existing) {
     if (!['status', 'moment'].includes(slot) || existing.handed !== false) return null;
     existing.request = request;
+    if (slot === 'moment') existing.moment = moment;
     return existing;
   }
   const row = { key: `updates:${randomUUID()}`, owner, slot, issue_id: issueId, request, handed: false };
+  if (slot === 'moment') row.moment = moment;
   rows.push(row);
   return row;
 }
 
-function discardUnsentStatus(entry, owner, issueId) {
-  entry.updates.outbox = entry.updates.outbox.filter(row => !(row.slot === 'status' && row.issue_id === issueId &&
+function discardUnsent(entry, owner, issueId, slot, moment) {
+  entry.updates.outbox = entry.updates.outbox.filter(row => !(row.slot === slot && (!moment || row.moment === moment) && row.issue_id === issueId &&
     row.owner.thread === owner.thread && row.owner.round === owner.round && row.handed === false));
 }
 
@@ -93,4 +95,4 @@ async function settle(updates, result) {
   if (thread) updates.soon(thread);
 }
 
-module.exports = { reserve, discardUnsentStatus, handOver, settle };
+module.exports = { reserve, discardUnsent, handOver, settle };

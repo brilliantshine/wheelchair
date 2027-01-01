@@ -4,7 +4,7 @@ const { emptyPart } = require('../linear-board/store');
 const { ensureRun, scope } = require('./runs');
 const rounds = require('../rounds');
 const { describe } = require('./steps');
-const { reserveCreate } = require('../linear-board/actions');
+const { reserveCreate, writeLink } = require('../linear-board/actions');
 const changes = require('../linear-board/changes');
 
 function reserveParts(owner, draft, thread, run) {
@@ -64,7 +64,7 @@ function moveStarted(draft, coordinator, item, member) {
   if (part.issue_id) {
     run.issue_id = part.issue_id;
     run.made_here = true;
-    draft.links[member.id] = { issue_id: part.issue_id, round: rounds.number(member) };
+    writeLink(draft, member.id, part.issue_id, rounds.number(member));
   }
   for (const row of draft.updates.outbox) {
     if (row.owner.coordinator === coordinator && row.owner.item === item) row.owner = { thread: member.id, round: rounds.number(member) };

@@ -8,6 +8,10 @@ const { applyIssue } = require('./sync');
 const { runOf, partOf, unstartedPart } = require('./store');
 const rounds = require('../rounds');
 
+function writeLink(draft, thread, issueId, round) {
+  draft.links[thread] = { issue_id: issueId, round };
+}
+
 async function link(owner, input) {
   const item = await owner.project(input);
   const entry = await owner.store.get(item.key);
@@ -33,7 +37,7 @@ async function link(owner, input) {
       delete draft.links[id];
     }
     clearCreateFailure(draft, input.thread);
-    draft.links[input.thread] = { issue_id: record.id, round };
+    writeLink(draft, input.thread, record.id, round);
     const run = runOf(draft, input.thread, round);
     if (run) run.unlinked = false;
     delete draft.placements[record.id];
@@ -75,7 +79,7 @@ async function unlink(owner, input) {
   });
   return { ok: true };
 }
-module.exports = { link, unlink };
+module.exports = { link, unlink, writeLink };
 
 function checkSeen(seen) {
   if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
@@ -259,7 +263,7 @@ function reserveCreate(owner, draft, board, options) {
   if (part) record.issue_id = id;
   else {
     clearCreateFailure(draft, target.thread);
-    draft.links[target.thread] = { issue_id: id, round: target.round };
+    writeLink(draft, target.thread, id, target.round);
   }
   const info = { ...(part ? { coordinator: target.coordinator, item: target.item } : { thread: target.thread }), id, title, description, team_id: team };
   draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
@@ -340,7 +344,7 @@ async function start(owner, thread, checked, category) {
       if (board.items.some(value => value.id === id)) return;
       delete draft.links[id];
     }
-    draft.links[thread.id] = { issue_id: record.id, round: rounds.number(thread) };
+    writeLink(draft, thread.id, record.id, rounds.number(thread));
     delete draft.placements[record.id];
     clearCreateFailure(draft, thread.id);
     await applyIssue(owner.hub, draft, record, board, { baseline: true });

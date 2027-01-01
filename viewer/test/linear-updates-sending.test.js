@@ -500,9 +500,10 @@ test('blocked transitions while signed out coalesce into the latest unsent momen
     await postIssue(ctx, 'signed-out-moments', { blocked });
     await ctx.hub.linearUpdates.tick();
     const row = (await owner.store.get(item.key)).updates.outbox.find(value => value.slot === 'moment');
-    if (!key) key = row.key;
-    assert.equal(row.key, key);
-    assert.equal(row.handed, false);
+    if (blocked) {
+      key = row.key;
+      assert.equal(row.handed, false);
+    } else assert.equal(row, undefined);
   }
   const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
   const response = await fetch(start.url, { redirect: 'manual' });
@@ -769,7 +770,10 @@ test('unfinished earlier runs and waiting rows prevent skipping a finished run',
   current.issue_id = 'current'; current.finished = { state_id: 'done-a' }; current.told.merged = true; current.status.body = '**Merged**';
   entry.updates.runs.thread = { 2: current };
   entry.links.thread = { issue_id: 'current', round: 2 };
-  const thread = { id: 'thread', round: { n: 2 } };
+  const thread = { id: 'thread', round: { n: 2 }, cards: [
+    { id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:01Z' },
+    { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:02Z' }
+  ] };
   assert.equal(ctx.hub.linearUpdates.settled(entry, thread), true);
   const prior = emptyRun(); prior.issue_id = 'earlier';
   entry.updates.runs.thread[1] = prior;
@@ -890,6 +894,7 @@ test('clearing a blocker while signed out removes its unsent status edit', async
 test('reopening cancels a waiting finish or reverses one already sending', async t => {
   const { until, boardRoute, project } = require('./helpers/linear-board');
   const changes = require('../app/linear-board/changes');
+  assert.equal(typeof changes.cancelWaitingFinish, 'function');
   for (const waiting of [true, false]) await t.test(waiting ? 'waiting' : 'sending', async t => {
     const { ctx, owner, item } = await enabled(t);
     const id = waiting ? 'waiting-finish' : 'sending-finish';
