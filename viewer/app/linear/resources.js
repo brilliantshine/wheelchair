@@ -45,4 +45,10 @@ async function findExisting(handle, resource, input) {
   } while (after);
   return null;
 }
-module.exports = { table, byOperation, validateResource, findExisting };
+async function findById(handle, resource, id) {
+  const spec = table[resource];
+  if (!spec) throw new LinearError('invalid');
+  try { return await handle.resource(spec.op, id); }
+  catch (error) { if (error?.kind === 'not-found') return null; throw error; }
+}
+module.exports = { table, byOperation, validateResource, findExisting, findById };

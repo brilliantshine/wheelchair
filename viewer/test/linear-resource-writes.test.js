@@ -103,6 +103,19 @@ test('findExisting pages and respects scope, type and group labels', async t => 
   assert.equal((await handle.findExisting('team', { name: ' alpha ' })).id, 'team');
   assert.equal((await handle.findExisting('project', { name: ' EXAMPLE ' })).id, 'project');
 });
+test('findById reads each resource and distinguishes missing from failed requests', async t => {
+  const ctx = await setup(t), handle = await ctx.linear.forProject({ machine: 'hub', project: '/project' });
+  for (const [resource, op, input] of cases) {
+    const id = crypto.randomUUID();
+    await ctx.workspace.writes.add(PROJECT, { key: resource, id, op, input });
+    const created = await settled(ctx, resource);
+    assert.deepEqual(await handle.findById(resource, id), created.record);
+  }
+  assert.equal(await handle.findById('label', crypto.randomUUID()), null);
+  await assert.rejects(handle.findById('unknown', 'id'), error => error.kind === 'invalid');
+  ctx.fake.fail('Labels', { status: 503 });
+  await assert.rejects(handle.findById('label', crypto.randomUUID()));
+});
 test('role failure is isolated and active issue count pages without archived issues', async t => {
   const ctx = await setup(t), handle = await ctx.linear.forProject({ machine: 'hub', project: '/project' });
   assert.equal(await handle.role(), 'member'); ctx.fake.fail('Role', { code: 'FORBIDDEN' }); assert.equal(await handle.role(), null);
