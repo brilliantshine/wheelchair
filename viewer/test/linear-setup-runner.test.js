@@ -375,6 +375,24 @@ test('a refused label stops and resume retries its saved id with a fresh key', a
   assert.equal(finished.labels[0].attempt, label.attempt + 1);
   assert.equal(ctx.fake.data.labels.filter(value => value.id === label.id).length, 1);
   assert.equal(ctx.fake.requests('CreateLabel').length, 2);
+  const writes = ctx.hub.linear.items.get('workspace').writes.entries.filter(entry => entry.id === label.id);
+  assert.equal(new Set(writes.map(entry => entry.key)).size, 2);
+});
+
+test('a refused label added by an admin is reused on resume', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Admin label' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'one', group: group.id }] });
+  ctx.fake.fail('CreateLabel', { code: 'FORBIDDEN' });
+  await propose(ctx, [proposal('one')]);
+  await drive(ctx, current => current.state === 'stopped');
+  ctx.fake.data.labels.push({ id: 'admin-label', name: 'Admin label', color: '#123456', isGroup: false, team: { id: 'team-a' } });
+  await resume(ctx);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  assert.equal(ctx.fake.data.labels.filter(value => value.name === 'Admin label').length, 1);
+  assert.equal(finished.labels[0].result.text, 'Already there.');
+  assert.deepEqual(ctx.fake.requests('CreateIssue')[0].body.variables.input.labelIds, ['admin-label']);
 });
 
 test('an uncertain issue receipt waits until Linear confirms the original issue', async t => {

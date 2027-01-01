@@ -88,6 +88,15 @@ async function addBoardLabel(owner, thread, record) {
   }
 }
 
+async function queueLeadMessage(hub, thread, text, options = {}) {
+  const followRecovery = require('../project-follow-recovery');
+  const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
+  const lead = followRecovery.heldQueueTarget(thread);
+  if (lead) await hub.enqueue(thread, lead.name, text, 'card', false,
+    { ...options, ...((recoveryHold || !lead.live) ? { deliver: false } : {}) });
+  return { lead, recoveryHold };
+}
+
 async function finishLocked(owner, threadId, cardId, mutate) {
   let deliverTo = null;
   const hub = owner.hub;
@@ -99,22 +108,21 @@ async function finishLocked(owner, threadId, cardId, mutate) {
     if (card.items.some((_, idx) => !card.results[idx])) return;
     card.sending = null;
     card.finished_at = nowIso(owner);
-    const followRecovery = require('../project-follow-recovery');
-    const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-    const lead = followRecovery.heldQueueTarget(thread);
-    if (lead) {
-      await hub.enqueue(thread, lead.name, summaryText(card), 'card', false, { save: false, deliver: false });
-      if (!recoveryHold && lead.live) deliverTo = lead.name;
-    }
+    const { lead, recoveryHold } = await queueLeadMessage(hub, thread, summaryText(card), { save: false, deliver: false });
+    if (lead && !recoveryHold && lead.live) deliverTo = lead.name;
     await hub.save(thread);
   });
-  if (deliverTo && !owner.closed) {
-    await hub.withThread(threadId, async () => {
-      const thread = await hub.thread(threadId);
-      const target = (thread.sessions || []).find(s => s.name === deliverTo);
-      if (target) await require('../sessions').deliver(hub, thread, target);
-    }).catch(() => {});
-  }
+  if (deliverTo) await deliverLead(owner, threadId, deliverTo);
+}
+
+async function deliverLead(owner, threadId, name) {
+  if (owner.closed) return;
+  const hub = owner.hub;
+  await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const target = (thread.sessions || []).find(s => s.name === name);
+    if (target) await require('../sessions').deliver(hub, thread, target);
+  }).catch(() => {});
 }
 
 function finishWorkspaceChanged(owner, threadId, cardId, mayExistIndex) {
@@ -310,4 +318,4 @@ async function close(owner) {
   if (state) await state.promise;
 }
 
-module.exports = { kick, tick, close, summaryText };
+module.exports = { kick, tick, close, summaryText, queueLeadMessage, deliverLead };

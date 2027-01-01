@@ -159,7 +159,7 @@ async function ask(owner, source, input) {
   });
 }
 
-async function press(owner, hub, thread, card, input, { prefix, attribute, recoveryHoldTarget }) {
+async function press(owner, hub, thread, card, input, { prefix, attribute }) {
   if (thread.archived) throw appError(409, 'thread is archived');
   if (input.action !== 'picked' || !['create', "don't create"].includes(input.value)) throw appError(400, 'unknown card press');
   if (card.answered) throw appError(422, 'card is already answered');
@@ -181,7 +181,6 @@ async function press(owner, hub, thread, card, input, { prefix, attribute, recov
     setImmediate(() => { if (!owner.closed) kick(owner); });
     return { queued: false, approved: true };
   }
-  const { recoveryHold, lead } = recoveryHoldTarget(thread);
   card.answered = true;
   card.answered_at = at;
   attribute();
@@ -190,8 +189,9 @@ async function press(owner, hub, thread, card, input, { prefix, attribute, recov
   card.finished_at = at;
   thread.user_at = at;
   const text = "picked: don't create";
-  await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, recoveryHold ? { deliver: false } : {});
-  return { queued: true, text };
+  const { lead } = await runner.queueLeadMessage(hub, thread, `${prefix}[card ${card.id}] ${text}`);
+  if (!lead) await hub.save(thread);
+  return { queued: Boolean(lead?.live), text };
 }
 
 const runner = require('./creations-run');
