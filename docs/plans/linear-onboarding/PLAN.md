@@ -557,7 +557,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
 | T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
-| T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) |  | `linear-setup.spec.js` | pending |
+| T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | in_progress |
 
 ## Log
 
