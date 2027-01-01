@@ -65,7 +65,7 @@ A branch you pick for that thread itself always wins. Without one:
 - An independent follow-up uses the project's setting when you open it.
 - A part of a package uses the coordinating thread's branch.
 
-Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:517`, `protocol/app/lead.md:1147-1149`
+Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:517`, `protocol/app/lead.md:1167-1169`
 
 ### Can I move a running thread to another branch?
 
@@ -231,21 +231,21 @@ Source: `viewer/pages/md.js:191`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:356`, `protocol/app/lead.md:379-382`
+Source: `protocol/app/lead.md:376`, `protocol/app/lead.md:399-402`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:356-359`, `protocol/app/lead.md:398-410`, `protocol/app/lead.md:1318-1321`
+Source: `protocol/app/lead.md:376-379`, `protocol/app/lead.md:418-430`, `protocol/app/lead.md:1338-1341`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:485`, `protocol/app/lead.md:500`, `protocol/app/lead.md:510`, `protocol/app/lead.md:713`, `protocol/app/lead.md:952-958`, `protocol/app/lead.md:965`, `protocol/app/lead.md:989`, `protocol/app/lead.md:1040`
+Source: `protocol/app/lead.md:505`, `protocol/app/lead.md:520`, `protocol/app/lead.md:530`, `protocol/app/lead.md:733`, `protocol/app/lead.md:972-978`, `protocol/app/lead.md:985`, `protocol/app/lead.md:1009`, `protocol/app/lead.md:1060`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:401-421`
+Source: `protocol/app/lead.md:421-441`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -253,7 +253,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:541-546`, `protocol/app/lead.md:574-575`, `protocol/app/lead.md:577-584`, `protocol/app/lead.md:601-616`, `protocol/app/lead.md:941-942`, `protocol/app/lead.md:992-993`, `protocol/app/lead.md:1761-1768`
+Source: `protocol/app/lead.md:561-566`, `protocol/app/lead.md:594-595`, `protocol/app/lead.md:597-604`, `protocol/app/lead.md:621-636`, `protocol/app/lead.md:961-962`, `protocol/app/lead.md:1012-1013`, `protocol/app/lead.md:1781-1788`
 
 ### How do I find my way around the app?
 
@@ -307,7 +307,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:500`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1979-1983`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:502-506`, `protocol/app/lead.md:522-533`, `protocol/app/lead.md:944-947`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1040-1041`, `protocol/app/lead.md:328`, `protocol/app/sub-lead.md:312-316`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:520`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1999-2003`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:522-526`, `protocol/app/lead.md:542-553`, `protocol/app/lead.md:964-967`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1060-1061`, `protocol/app/lead.md:348`, `protocol/app/sub-lead.md:312-316`
 
 ### How do I open a plan document from chat?
 
@@ -343,7 +343,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1861`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
+Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:80-84`, `viewer/app/routes.js:1861`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
 
 ### Can I keep going in the same thread after a merge?
 

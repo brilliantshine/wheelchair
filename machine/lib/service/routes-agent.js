@@ -132,7 +132,7 @@ class RoutesAgentMethods {
           privateSecret.validateCardPayload(input);
         }
         input.delivery_id ||= relay.delivery_id;
-        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind) || cardFence?.mode === 'delegated';
+        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition', 'issue'].includes(input.kind) || cardFence?.mode === 'delegated';
         const activeCards = this.spoolActive('cards');
         const owner = agent.thread_id || null;
         if (activeCards.has(owner) && !synchronous) {
@@ -155,6 +155,7 @@ class RoutesAgentMethods {
             lesson: 'the app did not confirm the lesson; run the same card again in a minute (repeating it is safe)',
             permit: 'the app is unreachable; the permit card was not recorded; try again in a minute',
             post_verify: 'the app is unreachable; the post_verify card was not recorded; try again in a minute',
+            issue: 'the app is unreachable; the issue card was not recorded; try again in a minute',
             resolve: 'the app is unreachable; the resolve card was not recorded; try again in a minute',
             disposition: 'the app is unreachable; the disposition card was not recorded; try again in a minute',
           })[input.kind] || 'the app is unreachable; the card was not recorded; try again in a minute' };

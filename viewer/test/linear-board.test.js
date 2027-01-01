@@ -416,3 +416,90 @@ test('board reports Linear trouble and ended states and marks the current owner'
     assert.equal((await board()).linear.state, expected);
   }
 });
+
+test('saved update records track holders and issues across states', () => {
+  const { emptyEntry, emptyUpdates, updatesOf, emptyRun, emptyPart, runOf, partOf,
+    holdersOf, trackedIssues, unstartedPart } = require('../app/linear-board/store');
+  const old = { links: {} };
+  assert.deepEqual(updatesOf(old), emptyUpdates());
+  assert.equal(updatesOf(old), old.updates);
+  assert.deepEqual(emptyEntry({ machine: 'm', path: 'p' }).updates, emptyUpdates());
+  const run = { ...emptyRun(), issue_id: 'earlier' };
+  const part = { ...emptyPart(), issue_id: 'shared' };
+  old.links.t = { issue_id: 'earlier', round: 2 };
+  old.updates.runs.t = { 1: run, 2: { ...emptyRun(), issue_id: 'finished', finished: { state_id: 'done' } },
+    3: { ...emptyRun(), issue_id: 'unlinked', unlinked: true }, 4: { ...emptyRun(), issue_id: 'current' } };
+  old.updates.parts.c = { one: part, two: { ...emptyPart(), issue_id: 'cancelled', cancelled: true }, three: emptyPart() };
+  assert.equal(runOf(old, 't', 1), run);
+  assert.equal(runOf(old, 't', 9), null);
+  assert.equal(partOf(old, 'c', 'one'), part);
+  assert.equal(partOf(old, 'c', 'missing'), null);
+  assert.deepEqual(holdersOf(old, 'earlier'), [{ kind: 'link', thread: 't' },
+    { kind: 'run', thread: 't', round: 1, record: run }]);
+  assert.deepEqual(trackedIssues(old), new Set(['earlier', 'shared']));
+  assert.deepEqual(unstartedPart(old, 'shared'), { coordinator: 'c', item: 'one' });
+  assert.equal(unstartedPart(old, 'cancelled'), null);
+  assert.equal(unstartedPart(old, 'missing'), null);
+  assert.notEqual(emptyRun().told.ready, emptyRun().told.ready);
+  assert.notEqual(emptyPart().text, emptyPart().text);
+});
+
+test('link and unlink mark an existing current run', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'marked');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyRun } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => { draft.updates.runs.marked = { 1: { ...emptyRun(), unlinked: true } }; });
+  await owner.link({ ...project, thread: 'marked', issue: 'first' });
+  let entry = await owner.store.get(item.key);
+  assert.deepEqual(entry.links.marked, { issue_id: 'first', round: 1 });
+  assert.equal(entry.updates.runs.marked[1].unlinked, false);
+  await owner.unlink({ ...project, thread: 'marked' });
+  entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.runs.marked[1].unlinked, true);
+});
+
+test('new issue settings keep their start time and choose a followed team', async t => {
+  const ctx = await setup(t);
+  ctx.fake.data.teams.push({ id: 'one', name: 'One', key: 'ONE' }, { id: 'two', name: 'Two', key: 'TWO' });
+  ctx.fake.data.projects.push({ id: 'both', name: 'Both', teamIds: ['one', 'two'] });
+  const base = { ...project, on: true, follow: { kind: 'project', id: 'both' } };
+  const initial = await boardRoute(ctx, 'GET', 'settings');
+  assert.equal(initial.new_issues, false); assert.equal(initial.new_issues_team, null);
+  let saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: initial.rev, new_issues: true, new_issues_team: 'two' });
+  assert.equal(saved.new_issues, true); assert.equal(saved.new_issues_team, 'two');
+  const key = (await ctx.hub.linearBoard.project(project)).key;
+  const since = (await ctx.hub.linearBoard.store.get(key)).updates.since;
+  assert.equal(since, new Date(ctx.hub.now()).toISOString());
+  ctx.advance(1000);
+  await assert.rejects(boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues_team: 'unknown' }), { status: 400 });
+  await assert.rejects(boardRoute(ctx, 'PUT', 'settings', { ...base, rev: initial.rev, new_issues: false }), { status: 409 });
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: true });
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev });
+  assert.equal(saved.new_issues, true); assert.equal(saved.new_issues_team, 'two');
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  const owner = ctx.hub.linearBoard, handle = owner.handle;
+  owner.handle = async function (item) {
+    const linear = await handle.call(this, item);
+    return new Proxy(linear, { get(target, key) {
+      if (key === 'status') return () => ({ state: 'ok' });
+      if (key === 'identity') return target.identity.bind(target);
+      return typeof target[key] === 'function' ? () => { throw new Error('Linear unreachable'); } : target[key];
+    } });
+  };
+  assert.equal((await boardRoute(ctx, 'GET', 'settings')).state, 'ok');
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: false });
+  assert.equal(saved.new_issues, false);
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, null);
+  owner.handle = handle;
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: true });
+  assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, new Date(ctx.hub.now()).toISOString());
+  assert.notEqual((await ctx.hub.linearBoard.store.get(key)).updates.since, since);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, on: false });
+  assert.equal(saved.new_issues, true);
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, follow: { kind: 'team', id: 'one' } });
+  assert.equal(saved.new_issues_team, 'one');
+  saved = await boardRoute(ctx, 'PUT', 'settings', { ...base, rev: saved.rev, new_issues: false });
+  assert.equal(saved.new_issues, false); assert.equal((await ctx.hub.linearBoard.store.get(key)).updates.since, null);
+});

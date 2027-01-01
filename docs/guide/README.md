@@ -262,6 +262,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What can the project lead see and do with Linear?](linear.md#what-can-the-project-lead-see-and-do-with-linear)
 - [How do I move my existing board to Linear?](linear.md#how-do-i-move-my-existing-board-to-linear)
 - [How do I ask the project lead to create labels, teams, states or projects in Linear?](linear.md#how-do-i-ask-the-project-lead-to-create-labels-teams-states-or-projects-in-linear)
+- [What does Give new threads an issue do?](linear.md#what-does-give-new-threads-an-issue-do)
+- [How are automatic issues updated for rounds, packages and outages?](linear.md#how-are-automatic-issues-updated-for-rounds-packages-and-outages)
 
 ## How do I approach…
 

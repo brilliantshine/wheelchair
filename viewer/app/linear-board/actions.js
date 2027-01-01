@@ -5,6 +5,12 @@ const crypto = require('node:crypto');
 const boards = require('../boards');
 const match = require('./match');
 const { applyIssue } = require('./sync');
+const { runOf, partOf, unstartedPart } = require('./store');
+const rounds = require('../rounds');
+
+function writeLink(draft, thread, issueId, round) {
+  draft.links[thread] = { issue_id: issueId, round };
+}
 
 async function link(owner, input, options = {}) {
   const item = await owner.project(input);
@@ -24,6 +30,7 @@ async function link(owner, input, options = {}) {
   const board = await boards.getLocalBoard(owner.hub, input);
   const target = board.items.find(row => row.id === input.thread);
   if (!target) throw appError(404, 'Thread not found on this board');
+  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
   const snapshots = new Map();
   for (const id of Object.keys(entry.links)) snapshots.set(id, await owner.hub.threadSnapshot(id));
   owner.sync.touch(item.key, record.id);
@@ -31,6 +38,7 @@ async function link(owner, input, options = {}) {
     if (draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
     checkOwner();
     if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
+    if (unstartedPart(draft, record.id)) throw appError(409, "The package's coordinator starts this part.");
     for (const [id, link] of Object.entries(draft.links)) {
       if (link.issue_id !== record.id) continue;
       const existing = snapshots.get(id);
@@ -38,7 +46,9 @@ async function link(owner, input, options = {}) {
       delete draft.links[id];
     }
     clearCreateFailure(draft, input.thread);
-    draft.links[input.thread] = { issue_id: record.id };
+    writeLink(draft, input.thread, record.id, round);
+    const run = runOf(draft, input.thread, round);
+    if (run) run.unlinked = false;
     delete draft.placements[record.id];
     await applyIssue(owner.hub, draft, record, board, { baseline: true });
     if (target.is_stub) {
@@ -61,18 +71,27 @@ async function unlink(owner, input) {
   const board = await boards.getLocalBoard(owner.hub, input);
   if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
   const id = entry.links[input.thread]?.issue_id;
+  const thread = await owner.hub.threadSnapshot(input.thread);
+  const round = rounds.number(thread);
   if (!id) throw appError(404, 'Issue not linked');
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
+    const linkedRound = draft.links[input.thread].round || 1;
     delete draft.links[input.thread];
+    const linkedRun = runOf(draft, input.thread, linkedRound);
+    if (linkedRun) linkedRun.unlinked = true;
+    const { scope, ensureRun } = require('../linear-updates/runs');
+    const run = runOf(draft, input.thread, round) || (scope(draft, thread) === 'saved' && ensureRun(draft, thread));
+    if (run) run.unlinked = true;
+    if (draft.updates) draft.updates.outbox = draft.updates.outbox.filter(row => !(row.issue_id === id && row.owner?.thread === input.thread && [linkedRound, round].includes(row.owner.round)));
     if (draft.changes[id]) draft.changes[id].waiting = null;
     const saved = draft.issues[id];
     if (saved) await applyIssue(owner.hub, draft, saved.record, board, { baseline: true });
   });
   return { ok: true };
 }
-module.exports = { link, unlink };
+module.exports = { link, unlink, writeLink };
 
 function checkSeen(seen) {
   if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
@@ -214,31 +233,15 @@ function clearCreateFailure(entry, thread) {
   }
 }
 
+// Opens the saved-board change for callers that are not already in one; `reserveCreate` holds the rules.
 async function reserveIssue(owner, item, thread, fields, options = {}) {
-  const { issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, by_user = true, owner: approvedOwner } = options;
-  if (typeof key !== 'string' || !key.startsWith('board:')) throw appError(400, 'Invalid board write key');
+  const { rev, ...request } = fields, { issue_id: id = crypto.randomUUID(), ...rest } = options;
+  const round = rounds.number(await owner.hub.threadSnapshot(thread));
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async (draft, exists) => {
-    if (!exists || draft.rev !== fields.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
-    if (draft.links[thread]) throw appError(409, 'This item already has an issue.');
-    const currentBoard = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
-    const current = currentBoard.items.find(row => row.id === thread);
-    if (!current) throw appError(404, 'Thread not found on this board');
-    const team = fields.team_id;
-    const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
-    const state = match.stateForLane(current.lane, lanes);
-    const group = currentBoard.groups.find(row => row.id === current.group);
-    const label = group && match.labelForCategory(group.name, draft.labels, team);
-    const input = { team_id: team, title: fields.title, description: fields.description,
-      assignee_id: current.is_stub ? null : draft.read_person };
-    if (draft.follow.kind === 'project') input.project_id = draft.follow.id;
-    if (state) input.state_id = state;
-    if (label) input.label_ids = [label.id];
-    clearCreateFailure(draft, thread);
-    draft.links[thread] = { issue_id: id };
-    draft.changes[id] = { sending: { key, ...(approvedOwner ? { owner: approvedOwner } : {}),
-      wishes: { create: { thread, id, title: fields.title, description: fields.description, team_id: team } },
-      expect: {}, request: { op: 'createIssue', input, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
+    if (!exists || draft.rev !== rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+    reserveCreate(owner, draft, board, { ...request, by_user: true, ...rest, issue_id: id, target: { thread, round } });
   });
   return id;
 }
@@ -257,6 +260,37 @@ async function create(owner, input, options = {}) {
   return { ok: true };
 }
 module.exports.create = create;
+
+function reserveCreate(owner, draft, board, options) {
+  const { target, team_id: team, title, description, parent_id, by_user,
+    issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, owner: approvedOwner } = options;
+  if (typeof key !== 'string' || !key.startsWith('board:')) throw appError(400, 'Invalid board write key');
+  const part = target.coordinator !== undefined;
+  const current = part ? null : board.items.find(row => row.id === target.thread);
+  if (!part && !current) throw appError(404, 'Thread not found on this board');
+  const record = part && partOf(draft, target.coordinator, target.item);
+  if (part && (!record || record.issue_id) || !part && draft.links[target.thread])
+    throw appError(409, 'This item already has an issue.');
+  const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
+  const state = match.stateForLane(part ? 'backlog' : current.lane, lanes);
+  const group = !part && board.groups.find(row => row.id === current.group);
+  const label = group && match.labelForCategory(group.name, draft.labels, team);
+  const fields = { team_id: team, title, description, assignee_id: part || current.is_stub ? null : draft.read_person };
+  if (draft.follow.kind === 'project') fields.project_id = draft.follow.id;
+  if (state) fields.state_id = state;
+  if (label) fields.label_ids = [label.id];
+  if (parent_id) fields.parent_id = parent_id;
+  if (part) record.issue_id = id;
+  else {
+    clearCreateFailure(draft, target.thread);
+    writeLink(draft, target.thread, id, target.round);
+  }
+  const info = { ...(part ? { coordinator: target.coordinator, item: target.item } : { thread: target.thread }), id, title, description, team_id: team };
+  draft.changes[id] = { sending: { key, ...(approvedOwner ? { owner: approvedOwner } : {}),
+    wishes: { create: info }, expect: {}, request: { op: 'createIssue', input: fields, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
+  return id;
+}
+module.exports.reserveCreate = reserveCreate;
 
 function queueTakeOn(changes, draft, id, seen, category, board) {
   const value = category === undefined ? {} : { category: { value: category } };
@@ -279,6 +313,7 @@ async function checkStart(owner, input) {
   const { item, entry, linear } = await owner.scoped(input);
   const board = await boards.getLocalBoard(owner.hub, input);
   const id = linearInput.issue_id;
+  if (unstartedPart(entry, id)) throw appError(409, "The package's coordinator starts this part.");
   const saved = entry.issues[id]?.record;
   let record, offline = false;
   try { record = await linear.issue(id); }
@@ -329,7 +364,7 @@ async function start(owner, thread, checked, category) {
       if (board.items.some(value => value.id === id)) return;
       delete draft.links[id];
     }
-    draft.links[thread.id] = { issue_id: record.id };
+    writeLink(draft, thread.id, record.id, rounds.number(thread));
     delete draft.placements[record.id];
     clearCreateFailure(draft, thread.id);
     await applyIssue(owner.hub, draft, record, board, { baseline: true });
@@ -378,7 +413,6 @@ async function checkOpen(owner, id, linearInput) {
       await owner.sync.event(item, { type: 'change', kind: 'issue', record: { ...saved, trashed: true }, workspace_id: entry.workspace_id, current: () => true });
       return { click: true, skip: true };
     }
-    if (!['offline', 'busy', 'ended', 'signed-out'].includes(error.kind)) throw error;
     record = saved;
     offline = true;
   }

@@ -12,7 +12,7 @@ Source: `viewer/pages/voice.js:615-635`, `viewer/pages/voice.js:1638-1646`, `vie
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for later or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread/cards-finish.js:191-198`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:74`, `protocol/app/cards.md:80`, `protocol/app/cards.md:142`, `protocol/app/cards.md:161`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:285`, `protocol/app/cards-lead.md:305`, `protocol/app/cards-lead.md:371`, `protocol/app/cards-lead.md:383`
+Source: `viewer/pages/thread/cards-finish.js:191-198`, `protocol/app/cards.md:51`, `protocol/app/cards.md:61`, `protocol/app/cards.md:75`, `protocol/app/cards.md:82`, `protocol/app/cards.md:144`, `protocol/app/cards.md:163`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:285`, `protocol/app/cards-lead.md:305`, `protocol/app/cards-lead.md:371`, `protocol/app/cards-lead.md:383`
 
 ### How do I answer a question?
 
@@ -36,7 +36,7 @@ Source: `protocol/app/cards-lead.md:135`, `protocol/app/cards-lead.md:136`, `pro
 
 **Needs you** points to work waiting for your attention. A lead’s needs card offers **Keep going** and **Talk about it**. The app can also ask for permission, sign-in or a lead restart. A Restart lead card closes when the lead moves or the restart succeeds; it can be dismissed when the lead has ended. A live permission hold closes when it is settled.
 
-Source: `viewer/app/quiet.js:282-329`, `viewer/app/threads.js:1655-1660`, `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:87`
+Source: `viewer/app/quiet.js:282-329`, `viewer/app/threads.js:1655-1660`, `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:89`
 
 ### What are sudo reach and permit cards?
 
@@ -54,19 +54,19 @@ Source: `protocol/app/cards-lead.md:559-589`, `viewer/app/linear-setup/creations
 
 It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted. Done closes its work and unpins its progress; a merge of earlier work keeps newer progress pinned; the lead can also retract it when abandoning an after-done fix.
 
-Source: `protocol/app/cards.md:104`, `protocol/app/cards.md:100`, `protocol/app/cards.md:82`, `protocol/app/cards.md:84`, `protocol/app/cards.md:95`, `protocol/app/cards.md:96`
+Source: `protocol/app/cards.md:106`, `protocol/app/cards.md:102`, `protocol/app/cards.md:84`, `protocol/app/cards.md:86`, `protocol/app/cards.md:97`, `protocol/app/cards.md:98`
 
 ### Can I see which build tasks are done?
 
 During a build, click the arrow on the progress card to see each task's status. The pinned card updates when the sub-lead commits the task table. In progress includes tasks awaiting review or checks, even after a worker stops. Done means the sub-lead accepted the task after its required checks passed.
 
-Source: `protocol/app/cards.md:116-121`, `viewer/pages/thread/cards-progress.js:94`, `viewer/pages/thread/cards-progress.js:108`
+Source: `protocol/app/cards.md:118-123`, `viewer/pages/thread/cards-progress.js:94`, `viewer/pages/thread/cards-progress.js:108`
 
 ### Can I see what verification found?
 
 Verification passes list their gaps and what happened to each: being fixed, fixed, set aside as too rare, saved for later (saved for the follow-up in a package part), waiting on you, or left as is. Open a row to see the checker’s wording. Earlier passes stay in the chat.
 
-Source: `protocol/app/cards.md:108`, `viewer/pages/thread/cards-progress.js:117`, `viewer/pages/thread/cards-plan.js:89`
+Source: `protocol/app/cards.md:110`, `viewer/pages/thread/cards-progress.js:117`, `viewer/pages/thread/cards-plan.js:89`
 
 ### What do done check and merged cards tell me?
 

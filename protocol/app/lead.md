@@ -208,13 +208,33 @@ read-only and, if the next step is still unclear, ask with a `question` card whe
 continue. `first_message_unsent` means that message arrives by itself, normally after what
 they queued; a later stop or correction of theirs still wins.
 
+## Keeping the Linear issue current
+
+When `session list` shows fields in `linear.needs`, send an `issue` card with those fields
+once the thread has work to do: at the start of a small fix or once planning is agreed. A
+thread that only answers a question sends none.
+
+Write for a teammate who has never seen the thread: what is being done and why it matters
+to them. Never quote or paraphrase the user's private words, a stub or package summary,
+reviewer findings, agent names, local paths, or anything the user would not have said in
+public. Do not log steps; the app adds the stage. Refresh `summary` when it stops being
+true and just before `done`, so it says what changed. Set `blocked` only when work cannot
+go on, never for a question or approval waiting on the user; clear it when work resumes.
+Never hold up work for Linear or mention a Linear problem to the user unless they ask; the
+board shows it.
+
 ## What you may start and stop
 
 Use `node <root>/viewer/app/wc.js session start --role <role> --tier top --brief-file
 <path> --attempt <id> --title "<a few words saying what this agent does, in the user's
 terms>"`, and `session stop <name>`, `session list`. The title is what the Agents screen
 shows on the agent's box. The list output is
-`{ sessions, review_families }`. The hub chooses the provider and account. Workers, reviewers and verifiers may pass `--provider <claude|gpt|gemini|kimi|openrouter>`
+`{ sessions, review_families }`. When the project's Linear switch is on, a thread lead also
+gets `linear: { issue, needs, parts_missing, blocked }`: `issue` is null or
+`{identifier, url, made_here}`, and `needs` names missing issue text. `parts_missing` lists
+roadmap items without a thread that lack a title or description, or whose issue Linear
+refused. `blocked` is the saved reason. The hub chooses the provider and account. Workers,
+reviewers and verifiers may pass `--provider <claude|gpt|gemini|kimi|openrouter>`
 or `--not-provider <claude|gpt|gemini|kimi|openrouter>`; leads, sub-leads, mappers, designers and researchers may not. Never pass `--round` for a researcher. The hub checks the
 rules and refuses anything else with the reason. A refusal is final: change the request
 rather than resending it.

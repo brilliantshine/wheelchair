@@ -125,6 +125,12 @@ function takeOn({ record, state, lane, lanes, me }) {
   return result;
 }
 
+// Choose the state for an automatic finish or reopen.
+function finishState(states, lanes, type) {
+  const choices = states.filter(state => state.type === type).sort((a, b) => a.position - b.position);
+  return (type === 'started' && choices.find(state => state.id === lanes.active) || choices[0])?.id || null;
+}
+
 // Return each group's missing team names and whether every team lacks a label.
 function missingLabels(groups, labels, teams) {
   return groups.map(group => {
@@ -136,4 +142,4 @@ function missingLabels(groups, labels, teams) {
 
 module.exports = { defaultLanes, laneForState, stateForLane, issueStatus, isFollowed, isInScope,
   labelForCategory, matchingLabels, seenLabelIds, groupFromLabels, groupForNewCard, laneMove,
-  labelMove, takeOn, missingLabels };
+  labelMove, takeOn, finishState, missingLabels };
