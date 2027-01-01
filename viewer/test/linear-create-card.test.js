@@ -59,9 +59,9 @@ test('1. ask posts one card with chosen ids for each resource and #n; invalid an
   const ctx = await setupLead(t);
   const created = await ctx.ask('Match the board setup.', [
     { resource: 'team', name: 'Platform', key: 'PLAT' },
-    { resource: 'label', name: 'Ops', team: '#0' },
-    { resource: 'state', name: 'Review', team: '#0', type: 'started', color: '#3b82f6' },
-    { resource: 'project', name: 'Launch', team: '#0' },
+    { resource: 'label', name: 'Ops', team: '#1' },
+    { resource: 'state', name: 'Review', team: '#1', type: 'started', color: '#3b82f6' },
+    { resource: 'project', name: 'Launch', team: '#1' },
     { resource: 'label', name: 'Urgent', team: 'ABC' },
     { resource: 'label', name: 'Global' },
   ]);
@@ -92,12 +92,18 @@ test('1. ask posts one card with chosen ids for each resource and #n; invalid an
     [{ resource: 'state', name: 'State', team: 'ABC', type: 'started' }],
     [{ resource: 'project', name: 'NoTeam' }],
     [{ resource: 'team', name: 'Nested', team: 'ABC' }],
-    [{ resource: 'label', name: 'Forward', team: '#1' }, { resource: 'team', name: 'Later' }],
-    [{ resource: 'label', name: 'NotTeam', team: '#0' }],
     [{ resource: 'label', name: 'Missing', team: 'NOPE' }],
   ];
   for (const items of invalids) {
     await assert.rejects(ctx.ask('Bad request', items), error => error.status === 422);
+  }
+  for (const [items, message] of [
+    [[{ resource: 'label', name: 'Zero', team: '#0' }], '#0 is not a team earlier on this card.'],
+    [[{ resource: 'label', name: 'Forward', team: '#2' }, { resource: 'team', name: 'Later' }], '#2 is not a team earlier on this card.'],
+    [[{ resource: 'label', name: 'Self', team: '#1' }], '#1 is not a team earlier on this card.'],
+    [[{ resource: 'label', name: 'First' }, { resource: 'label', name: 'NotTeam', team: '#1' }], '#1 is not a team earlier on this card.'],
+  ]) {
+    await assert.rejects(ctx.ask('Bad ref', items), error => error.status === 422 && error.message === message);
   }
   assert.equal((await ctx.hub.thread(ctx.leadId)).cards.length, beforeCount);
 
@@ -147,8 +153,8 @@ test('3. press create saves once with no network call, runs sequentially, saves 
   const ctx = await setupLead(t);
   const { id } = await ctx.ask('Set up workflow.', [
     { resource: 'team', name: 'Platform', key: 'PLAT' },
-    { resource: 'label', name: 'Shipping', team: '#0' },
-    { resource: 'state', name: 'Ready for review', team: '#0', type: 'started', color: '#22c55e' },
+    { resource: 'label', name: 'Shipping', team: '#1' },
+    { resource: 'state', name: 'Ready for review', team: '#1', type: 'started', color: '#22c55e' },
   ]);
   const holdTeam = ctx.fake.hold('CreateTeam');
   const holdLabel = ctx.fake.hold('CreateLabel');
@@ -228,8 +234,8 @@ test('6. partial result: refused team marks #n items with parent sentence while 
   ctx.fake.fail('CreateTeam', { code: 'FORBIDDEN' });
   const { id } = await ctx.ask('Mixed batch', [
     { resource: 'team', name: 'Platform', key: 'PLAT' },
-    { resource: 'label', name: 'Ops', team: '#0' },
-    { resource: 'state', name: 'Review', team: '#0', type: 'started', color: '#22c55e' },
+    { resource: 'label', name: 'Ops', team: '#1' },
+    { resource: 'state', name: 'Review', team: '#1', type: 'started', color: '#22c55e' },
     { resource: 'label', name: 'Global' },
   ]);
   await ctx.press(id, 'create');
@@ -248,7 +254,7 @@ test('7. existing item settles as Already there and #n children use its real id'
   const ctx = await setupLead(t);
   const { id } = await ctx.ask('Existing team later', [
     { resource: 'team', name: 'Platform', key: 'PLAT' },
-    { resource: 'label', name: 'Ops', team: '#0' },
+    { resource: 'label', name: 'Ops', team: '#1' },
   ]);
   ctx.fake.data.teams.push({ id: 'real-platform-id', name: 'Platform', key: 'PLAT' });
   await ctx.press(id, 'create');

@@ -60,12 +60,13 @@ async function prepareItems(linear, rawItems) {
       if (raw.resource === 'team') throw appError(422, 'A team cannot belong to another team.');
       const parsed = parseTeamRef(raw.team);
       if (parsed !== null) {
-        if (parsed < 0 || parsed >= i || prepared[parsed].resource !== 'team') {
-          throw appError(422, 'Team reference must name an earlier team on this card.');
+        const refIndex = parsed - 1;
+        if (parsed < 1 || refIndex >= i || prepared[refIndex].resource !== 'team') {
+          throw appError(422, `${raw.team} is not a team earlier on this card.`);
         }
-        teamRef = parsed;
-        teamId = prepared[parsed].id;
-        teamName = prepared[parsed].name;
+        teamRef = refIndex;
+        teamId = prepared[refIndex].id;
+        teamName = prepared[refIndex].name;
       } else {
         const team = teams.find(entry => entry.key === raw.team);
         if (!team) throw appError(422, 'Linear has no such team.');
