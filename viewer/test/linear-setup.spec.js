@@ -810,6 +810,7 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   expect(await gap()).toBeCloseTo(10, 0);
   await row.getByRole('button', { name: 'Edit issue' }).click();
   await expect(row.locator('.linear-setup-editor')).toBeVisible();
+  await expect(row.locator('.linear-setup-editor')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
   await expect(row.locator('.linear-setup-editor label').first()).toHaveCSS('color', 'rgb(197, 202, 211)');
   await expect(page.locator('.linear-setup-inline-btn').first()).toHaveCSS('color', 'color(srgb 0.54651 0.730353 0.904784)');
   await expect(row.locator('.linear-setup-editor > strong')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');

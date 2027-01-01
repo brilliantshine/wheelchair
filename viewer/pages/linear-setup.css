@@ -47,7 +47,7 @@
 .linear-setup-row-copy > :first-child { margin-top: 0; }
 .linear-setup-row select { width: 270px; max-width: 40%; }
 .linear-setup-label { display: flex; gap: 8px; align-items: center; margin: 7px 0; }
-.linear-setup-editor { background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 12px; margin: 12px 0 0; }
+.linear-setup-editor { color: color-mix(in srgb, var(--dim) 45%, var(--ink-2)); background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 12px; margin: 12px 0 0; }
 .linear-setup-editor > strong { color: color-mix(in srgb, var(--dim) 45%, var(--ink-2)); font-size: 12px; }
 .linear-setup-editor label { color: var(--ink-2); display: block; margin: 8px 0; font-size: 12px; font-weight: 600; }
 .linear-setup-editor label input, .linear-setup-editor label textarea, .linear-setup-editor label select { display: block; width: 100%; max-width: 100%; margin-top: 5px; font-weight: normal; }
