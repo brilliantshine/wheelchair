@@ -434,7 +434,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T5 | The project switch and team choice (Spec 4) | `linear-board/index.js`, `routes.js`, `project-linear-board.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-7 | project-linear.spec, app-board-linear.spec | done |
 | T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | done |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-13 | linear-updates | done |
-| T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-14 | linear-updates-parts, app-packages | in_progress |
+| T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-14 | linear-updates-parts, app-packages | done |
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
@@ -500,3 +500,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Clarification (lead): a row's `handed` flag is saved before `writes.add` and cleared only when that clearly refuses the row, so a row the queue may already hold never takes new text. T8 changes the order first.
 - 2026-12-31 — Choice: T7, outbox.js: a status or key moment not yet handed over takes the newest text under the same key; title and description rows never do
 - 2026-12-31 — Choice: T7, index.js: which runs a full pass has already looked at is kept in memory, so a restart looks at each once
+- 2026-12-31 — T8 accepted (band: self): A package's parts are sub-issues of its issue, and a part's issue passes to the thread that starts it. Check Once Built 1 is covered in both orders. Both of the lead's T7 rulings are in.
+- 2026-12-31 — Choice: T8, outbox.js: an older row with no handed flag is never given new text
+- 2026-12-31 — Choice: T8, linear-board/index.js: known Linear and disk errors in a package member's take-on are logged and do not stop Open; anything else still does
+- 2026-12-31 — Choice: T8, parts.js: text the member already has wins over the part's; a member that already has another issue keeps it
+- 2026-12-31 — Choice: T8, parts.js: a removed part keeps its text, used again if the item comes back
+- 2026-12-31 — Choice: T8, card.js: a coordinator's edit to a started part goes to the thread that holds it
