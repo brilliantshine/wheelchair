@@ -237,6 +237,7 @@ test('actions create, link, merge, drop and leave save to server including Chang
   await first.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(first.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
   await expect(first).toContainText('Into: idea-2');
+  await expect(first.getByRole('link', { name: 'idea-2' })).toHaveAttribute('href', '/wheelchair/app/thread?id=idea-2');
   expect((await read(page)).job.rows.find(r => r.item === 'idea-0')).toMatchObject({ action: 'merge', into: 'idea-2' });
 
   await first.getByLabel('Action for idea-0').selectOption('drop');

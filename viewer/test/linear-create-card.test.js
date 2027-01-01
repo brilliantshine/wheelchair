@@ -118,8 +118,10 @@ test('1. ask posts one card with chosen ids for each resource and #n; invalid an
     [{ resource: 'team', name: 'existing team' }, 'Linear already has a team named existing team.'],
     [{ resource: 'state', name: 'existing state', team: 'ABC', type: 'started', color: '#112233' }, 'Linear already has a workflow state named existing state.'],
     [{ resource: 'project', name: 'existing project', team: 'ABC' }, 'Linear already has a project named existing project.'],
+    [{ resource: 'project', name: 'existing project', team: '#1' }, 'Linear already has a project named existing project.'],
   ]) {
-    await assert.rejects(ctx.ask('Dup', [item]), error => error.status === 422 && error.message === message);
+    const items = item.team === '#1' ? [{ resource: 'team', name: 'Brand new team', key: 'BNT' }, item] : [item];
+    await assert.rejects(ctx.ask('Dup', items), error => error.status === 422 && error.message === message);
   }
   assert.equal((await ctx.hub.thread(ctx.leadId)).cards.length, beforeCount);
 });
@@ -339,9 +341,11 @@ test('10. another workspace before the press gives the exact 409', async t => {
   const auth = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'other-client', from: 'workspace', waiting: 0 });
   const redirect = new URL((await fetch(auth.url, { redirect: 'manual' })).headers.get('location'));
   await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
-  const res = await ctx.press(id, 'create');
-  assert.equal(res.status, 409);
-  assert.equal(res.body.error, 'This project now uses another Linear workspace. Ask your project lead again.');
+  for (const value of ['create', "don't create"]) {
+    const res = await ctx.press(id, value);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error, 'This project now uses another Linear workspace. Ask your project lead again.');
+  }
   assert.equal((await ctx.getCard(id)).answered, false);
   assert.equal((await ctx.getCard(id)).approved, null);
 });

@@ -69,7 +69,12 @@
       }
       if (item.action === 'merge') {
         const target = [...job.rows.map(v => ({ item: v.item, title: v.title })), ...data.merge_targets].find(v => v.item === item.into);
-        const into = el('div', `Into: ${target?.title || 'This item'}`, 'linear-setup-muted');
+        const into = el('div', 'Into: ', 'linear-setup-muted');
+        if (target) {
+          // A new tab, like the page's other links, so an open editor keeps its text.
+          const open = el('a', target.title); open.href = '/wheelchair/app/thread?id=' + encodeURIComponent(target.item);
+          open.target = '_blank'; open.rel = 'noopener noreferrer'; into.append(open);
+        } else into.append(document.createTextNode('This item'));
         if (editable && !editing) into.append(document.createTextNode(' · '), api.button('Change item', () => openEditor(item, 'merge', editing), 'linear-setup-inline-btn'));
         content.push(into);
         if (item.reason) content.push(el('div', item.reason, 'linear-setup-muted linear-setup-joined'));

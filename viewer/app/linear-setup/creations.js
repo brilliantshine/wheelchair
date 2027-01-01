@@ -84,7 +84,8 @@ async function prepareItems(linear, rawItems) {
       }
       throw error;
     }
-    if (teamRef === null) {
+    // A state or label under a team this card creates cannot exist yet; a project name is workspace-wide.
+    if (teamRef === null || raw.resource === 'project') {
       const existing = await findExisting(linear, raw.resource, {
         name: clean.name,
         ...(clean.team_id !== undefined ? { team_id: clean.team_id } : {}),
@@ -164,12 +165,11 @@ async function press(owner, hub, thread, card, input, { prefix, attribute }) {
   if (input.action !== 'picked' || !['create', "don't create"].includes(input.value)) throw appError(400, 'unknown card press');
   if (card.answered) throw appError(422, 'card is already answered');
   const at = new Date(owner.hub.now()).toISOString();
+  const context = await owner.context({ machine: thread.machine, project: thread.project });
+  if (context.identity && context.identity.workspace.id !== card.workspace_id) throw appError(409, WORKSPACE_CHANGED_PRESS);
   if (input.value === 'create') {
-    const context = await owner.context({ machine: thread.machine, project: thread.project });
     if (!context.linear || context.signedOut || !context.identity) throw appError(409, SIGNED_OUT);
-    if (context.identity.workspace.id !== card.workspace_id || context.identity.person.id !== card.person_id) {
-      throw appError(409, WORKSPACE_CHANGED_PRESS);
-    }
+    if (context.identity.person.id !== card.person_id) throw appError(409, WORKSPACE_CHANGED_PRESS);
     card.answered = true;
     card.answered_at = at;
     attribute();
