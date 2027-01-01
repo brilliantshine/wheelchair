@@ -1482,7 +1482,7 @@ async function press(hub, id, cardId, input, by) {
   if (by === 'assistant' && card.kind === 'linear_create') throw appError(403, 'that needs you');
   if (card.kind === 'reach') return require('./card-press-requests.js').pressReach(hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
   if (card.kind === 'permit') return require('./card-press-requests.js').pressPermit(hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
-  if (card.kind === 'linear_create') return require('./linear-setup/creations.js').press(hub.linearSetup, hub, thread, card, input, { prefix, attribute, recoveryHoldTarget });
+  if (card.kind === 'linear_create') return require('./linear-setup/creations.js').press(hub.linearSetup, hub, thread, card, input, { prefix, attribute });
   // A press is the user acting in the thread, so it moves the thread up the list like a message.
   thread.user_at = new Date().toISOString();
   const roundStart = require('./round-start.js');

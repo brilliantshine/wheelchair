@@ -547,7 +547,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | done |
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | done |
 | T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | done |
-| T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-29 | `linear-setup-runner.test.js`, `linear-create-card.test.js` | in_progress |
+| T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-29 | `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
 | T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-31 | `linear-setup.spec.js`, `project-linear.spec.js` | in_progress |
 
 ## Log
@@ -662,3 +662,6 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Checks on the merged build: both Check Once Built rows pass. Evidence is in COMPLETION.md.
 - 2026-12-31 — Verification attempt 1: GPT found eight gaps, Gemini passed. All eight go to remediation (REMEDIATION-1.md); none was a rare path. The first Gemini slot hit a usage limit without a verdict, so Gemini checked the same commit in its own one-slot round.
 - 2026-12-31 — T21 goes to GPT: Gemini had no room for more than three hours. It also fixes a settings test this build broke, which the sub-lead's wide browser run found.
+- 2026-12-31 — T20 accepted (band: scout). The sub-lead tidied it: whether a message can be delivered now is decided once, and an unused argument is gone.
+- 2026-12-31 — Choice: T20, `creations-run.js`: a message for a lead that has ended waits for the next lead; a live lead gets it at once as before.
+- 2026-12-31 — Choice: T20, `creations.js`: a decline with no live lead answers that nothing was queued for delivery now; the card is still saved.

@@ -92,9 +92,9 @@ async function queueLeadMessage(hub, thread, text, options = {}) {
   const followRecovery = require('../project-follow-recovery');
   const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
   const lead = followRecovery.heldQueueTarget(thread);
-  if (lead) await hub.enqueue(thread, lead.name, text, 'card', false,
-    { ...options, ...((recoveryHold || !lead.live) ? { deliver: false } : {}) });
-  return { lead, recoveryHold };
+  const deliverable = Boolean(lead?.live && !recoveryHold);
+  if (lead) await hub.enqueue(thread, lead.name, text, 'card', false, { ...options, ...(deliverable ? {} : { deliver: false }) });
+  return { lead, deliverable };
 }
 
 async function finishLocked(owner, threadId, cardId, mutate) {
@@ -108,8 +108,8 @@ async function finishLocked(owner, threadId, cardId, mutate) {
     if (card.items.some((_, idx) => !card.results[idx])) return;
     card.sending = null;
     card.finished_at = nowIso(owner);
-    const { lead, recoveryHold } = await queueLeadMessage(hub, thread, summaryText(card), { save: false, deliver: false });
-    if (lead && !recoveryHold && lead.live) deliverTo = lead.name;
+    const { lead, deliverable } = await queueLeadMessage(hub, thread, summaryText(card), { save: false, deliver: false });
+    if (deliverable) deliverTo = lead.name;
     await hub.save(thread);
   });
   if (deliverTo) await deliverLead(owner, threadId, deliverTo);
@@ -318,4 +318,4 @@ async function close(owner) {
   if (state) await state.promise;
 }
 
-module.exports = { kick, tick, close, summaryText, queueLeadMessage, deliverLead };
+module.exports = { kick, tick, close, summaryText, queueLeadMessage };
