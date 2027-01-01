@@ -448,7 +448,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | done |
 | T14 | Fix the six code gaps from verification attempt 1 (`REMEDIATION-1.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, `packages.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-19 | linear-updates, linear-board, app-packages | done |
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
-| T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high | | all linear tests, app-packages | pending |
+| T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | in_progress |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
