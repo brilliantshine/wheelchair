@@ -356,3 +356,15 @@ test('ordinary create sends for the current person and retains its link', async 
   assert.equal(sent.owner.person_id, 'person');
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
 });
+
+test('internal link checks its approver after reading Linear', async t => {
+  const ctx = await linkedSetup(t); await thread(ctx, 'link-owner');
+  const board = ctx.hub.linearBoard, held = ctx.fake.hold('Issues');
+  const pending = board.link({ ...project, thread: 'link-owner', issue: 'first' },
+    { owner: { workspace_id: 'workspace', person_id: 'person' } });
+  await deadline(held.waitUntilHeld);
+  ctx.hub.linear.items.get('workspace').signin.record.person = { id: 'other', name: 'Other' };
+  held.release();
+  await assert.rejects(pending, { kind: 'workspace-changed' });
+  assert.equal((await board.store.get((await board.project(project)).key)).links['link-owner'], undefined);
+});

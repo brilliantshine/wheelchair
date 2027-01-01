@@ -213,6 +213,7 @@ test('a pause beyond receipt expiry never creates a second issue', async t => {
   await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
   await resume(ctx);
   const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.status, 'done');
   assert.equal(ctx.fake.data.issues.filter(value => value.id === finished.rows[0].issue_id).length, 1);
 });
 
@@ -304,6 +305,7 @@ for (const replacement of [false, true]) {
     await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
     await resume(ctx);
     const finished = await drive(ctx, current => current.state === 'finished');
+    assert.equal(finished.rows[0].result.status, 'done');
     assert.equal(finished.rows[0].result.text, replacement ? 'Already has ABC-first.' : 'Created.');
     assert.equal(ctx.fake.data.issues.filter(value => value.id === id).length, 1);
     assert.equal(ctx.fake.requests('CreateIssue').length, 1);
@@ -333,6 +335,7 @@ test('a reserved board link with no queue receipt waits for board resume', async
   await require('../app/linear-board/changes').resume(board);
   const finished = await drive(ctx, current => current.state === 'finished');
   assert.equal(finished.rows[0].issue_id, before.rows[0].issue_id);
+  assert.equal(finished.rows[0].result.status, 'done');
   assert.equal(ctx.fake.data.issues.filter(value => value.id === before.rows[0].issue_id).length, 1);
 });
 
@@ -348,6 +351,7 @@ test('a saved create attempt with no reservation queues its original id after re
   await require('./helpers/linear-setup').restart(t, ctx);
   const finished = await drive(ctx, current => current.state === 'finished');
   assert.equal(finished.rows[0].issue_id, before.rows[0].issue_id);
+  assert.equal(finished.rows[0].result.status, 'done');
   assert.equal(ctx.fake.data.issues.filter(value => value.id === before.rows[0].issue_id).length, 1);
 });
 
@@ -383,6 +387,7 @@ test('an uncertain issue receipt waits until Linear confirms the original issue'
   assert.equal(row.result, null);
   ctx.advance(10000);
   const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.status, 'done');
   assert.equal(ctx.fake.data.issues.filter(value => value.id === finished.rows[0].issue_id).length, 1);
 });
 
@@ -450,4 +455,137 @@ test('comparing wake failure notice closes when the wake problem clears', async 
   await notice.changed(ctx.hub.linearSetup, await key(ctx));
   cards = (await ctx.hub.thread('project-lead')).cards.filter(card => card.reason === 'linear_setup');
   assert.equal(cards[0].answered, true);
+});
+
+test('S4 waits for a create queued behind another issue', async t => {
+  const ctx = await setup(t); await idea(ctx, 'queued');
+  const handle = await ctx.hub.linear.forProject(project), held = ctx.fake.hold('CreateIssue');
+  await handle.writes.add({ key: 'test:occupy', op: 'createIssue', input: { team_id: 'team-a', title: 'Unrelated' },
+    owner: { workspace_id: 'workspace', person_id: 'person' } });
+  await deadline(held.waitUntilHeld);
+  await propose(ctx, [proposal('queued')]);
+  await until(async () => {
+    const saved = await job(ctx), row = saved.rows[0];
+    return handle.writes.get(`board:setup:${saved.id}:0:${row.attempt}`)?.status === 'waiting';
+  });
+  await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
+  assert.equal((await job(ctx)).rows[0].result, null);
+  held.release();
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.status, 'done');
+});
+
+for (const refused of [false, true]) {
+  test(`S4 reads a settled ${refused ? 'refusal' : 'success'} before board delivery`, async t => {
+    const ctx = await setup(t); await idea(ctx, 'settled');
+    const registration = [...ctx.hub.linear.handlers.values()].find(value => value.prefix === 'board:');
+    const original = registration.handler;
+    let arrived, release;
+    const entered = new Promise(resolve => { arrived = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    registration.handler = async result => { arrived(); await held; return original(result); };
+    if (refused) ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+    await propose(ctx, [proposal('settled')]); await deadline(entered);
+    const observed = await drive(ctx, current => refused ? current.state === 'stopped' : current.state === 'finished');
+    assert.equal(observed.rows[0].result.status, refused ? 'refused' : 'done');
+    assert.equal(ctx.hub.linearBoard.sendingCreate(await ctx.hub.linearBoard.store.get(await key(ctx)), 'settled'), true);
+    if (refused) {
+      await resume(ctx);
+      await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
+      assert.equal((await job(ctx)).rows[0].attempt, 1);
+      assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+    }
+    release();
+    if (refused) {
+      await until(async () => !(await ctx.hub.linearBoard.store.get(await key(ctx))).links.settled);
+      await drive(ctx, current => current.state === 'finished');
+      assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+    }
+  });
+}
+
+test('S4 waits when another board create owns the link, then reports that issue', async t => {
+  const ctx = await setup(t); await idea(ctx, 'other-create');
+  const board = ctx.hub.linearBoard, original = board.create.bind(board);
+  let arrive;
+  const stopped = new Promise(resolve => { arrive = resolve; });
+  board.create = async () => { board.create = original; arrive(); throw new Error('simulated interruption'); };
+  await propose(ctx, [proposal('other-create')]); await deadline(stopped);
+  const held = ctx.fake.hold('CreateIssue');
+  await boardRoute(ctx, 'POST', 'create', { ...project, thread: 'other-create', title: 'Manual create', description: 'Details' });
+  await deadline(held.waitUntilHeld);
+  await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
+  assert.equal((await job(ctx)).rows[0].result, null);
+  held.release();
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.match(finished.rows[0].result.text, /^Already has EX-\d+\.$/);
+  assert.equal(ctx.fake.data.issues.filter(issue => issue.title === 'Manual create').length, 1);
+  assert.equal(ctx.fake.data.issues.filter(issue => issue.title === 'Title other-create').length, 0);
+});
+
+test('a link started before pause is locked and settles while paused', async t => {
+  const ctx = await setup(t); await idea(ctx, 'linking');
+  const board = ctx.hub.linearBoard, original = board.link.bind(board);
+  let arrived, release;
+  const entered = new Promise(resolve => { arrived = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  board.link = async (...args) => { arrived(); await held; return original(...args); };
+  const saved = await propose(ctx, [{ item: 'linking', action: 'link', issue: 'first' }]);
+  await deadline(entered); await pause(ctx);
+  try {
+    const row = (await job(ctx)).rows[0];
+    assert.equal(require('../app/linear-setup/items').locked(row), true);
+    await assert.rejects(ctx.hub.linearSetup.saveRow({ ...project, id: saved.id, item: row.item, row_rev: row.rev, action: 'leave' }),
+      { status: 409, message: 'Being sent to Linear.' });
+  } finally { release(); }
+  const paused = await drive(ctx, current => current.rows[0].result?.status === 'done');
+  assert.equal(paused.state, 'paused');
+  assert.equal((await board.store.get(await key(ctx))).links.linking.issue_id, 'first');
+});
+
+test('a paused edit during a link check prevents the old link from starting', async t => {
+  const { start, issue } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await idea(ctx, 'changing-link');
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  const saved = await start(ctx), api = ctx.hub.linearSetup;
+  await api.saveProposals({ ...project, id: saved.id, rows: [{ item: 'changing-link', action: 'link', issue: 'first', reason: 'Reviewed' }] });
+  const rules = require('../app/linear-setup/items'), original = rules.checkRow;
+  let arrive, release;
+  const entered = new Promise(resolve => { arrive = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  rules.checkRow = async (...args) => { const result = await original(...args); arrive(); await held; return result; };
+  await api.approve({ ...project, id: saved.id, rev: (await job(ctx)).rev });
+  await deadline(entered); await pause(ctx);
+  try {
+    const row = (await job(ctx)).rows[0];
+    await api.saveRow({ ...project, id: saved.id, item: row.item, row_rev: row.rev, action: 'link', issue: 'second' });
+    await resume(ctx);
+  } finally { rules.checkRow = original; release(); }
+  await require('../app/linear-setup/runner').tick(api);
+  assert.notEqual((await ctx.hub.linearBoard.store.get(await key(ctx))).links['changing-link']?.issue_id, 'first');
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.status, 'done');
+  assert.equal((await ctx.hub.linearBoard.store.get(await key(ctx))).links['changing-link'].issue_id, 'second');
+});
+
+test('a paused label edit wins over an existing-label lookup already in flight', async t => {
+  const { start } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await idea(ctx, 'changing-label');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Fresh lookup' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'changing-label', group: group.id }] });
+  const api = ctx.hub.linearSetup, saved = await start(ctx);
+  await api.saveProposals({ ...project, id: saved.id, rows: [{ ...proposal('changing-label'), reason: 'Reviewed' }] });
+  ctx.fake.data.labels.push({ id: 'found-late', name: 'Fresh lookup', color: '#123456', isGroup: false, team: { id: 'team-a' } });
+  const held = ctx.fake.hold('Labels');
+  await api.approve({ ...project, id: saved.id, rev: (await job(ctx)).rev });
+  await deadline(held.waitUntilHeld); await pause(ctx);
+  try {
+    const current = await job(ctx);
+    await api.setLabel({ ...project, id: saved.id, rev: current.rev, category: group.id, wanted: false });
+    await resume(ctx);
+  } finally { held.release(); }
+  await require('../app/linear-setup/runner').tick(api);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.labels[0].result.status, 'skipped');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
 });

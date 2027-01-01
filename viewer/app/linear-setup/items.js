@@ -35,7 +35,7 @@ async function list(owner, input, entry) {
 }
 
 function locked(row) {
-  return Boolean((row.issue_id || row.id) && row.attempt && !row.result);
+  return Boolean(!row.result && ((row.issue_id || row.id) && row.attempt || row.step));
 }
 
 async function mergeTarget(owner, board, entry, job, sourceId, targetId) {

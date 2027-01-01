@@ -21,7 +21,7 @@ async function result(owner, key, job, kind, index, status, text, extra = {}) {
   let stopped = false;
   await mutate(owner, key, job.id, draft => {
     const row = pick(draft, kind, index), before = pick(job, kind, index);
-    if (!row || row.attempt !== before.attempt || row.action !== before.action || row.result?.status === 'done' || row.result?.status === 'skipped') return Store.NO_CHANGE;
+    if (!row || row.attempt !== before.attempt || row.action !== before.action || row.rev !== before.rev || row.wanted !== before.wanted || row.result?.status === 'done' || row.result?.status === 'skipped') return Store.NO_CHANGE;
     row.result = { status, text, at: now(owner), ...extra };
     draft.waiting = null;
     if (status === 'refused' && draft.state !== 'stopped') {
@@ -35,7 +35,7 @@ async function reserve(owner, key, job, kind, index) {
   await mutate(owner, key, job.id, draft => {
     if (draft.state !== 'running') return Store.NO_CHANGE;
     const row = pick(draft, kind, index), previous = pick(job, kind, index);
-    if (!row || row.attempt !== previous.attempt || row.action !== previous.action || row.result?.status === 'done' || row.result?.status === 'skipped') return Store.NO_CHANGE;
+    if (!row || row.attempt !== previous.attempt || row.action !== previous.action || row.rev !== previous.rev || row.wanted !== previous.wanted || row.result?.status === 'done' || row.result?.status === 'skipped') return Store.NO_CHANGE;
     const field = kind === 'label' ? 'id' : 'issue_id';
     row[field] ||= crypto.randomUUID();
     row.attempt = (row.attempt || 0) + 1;

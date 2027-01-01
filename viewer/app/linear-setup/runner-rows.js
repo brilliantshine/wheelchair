@@ -66,11 +66,18 @@ async function archive(owner, row) {
 }
 async function other(owner, key, job, index) {
   const row = job.rows[index];
-  if (job.state !== 'running') return false;
+  if (job.state !== 'running' && !row.step) return false;
   if (!row.step) {
     const checked = await items.checkRow(owner, key, job, row);
     if (checked?.wait) return false;
     if (checked) { await state.result(owner, key, job, 'row', index, checked.status, checked.text); return true; }
+    let started = false;
+    await state.mutate(owner, key, job.id, draft => {
+      const current = draft.rows[index];
+      if (draft.state !== 'running' || !current || current.rev !== row.rev || current.action !== row.action) return require('./store').Store.NO_CHANGE;
+      current.step = 'starting'; current.result = null; started = true;
+    });
+    if (!started) return false;
   }
   if (row.action === 'leave') {
     await state.result(owner, key, job, 'row', index, 'done', 'Kept.');
