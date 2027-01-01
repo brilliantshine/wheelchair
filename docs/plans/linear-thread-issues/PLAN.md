@@ -1,6 +1,6 @@
 ---
 slug: linear-thread-issues
-status: implementing
+status: verifying
 created: 2026-12-31
 ---
 
@@ -530,3 +530,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — T13 accepted (band: self): A package keeps Building while its roadmap is edited, and posts no parts count before it has parts. Nine tests the Spec names were added, each shown to fail on a deliberate break.
 - 2026-12-31 — Choice: T13, the two status tests are in linear-updates-sending.test.js and the other seven in linear-updates.test.js, to keep the parts file under 1,000 lines
 - 2026-12-31 — Choice: T13, linear-updates.test.js: the archived-thread test turns off early passes so it can archive the thread before any pass runs
+- 2026-12-31 — All 13 tasks are done. Merged code: 813 pass, 0 fail; code checks passed. Verification attempt 1 starts with a GPT and a Gemini verifier.
