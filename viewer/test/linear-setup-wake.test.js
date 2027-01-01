@@ -354,3 +354,12 @@ test('turning project leads off during a restart retains the pending attempt', a
   const wake = (await job(ctx)).wake;
   assert.equal(wake.problem, null); assert.equal(wake.cycle, attempt); assert.equal(wake.attempts, 1);
 });
+
+test('tick reports an unexpected wake failure to its caller', async t => {
+  const ctx = await setup(t); await idea(ctx, 'tick-error');
+  await start(ctx); await ctx.hub.linearSetup.tick();
+  const owner = ctx.hub.linearSetup, original = owner.context.bind(owner);
+  owner.context = async () => { throw new Error('simulated internal failure'); };
+  try { await assert.rejects(require('../app/linear-setup/wake').tick(owner), /simulated internal failure/); }
+  finally { owner.context = original; }
+});
