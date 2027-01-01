@@ -827,3 +827,100 @@ test('package status omits the parts count until it has items', async t => {
   await ctx.hub.save(thread);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.includes('0 of 1 parts merged'); });
 });
+
+test('handoff drops comments that were never handed to the write queue', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'away-queued', { cards: [{ kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'away-queued', { title: 'Public', summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs['away-queued'][1].status.comment_id; });
+  await until(async () => !(await entry()).updates.outbox.length);
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  await postIssue(ctx, 'away-queued', { blocked: 'Waiting' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'moment' && !row.handed); });
+  await ctx.hub.withThread('away-queued', () => ctx.hub.updateThread('away-queued', thread => { thread.handed_off = { at: '2026-01-01' }; }));
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
+  assert.equal(ctx.fake.data.comments.some(row => row.body.includes('The work is blocked.')), false);
+});
+
+test('clearing a blocker while signed out removes its unsent status edit', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'cleared-status', { cards: [{ kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'cleared-status', { title: 'Public', summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs['cleared-status'][1].status.comment_id; });
+  await until(async () => !(await entry()).updates.outbox.length);
+  const edits = ctx.fake.requests('UpdateComment').length;
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+  await postIssue(ctx, 'cleared-status', { blocked: 'Waiting' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'status' && !row.handed); });
+  await postIssue(ctx, 'cleared-status', { blocked: null });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await entry()).updates.outbox.some(row => row.slot === 'status'), false);
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
+  assert.equal(ctx.fake.requests('UpdateComment').length, edits);
+});
+
+test('reopening cancels a waiting finish or reverses one already sending', async t => {
+  const { until, boardRoute, project } = require('./helpers/linear-board');
+  const changes = require('../app/linear-board/changes');
+  for (const waiting of [true, false]) await t.test(waiting ? 'waiting' : 'sending', async t => {
+    const { ctx, owner, item } = await enabled(t);
+    const id = waiting ? 'waiting-finish' : 'sending-finish';
+    const progress = { id: 'build', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' };
+    await liveThread(ctx, id, { cards: [progress] });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+    await postIssue(ctx, id, { summary: 'Summary' });
+    const entry = () => owner.store.get(item.key);
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+    await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+    if (waiting) await owner.store.change(item.key, draft => {
+      changes.wish(draft, 'first', { owner: null }, { assignee_id: 'person', state_id: 'open-a', label_ids: [] }, null);
+      changes.promote(draft, 'first');
+    });
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+      thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
+      const completion = require('../app/completion-merges');
+      completion.record(thread, completion.canonical(thread), [{ pr_url: 'https://github.com/o/r/pull/1', head: 'abc', state: 'MERGED' }]);
+    }));
+    await until(async () => { await ctx.hub.linearUpdates.tick(); const c = (await entry()).changes.first; return waiting ? c?.waiting?.wishes.finish : c?.sending?.wishes.finish; });
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+      thread.cards.push({ ...progress, id: 'reopen', at: '2026-01-01T00:00:03Z' });
+    }));
+    await ctx.hub.linearUpdates.tick();
+    if (waiting) assert.equal((await entry()).changes.first.waiting?.wishes.finish, undefined);
+    const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+    const response = await fetch(start.url, { redirect: 'manual' });
+    const redirect = new URL(response.headers.get('location'));
+    await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+    await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return !(await entry()).changes.first?.sending && !(await entry()).updates.outbox.length; });
+    assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'open-a');
+    assert.match((await entry()).updates.runs[id][1].status.body, /^\*\*Building\*\*/);
+  });
+});
+
+test('ordinary completed post-verification keeps the done stage', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const cards = [
+    { id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:01Z' },
+    { id: 'verify', kind: 'post_verify', state: 'finished', head: 'def', at: '2026-01-01T00:00:02Z' }
+  ];
+  await liveThread(ctx, 'ordinary-stage', { cards });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'ordinary-stage', issue: 'first' });
+  await postIssue(ctx, 'ordinary-stage', { summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.comment_id; });
+  assert.match((await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.body, /^\*\*Pull request ready\*\*/);
+  const member = { ...(await ctx.hub.threadSnapshot('ordinary-stage')), package_of: 'coordinator' };
+  assert.equal(require('../app/linear-updates').runStep(member, 1, null, {}).step, 'Building');
+});

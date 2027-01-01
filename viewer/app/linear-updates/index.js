@@ -24,16 +24,14 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
   }
   const packages = require('../packages');
   if (thread.package) {
-    const pkg = thread.package, closed = packages.hasClosing(thread);
-    const closing = (thread.cards || []).find(card => card.kind === 'package_done' && !card.retracted_at && !card.replaced &&
-      (card.finished_at ? card.finished_at === pkg.finished_at : !thread._package_reconcile?.require_closing_finished_at && card.at >= pkg.finished_at));
+    const pkg = thread.package, closing = packages.closingCard(thread);
     const states = packages.itemStates(thread, members);
-    return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
+    return { step: steps.packageStep({ finished: Boolean(closing), abandoned: closing?.abandoned, stopped: pkg.stopped_at,
       archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.confirmed_rev) }),
     prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
   }
   const status = require('../status');
-  const stage = packages.memberStage(thread, planStatus).key;
+  const stage = thread.package_of ? packages.memberStage(thread, planStatus).key : status.resolveThreadStatus(thread, planStatus).key;
   const boundary = status.doneBoundary(thread);
   const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
   return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
@@ -232,6 +230,7 @@ class LinearUpdates {
     if (this.finishRun(draft, run, state.step, { thread: thread.id, round })) finishes.add(run.issue_id);
     if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round }, 'status', run.issue_id,
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
+    else require('./outbox').discardUnsentStatus(draft, { thread: thread.id, round }, run.issue_id);
   }
 
   partsMissing(entry, thread, run) {
@@ -307,6 +306,12 @@ class LinearUpdates {
       return true;
     }
     delete run.finish_refused;
+    const waiting = draft.changes[run.issue_id]?.waiting;
+    const wish = waiting?.wishes.finish;
+    if (wish?.type === 'completed' && wish.run?.thread === owner.thread && wish.run?.round === owner.round) {
+      delete waiting.wishes.finish;
+      if (!Object.keys(waiting.wishes).length && !waiting.place) draft.changes[run.issue_id].waiting = null;
+    }
     if (run.finished) {
       const expected = run.finished.state_id;
       run.finished = null;

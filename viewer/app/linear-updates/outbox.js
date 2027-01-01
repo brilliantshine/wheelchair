@@ -23,9 +23,25 @@ function reserve(entry, owner, slot, issueId, request) {
   return row;
 }
 
+function discardUnsentStatus(entry, owner, issueId) {
+  entry.updates.outbox = entry.updates.outbox.filter(row => !(row.slot === 'status' && row.issue_id === issueId &&
+    row.owner.thread === owner.thread && row.owner.round === owner.round && row.handed === false));
+}
+
 async function handOver(updates, item, row) {
   const board = updates.hub.linearBoard, entry = await board.store.get(item.key);
   if (!entry?.updates?.since || !await board.on(item, entry) || !entry.updates.outbox.some(value => value.key === row.key)) return;
+  if (row.handed === false) {
+    const thread = await updates.hub.threadSnapshot(row.owner.thread || row.owner.coordinator);
+    if (thread.handed_off) {
+      await board.store.change(item.key, draft => {
+        const index = draft.updates.outbox.findIndex(value => value.key === row.key && value.handed === false);
+        if (index < 0) return Store.NO_CHANGE;
+        draft.updates.outbox.splice(index, 1);
+      });
+      return;
+    }
+  }
   const linear = await board.handle(item);
   if (!linear) return;
   let request, newlyHanded = false;
@@ -76,4 +92,4 @@ async function settle(updates, result) {
   if (thread) updates.soon(thread);
 }
 
-module.exports = { reserve, handOver, settle };
+module.exports = { reserve, discardUnsentStatus, handOver, settle };

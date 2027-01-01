@@ -238,6 +238,11 @@ async function settle(owner, result) {
         holder.record.linear = { title: result.record.title, description: result.record.description };
         holder.record.tried = { title: sending.request.input.title, description: sending.request.input.description };
       }
+      const finishWish = sending.wishes.finish;
+      if (finishWish?.type === 'completed' && finishWish.run) {
+        const target = finishWish.run;
+        for (const holder of holdersOf(draft, id)) if (holder.kind === 'run' && holder.thread === target.thread && holder.round === target.round) holder.record.finished = { state_id: result.record.state_id };
+      }
       const set = settledValues(sending, result.record);
       const own = sending.wishes.finish ? ['lane', 'finish'] : creating ? ['owner', 'lane', 'category'] : sending.wishes.take_on ? ['take-on', 'owner', 'lane', ...Object.keys(set)] : Object.keys(set);
       if (draft.problems[id]) {
