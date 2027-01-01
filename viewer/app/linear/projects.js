@@ -45,7 +45,7 @@ class Projects {
     this.entries = entries; this.unreadable = false; await this.changed();
   }
   current(key) { return this.entries[key]?.workspace_id || null; }
-  async move(project, { from, to, waiting, clearSetup = false }) {
+  async move(project, { from, to, waiting, clearSetup = false, onLost = keys => this.onWorkspaceLost?.(keys) }) {
     const admitted = typeof project === 'string' ? this.parts(project) : project;
     const input = admitted && { machine: admitted.machine, path: admitted.path ?? admitted.project };
     let lost = null;
@@ -73,7 +73,7 @@ class Projects {
       };
       return old ? old.writes.exclusive(change) : change();
     });
-    if (lost && this.onWorkspaceLost) await this.onWorkspaceLost([lost]);
+    if (lost) await onLost([lost]);
     return result;
   }
   async saveSetup(project, client_id, fence = null) {
