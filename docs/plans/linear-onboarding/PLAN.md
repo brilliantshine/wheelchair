@@ -552,6 +552,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T22 | Second verification fixes, hub side: one lookup by id | `linear/resources.js`, `linear/index.js`, `linear-setup/runner-labels.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-32 | `linear-resource-writes.test.js`, `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | done |
 | T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | done |
+| T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | — | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | pending |
 
 ## Log
 
@@ -687,3 +688,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T24, `linear-setup.spec.js`: capture runs add labels to the screens and save measurements; normal runs do not.
 - 2026-12-31 — Choice: T24, `linear-setup.spec.js`: the 60-item test keeps the run waiting by making the fake refuse issue reads.
 - 2026-12-31 — Choice: T24, `linear-setup.css`: an empty error holder under Approve is hidden at every width.
+- 2026-12-31 — Verification attempt 4 on e8bc3cd01: GPT FAIL with three gaps, Gemini PASS. All three and a flaky test go to remediation (`REMEDIATION-4.md`, T25); none is a rare path.
