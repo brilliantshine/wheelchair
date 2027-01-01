@@ -184,8 +184,16 @@ test('confirmed roadmap reserves all available sub-issues only after the parent 
   await ctx.hub.save(thread);
   await ctx.hub.linearUpdates.tick();
   assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  const snapshots = [], change = owner.store.change.bind(owner.store);
+  owner.store.change = (key, fn) => change(key, async (...args) => {
+    const result = await fn(...args), records = args[0].updates?.parts?.package;
+    if (records?.a?.issue_id || records?.b?.issue_id) snapshots.push([records.a.issue_id, records.b.issue_id]);
+    return result;
+  });
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'package', issue: 'first' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 2; });
+  owner.store.change = change;
+  assert.ok(snapshots.length && snapshots[0].every(Boolean));
   const creates = ctx.fake.requests('CreateIssue');
   for (const request of creates) {
     const input = request.body.variables.input;
@@ -614,6 +622,11 @@ test('finished package and merged part reopen their own issues', async t => {
   const comments = ctx.fake.data.comments.filter(value => value.issueId === 'first');
   assert.equal(comments.filter(value => value.body.startsWith('**Finished**')).length, 1);
   assert.equal(comments.length, 1);
+  await ctx.hub.withThread('finish-package', () => ctx.hub.updateThread('finish-package', thread => { thread.archived = true; }));
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.runs['finish-package'][1].status.body.startsWith('**Finished**'), true);
+  assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'done-a');
+  await ctx.hub.withThread('finish-package', () => ctx.hub.updateThread('finish-package', thread => { thread.archived = false; }));
   await ctx.hub.withThread(member.id, () => ctx.hub.updateThread(member.id, thread => {
     thread.cards.push({ id: 'reopen', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, created_at: new Date().toISOString() });
   }));
@@ -661,4 +674,147 @@ test('an older outbox row without a handover flag stays immutable after sign-out
     assert.equal(outbox.reserve(draft, row.owner, 'status', 'first', { op: 'createComment', input: { body: 'Newer' } }), null);
   });
   assert.equal((await owner.store.get(item.key)).updates.outbox[0].request.input.body, 'Already queued');
+});
+
+test('stopped and abandoned packages post Stopped without closing their issues', async t => {
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  for (const kind of ['stopped', 'abandoned']) await t.test(kind, async t => {
+    const { ctx, owner, item } = await enabled(t);
+    const stamp = '2026-01-01T00:00:00Z';
+    if (kind === 'abandoned') await liveThread(ctx, 'abandoned-member', { archived: true, package_of: kind, package_item: 'a' });
+    await liveThread(ctx, kind, { package: { rev: 1, confirmed_rev: 1, finished_at: null, stopped_at: stamp,
+      items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], ...(kind === 'abandoned' ? { thread: 'abandoned-member' } : {}) }] } });
+    await postIssue(ctx, kind, { summary: 'Public package' });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: kind, issue: 'first' });
+    if (kind === 'abandoned') {
+      const packages = require('../app/packages');
+      let finished;
+      await until(async () => { finished = (await packages.dispatch(ctx.hub, { action: 'status', calling_session: `${kind}-lead` })).finished_at; return finished; });
+      const receipt = await require('./helpers/linear-updates').machineRoute(ctx, 'cards', { thread_id: kind, session: `${kind}-lead`,
+        kind: 'package_done', title: 'Abandoned', shipped: ['Part'], abandoned: true, finished_at: finished });
+      assert.equal(receipt.status, 202);
+    }
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[kind][1].status.body?.startsWith('**Stopped**'); });
+    assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'open-a');
+    assert.equal((await owner.store.get(item.key)).updates.runs[kind][1].finished, null);
+  });
+});
+
+test('reopened package and part leave a teammate move alone, including while waiting', async t => {
+  const { deadline } = require('./helpers/linear-board');
+  const { emptyRun } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  for (const kind of ['package', 'part']) for (const waiting of [false, true]) await t.test(`${kind}, ${waiting ? 'waiting' : 'already moved'}`, async t => {
+    const { ctx, owner, item } = await enabled(t);
+    await ctx.hub.linearUpdates.close();
+    const raw = ctx.fake.data.issues.find(value => value.id === 'first');
+    raw.state = { id: waiting ? 'done-a' : 'next' };
+    await owner.store.change(item.key, draft => {
+      draft.issues.first.record.state_id = raw.state.id;
+      const run = emptyRun(); run.issue_id = 'first'; run.finished = { state_id: 'done-a' };
+      draft.updates.runs[kind] = { 1: run };
+      if (waiting) {
+        changes.wish(draft, 'first', { owner: null }, { assignee_id: 'person', state_id: 'done-a', label_ids: [] }, null);
+        changes.promote(draft, 'first');
+      }
+    });
+    const held = waiting ? ctx.fake.hold('UpdateIssue') : null;
+    if (waiting) { await changes.handOver(owner, item, 'first'); await deadline(held.waitUntilHeld); }
+    await owner.store.change(item.key, draft => {
+      const run = draft.updates.runs[kind][1];
+      const sent = ctx.hub.linearUpdates.finishRun(draft, run, 'Building', { thread: kind, round: 1 });
+      assert.equal(sent, waiting);
+      if (waiting) {
+        assert.equal(draft.changes.first.waiting.wishes.finish.type, 'started');
+        draft.issues.first.record.state_id = 'next';
+      }
+    });
+    if (waiting) {
+      raw.state = { id: 'next' };
+      held.release();
+      await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+      assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+    } else assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
+    assert.equal(raw.state.id, 'next');
+    assert.equal((await owner.store.get(item.key)).updates.runs[kind][1].finished, null);
+  });
+});
+
+test('retrying package Open keeps its one issue and retries the handoff', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const packages = require('../app/packages');
+  await liveThread(ctx, 'retry-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'retry-package', { summary: 'Public', parts: [{ item: 'a', title: 'Public', description: 'Details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'retry-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['retry-package'].a?.linear.title); });
+  const partIssue = (await owner.store.get(item.key)).updates.parts['retry-package'].a.issue_id;
+  const handoff = ctx.hub.linearUpdates.partStarted.bind(ctx.hub.linearUpdates);
+  let calls = 0;
+  ctx.hub.linearUpdates.partStarted = async (...args) => { calls++; return handoff(...args); };
+  machine.startFailure = () => ({ status: 422, body: { error: 'cannot start' } });
+  await assert.rejects(packages.dispatch(ctx.hub, { action: 'open', calling_session: 'retry-package-lead', item: 'a' }));
+  const id = (await ctx.hub.thread('retry-package')).package.items[0].thread;
+  machine.startFailure = null;
+  const result = await packages.dispatch(ctx.hub, { action: 'open', calling_session: 'retry-package-lead', item: 'a' });
+  assert.equal(result.thread, id);
+  assert.ok(calls >= 2);
+  assert.equal((await owner.store.get(item.key)).links[id].issue_id, partIssue);
+  await until(() => ctx.fake.data.issues.find(issue => issue.id === partIssue)?.assignee?.id === 'person');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
+
+test('a board store I/O error during take-on does not prevent package Open', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'io-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'io-package', { summary: 'Public', parts: [{ item: 'a', title: 'Public', description: 'Details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'io-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['io-package'].a?.linear.title); });
+  await ctx.hub.linearUpdates.tick();
+  ctx.hub.linearUpdates.soon = () => {};
+  const handoff = ctx.hub.linearUpdates.partStarted.bind(ctx.hub.linearUpdates);
+  const change = owner.store.change.bind(owner.store);
+  ctx.hub.linearUpdates.partStarted = async (...args) => {
+    await handoff(...args);
+    assert.ok((await owner.store.get(item.key)).links[args[2]]);
+    owner.store.change = async () => { throw Object.assign(new Error('disk unavailable'), { code: 'EIO' }); };
+  };
+  t.after(() => { owner.store.change = change; });
+  const result = await require('../app/packages').dispatch(ctx.hub, { action: 'open', calling_session: 'io-package-lead', item: 'a' });
+  owner.store.change = change;
+  const member = await ctx.hub.thread(result.thread);
+  assert.equal(member.sessions[0].role, 'lead');
+  owner.store.change = async () => { throw new Error('programming mistake'); };
+  await assert.rejects(owner.open(member), /programming mistake/);
+  owner.store.change = change;
+});
+
+test('a coordinator rewords a part after it has started', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'edit-started', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: null }] } });
+  await postIssue(ctx, 'edit-started', { summary: 'Public', parts: [{ item: 'a', title: 'Original', description: 'Details' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'edit-started', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).updates.parts['edit-started'].a?.linear.title); });
+  const opened = await require('../app/packages').dispatch(ctx.hub, { action: 'open', calling_session: 'edit-started-lead', item: 'a' });
+  const issue = (await owner.store.get(item.key)).links[opened.thread].issue_id;
+  await postIssue(ctx, 'edit-started', { parts: [{ item: 'a', title: 'Coordinator revision' }] });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.data.issues.find(value => value.id === issue)?.title === 'Coordinator revision'; });
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.parts['edit-started'].a, undefined);
+  assert.equal(entry.updates.runs[opened.thread][1].tried.title, 'Coordinator revision');
 });

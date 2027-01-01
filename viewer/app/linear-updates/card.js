@@ -21,6 +21,15 @@ async function accept(hub, thread, card) {
   const board = hub.linearBoard;
   const key = await entryKey(hub, thread);
   if (!key) return { ok: true, linear: 'off' };
+  const members = new Map();
+  for (const part of card.parts || []) {
+    const target = thread.package?.items.find(item => item.id === part.item);
+    if (target?.thread) {
+      const member = await hub.threadSnapshot(target.thread).catch(error => { if (error.status === 404) return null; throw error; });
+      if (member?.package_of === thread.id && member.package_item === part.item) members.set(part.item, member);
+    }
+  }
+  const notify = new Set();
   let receipt;
   await board.store.change(key, draft => {
     const decision = scope(draft, thread);
@@ -36,7 +45,13 @@ async function accept(hub, thread, card) {
     for (const field of ['summary', 'blocked']) if (card[field] !== undefined) run[field] = card[field];
     for (const part of card.parts || []) {
       const records = updatesOf(draft).parts[thread.id] ||= {};
-      const record = records[part.item] ||= emptyPart();
+      const member = members.get(part.item);
+      let record;
+      if (member) {
+        require('./parts').moveStarted(draft, thread.id, part.item, member);
+        record = ensureRun(draft, member);
+        notify.add(member.id);
+      } else record = records[part.item] ||= emptyPart();
       for (const field of ['title', 'description']) if (part[field] !== undefined) {
         if (record.text[field] !== part[field]) record.create_refused = false;
         record.text[field] = part[field];
@@ -44,7 +59,10 @@ async function accept(hub, thread, card) {
     }
     receipt = 'saved';
   });
-  if (receipt === 'saved') hub.linearUpdates?.soon(thread.id);
+  if (receipt === 'saved') {
+    hub.linearUpdates?.soon(thread.id);
+    for (const id of notify) hub.linearUpdates?.soon(id);
+  }
   return { ok: true, linear: receipt };
 }
 async function clearBlocked(hub, id) {
