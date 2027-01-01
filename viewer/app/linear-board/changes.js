@@ -160,6 +160,18 @@ function promote(entry, id, board) {
   state.sending = waiting;
 }
 
+function releaseCreate(draft, id, info, refused) {
+  for (const holder of holdersOf(draft, id)) {
+    if (holder.kind === 'link') {
+      delete draft.links[holder.thread];
+      if (refused) draft.problems[id] = [{ field: 'create', kind: 'refused', name: null, ...info, thread: holder.thread }];
+    } else {
+      holder.record.issue_id = null;
+      if (refused) holder.record.create_refused = true;
+    }
+  }
+}
+
 async function handOver(owner, item, id) {
   const entry = await owner.store.get(item.key);
   const sending = entry?.changes[id]?.sending;
@@ -173,8 +185,7 @@ async function handOver(owner, item, id) {
     if (error.kind === 'workspace-changed') {
       await owner.store.change(item.key, draft => {
         if (draft.changes[id]?.sending?.key !== sending.key) return Store.NO_CHANGE;
-        const thread = sending.wishes.create?.thread;
-        if (thread && draft.links[thread]?.issue_id === id) delete draft.links[thread];
+        if (sending.request.op === 'createIssue') releaseCreate(draft, id, sending.wishes.create, false);
         delete draft.changes[id];
         delete draft.problems[id];
       });
@@ -231,15 +242,7 @@ async function settle(owner, result) {
         change.sending = { ...sending, key: `board:${crypto.randomUUID()}`, request: { ...sending.request, input } };
         return;
       }
-      for (const holder of holdersOf(draft, id)) {
-        if (holder.kind === 'link') {
-          delete draft.links[holder.thread];
-          if (result.kind !== 'workspace-changed') draft.problems[id] = [{ field: 'create', kind: 'refused', name: null, ...info, thread: holder.thread }];
-        } else {
-          holder.record.issue_id = null;
-          if (result.kind !== 'workspace-changed') holder.record.create_refused = true;
-        }
-      }
+      releaseCreate(draft, id, info, result.kind !== 'workspace-changed');
       delete draft.changes[id];
       return;
     }
