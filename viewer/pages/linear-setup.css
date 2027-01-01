@@ -41,9 +41,8 @@
 .linear-setup-label { display: flex; gap: 8px; align-items: center; margin: 7px 0; }
 .linear-setup-editor { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; }
 .linear-setup-editor > strong { color: var(--dim); font-size: 12px; }
-.linear-setup-editor label input, .linear-setup-editor label textarea, .linear-setup-editor label select { font-weight: normal; }
 .linear-setup-editor label { display: block; margin: 8px 0; font-size: 12px; font-weight: 600; }
-.linear-setup-editor label input, .linear-setup-editor label textarea, .linear-setup-editor label select { display: block; width: 100%; max-width: 100%; margin-top: 5px; }
+.linear-setup-editor label input, .linear-setup-editor label textarea, .linear-setup-editor label select { display: block; width: 100%; max-width: 100%; margin-top: 5px; font-weight: normal; }
 .linear-setup-editor textarea { min-height: 70px; }
 .linear-setup-editor button { margin-right: 6px; padding: 8px 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 .linear-setup-conflict { margin: 8px 0; padding: 10px; border: 1px solid var(--warn-line); border-radius: 7px; background: var(--warn-bg); font-size: 12px; }
@@ -57,12 +56,12 @@
 .linear-setup-progress hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .linear-setup-stopped { border-color: var(--warn-line); background: var(--warn-bg); }
 
-#linear-setup button:not(.link):not(.linear-setup-group-toggle):not(.linear-setup-inline-btn),
+#linear-setup button:where(:not(.link, .linear-setup-group-toggle, .linear-setup-inline-btn)),
 #linear-setup .btn,
 #linear-setup select,
 #linear-setup input:not([type="checkbox"]) { min-height: 42px; padding: 10px; font-size: 14px; }
 #linear-setup .linear-setup-more, #linear-setup .linear-setup-editor button,
-#linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select { font-size: 12px; }
+#linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select, #linear-setup .linear-setup-editor textarea { font-size: 12px; }
 
 @media (max-width: 600px) {
   #linear-setup, .linear-setup-card, .linear-setup-group, .linear-setup-editor { min-width: 0; overflow-wrap: anywhere; }

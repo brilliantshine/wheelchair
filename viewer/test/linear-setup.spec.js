@@ -287,7 +287,6 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'done', text: 'Created.', at: job.approved_at }; });
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
   await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
-  if (process.env.T7_CAPTURE) console.log('progress phone card bottom:', (await page.locator('.linear-setup-progress-details').boundingBox()).y + (await page.locator('.linear-setup-progress-details').boundingBox()).height);
   await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();
 
@@ -708,15 +707,15 @@ test('row edit buttons follow their explanation on the same line and hide in edi
   await seed(visual);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 }); await open(page);
-    for (const [action, name] of [['link', 'Change issue'], ['create', 'Edit issue'], ['merge', 'Change item']]) {
+    for (const [action, name, line] of [['link', 'Change issue', /^A useful idea Change issue$/], ['create', 'Edit issue', /^A useful idea Edit issue$/], ['merge', 'Change item', /^Into: .+ · Change item$/]]) {
       const row = page.locator(`.linear-setup-group[data-action="${action}"] .linear-setup-row`).first();
       const button = row.getByRole('button', { name });
       const relation = await button.evaluate(node => {
         const range = document.createRange(); range.selectNodeContents(node.parentNode.firstChild);
         const text = range.getBoundingClientRect(), button = node.getBoundingClientRect();
-        return { textBottom: text.bottom, buttonBottom: button.bottom, follows: node.previousSibling != null };
+        return { textBottom: text.bottom, buttonBottom: button.bottom, line: node.parentNode.textContent };
       });
-      expect(relation.follows).toBe(true);
+      expect(relation.line).toMatch(line);
       expect(Math.abs(relation.textBottom - relation.buttonBottom)).toBeLessThan(5);
       await button.click(); await expect(button).toHaveCount(0);
       await row.getByRole('button', { name: 'Cancel' }).click();
@@ -728,6 +727,10 @@ test('desktop setup controls use full height while inline controls remain compac
   await page.setViewportSize({ width: 1280, height: 900 }); await seed(visual); await open(page);
   for (const locator of [page.getByRole('button', { name: 'Approve and start' }), page.getByLabel('Search board items'), page.locator('.linear-setup-row select').first()]) expect((await locator.boundingBox()).height).toBeGreaterThanOrEqual(42);
   expect((await page.getByRole('button', { name: 'Change issue' }).first().boundingBox()).height).toBeLessThan(42);
+  await page.getByRole('button', { name: 'Edit issue' }).first().click();
+  const editor = page.locator('.linear-setup-editor');
+  for (const control of [editor.getByRole('button', { name: 'Done' }), editor.getByLabel('Title'), editor.getByLabel('Description')]) await expect(control).toHaveCSS('font-size', '12px');
+  await editor.getByRole('button', { name: 'Cancel' }).click();
   for (const [state, name] of [['running', 'Pause setup'], ['stopped', 'Resume setup'], ['finished', 'Go to board']]) {
     await seed(job => { ready(job); job.state = state; job.approved_at = '2026-01-01T00:00:00.000Z'; if (state === 'finished') for (const row of job.rows) row.result = { status: 'done', text: 'Created.' }; });
     await open(page); expect((await page.getByText(name, { exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(42);
