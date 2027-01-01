@@ -280,6 +280,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | A lost reply to the first status comment, then signing out and back in, can leave two identical status comments | Needs a lost reply and a sign-out together; a teammate sees one repeated comment | verification-2 |
 | Work merged and reopened while signed out, then handed off, can still be moved to Done after signing in again | Needs an outage, a reopening and a hand-off in that order; one click undoes it | verification-2 |
 | A title changed while the first create is on its way, which Linear then refuses, is not tried until the next change | Needs a refused create and an edit in the same moment; the board shows the refusal with Try again | verification-2 |
+| Turning the switch off while an earlier edit to the same issue is still sending, with a merge in between, can still move the issue to Done | Needs a slow or unreachable Linear, a merge and the switch turned off together; one click undoes it | verification-3 |
 
 ## Check Once Built
 
@@ -557,3 +558,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T16, tests: added a deleted issue case for merge and reopen, and a round check on the real package Open
 - 2026-12-31 — Spec 3's record shape now lists the outbox row's `moment`, which T16 needed to drop a blocked comment that is no longer true. Behaviour is unchanged.
 - 2026-12-31 — Verification attempt 3 starts with a GPT and a Claude verifier. Gemini built T9, but its top tier had reached its usage limit, and the lead chose Claude in its place for attempt 2.
+- 2026-12-31 — Verification attempt 3 on `ff7ad567b`: both verifiers FAIL. One fault, a key-moment comment that is no longer true, survived two fix attempts in new forms, so it went to the lead with a proposed rule for Spec 6. Five other gaps to fix, three rare, and two machine test failures shown to be on main. `REMEDIATION-3.md` has them all.
