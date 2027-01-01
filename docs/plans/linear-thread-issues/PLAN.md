@@ -441,7 +441,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 | T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | done |
-| T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | in_progress |
+| T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | done |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -527,3 +527,6 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Spec commands on the merged code (ec00a465e, before T12's guide text): `project-linear.spec.js` and `app-board-linear.spec.js` 84 pass; `bash machine/test/run.sh` 2725 pass, 0 fail, 3 skipped.
 - 2026-12-31 — A scout compared every Spec rule with the code. Two faults go to T13 with nine missing tests: a building package shows Planning while its roadmap is being edited, and a package with no roadmap posts "0 of 0 parts merged". Two rare cases went to Accepted Risks.
 - 2026-12-31 — Choice: an `issue` card sent while the switch is off, or for a thread out of scope or unlinked, gets its receipt before its text is checked. Nothing is stored or sent, so the 422 checks apply only to text that would be saved.
+- 2026-12-31 — T13 accepted (band: self): A package keeps Building while its roadmap is edited, and posts no parts count before it has parts. Nine tests the Spec names were added, each shown to fail on a deliberate break.
+- 2026-12-31 — Choice: T13, the two status tests are in linear-updates-sending.test.js and the other seven in linear-updates.test.js, to keep the parts file under 1,000 lines
+- 2026-12-31 — Choice: T13, linear-updates.test.js: the archived-thread test turns off early passes so it can archive the thread before any pass runs
