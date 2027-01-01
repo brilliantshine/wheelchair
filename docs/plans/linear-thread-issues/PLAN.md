@@ -442,6 +442,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 | T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | done |
 | T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | done |
+| T14 | Fix the six code gaps from verification attempt 1 (`REMEDIATION-1.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, `packages.js`, their tests | Standard, effort high | | linear-updates, linear-board, app-packages | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -531,3 +532,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T13, the two status tests are in linear-updates-sending.test.js and the other seven in linear-updates.test.js, to keep the parts file under 1,000 lines
 - 2026-12-31 — Choice: T13, linear-updates.test.js: the archived-thread test turns off early passes so it can archive the thread before any pass runs
 - 2026-12-31 — All 13 tasks are done. Merged code: 813 pass, 0 fail; code checks passed. Verification attempt 1 starts with a GPT and a Gemini verifier.
+- 2026-12-31 — Verification attempt 1 on 1d0c5928f: GPT verifier FAIL with seven gaps, Gemini verifier PASS. None is a rare path. Six code gaps go to T14; the seventh, a missing cause note, is recorded with the remediation file.
