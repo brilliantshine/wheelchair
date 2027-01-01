@@ -283,6 +283,15 @@ test('real package Open moves one sub-issue to its member and takes it on', asyn
   assert.equal(entry.updates.runs[opened.thread][1].made_here, true);
   assert.equal(entry.updates.parts['open-package'].a, undefined);
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  await ctx.hub.withThread(opened.thread, () => ctx.hub.updateThread(opened.thread, thread => {
+    thread.title = 'Private member title'; thread.context = 'Private member summary'; thread.round = { n: 1, work: 'fix' };
+  }));
+  const member = await ctx.hub.thread(opened.thread);
+  const lead = member.sessions.find(session => session.role === 'lead');
+  await require('./helpers/linear-updates').machineRoute(ctx, 'cards',
+    { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Public member update' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[member.id][1].status.body?.includes('Public member update'); });
+  assert.doesNotMatch(JSON.stringify(ctx.fake.allRequests()), /Private package title|Private part title|Private part scope|Private member title|Private member summary/);
 });
 
 test('the pass repairs a member saved before partStarted', async t => {
