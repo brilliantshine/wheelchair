@@ -82,7 +82,9 @@
           if (action === 'approve' && data?.job) proposal.markChanged(beforeRows, data.job.rows, beforeLabels, data.job.labels);
           window.scrollTo(0, top);
         }
-        errors.set(slot, { text: failure.message, retry: () => act(action, fields, slot) });
+        errors.set(slot, action === 'row' && failure.status !== 409
+          ? { text: failure.message, retry: () => act(action, fields, slot) }
+          : { text: failure.message });
       }
       busy = false; draw();
       return ok;
