@@ -98,7 +98,7 @@ Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match
 
 If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search, choosing a team for a new issue and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
 
-Source: `viewer/pages/board-linear.js:44-67`, `viewer/pages/board-linear.js:94-158`, `viewer/pages/board-linear.js:341-347`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:203-298`, `viewer/app/linear-board/changes.js:300-338`
+Source: `viewer/pages/board-linear.js:44-67`, `viewer/pages/board-linear.js:94-158`, `viewer/pages/board-linear.js:341-347`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:214-301`, `viewer/app/linear-board/changes.js:303-341`
 
 ### What can the project lead see and do with Linear?
 
@@ -128,7 +128,7 @@ Later rounds in the same thread get their own new issue; the earlier issue still
 
 Unlinking an issue stops automatic creation and updates for that round; linking another issue clears that stop and resumes updates on the new issue. While Linear is down or you are signed out, threads start and run normally and the lead's text is saved locally. When the connection returns, Wheelchair posts the latest status and any current key moment that has not already been sent. A moment that came and went during the outage is not posted. A comment that was already on its way when the outage began is still sent, so you may see two. Turning the switch off stops updates that are still waiting; only what is already on its way to Linear is sent.
 
-Source: `viewer/app/linear-updates/steps.js:26-76`, `viewer/app/linear-updates/steps.js:5-23`, `viewer/app/linear-updates/index.js:257-270`, `viewer/app/linear-updates/index.js:327-357`, `viewer/app/linear-updates/index.js:374-390`, `viewer/app/linear-updates/runs.js:18-37`, `viewer/app/linear-updates/parts.js:10-74`, `viewer/app/linear-updates/outbox.js:10-86`, `viewer/app/linear-board/actions.js:41`, `viewer/app/linear-board/actions.js:49-51`, `viewer/app/linear-board/actions.js:78-90`, `viewer/app/linear-board/actions.js:316`, `viewer/app/linear-board/changes.js:78-85`, `viewer/app/linear-board/changes.js:224-233`, `viewer/app/linear-board/store.js:64-87`, `viewer/app/linear-board/sync.js:30-31`, `viewer/app/linear-board/match.js:128-132`, `viewer/app/linear-updates/card.js:34-61`, `protocol/app/lead.md:220-224`
+Source: `viewer/app/linear-updates/steps.js:26-76`, `viewer/app/linear-updates/steps.js:5-23`, `viewer/app/linear-updates/index.js:257-270`, `viewer/app/linear-updates/index.js:327-357`, `viewer/app/linear-updates/index.js:374-390`, `viewer/app/linear-updates/runs.js:18-37`, `viewer/app/linear-updates/parts.js:10-74`, `viewer/app/linear-updates/outbox.js:10-86`, `viewer/app/linear-board/actions.js:41`, `viewer/app/linear-board/actions.js:49-51`, `viewer/app/linear-board/actions.js:78-90`, `viewer/app/linear-board/actions.js:316`, `viewer/app/linear-board/changes.js:78-85`, `viewer/app/linear-board/changes.js:235-244`, `viewer/app/linear-board/store.js:64-87`, `viewer/app/linear-board/sync.js:30-31`, `viewer/app/linear-board/match.js:128-132`, `viewer/app/linear-updates/card.js:34-61`, `protocol/app/lead.md:220-224`
 
 ### How do I move my existing board to Linear?
 
@@ -138,7 +138,7 @@ You can edit any row's action, text or target before approving. Only unopened sa
 
 After approval, the hub works through the list alone—labels, then creates and links in board order, then merges, then drops—settling about one created issue every ten seconds. You can **Pause** and **Resume** at any time; an item already being sent finishes or settles before stopping. If Linear is off or signed out, setup cannot approve or resume until you fix it ("Turn Linear on for this project first." or "Sign in to Linear again first."). If Linear refuses a write, setup stops and shows the reason so you can adjust the row and resume. On Linear's free plan (250 active issues and 2 teams), the page warns before approval when planned creates would pass 250 active issues.
 
-Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:16-19`, `viewer/app/linear-setup/runner.js:10-19`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:88`, `protocol/app/project-lead.md:186-217`
+Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:17-20`, `viewer/app/linear-setup/runner.js:10-19`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:88`, `protocol/app/project-lead.md:186-217`
 
 ### How do I ask the project lead to create labels, teams, states or projects in Linear?
 

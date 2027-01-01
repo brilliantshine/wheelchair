@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const setup = require('./helpers/linear-setup');
 const updates = require('./helpers/linear-updates');
 
-async function ready(t) {
-  const ctx = await setup.setup(t);
+async function ready(t, options) {
+  const ctx = await setup.setup(t, options);
   const settings = await setup.boardRoute(ctx, 'GET', 'settings');
   await setup.boardRoute(ctx, 'PUT', 'settings', { ...setup.project, rev: settings.rev, on: true,
     follow: { kind: 'team', id: 'team-a' }, new_issues: true });
@@ -84,3 +84,203 @@ test('setup sees an issue held by an unstarted package part', async t => {
   const list = await ctx.hub.linearSetup.issues({ ...setup.project, query: '' });
   assert.deepEqual(list.items.find(value => value.id === partId).linked_to, { item: null, title: 'Public part title' });
 });
+
+async function passUntil(ctx, condition) {
+  await setup.until(async () => { ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return condition(); });
+}
+async function comment(ctx, id, summary) {
+  await passUntil(ctx, () => ctx.fake.data.comments.some(value => value.issueId === id && value.body.includes(summary)));
+}
+async function proposalBeforeApproval(ctx, proposal) {
+  const started = await setup.start(ctx);
+  const result = await ctx.hub.linearSetup.saveProposals({ ...setup.project, id: started.id, rows: [{ ...proposal, reason: 'Reviewed' }] });
+  assert.equal(result.rows[0].saved, true);
+  return started;
+}
+async function approve(ctx, started) {
+  const current = await setup.job(ctx);
+  await ctx.hub.linearSetup.approve({ ...setup.project, id: started.id, rev: current.rev });
+}
+for (const action of ['create', 'link']) {
+  test(`setup ${action} before the issue card preserves its text`, async t => {
+    const ctx = await ready(t); await thread(ctx, 'work');
+    const before = structuredClone(ctx.fake.data.issues.find(value => value.id === 'first'));
+    await setup.propose(ctx, [action === 'create' ? create('work') : { item: 'work', action: 'link', issue: 'first' }]);
+    await setup.drive(ctx, current => current.state === 'finished');
+    const id = (await entry(ctx)).links.work.issue_id;
+    await updates.postIssue(ctx, 'work', { title: 'Lead title', description: 'Lead description', summary: 'First summary' });
+    await comment(ctx, id, 'First summary');
+    await updates.postIssue(ctx, 'work', { title: 'Changed title', description: 'Changed description', summary: 'Changed summary' });
+    await comment(ctx, id, 'Changed summary');
+    const issue = ctx.fake.data.issues.find(value => value.id === id);
+    assert.equal(issue.title, action === 'create' ? 'Reviewed title' : before.title);
+    assert.equal(issue.description, action === 'create' ? 'Reviewed description\n\nWritten by an agent in Wheelchair.' : before.description);
+    assert.equal(ctx.fake.requests('CreateIssue').length, action === 'create' ? 1 : 0);
+    assert.equal(ctx.fake.requests('UpdateIssue').filter(value => Object.hasOwn(value.body.variables.input, 'title') || Object.hasOwn(value.body.variables.input, 'description')).length, 0);
+  });
+}
+for (const action of ['create', 'link']) {
+  test(`automatic create wins against a setup ${action} row`, async t => {
+    const ctx = await ready(t); await thread(ctx, 'work');
+    const original = structuredClone(ctx.fake.data.issues.find(value => value.id === 'first'));
+    const started = await proposalBeforeApproval(ctx, action === 'create' ? create('work') : { item: 'work', action: 'link', issue: 'first' });
+    const held = ctx.fake.hold('CreateIssue');
+    await updates.postIssue(ctx, 'work', { title: 'Automatic title', summary: 'Automatic summary' });
+    await ctx.hub.linearUpdates.tick(); await setup.deadline(held.waitUntilHeld);
+    const id = (await entry(ctx)).links.work.issue_id;
+    await approve(ctx, started);
+    held.release();
+    const finished = await setup.drive(ctx, current => current.state === 'finished');
+    const row = finished.rows.find(value => value.item === 'work');
+    assert.equal(row.result.status, 'done');
+    assert.match(row.result.text, /^Already has /);
+    assert.equal((await entry(ctx)).links.work.issue_id, id);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+    assert.deepEqual(ctx.fake.data.issues.find(value => value.id === 'first'), original);
+  });
+}
+for (const first of ['automatic', 'setup']) {
+  test(`concurrent ${first} create reserves one issue`, async t => {
+    const ctx = await ready(t); await thread(ctx, 'work');
+    const started = await proposalBeforeApproval(ctx, create('work'));
+    const held = ctx.fake.hold('CreateIssue');
+    if (first === 'automatic') {
+      await updates.postIssue(ctx, 'work', { title: 'Automatic title', summary: 'Automatic summary' });
+      await ctx.hub.linearUpdates.tick(); await setup.deadline(held.waitUntilHeld);
+      await approve(ctx, started);
+    } else {
+      await approve(ctx, started); await setup.deadline(held.waitUntilHeld);
+      await updates.postIssue(ctx, 'work', { title: 'Automatic title', summary: 'Automatic summary' });
+      await ctx.hub.linearUpdates.tick();
+    }
+    const id = (await entry(ctx)).links.work.issue_id;
+    held.release();
+    const finished = await setup.drive(ctx, current => current.state === 'finished');
+    assert.equal(finished.rows.find(row => row.item === 'work').result.status, 'done');
+    assert.equal((await entry(ctx)).links.work.issue_id, id);
+    assert.equal(Object.values((await entry(ctx)).links).filter(link => link.issue_id === id).length, 1);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  });
+}
+
+test('a refused setup create waits for resume before the automatic pass posts status', async t => {
+  const ctx = await ready(t); await thread(ctx, 'work');
+  const held = ctx.fake.hold('CreateIssue');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await setup.propose(ctx, [create('work')]); await setup.deadline(held.waitUntilHeld);
+  await updates.postIssue(ctx, 'work', { title: 'Automatic title', summary: 'Automatic summary' });
+  await ctx.hub.linearUpdates.tick();
+  held.release();
+  const stopped = await setup.drive(ctx, current => current.state === 'stopped');
+  await setup.until(async () => !(await entry(ctx)).links.work);
+  for (let i = 0; i < 3; i++) await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.equal(ctx.fake.data.comments.length, 0);
+  await ctx.hub.linearSetup.resume({ ...setup.project, id: stopped.id, rev: stopped.rev });
+  const finished = await setup.drive(ctx, current => current.state === 'finished');
+  const id = finished.rows.find(row => row.item === 'work').issue_id;
+  await comment(ctx, id, 'Automatic summary');
+  assert.equal((await entry(ctx)).links.work.issue_id, id);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+});
+
+for (const action of ['create', 'link']) {
+  test(`setup ${action} records round two and round three gets a new issue`, async t => {
+    const ctx = await ready(t);
+    await thread(ctx, 'work', { round: { n: 2, work: 'fix', started_at: new Date(ctx.hub.now() + 1000).toISOString() }, rounds: [{ n: 1, prs: [] }] });
+    await setup.propose(ctx, [action === 'create' ? create('work') : { item: 'work', action: 'link', issue: 'first' }]);
+    await setup.drive(ctx, current => current.state === 'finished');
+    const link = (await entry(ctx)).links.work;
+    assert.equal(link.round, 2);
+    await updates.postIssue(ctx, 'work', { title: 'Round two title', summary: 'Round two summary' });
+    await comment(ctx, link.issue_id, 'Round two summary');
+    await ctx.hub.withThread('work', () => ctx.hub.updateThread('work', value => {
+      value.rounds.push({ n: 2, prs: [] });
+      value.round = { n: 3, work: 'fix', started_at: new Date(ctx.hub.now() + 2000).toISOString() };
+    }));
+    await updates.postIssue(ctx, 'work', { title: 'Round three title', summary: 'Round three summary' });
+    await passUntil(ctx, async () => {
+      const current = (await entry(ctx)).links.work;
+      return current?.round === 3 && current.issue_id !== link.issue_id;
+    });
+    assert.notEqual((await entry(ctx)).links.work.issue_id, link.issue_id);
+  });
+}
+
+test('restart during a setup create keeps one issue and posts the status', async t => {
+  const ctx = await ready(t); await thread(ctx, 'work');
+  const held = ctx.fake.hold('CreateIssue');
+  await setup.propose(ctx, [create('work')]); await setup.deadline(held.waitUntilHeld);
+  const id = (await entry(ctx)).links.work.issue_id;
+  await updates.postIssue(ctx, 'work', { title: 'Lead title', summary: 'Restart summary' });
+  await ctx.hub.linearUpdates.tick();
+  await setup.restart(t, ctx, held);
+  ctx.hub.linearUpdates.soon = () => {};
+  ctx.advance(10000);
+  await setup.drive(ctx, current => current.state === 'finished');
+  await comment(ctx, id, 'Restart summary');
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.equal(ctx.fake.data.issues.filter(value => value.id === id).length, 1);
+  assert.equal((await entry(ctx)).links.work.issue_id, id);
+});
+
+test('setup excludes unstarted parts and counts the opened member as linked', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const ctx = await ready(t, { machine });
+  await thread(ctx, 'package', { package: { rev: 0, confirmed_rev: null, items: [] } });
+  await thread(ctx, 'candidate');
+  const dispatch = require('../app/packages').dispatch;
+  await dispatch(ctx.hub, { action: 'roadmap', calling_session: 'package-lead', items: [
+    { id: 'part', title: 'Private title', scope: 'Private scope', needs: [] }
+  ] });
+  await ctx.hub.withThread('package', () => ctx.hub.updateThread('package', value => { value.package.confirmed_rev = value.package.rev; }));
+  await updates.postIssue(ctx, 'package', { summary: 'Package summary', parts: [{ item: 'part', title: 'Public part', description: 'Public description' }] });
+  await setup.boardRoute(ctx, 'POST', 'link', { ...setup.project, thread: 'package', issue: 'first' });
+  await passUntil(ctx, async () => {
+    const part = (await entry(ctx)).updates.parts.package?.part;
+    return Boolean(part?.issue_id && ctx.fake.data.issues.some(issue => issue.id === part.issue_id));
+  });
+  const id = (await entry(ctx)).updates.parts.package.part.issue_id;
+  await setup.start(ctx);
+  let current = await setup.job(ctx);
+  assert.equal(current.rows.some(row => row.item === 'part' || row.title === 'Private title'), false);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  const opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'package-lead', item: 'part' });
+  assert.equal((await entry(ctx)).links[opened.thread].issue_id, id);
+  const listing = await require('../app/linear-setup/items').list(ctx.hub.linearSetup, setup.project);
+  assert.ok(listing.linked.some(row => row.id === opened.thread));
+  assert.equal(listing.rows.some(row => row.item === opened.thread), false);
+  current = await setup.job(ctx);
+  assert.equal(current.rows.some(row => row.item === 'part'), false);
+});
+
+test('workspace change releases an unstarted part reservation', async t => {
+  const ctx = await ready(t);
+  await thread(ctx, 'package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'part', title: 'Private title', scope: 'Private scope', needs: [] }] } });
+  await updates.postIssue(ctx, 'package', { summary: 'Package summary', parts: [{ item: 'part', title: 'Public part', description: 'Public description' }] });
+  await setup.boardRoute(ctx, 'POST', 'link', { ...setup.project, thread: 'package', issue: 'first' });
+  const writes = ctx.hub.linear.items.get('workspace').writes, add = writes.add.bind(writes);
+  let rejected;
+  writes.add = async (key, request) => {
+    if (request.op === 'createIssue' && !rejected) {
+      rejected = request.id;
+      throw Object.assign(new Error('workspace changed'), { kind: 'workspace-changed' });
+    }
+    return add(key, request);
+  };
+  await ctx.hub.linearUpdates.tick();
+  assert.ok(rejected);
+  let saved = await entry(ctx);
+  assert.equal(saved.updates.parts.package.part.issue_id, null);
+  assert.equal(saved.updates.parts.package.part.create_refused, false);
+  assert.equal(saved.problems[rejected], undefined);
+  writes.add = add;
+  await passUntil(ctx, async () => {
+    saved = await entry(ctx);
+    return Boolean(saved.updates.parts.package.part.issue_id && ctx.fake.data.issues.some(value => value.id === saved.updates.parts.package.part.issue_id));
+  });
+  assert.notEqual(saved.updates.parts.package.part.issue_id, rejected);
+});
+
