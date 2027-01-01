@@ -15,7 +15,7 @@ const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, r
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'linear_create', 'private_secret', 'disposition']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -702,11 +702,11 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const queued = Object.values(thread.queues || {}).flat();
         const tracked = thread.follow_through || [];
         const chat = tracked.some(record => record.kind === 'chat') || sent.some(item => {
-          if (item.source !== 'user' || item.restart_context || item.auto_group) return false;
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.linear_setup) return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.queue_id);
           return !record || record.kind === 'chat';
         }) || queued.some(item => {
-          if (item.source !== 'user' || item.restart_context || item.auto_group || item.follow?.kind === 'first') return false;
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.linear_setup || item.follow?.kind === 'first') return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
           return !record || record.kind === 'chat';
         });

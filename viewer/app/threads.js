@@ -682,7 +682,7 @@ function filterLeadQueueItems(thread, raw, { followUpdateRecovery = false } = {}
   if (followUpdateRecovery) excludedSources.push('follow_update');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
     || (!require('./helper-recovery.js').privateEntry(message) && !require('./planning.js').unsentNotice(message) && message.restart_context !== true && !excludedSources.includes(message.source)
-      && (!special(thread) || message.auto_group !== true)));
+      && (!special(thread) || (message.auto_group !== true && message.linear_setup !== true))));
   for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return special(thread) ? kept.map((entry) => attachCardDecisionProvenance(thread, entry)) : kept;
 }

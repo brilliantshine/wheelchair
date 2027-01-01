@@ -18,6 +18,7 @@ const shown = new Set([
   'question',
   'reach',
   'permit',
+  'linear_create',
   'approval',
   'progress',
   'needs',
@@ -47,6 +48,7 @@ const roles = {
   question: ['lead'],
   reach: ['lead'],
   permit: ['lead'],
+  linear_create: [],
   approval: ['lead'],
   progress: ['lead', 'sub-lead'],
   needs: ['lead'],
@@ -189,6 +191,7 @@ const fields = {
   },
   reach: { thread: text, why: line },
   permit: { pr_url: text, why: line },
+  linear_create: { why: text, workspace: text, team: optionalText, items: (value) => array(value, object, 1) },
   approval: {
     decision,
     objections: (value) => array(value, (item) => (
@@ -455,6 +458,9 @@ function validate(kind, card, role, options = {}) {
     if (card.outcome === 'done' && !text(card.report)) return { ok: false, reason: 'a planning result needs its report text' };
     if (Buffer.byteLength(card.report || '', 'utf8') > REPORT_MAX) return { ok: false, reason: `a planning report is at most ${REPORT_MAX} bytes` };
   }
+  if (kind === 'linear_create' && !options.hub) {
+    return { ok: false, reason: `${role || 'agent'} may not post linear_create` };
+  }
   if (role && !roles[kind].includes(role)) {
     return { ok: false, reason: `${role} may not post ${kind}` };
   }
@@ -482,8 +488,8 @@ function resolvable(thread, cardId, mode) {
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'private_secret', 'deferred', 'reach', 'permit', 'progress', 'post_verify'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'private_secret', 'deferred', 'reach', 'permit', 'linear_create', 'progress', 'post_verify'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, linear_create, progress or post_verify card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
   if (target.kind === 'post_verify') {
