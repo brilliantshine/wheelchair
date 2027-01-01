@@ -813,6 +813,8 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   await expect(row.locator('.linear-setup-editor')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
   await expect(row.locator('.linear-setup-editor label').first()).toHaveCSS('color', 'rgb(197, 202, 211)');
   await expect(page.locator('.linear-setup-inline-btn').first()).toHaveCSS('color', 'color(srgb 0.54651 0.730353 0.904784)');
+  await expect(page.getByRole('link', { name: '← Linear settings' })).toHaveCSS('color', 'color(srgb 0.54651 0.730353 0.904784)');
+  await expect(page.locator('.linear-setup-group-head').first()).toHaveCSS('border-bottom-color', 'color(srgb 0.199216 0.218824 0.254118)');
   await expect(row.locator('.linear-setup-editor > strong')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
   await expect(page.locator('.linear-setup-row').first()).toHaveCSS('border-bottom-color', 'color(srgb 0.199216 0.218824 0.254118)');
   for (const width of [390, 1280]) {
