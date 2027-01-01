@@ -540,3 +540,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T14, tests: early passes are turned off while the unlink happens, and sign-out and sign-in use the real routes
 - 2026-12-31 — T15 accepted (band: scout): Both unsteady tests wait for the event they depend on, and a waiting comment whose thread is gone is dropped. I ran the combined command three times on its final commit, because the worker had not rerun it after its last fix.
 - 2026-12-31 — Choice: T15, linear-updates-parts.test.js: the last check is that the pass ran at least once, since a saved change can rightly start another
+- 2026-12-31 — All 15 tasks are done. Three combined runs on the final code: 718 pass, 0 fail each. Verification attempt 2 starts with a GPT and a Gemini verifier.
