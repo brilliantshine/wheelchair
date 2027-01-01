@@ -179,7 +179,7 @@ Focused checks on later commits: None.
 
 ## Known gaps / residual risks
 
-- The plan's Accepted Risks: four rare cases were added during the build, four after verification attempt 2 and one after attempt 3.
+- The plan's Accepted Risks: four rare cases were added during the build, four after verification attempt 2, one after attempt 3 and three after attempt 4.
 - No automated test checks that a store change never reads Linear, takes a thread lock or calls `writes.add`, or that an ordinary follow-up of a package member gets an ordinary issue. Both were checked by reading.
 - Tests that fail now and then under load on `main` too, with the same errors: `app-agy-succession.test.js` ("same-commit status gates the replay of a lost pooled POST") and `app-quiet.test.js` ("replayed result delivery leaves a later stall untouched"). Rates for both branches are in the Log. Also failing on `main` under load: `linear-writes.test.js` ("1 all operations add the agent line once and preserve omitted description", 5 of 96 loaded runs on `ea3b574c6`), `linear-board-changes.test.js` ("an applied move with a lost reply settles without sending twice") and `linear-guarded-writes.test.js` ("guarded refusal settles after a second answered send"), together 9 of 72 loaded runs on `ea3b574c6`. Each is a race inside the test. Seen failing on `main` only: "a successful read clears trouble once without another check". The `linear-privacy.test.js` failure is fixed (Remediation 1).
 - `pyflakes` is not installed here, so that part of the code checks is skipped.
@@ -283,3 +283,16 @@ On `896f3ff2e`:
 $ npx playwright test app-packages.spec.js app-board-linear.spec.js app-new-thread-linear.spec.js project-linear.spec.js linear-setup.spec.js linear-create-card.spec.js linear-settings.spec.js
   184 passed (3.0m)
 ```
+
+### Verification attempt 4
+
+Checked `df90925b1`. The Claude verifier passed it with no gaps. The GPT verifier reported four gaps, and the lead ruled on each, so the attempt counts as passed. No code changed.
+
+| Gap as reported (GPT) | Ruling |
+|-----------------------|--------|
+| Spec 6: a saved "ready for review" comment can enter the write queue after the thread returns to Building. `linear-updates/index.js:221-231`, `outbox.js:36-67` | Accepted Risk. The step must change inside a few local file writes, with no wait on Linear |
+| Spec 6, restart: `handed` and `told` are saved before the write queue saves the comment; a crash between them, then a step change, sends the old comment. `outbox.js:51-67`, `index.js:102-106` | Accepted Risk. Needs a crash and a step change before the restart |
+| Spec 4, marked rare: turning the switch off during the hand-over can still send a waiting comment. `outbox.js:33-67` | Accepted Risk. Same short window |
+| Shortcut 1: the automatic caller repeats the board-row requirement of `reserveCreate`. `index.js:203-210`, `actions.js:264-290` | Dropped. The caller decides whether there is anything to do; `reserveCreate` refuses a bad request |
+
+Both verifiers ran every Spec section 12 command. The only failure was `linear-writes.test.js` "1 all operations…", once, which the GPT verifier also reproduced on `ea3b574c6` at the same assertion.

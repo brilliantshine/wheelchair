@@ -282,6 +282,9 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | A title changed while the first create is on its way, which Linear then refuses, is not tried until the next change | Needs a refused create and an edit in the same moment; the board shows the refusal with Try again | verification-2 |
 | Turning the switch off while an earlier edit to the same issue is still sending, with a merge in between, can still move the issue to Done | Needs a slow or unreachable Linear, a merge and the switch turned off together; one click undoes it | verification-3 |
 | A blocker saved before the switch goes off, and cleared by the lead while it is off, still counts as blocked when the switch comes back on, until the lead sends the card again | Needs the switch turned off while work is blocked and the blocker cleared before it is back on; `session list` shows the lead the saved blocker | build |
+| A key-moment comment still goes out if the thread changes step between the last check and the write queue | Needs the change inside a few local file writes, with no wait on Linear; the comment was true an instant earlier and the status corrects itself | verification-4 |
+| A crash between marking a key-moment comment as handed over and queuing it, then a step change before the restart, sends the old comment | Needs a crash inside a very short window and a step change before the hub is back | verification-4 |
+| Turning the switch off while a waiting comment is being handed over still sends that one comment | Needs the setting saved inside the same few file writes; one comment, true when it was written | verification-4 |
 
 ## Check Once Built
 
@@ -585,3 +588,5 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2027-01-01 — Choice: T18, linear-setup-thread-issues.test.js: two cases added, an unstarted part when the workspace changes and the lead's late-card case
 - 2027-01-01 — Choice: T18, items.js: an issue held by a part is shown as used with its public title and no thread
 - 2027-01-01 — Choice: T18, test-map.json: the new test runs for board, setup and updates changes
+- 2027-01-01 — Verification attempt 4 checked `df90925b1`: the Claude verifier passed it with no gaps, the GPT verifier reported four. The lead accepted gaps 1 to 3 as rare paths and dropped gap 4, so the attempt counts as passed
+- 2027-01-01 — Dropped gap (lead): the automatic create checks that the thread is on the board (`linear-updates/index.js:205`) before calling `reserveCreate`, which also refuses a thread that is not. The caller decides whether there is anything to do and `reserveCreate` refuses a bad request: a skip and a guard, not one rule in two places
