@@ -547,8 +547,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | done |
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | done |
 | T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | done |
-| T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | — | `linear-setup-runner.test.js`, `linear-create-card.test.js` | pending |
-| T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `docs/guide/`, two browser specs | Standard (gemini-helium) | — | `linear-setup.spec.js`, `project-linear.spec.js` | pending |
+| T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-29 | `linear-setup-runner.test.js`, `linear-create-card.test.js` | in_progress |
+| T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | — | `linear-setup.spec.js`, `project-linear.spec.js` | pending |
 
 ## Log
 
@@ -661,3 +661,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T19, `special.js`: the two tool descriptions also name the fields each action needs.
 - 2026-12-31 — Checks on the merged build: both Check Once Built rows pass. Evidence is in COMPLETION.md.
 - 2026-12-31 — Verification attempt 1: GPT found eight gaps, Gemini passed. All eight go to remediation (REMEDIATION-1.md); none was a rare path. The first Gemini slot hit a usage limit without a verdict, so Gemini checked the same commit in its own one-slot round.
+- 2026-12-31 — T21 goes to GPT: Gemini had no room for more than three hours. It also fixes a settings test this build broke, which the sub-lead's wide browser run found.

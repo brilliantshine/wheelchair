@@ -12,6 +12,7 @@ Verification attempt 1 on commit b6ade96e7a253208670800e9e750c8a775cfdf2c: GPT v
 - **progress-spacing** (T21): [progress-spacing] The comparing and moving panels have more vertical space between the heading, description, bar, and count than the approved captures. On the moving phone screen, the Up next card extends beyond the 900-pixel viewport while the approved card fits. viewer/pages/linear-setup.css:9, :45.
 - **stopped-order** (T21): [stopped-order] Both stopped screens place the resume explanation above the progress bar. The approved layout places it below the bar. The refused issue in place of a team matches Decision 16. viewer/pages/linear-setup-progress.js:75.
 - **settings-placement** (T21): [settings-placement] The phone settings page places the setup entry after four lane-mapping controls. The approved screen places it directly after the follow selector and its explanatory text. viewer/pages/project-linear-board.js:161.
+- **settings-test** (T21): found by the sub-lead's wide browser run, not a verifier: `background-settings-surfaces.spec.js:197` fails in both browsers because the hidden setup section is the first settings section. Main passes.
 
 The one-off `linear-privacy.test.js:166` failure both verifiers saw is also on main: 3 of 12 runs at a88a57a5b with the same test and error.
 
@@ -52,7 +53,7 @@ Plan slug `linear-onboarding`, task `T21`. Two independent checkers examined the
 
 ### Your files
 
-`viewer/pages/linear-setup.js`, `linear-setup.css`, `linear-setup-progress.js`, `linear-setup-proposal.js`, `linear-setup-editor.js`, `viewer/pages/project-linear-board.js`, `docs/guide/linear.md` (and other `docs/guide/` files only for moved `Source:` lines), `viewer/test/linear-setup.spec.js`, `viewer/test/project-linear.spec.js`. Another worker owns the hub side.
+`viewer/pages/linear-setup.js`, `linear-setup.css`, `linear-setup-progress.js`, `linear-setup-proposal.js`, `linear-setup-editor.js`, `viewer/pages/project-linear-board.js`, `viewer/pages/projects.html`, `docs/guide/linear.md` (and other `docs/guide/` files only for moved `Source:` lines), `viewer/test/linear-setup.spec.js`, `viewer/test/project-linear.spec.js`. Another worker owns the hub side.
 
 The mockups are the agreed layout: `docs/plans/linear-onboarding/artifacts/mockup-proposal-desktop-v4.html` (1280×2200), `mockup-proposal-phone-v4.html` (390×2560), `mockup-comparing-desktop.html` (1280×800), `mockup-progress-desktop-v2.html` (1280×800), `mockup-progress-phone-v2.html` (390×900), `mockup-stopped-desktop.html` (1280×900), `mockup-stopped-phone.html` (390×1200), `mockup-settings-phone.html` (390×1100). Open each one and read its CSS before changing anything. The top bar, tabs and fonts come from the app and stay as they are.
 
@@ -65,6 +66,8 @@ The mockups are the agreed layout: `docs/plans/linear-onboarding/artifacts/mocku
 5. **Settings row place.** "The phone settings page places the setup entry after four lane-mapping controls. The approved screen places it directly after the follow selector and its explanatory text." `project-linear-board.js`: put the setup row directly after the Follow selector and its hint, before the lane mappings. With several teams the hint ends "Choose states for each team."; that sentence belongs just above the mappings then, so move it there. Keep a dividing line before the mappings so they do not read as part of the setup row. When the board is on but nothing is followed yet the row keeps its present place.
 6. **Guide.** Repo law (`CONTRIBUTING.md:43`): "The guide's answer about what the project lead can see omits direct access to issue descriptions through `linear-issues`." In `docs/guide/linear.md`, "What can the project lead see and do with Linear?", say that it can search the issues of the followed team or project and read the start of their descriptions (up to 1,000 characters; check `viewer/app/project-lead-linear.js`), look up teams, projects, labels and states, save setup suggestions, and ask you to create labels, teams, states or projects. Correct the sentence on how descriptions reach an agent, and the claim that it cannot create or link, so the answer agrees with the setup and the card. Add the `Source:` lines. Then run the remap script and the `Source:` check pasted in `docs/plans/linear-onboarding/reports/T19.md` for the lines your changes moved, and paste the count.
 
+7. **A settings test fails because of the setup section.** Found by the sub-lead's wide browser run, in Chromium and Firefox, every time; main passes. `viewer/test/background-settings-surfaces.spec.js:197` takes the first `.proj-verify` section of the Settings tab and expects it visible. `viewer/pages/projects.html:118` puts the hidden `<section id="linear-setup" class="proj-verify">` before the real settings sections, so the hidden one is first. Do not edit that test. The class is useful: with a background image on, it gives the page a solid panel to sit on. So keep it and place the section after the settings sections, which are all hidden while the setup is open, so the order is never seen. Check the page still opens, returns and looks the same, and add to an existing spec a check that, with a background image on, the open setup page sits on a solid panel.
+
 ### Numbered tests (existing files; each must fail without its fix)
 
 1. Finished page: a drop, a merge and a link row with "Already has …" are not counted as removed, merged or linked; the "already had an issue" line shows the count; absent when there are none.
@@ -72,12 +75,12 @@ The mockups are the agreed layout: `docs/plans/linear-onboarding/artifacts/mocku
 3. Stopped and paused: the explanation is below the bar and above Resume (compare positions).
 4. Settings: the setup row sits between the Follow hint and the first lane select, at 390 and 1280 wide; with two teams "Choose states for each team." is below the setup row.
 
-Take a screenshot of each of the eight screens above at its listed size, in the same state as its mockup, and put them in your result's `comparison` with the mockup named. Use the existing spec's fixtures; save them in your own temp folder.
+Take a screenshot of each of the eight screens above at its listed size, in the same state as its mockup, and put them in your result's `comparison` with the mockup named (`{artifact, width, height}`). Use the existing spec's fixtures; save them in your own temp folder.
 
 ### Validation (paste the summary lines)
 
 - `node test-support/code-checks.js`
-- `npm --prefix viewer run test:browser -- test/linear-setup.spec.js test/project-linear.spec.js`
+- `npm --prefix viewer run test:browser -- test/linear-setup.spec.js test/project-linear.spec.js test/background-settings-surfaces.spec.js`
 - `npm --prefix viewer test -- test/protocol-rules.test.js test/app-pages.test.js`
 - the `Source:` check
 
