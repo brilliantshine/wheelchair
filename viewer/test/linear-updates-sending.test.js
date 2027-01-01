@@ -848,6 +848,22 @@ test('handoff drops comments that were never handed to the write queue', async t
   assert.equal(ctx.fake.data.comments.some(row => row.body.includes('The work is blocked.')), false);
 });
 
+test('handoff drops never-handed comments when their thread no longer exists', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'missing-row-issue', {});
+  await postIssue(ctx, 'missing-row-issue', { title: 'Public', summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).issues.first; });
+  await owner.store.change(item.key, draft => {
+    draft.updates.outbox.push({ key: 'updates:missing-owner', owner: { thread: 'gone-thread', round: 1 },
+      slot: 'moment', issue_id: 'first', request: { op: 'createComment', body: 'Never send this.' }, handed: false });
+  });
+  const sent = ctx.fake.data.comments.length;
+  await ctx.hub.linearUpdates.tick();
+  assert.equal((await owner.store.get(item.key)).updates.outbox.some(row => row.key === 'updates:missing-owner'), false);
+  assert.equal(ctx.fake.data.comments.length, sent);
+});
+
 test('clearing a blocker while signed out removes its unsent status edit', async t => {
   const { ctx, owner, item } = await enabled(t);
   const { until } = require('./helpers/linear-board');
