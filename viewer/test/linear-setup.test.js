@@ -732,3 +732,41 @@ test('turning the board on or saving a changed follow replaces a ready job for t
   assert.notEqual(third.id, second.id);
   assert.equal(third.follow.id, 'team-a');
 });
+
+test('proposal reason of 200 characters saves while empty and 201 characters fail for that row only', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'ok-200'); await idea(ctx, 'empty-reason'); await idea(ctx, 'too-long');
+  const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  const maxReason = 'r'.repeat(200);
+  const result = await api.saveProposals({ ...project, id: saved.id, rows: [
+    { item: 'ok-200', action: 'leave', reason: maxReason },
+    { item: 'empty-reason', action: 'leave', reason: '' },
+    { item: 'too-long', action: 'leave', reason: 'x'.repeat(201) }
+  ] });
+  assert.deepEqual(result.rows.map(row => row.saved), [true, false, false]);
+  const current = await job(ctx);
+  assert.equal(current.rows.find(row => row.item === 'ok-200').reason, maxReason);
+  assert.equal(current.rows.find(row => row.item === 'empty-reason').action, null);
+  assert.equal(current.rows.find(row => row.item === 'too-long').action, null);
+});
+
+test('item added in ready is only counted and untouched when setup finishes', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'existing');
+  const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveProposals({ ...project, id: saved.id, rows: [{ item: 'existing', action: 'leave', reason: 'Keep' }] });
+  assert.equal((await job(ctx)).state, 'ready');
+  await idea(ctx, 'added-later');
+  await api.refresh(await key(ctx));
+  const ready = await job(ctx);
+  assert.equal(ready.new_items, 1);
+  assert.equal(ready.rows.some(row => row.item === 'added-later'), false);
+  await api.approve({ ...project, id: saved.id, rev: ready.rev });
+  const finished = await require('./helpers/linear-setup').drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows.some(row => row.item === 'added-later'), false);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  assert.equal((await ctx.hub.thread('added-later')).archived, false);
+  assert.equal((await ctx.hub.linearSetup.view(project)).job.new_items, 1);
+});

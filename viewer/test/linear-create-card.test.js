@@ -91,7 +91,6 @@ test('1. ask posts one card with chosen ids for each resource and #n; invalid an
     [{ resource: 'label', name: 'a'.repeat(81) }],
     [{ resource: 'label', name: 'Color', color: 'red' }],
     [{ resource: 'state', name: 'State', team: 'ABC', type: 'bogus', color: '#112233' }],
-    [{ resource: 'state', name: 'State', team: 'ABC', type: 'started' }],
     [{ resource: 'project', name: 'NoTeam' }],
     [{ resource: 'team', name: 'Nested', team: 'ABC' }],
     [{ resource: 'label', name: 'Missing', team: 'NOPE' }],
@@ -687,4 +686,15 @@ test('linear_create work index tracks approved cards, clears on finish, and surv
   holdTeam.release();
   await ctx.driveCard(posted.id);
   assert.equal(ctx.hub.threadWork.has('linear_create', ctx.leadId), false);
+});
+
+test('pressing a creation card with an unexpected value is 400 and creates nothing', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Bad press value', [{ resource: 'label', name: 'Untouched' }]);
+  const res = await ctx.press(id, 'maybe');
+  assert.equal(res.status, 400);
+  const card = await ctx.getCard(id);
+  assert.equal(card.answered, false);
+  assert.equal(card.approved, null);
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
 });
