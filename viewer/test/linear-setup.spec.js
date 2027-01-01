@@ -81,6 +81,8 @@ async function capture(page, name, width, height, focus) {
   await page.setViewportSize({ width, height }); await page.evaluate(() => window.scrollTo(0, 0));
   if (focus) await page.locator(focus).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(process.env.T7_CAPTURE, name + '.png') });
+  const measurements = await page.locator('#linear-setup').evaluate(root => [...root.querySelectorAll('h2,h3,p,section,button,input,select,.linear-setup-count,.linear-setup-controls,.linear-setup-row,.linear-setup-group-head')].filter(e => e.getBoundingClientRect().height).map(e => { const b = e.getBoundingClientRect(), s = getComputedStyle(e); return { tag: e.tagName, cls: e.className, text: e.textContent.trim().slice(0, 35), x: b.x, y: b.y, width: b.width, height: b.height, font: s.fontSize, padding: s.padding, margin: s.margin, gap: s.gap }; }));
+  await fs.writeFile(path.join(process.env.T7_CAPTURE, name + '.json'), JSON.stringify(measurements, null, 2));
 }
 
 test('ready proposal renders real job groups, counts order, collapse and five-row cap', async ({ page }) => {
@@ -310,7 +312,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await expect(page.getByText('✓ Board moved to Linear')).toBeVisible();
   await expect(page.getByText(/labels created/)).toHaveCount(0);
 
-  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
+  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; if (process.env.T7_CAPTURE) job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
   await page.clock.install(); await open(page);
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
   await capture(page, 'finished-phone', 390, 1000);
@@ -348,7 +350,7 @@ test('open clean editor on Approve does not freeze progress and refused stopped 
 });
 
 test('phone proposal controls fit and remain usable', async ({ page }) => {
-  await seed(visual); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
+  await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-phone', 390, 2560);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Cancel' }).click();
@@ -393,7 +395,7 @@ test('a refused wake press keeps its reason beside the button across polls until
 });
 
 test('ready and settings captures use the real page', async ({ page }) => {
-  await seed(visual); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
+  await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-desktop', 1280, 2200);
   await page.getByRole('link', { name: '← Linear settings' }).click();
@@ -744,4 +746,47 @@ test('stopped attention group divides each refused item from its heading', async
   await expect(group.locator('.linear-setup-row')).toHaveCount(2);
   await expect(group.locator('.linear-setup-group-head')).toContainText('2');
   expect(await group.locator('.linear-setup-group-head').evaluate(node => parseFloat(getComputedStyle(node).borderBottomWidth))).toBeGreaterThan(0);
+});
+
+test('moving phone card fits with the full mockup counts', async ({ page }) => {
+  ctx.fake.fail('Issues', { status: 503, times: 100 });
+  await seed(job => {
+    ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z';
+    const actions = [...Array(23).fill('create'), ...Array(14).fill('link'), ...Array(8).fill('create'), ...Array(4).fill('link'), ...Array(4).fill('merge'), ...Array(2).fill('drop'), ...Array(5).fill('leave')];
+    job.rows = actions.map((action, i) => ({ ...structuredClone(job.rows[i % job.rows.length]), item: i === 37 ? 'idea-0' : `fixture-${i}`, action, result: i < 37 ? { status: 'done', text: 'Done.' } : null }));
+    job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } }));
+  });
+  await page.setViewportSize({ width: 390, height: 900 }); await open(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const card = page.locator('.linear-setup-progress-details');
+  await expect(card).toContainText('2 labels created · 23 issues created · 14 items linked');
+  await expect(card).toContainText('8 issues to create · 4 items to link · 4 ideas to merge · 2 ideas to drop · 5 items to leave');
+  const box = await card.boundingBox(); expect(box.y + box.height).toBeLessThanOrEqual(890);
+  await capture(page, 'progress-phone', 390, 900); await capture(page, 'progress-desktop', 1280, 800);
+  ctx.fake.fail('Issues', { times: 0 });
+});
+
+test('proposal filter sizes to its choice and search fills its row', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  await seed(visual); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
+  const filter = page.getByLabel('Filter actions'), search = page.getByLabel('Search board items'), controls = page.locator('.linear-setup-controls');
+  await expect(search).toHaveAttribute('placeholder', '⌕ Search board items');
+  const first = await filter.boundingBox(), field = await search.boundingBox(), row = await controls.boundingBox();
+  expect(first.width).toBeLessThanOrEqual(125); expect(Math.abs(field.width + first.width + 8 - row.width)).toBeLessThan(2);
+  await filter.selectOption('merge'); expect((await filter.boundingBox()).width).toBeGreaterThan(first.width);
+  await page.setViewportSize({ width: 390, height: 2560 });
+  expect(Math.abs((await filter.boundingBox()).width - (await search.boundingBox()).width)).toBeLessThan(2);
+});
+
+test('phone approval padding and editor to select spacing', async ({ page }) => {
+  await seed(visual); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
+  await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  const card = page.locator('.linear-setup-approve');
+  await page.evaluate(() => document.fonts.ready);
+  const padding = await card.evaluate((node) => { const a = node.getBoundingClientRect(), b = node.querySelector('button.primary').getBoundingClientRect(); return a.bottom - b.bottom; });
+  expect(padding).toBeCloseTo(15, 0);
+  const row = page.locator('.linear-setup-row[data-item="idea-1"]');
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  const editor = await row.locator('.linear-setup-editor').boundingBox(), select = await row.locator('select').last().boundingBox();
+  expect(select.y - editor.y - editor.height).toBeCloseTo(10, 0);
 });
