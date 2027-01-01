@@ -599,3 +599,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T5, `wake.js`: the earlier problem is kept while project leads are off.
 - 2026-12-31 — Choice (sub-lead): a first start of the project lead that fails is shown like a failed restart, with its reason and the button; the waits start once the lead holding the message is running; a second press during a restart is refused.
 - 2026-12-31 — T7 attempt 2 sent back (band: bigger-scout): all nine screens match their mockups closely, but the page redraws every few seconds and takes focus from an open editor, errors vanish at the next poll, a forgotten editor can freeze it, and several tests do not prove their claim. Attempt 3 restores its files and corrects these, on the Heavy tier.
+- 2026-12-31 — Decision (lead): in `linear-create-ask`, `#n` counts from 1 (`#1` is the first item) and must name an earlier team on the same card; anything else is 422.
