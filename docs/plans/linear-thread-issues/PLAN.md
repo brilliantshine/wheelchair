@@ -441,7 +441,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 | T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | done |
-| T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard | | linear-updates, app-packages | pending |
+| T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | in_progress |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
