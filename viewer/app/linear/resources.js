@@ -23,7 +23,7 @@ function validateResource(resource, input) {
   if (typeof out.name !== 'string' || !out.name.trim()) throw new LinearError('invalid');
   out.name = out.name.trim();
   if (resource === 'label' && (Array.from(out.name).length > 80 || /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20e3\ufe0f]/u.test(out.name.replace(/[©®™](?!\ufe0f)/gu, "")))) throw new LinearError('invalid');
-  if (resource === 'label' && out.color === undefined) out.color = '#6b7280';
+  if ((resource === 'label' || resource === 'state') && out.color === undefined) out.color = '#6b7280';
   if (spec.required.some(key => out[key] === undefined)) throw new LinearError('invalid');
   for (const [key, value] of Object.entries(out)) {
     if (key === 'team_ids') { if (!Array.isArray(value) || !value.length || value.some(id => typeof id !== 'string' || !id)) throw new LinearError('invalid'); }

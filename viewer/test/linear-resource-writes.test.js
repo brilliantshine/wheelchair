@@ -171,3 +171,13 @@ test('an uncertain label does not block a later label', async t => {
   assert.equal((await settled(ctx, 'second')).ok, true);
   assert.equal(ctx.workspace.writes.get(PROJECT, 'first').status, 'uncertain');
 });
+
+test('a workflow state and a label without a colour default to #6b7280', async t => {
+  const ctx = await setup(t);
+  await ctx.workspace.writes.add(PROJECT, { key: 'state-default', id: crypto.randomUUID(), op: 'createWorkflowState', input: { name: 'Triage', team_id: 'team-a', type: 'started' } });
+  await ctx.workspace.writes.add(PROJECT, { key: 'label-default', id: crypto.randomUUID(), op: 'createLabel', input: { name: 'Needs info' } });
+  assert.equal((await settled(ctx, 'state-default')).ok, true);
+  assert.equal((await settled(ctx, 'label-default')).ok, true);
+  assert.equal(ctx.fake.requests('CreateWorkflowState')[0].body.variables.input.color, '#6b7280');
+  assert.equal(ctx.fake.requests('CreateLabel')[0].body.variables.input.color, '#6b7280');
+});
