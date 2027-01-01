@@ -108,8 +108,8 @@ async function saveProposals(owner, input) {
         if (!item) throw appError(422, 'Choose an item for this proposal.');
         if (!row) throw appError(404, 'Item not found.');
         if (row.user_edited) throw appError(409, 'The user changed this row. Leave it.');
-        if (typeof fields.reason !== 'string' || !fields.reason.trim() || fields.reason.length > 200) throw appError(422, 'Give a reason of 1–200 characters.');
         if (readError) throw readError;
+        if (typeof fields.reason !== 'string' || !fields.reason.trim() || fields.reason.length > 200) throw appError(422, 'Give a reason of 1–200 characters.');
         await applyRow(owner, ctx, job, row, { ...fields, ...issue });
         row.rev++; recalculate(job, ctx);
         results.push({ item: fields.item, saved: true });

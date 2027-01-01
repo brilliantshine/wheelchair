@@ -336,6 +336,15 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
   return result;
 }
 
+async function runLinearAction(fn) {
+  try { return await fn(); }
+  catch (error) {
+    const mapped = require('./linear/route-errors.js').mapLinearError(error);
+    if (mapped) throw appError(mapped.status, mapped.detail);
+    throw error;
+  }
+}
+
 async function runAction(hub, input, source, deps = {}) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
@@ -351,13 +360,13 @@ async function runAction(hub, input, source, deps = {}) {
   }
   const linearReads = { 'linear-setup': 'setupView', 'linear-items': 'itemView', 'linear-issues': 'issueView', 'linear-lists': 'listView' };
   if (Object.hasOwn(linearReads, input.action)) {
-    return require('./project-lead-linear')[linearReads[input.action]](hub, source, input);
+    return runLinearAction(() => require('./project-lead-linear')[linearReads[input.action]](hub, source, input));
   }
   if (input.action === 'linear-create-ask') {
-    return require('./project-lead-linear').createAsk(hub, source, input);
+    return runLinearAction(() => require('./project-lead-linear').createAsk(hub, source, input));
   }
   if (input.action === 'linear-setup-save') {
-    return require('./project-lead-linear.js').save(hub, source, input);
+    return runLinearAction(() => require('./project-lead-linear.js').save(hub, source, input));
   }
   if (input.action === 'thread-overview') return require('./project-lead-overview.js').overview(hub, input, policy, deps.overview);
   if (['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) {
