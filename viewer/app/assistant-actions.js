@@ -79,12 +79,41 @@ function recordPeerMessage(source, targetId, sessionName, text, at = new Date().
   require('./peer-log.js').append(source, { at, thread: targetId, direction: 'sent', session: sessionName, text });
 }
 
+function redactLinearCard(card) {
+  if (!card || typeof card !== 'object') return card;
+  if (card.kind === 'needs' && card.reason === 'linear_setup') {
+    const { setup_job, setup_state, setup_active, ...rest } = card;
+    return rest;
+  }
+  if (card.kind === 'linear_create') {
+    const { workspace_id, person_id, approved, sending, ...rest } = card;
+    return {
+      ...rest,
+      ...(Array.isArray(card.items) ? {
+        items: card.items.map((entry) => {
+          if (!entry || typeof entry !== 'object') return entry;
+          const { id, team_id, team_ids, real_id, team_ref, ...item } = entry;
+          return item;
+        }),
+      } : {}),
+      ...(Array.isArray(card.results) ? {
+        results: card.results.map((entry) => {
+          if (!entry || typeof entry !== 'object') return entry;
+          const { real_id, ...res } = entry;
+          return res;
+        }),
+      } : {}),
+    };
+  }
+  return card;
+}
+
 // One thread's row for the threads list and thread read: cleaned summary, status, lead liveness and waiting cards.
 // `currentStatus` lets a bounded caller race the status lookup; it defaults to the plain lookup.
 async function threadRow(hub, policy, summary, snapshot, { currentStatus } = {}) {
   const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;
   const views = require('./views.js');
-  const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at);
+  const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at).map(redactLinearCard);
   const cleanedCards = await cleanVal(openCards, 'cards');
   const needs = [];
   views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards });

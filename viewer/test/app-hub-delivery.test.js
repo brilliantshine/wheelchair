@@ -1182,7 +1182,7 @@ test('retract validates targets, removes pins and refuses stale presses', async 
   assert.equal(validate('retract', { card: 'x', note: 'No longer needed' }, 'worker').ok, false);
   assert.equal(retractable({ cards: [{ id: 'p', kind: 'progress' }] }, 'p').ok, true);
   const targets = { cards: [{ id: 'x', kind: 'idea' }, { id: 's', kind: 'needs', system: true }, { id: 'a', kind: 'question', answered: true }, { id: 'r', kind: 'offer', replaced: true }] };
-  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
+  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, linear_create, progress or post_verify card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
   await withContext(async (context) => {
     const made = await thread(context); const other = await thread(context); const lead = made.sessions[0].name;
     const foreign = await openNeed(context, other);
@@ -1376,13 +1376,13 @@ test('stub additions validate and append only to unopened candidates', async () 
     assert.equal((await hub.thread(id)).context, `Original context\n\nAdded from "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): More detail`);
     const deliveryId = 'duplicate-note-retry';
     const payload = { thread_id: parent.id, session: lead, ...base, adds_to: id, duplicate: true, summary: 'Retry detail', delivery_id: deliveryId };
-    const first = await machinePost(context, '/machine/cards', payload);
-    const replay = await machinePost(context, '/machine/cards', payload);
+    const first = await machinePost(context, '/machine/cards', payload), replay = await machinePost(context, '/machine/cards', payload);
     assert.equal(first.status, 202);
     assert.equal(replay.status, 200);
     assert.deepEqual(replay.body, { ok: true, duplicate: true, id: deliveryId });
     assert.equal((await hub.thread(id)).context, `Original context\n\nAdded from "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): More detail\n\nAlso came up in "${parentName}" (${date}): Retry detail`);
     assert.equal((await hub.state.allThreads()).length, beforeCount);
+    await require('./helpers/linear-setup').checkAppend(hub, id, credential => card(context, parent.id, lead, { ...base, adds_to: id, summary: credential }));
     for (const invalid of [{ ...base, adds_to: id, depends_on_parent: true }, { ...base, adds_to: id, commits: [] }, { ...base, duplicate: true }]) assert.equal((await card(context, parent.id, lead, invalid)).status, 422);
     const targetFile = path.join(context.state, 'threads', `${id}.json`);
     for (const [change, reason] of [[{ project: '/elsewhere' }, 'no such stub'], [{ archived: true }, 'that stub is archived, handed off or finished'], [{ sessions: [{ role: 'lead' }] }, 'that stub has started; post your own stub']]) {

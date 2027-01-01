@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const settings = require('../settings');
 const { LinearError } = require('./client');
+const { findExisting, findById } = require('./resources');
 const { Registration } = require('./registration');
 const { Workspace, WORKSPACE_ID } = require('./workspace');
 const { Projects } = require('./projects');
@@ -14,9 +15,10 @@ const noticeView = notice => notice && ({ kind: notice.kind, person: notice.pers
 class Linear {
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
-    this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
+    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
+    this.projects.onWorkspaceLost = keys => this.workspaceLost(keys);
     this.projects.onChoice = key => this.attempts.clear(this.attempts.projectKey(key)); this.lastSnapshot = null; this.closed = false;
   }
   async init() {
@@ -89,7 +91,11 @@ class Linear {
     const handle = { identity: () => { check(); return workspace.signin.identity(); }, status: () => { check(); return { ...workspace.status(), waiting: workspace.writes.waiting(item.key) }; }, writes: {
       add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
     } };
-    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    for (const name of ['resource', 'issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    handle.findById = (resource, id) => findById(handle, resource, id);
+    handle.findExisting = (resource, input) => findExisting(handle, resource, input);
+    handle.role = () => { check(); return workspace.reads.role(); };
+    handle.activeIssueCount = max => { check(); return workspace.reads.activeIssueCount(max); };
     return handle;
   }
   async watch({ machine, project, name }, handler) {
@@ -107,6 +113,12 @@ class Linear {
     if (registration) registration.forgotten = true;
     this.registrations.delete(key);
     for (const workspace of this.items.values()) await workspace.changes.unwatch(item.key, name);
+  }
+  onWorkspaceLost(handler) { this.workspaceLostHandlers.add(handler); return () => this.workspaceLostHandlers.delete(handler); }
+  async workspaceLost(keys) {
+    for (const key of keys) for (const handler of this.workspaceLostHandlers) {
+      try { await handler(key); } catch { console.error('linear workspace lost: internal'); }
+    }
   }
   onSettled(prefix, handler) {
     if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');

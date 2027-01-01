@@ -20,6 +20,7 @@ async function allPages(read) {
 class LinearBoard {
   constructor(hub) {
     this.hub = hub;
+    this.turnedOnHandlers = []; this.turnedOffHandlers = [];
     this.store = new Store(hub);
     this.interval = hub.linearBoardInterval ?? 3600000;
     this.sync = new (require('./sync').Sync)(this);
@@ -215,8 +216,25 @@ class LinearBoard {
   assign(input) { return require('./actions').assign(this, input); }
   retry(input) { return require('./changes').retry(this, input); }
   dismiss(input) { return require('./changes').dismiss(this, input); }
-  create(input) { return require('./actions').create(this, input); }
-  link(input) { return require('./actions').link(this, input); }
+  create(input, options) { return require('./actions').create(this, input, options); }
+  sendingCreate(entry, thread) { return Boolean(entry?.changes[entry.links[thread]?.issue_id]?.sending?.wishes.create); }
+  onTurnedOn(handler) { this.turnedOnHandlers.push(handler); }
+  onTurnedOff(handler) { this.turnedOffHandlers.push(handler); }
+  async notifyTurned(handlers, item, direction) {
+    for (const handler of handlers) {
+      try { await handler({ machine: item.machine, project: item.path }); }
+      catch { console.error(`linear board turned ${direction}: internal`); }
+    }
+  }
+
+  async addLabel(input, record) {
+    const item = await this.project(input);
+    await this.store.change(item.key, entry => {
+      entry.labels = entry.labels.filter(label => label.id !== record.id);
+      entry.labels.push(record);
+    });
+  }
+  link(input, options) { return require('./actions').link(this, input, options); }
   unlink(input) { return require('./actions').unlink(this, input); }
 
   async choices(input) {
@@ -273,11 +291,16 @@ class LinearBoard {
     }
     if (input.lanes && Object.keys(input.lanes).some(id => !selected.teams.some(team => team.id === id))) throw appError(400, 'Invalid team');
     const workspace = linear.identity()?.workspace.id;
-    await this.store.change(item.key, entry => {
+    let wasOn = false;
+    await this.store.change(item.key, async entry => {
       if (entry.rev !== input.rev) throw appError(409, 'Settings changed');
       if (this.hub.linear.projects.current(item.key) !== workspace) throw appError(409, 'Workspace changed');
+      wasOn = await this.on(item, entry);
       Object.assign(entry, selected, { lanes, on: input.on, workspace_id: workspace, rev: entry.rev + 1, placements: {}, baseline: true });
     });
+    const isOn = await this.on(item, await this.store.get(item.key));
+    if (!wasOn && isOn) await this.notifyTurned(this.turnedOnHandlers, item, 'on');
+    if (wasOn && !isOn) await this.notifyTurned(this.turnedOffHandlers, item, 'off');
     this.sync.last.delete(item.key);
     const running = this.sync.running.get(item.key);
     await this.sync.tick();

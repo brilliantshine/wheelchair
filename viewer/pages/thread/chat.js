@@ -62,7 +62,7 @@ export function placeIds() {
   }
 }
 
-const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'round', 'next_round', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'round', 'next_round', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'linear_create', 'private_secret']);
 // Everything outside the card itself that its drawing reads; a change redraws just that card.
 export function cardHasTerminal(card) {
   return Boolean(card.session && thread().sessions.some(s => s.name === card.session && s.transport !== 'native'));

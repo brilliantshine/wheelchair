@@ -331,6 +331,20 @@ test('a new workspace is saved even when the project choice becomes stale', asyn
   assert.deepEqual((await service.projectView(project)).notice.workspace, { name: 'New Space' });
 });
 
+test('a sign-in that moves the project reports the lost workspace after its locks are released', async t => {
+  const x = await setup(t), { service, fake } = x, lost = [];
+  fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });
+  const a = await approval(service, { project: { machine: 'hub', path: '/project' }, client_id: 'client-new', from: 'workspace', waiting: 0 });
+  let timer;
+  service.onWorkspaceLost(async key => {
+    const locks = Promise.all([service.items.get('new-space').signin.exclusive(() => {}), service.attempts.exclusive(() => {}), service.projects.exclusive(() => {})]);
+    lost.push([key, await Promise.race([locks.then(() => 'free'), new Promise(resolve => { timer = setTimeout(() => resolve('held'), 2000); })])]);
+    clearTimeout(timer);
+  });
+  assert.equal((await service.attempts.returned(a, ORIGIN)).outcome, 'connected');
+  assert.deepEqual(lost, [[PROJECT, 'free']]);
+});
+
 test('signing out the old workspace adjusts an open move but signing out its target rejects the pair', async t => {
   const x = await setup(t), { service, fake } = x;
   fake.workspace({ id: 'new-space', name: 'New Space', clientId: 'client-new', person: { id: 'new-person', name: 'New Person' } });

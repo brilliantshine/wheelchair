@@ -9,7 +9,7 @@ function collectNeeds(thread) {
   if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].needs;
   return rounds.currentCards(thread).filter((card) => {
     if (card.replaced || card.answered || card.retracted_at) return false;
-    if (['question', 'needs', 'approval', 'reach', 'permit'].includes(card.kind)) return true;
+    if (['question', 'needs', 'approval', 'reach', 'permit', 'linear_create'].includes(card.kind)) return true;
     if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
     return card.kind === 'sudo' && card.state === 'waiting';
   }).map((card) => ({
@@ -17,8 +17,9 @@ function collectNeeds(thread) {
     title: card.kind === 'command' ? 'Run a command?'
       : card.kind === 'sudo' ? 'Run as root?'
         : card.kind === 'permit' ? `Push to #${card.pr_number}?`
-          : card.kind === 'reach' ? card.title || 'Allow cross-project message?'
-            : card.title || card.question || 'Approval',
+          : card.kind === 'linear_create' ? 'Create in Linear?'
+            : card.kind === 'reach' ? card.title || 'Allow cross-project message?'
+              : card.title || card.question || 'Approval',
   }));
 }
 

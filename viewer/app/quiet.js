@@ -419,7 +419,7 @@ async function checkIdleLead(hub, thread, s, now) {
       || thread.sessions.some(other => other.live && (other.native_limit || Date.parse(other.limited_until) > now))
       || thread.sessions.some(other => other.live && other.permission_open)
       || (thread.cards || []).some(card => !card.answered && !card.retracted_at && !card.replaced
-        && (['question', 'approval', 'offer', 'needs', 'permit', 'reach', 'sudo', 'command', 'private_secret'].includes(card.kind)
+        && (['question', 'approval', 'offer', 'needs', 'permit', 'reach', 'linear_create', 'sudo', 'command', 'private_secret'].includes(card.kind)
           || card.reason === 'permission_prompt' || card.reason === 'signin'
           || (card.kind === 'post_verify' && card.state === 'running')))) return false;
   const status = await require('./views.js').currentStatus(hub, thread);

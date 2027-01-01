@@ -189,6 +189,10 @@ test('each S2/S3 kind enters and leaves its bucket on apply and remove, and a th
     project_lead_stop: [{ project_lead: true, stop_pending: true }, { project_lead: true }],
     has_live_session: [{ archived: true, sessions: [{ live: true }] }, { sessions: [{ live: false }] }],
     non_archived: [{}, { archived: true }],
+    linear_create: [
+      { project_lead: true, cards: [{ kind: 'linear_create', approved: { at: '2026-01-01T00:00:00Z' } }] },
+      { project_lead: true, cards: [{ kind: 'linear_create', approved: { at: '2026-01-01T00:00:00Z' }, finished_at: '2026-01-01T00:01:00Z' }] },
+    ],
   };
   for (const [kind, [inside, outside]] of Object.entries(cases)) {
     const work = new ThreadWork();
