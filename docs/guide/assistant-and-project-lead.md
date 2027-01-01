@@ -118,7 +118,7 @@ Source: `protocol/app/project-lead.md:95-99`, `protocol/app/project-lead.md:166-
 
 While driving a handed-off thread, the project lead wakes on live updates and can act on that thread within your agreed target finish and boundary: sending messages, pressing routine cards (including `start-thread` on a Done card and `stop-and-restart` on a system needs card), dismissing non-blocking system needs cards, restarting a stopped lead, retrying failed delivery, opening or editing stubs, and changing the thread's verification level. It can also look up project memory and refresh its project copy.
 
-It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
+It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, `permit`, or **Create in Linear?**), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
 Source: `protocol/app/project-lead.md:269-284`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:278-282`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:641`, `viewer/app/assistant-actions.js:250-253`, `machine/lib/native/tools.js:14`
 
@@ -158,7 +158,7 @@ Source: `protocol/app/project-lead.md:16`, `protocol/app/project-lead.md:5-9`, `
 
 ### How do I tell a message from my project lead from one I typed?
 
-In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, private credential, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
+In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, private credential, reach, permit or **Create in Linear?** cards. A restart or archive it asks for is still shown as the assistant’s.
 
 Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:30`, `viewer/pages/thread/waiting-bubbles.js:39-40`, `viewer/pages/thread/card-actions.js:195-196`, `viewer/pages/assistant-popup.js:935-938`, `viewer/pages/assistant-popup.js:1131`
 
