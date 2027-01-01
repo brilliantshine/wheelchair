@@ -784,11 +784,13 @@ test('setup entry follows every saved state and starts a missing setup', async (
   await entry.getByRole('button', { name: 'Start setup' }).click(); await expect(page).toHaveURL(/#linear-setup$/);
   await page.getByRole('link', { name: '← Linear settings' }).click(); await expect(page).toHaveURL(/#linear$/);
   for (const [state, text] of [['comparing', 'Comparing: 0 of 1.'], ['ready', 'Review the proposed changes for 1 board item.'], ['running', 'Moving: 0 of 1.'], ['paused', 'Setup paused.'], ['stopped', 'Setup stopped.'], ['finished', 'Board moved to Linear.']]) {
+    // The runner keeps a running job waiting, rather than finishing it, while Linear does not answer.
+    fake.fail('Issues', { status: 503, times: state === 'running' ? 1000 : 0 });
     await setJob(job => {
       job.state = state; job.approved_at = ['running', 'paused', 'stopped', 'finished'].includes(state) ? '2026-01-01T00:00:00.000Z' : null;
       for (const row of job.rows) {
         row.action = state === 'comparing' ? null : state === 'running' ? 'create' : 'leave';
-        if (state === 'running') Object.assign(row, { team_id: 'one', title_new: row.title, description: 'Desc', issue_id: 'pending-id', attempt: 1 });
+        if (state === 'running') Object.assign(row, { team_id: 'one', title_new: row.title, description: 'Desc', issue_id: '11111111-1111-4111-8111-111111111111', attempt: 1 });
         row.result = null;
       }
       return job;
