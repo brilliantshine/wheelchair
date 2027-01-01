@@ -549,7 +549,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | done |
 | T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-29 | `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
 | T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-31 | `linear-setup.spec.js`, `project-linear.spec.js` | done |
-| T22 | Second verification fixes, hub side: one lookup by id | `linear/resources.js`, `linear/index.js`, `linear-setup/runner-labels.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-32 | `linear-resource-writes.test.js`, `linear-setup-runner.test.js`, `linear-create-card.test.js` | in_progress |
+| T22 | Second verification fixes, hub side: one lookup by id | `linear/resources.js`, `linear/index.js`, `linear-setup/runner-labels.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-32 | `linear-resource-writes.test.js`, `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | in_progress |
 
 ## Log
@@ -672,3 +672,6 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T21, `projects.html`: the setup section sits after the settings panels and before Project tools.
 - 2026-12-31 — Choice: T21, `linear-setup-progress.js`: the finished page shows how many items already had an issue, when there are any.
 - 2026-12-31 — Verification attempt 2 on 1342f7f0f: GPT FAIL with five gaps, Gemini PASS. All five go to remediation (`REMEDIATION-2.md`, T22 and T23); none is a rare path.
+- 2026-12-31 — T22 accepted (band: scout). One `findById` in `linear/resources.js`; the sub-lead reran its 164 tests and the code checks on the merged build.
+- 2026-12-31 — Choice: T22, the recovery tests: a failed lookup is simulated with a 503, which the client treats the same as a lost connection.
+- 2026-12-31 — Choice: T22, `linear-create-card.test.js`: the interrupted send is reached through a failed board save and an expired receipt rather than a hub restart.
