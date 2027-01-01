@@ -8,7 +8,7 @@
 #linear-setup { max-width: 100%; gap: 0; }
 #linear-setup .linear-setup-meta { margin: 0; }
 #linear-setup :is(input:not([type="checkbox"]), select, textarea) { background: var(--panel); border-color: var(--line-2); border-radius: 7px; }
-#linear-setup h2 { font-size: 24px; margin: 12px 0 8px; }
+#linear-setup h2 { font-weight: 700; font-size: 24px; margin: 12px 0 8px; }
 #linear-setup h3 { font-size: 18px; margin: 0 0 8px; }
 #linear-setup p { margin: 8px 0; line-height: 1.5; }
 #linear-setup a { text-decoration: none; }
@@ -55,20 +55,20 @@
 .linear-setup-conflict { margin: 8px 0; padding: 10px; border: 1px solid var(--warn-line); border-radius: 7px; background: var(--warn-bg); font-size: 12px; }
 #linear-setup .linear-setup-inline-btn { padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font-size: 12px; min-height: 0; }
 .linear-setup-progress { max-width: 760px; }
-.linear-setup-progress progress { display: block; width: 100%; height: 8px; margin: 16px 0; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: var(--line-2); accent-color: var(--accent); }
+.linear-setup-progress progress { display: block; width: 100%; height: 8px; margin: 16px 0; appearance: none; border: 0; border-radius: 9px; overflow: hidden; background: var(--line-2); accent-color: var(--accent); }
 .linear-setup-progress progress::-webkit-progress-bar { background: var(--line-2); }
 .linear-setup-progress progress::-webkit-progress-value { background: var(--accent); }
 .linear-setup-progress progress::-moz-progress-bar { background: var(--accent); }
 #linear-setup .linear-setup-progress-details h3 { font-size: 15px; }
 .linear-setup-progress hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
-.linear-setup-stopped { padding: 13px; border-color: var(--warn-line); background: var(--warn-bg); }
+.linear-setup-stopped { border-radius: 8px; padding: 13px; border-color: var(--warn-line); background: var(--warn-bg); }
 
 #linear-setup button:where(:not(.link, .linear-setup-group-toggle, .linear-setup-inline-btn)),
 #linear-setup .btn,
 #linear-setup select,
 #linear-setup input:not([type="checkbox"]) { min-height: 42px; padding: 10px; font-size: 14px; }
 #linear-setup button:where(:not(.primary, .link, .linear-setup-group-toggle, .linear-setup-inline-btn)) { background: var(--panel); border-color: var(--line-2); border-radius: 7px; color: var(--ink); }
-#linear-setup button.primary { border-radius: 7px; font-weight: 650; }
+#linear-setup :is(button, a.btn).primary { border-radius: 7px; font-weight: 650; }
 #linear-setup .linear-setup-more, #linear-setup .linear-setup-editor button,
 #linear-setup .linear-setup-editor input, #linear-setup .linear-setup-editor select, #linear-setup .linear-setup-editor textarea { font-size: 12px; }
 

@@ -282,12 +282,14 @@ test('comparing and wake states use real wake where possible and saved states', 
   }
   await seed(job => { job.state = 'comparing'; job.wake.problem = null; for (const row of job.rows.slice(0, 4)) row.action = 'leave'; }); await open(page);
   await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+  await expect(page.locator('#linear-setup h2')).toHaveCSS('font-weight', '700');
   await capture(page, 'comparing-desktop', 1280, 800);
 });
 
 test('pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again', async ({ page }) => {
   await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'done', text: 'Created.', at: job.approved_at }; });
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
+  await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('border-radius', '9px');
   await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
   await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();
@@ -300,6 +302,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
     job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, id: null, attempt: 0, result: null }];
   });
   await open(page); await expect(page.getByText('Setup stopped', { exact: true })).toBeVisible();
+  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-radius', '8px');
   await capture(page, 'stopped-desktop', 1280, 900); await capture(page, 'stopped-phone', 390, 1200);
   await page.getByRole('button', { name: 'Show all 7' }).click();
   await expect(page.getByText('Labels to create in Linear')).toBeVisible();
@@ -315,6 +318,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; if (process.env.T7_CAPTURE) job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
   await page.clock.install(); await open(page);
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Go to board' })).toHaveCSS('border-radius', '7px');
   await capture(page, 'finished-phone', 390, 1000);
   await page.getByRole('button', { name: 'View details' }).click();
   await expect(page.getByText('idea-6: Created.')).toBeVisible();
