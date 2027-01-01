@@ -48,3 +48,19 @@ test('machine follow-update fence permits the four Linear reads and refuses both
     await assert.rejects(invoke(action), { status: 403 }); assert.equal(calls.length, count);
   }
 });
+
+test('native Linear tools forward machine refusals without claiming success', async t => {
+  const { create } = require('../lib/native/tools');
+  const { Journal } = require('../lib/native/journal');
+  const { makeTempSync } = require('../../test-support/run-dir');
+  const journal = new Journal(makeTempSync('linear-native-'), { version: 1, name: 'lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({ error: 'that needs you', agent_reason: true }, { status: 403 }); });
+  const tool = create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, new AbortController().signal);
+  for (const [action, args] of [['linear_setup_save', { rows: [{ item: 'idea', action: 'leave', reason: 'Keep' }] }], ['linear_create_ask', { why: 'Needed', items: [{ resource: 'team', name: 'Alpha' }] }]]) {
+    const result = JSON.parse(await tool('turn', action, `wheelchair_project_lead_${action}`, args));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason: 'that needs you' });
+    assert.equal(calls.at(-1).body.action, action.replace(/_/g, '-'));
+  }
+});

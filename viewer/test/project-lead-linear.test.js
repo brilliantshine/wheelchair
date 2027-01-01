@@ -118,6 +118,7 @@ test('lead reads setup, item pages, issues and lists without Linear ids', async 
 test('creation request validates its shape and waits for the card owner', async t => {
   const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
   await assert.rejects(call('linear-create-ask', { why: '', items: [] }), { status: 400 });
+  await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team' }] }), { status: 400 });
   await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { status: 501 });
   let received;
   ctx.hub.linearSetup.creations = { ask: async (source, input) => { received = { source: source.id, input }; return { id: 'card-1' }; } };
@@ -127,6 +128,7 @@ test('creation request validates its shape and waits for the card owner', async 
 
 test('all Linear actions derive project scope from the authenticated lead', async t => {
   const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
+  await thread(ctx, 'foreign-thread', { sessions: [{ name: 'other-session', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub' }] });
   for (const action of ['linear-setup', 'linear-items', 'linear-issues', 'linear-lists', 'linear-setup-save', 'linear-create-ask']) {
     for (const field of ['machine', 'project']) await assert.rejects(call(action, { [field]: 'elsewhere' }), { status: 400, message: 'machine and project come from the session' });
     await assert.rejects(dispatch(ctx.hub, { calling_session: 'other-session', action }, 'hub'), { status: 403 });
@@ -194,7 +196,12 @@ test('issue and list reads page within the followed scope and include finished o
   const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
   for (let n = 1; n <= 52; n++) ctx.fake.data.issues.push({ ...issue(`private-${n}`, 'team-a', n === 52 ? 'done-a' : 'open-a', null, null), identifier: `ABC-${n}`, number: n, title: `Unique ${n}` });
   ctx.fake.data.issues.push({ ...issue('outside-id', 'team-b', 'open-b', null, null), identifier: 'DEF-333', number: 333, title: 'Unique outside' });
-  for (let n = 1; n <= 52; n++) ctx.fake.data.teams.push({ id: `hidden-team-${n}`, name: `Team ${n}`, key: `K${n}` });
+  for (let n = 1; n <= 52; n++) {
+    ctx.fake.data.teams.push({ id: `hidden-team-${n}`, name: `Team ${n}`, key: `K${n}` });
+    ctx.fake.data.projects.push({ id: `hidden-project-${n}`, name: `Project ${n}`, teamIds: ['team-a'] });
+    ctx.fake.data.labels.push({ id: `hidden-label-${n}`, name: `Label ${n}`, team: { id: 'team-a' } });
+    ctx.fake.data.states.push({ id: `hidden-state-${n}`, name: `State ${n}`, type: 'backlog', team: { id: 'team-a' } });
+  }
   const first = await call('linear-issues', { query: 'Unique' });
   const second = await call('linear-issues', { query: 'Unique', after: first.next });
   assert.equal(first.items.length, 50); assert.equal(second.items.length, 1);
@@ -204,6 +211,11 @@ test('issue and list reads page within the followed scope and include finished o
   assert.equal((await call('linear-issues', { identifiers: ['DEF-333'], include_finished: true })).items.length, 0);
   const teams = await call('linear-lists', { kind: 'teams' }); const moreTeams = await call('linear-lists', { kind: 'teams', after: teams.next });
   assert.equal(teams.items.length, 50); assert.equal(moreTeams.items.length, 4);
+  for (const kind of ['projects', 'labels', 'states']) {
+    const page = await call('linear-lists', { kind }); const more = await call('linear-lists', { kind, after: page.next });
+    assert.equal(page.items.length, 50); assert(more.items.length > 0);
+    assert(!JSON.stringify([page, more]).includes('hidden-'));
+  }
   for (const result of [first, second, teams, moreTeams]) assert(!JSON.stringify(result).includes('private-') && !JSON.stringify(result).includes('hidden-team-'));
 });
 
@@ -211,4 +223,63 @@ test('project lead cannot press a Linear creation card', async t => {
   const ctx = await setup(t); await idea(ctx, 'target'); await start(ctx); const call = await lead(ctx);
   const target = await ctx.hub.thread('target'); target.cards = [{ id: 'create-card', kind: 'linear_create' }]; await ctx.hub.save(target);
   await assert.rejects(call('press', { thread: 'target', card: 'create-card', press_action: 'picked', value: 'create' }), { status: 403, message: 'that needs you' });
+});
+
+test('setup labels and every proposal shape hide all fake Linear ids', async t => {
+  const ctx = await setup(t);
+  for (const id of ['new-idea', 'match-idea', 'target-idea', 'merge-idea', 'drop-idea']) await idea(ctx, id);
+  const boards = require('../app/boards');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Urgent' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'new-idea', group: group.id }] });
+  ctx.fake.data.issues.push({ ...issue('internal-issue', 'team-a', 'open-a', null, null), identifier: 'ABC-4', number: 4, title: 'Existing issue' });
+  await start(ctx); const call = await lead(ctx);
+  const comparing = await call('linear-setup'); assert.equal(comparing.state, 'comparing'); assert.equal(comparing.counts.missing, 5);
+  const rows = [
+    { item: 'new-idea', action: 'create', team: 'ABC', title: 'Title', description: 'Text', reason: 'Create' },
+    { item: 'match-idea', action: 'link', issue: 'ABC-4', reason: 'Match' },
+    { item: 'target-idea', action: 'leave', reason: 'Keep' },
+    { item: 'merge-idea', action: 'merge', into: 'target-idea', reason: 'Same' },
+    { item: 'drop-idea', action: 'drop', reason: 'Duplicate' }
+  ];
+  const saved = await call('linear-setup-save', { rows }); assert(saved.rows.every(row => row.saved));
+  const summary = await call('linear-setup'); assert.equal(summary.state, 'ready');
+  assert.equal(summary.labels[0].name, 'Urgent'); assert.equal(summary.labels[0].team, 'ABC');
+  const outputs = [comparing, saved, summary, await call('linear-items'), await call('linear-issues')];
+  for (const kind of ['teams', 'projects', 'labels', 'states']) outputs.push(await call('linear-lists', { kind }));
+  const ids = new Set(['workspace', 'person']);
+  for (const values of Object.values(ctx.fake.data)) if (Array.isArray(values)) for (const value of values) if (value?.id) ids.add(value.id);
+  function walk(value) {
+    if (typeof value === 'string') assert(!ids.has(value), `internal id leaked: ${value}`);
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  }
+  outputs.forEach(walk);
+});
+
+test('all six Linear actions respect actual project lead turn scopes', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one');
+  await thread(ctx, 'delegated-thread', { title: 'Work', sessions: [{ name: 'work-lead', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub' }] });
+  await start(ctx); const call = await lead(ctx);
+  await call('delegate', { thread: 'delegated-thread', target_finish: 'pr_built' });
+  ctx.hub.linearSetup.creations = { ask: async () => ({ id: 'card' }) };
+  const write = () => call('linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] });
+  const ask = extra => call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'Team' }], ...extra });
+  async function setTurn(turn) {
+    const doc = await ctx.hub.thread('project-lead-test');
+    doc.sessions[0]._follow_update_turn = turn;
+    await ctx.hub.save(doc);
+  }
+  for (const [mode, turn] of [['follow', { state: 'active', submit_id: 'follow' }], ['setup', { state: 'ended', linear_setup: true }]]) {
+    await setTurn(turn);
+    for (const [action, args] of [['linear-setup', {}], ['linear-items', {}], ['linear-issues', {}], ['linear-lists', { kind: 'teams' }]]) assert.equal((await call(action, args)).ok, true, `${mode} ${action}`);
+    if (mode === 'setup') assert.equal((await write()).rows[0].saved, true); else await assert.rejects(write(), { status: 403 });
+    await assert.rejects(ask(), { status: 403 });
+  }
+  const doc = await ctx.hub.thread('project-lead-test');
+  const delegation = doc._project_delegations['delegated-thread'];
+  await setTurn({ state: 'active', submit_id: 'delegated', follow_update_delegated: true, delegated_targets: [{ thread_id: 'delegated-thread', delegation_id: delegation.delegation_id }] });
+  for (const [action, args] of [['linear-setup', {}], ['linear-items', {}], ['linear-issues', {}], ['linear-lists', { kind: 'teams' }]]) assert.equal((await call(action, { ...args, follow_update_submit_id: 'delegated' })).ok, true);
+  await assert.rejects(call('linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }], follow_update_submit_id: 'delegated' }), { status: 403 });
+  assert.deepEqual(await ask({ follow_update_submit_id: 'delegated' }), { id: 'card' });
+  await setTurn(null); assert.equal((await write()).rows[0].saved, true); assert.deepEqual(await ask(), { id: 'card' });
 });
