@@ -75,7 +75,7 @@
       }
       if (job.state === 'paused' && job.reason) frag.append(card('Setup paused', job.reason));
       const box = card(moving ? 'Moving your board to Linear' : `${done} of ${total} items finished`,
-        moving ? 'Creating issues and linking board items.' : job.can_resume ? 'Completed work is saved. Resume will continue with the remaining items.' : '');
+        moving ? 'Creating issues and linking board items.' : '');
       bar(box, done, total);
       if (moving) {
         const countLine = el('p'); countLine.append(el('b', `${done} of ${total} items finished`));
@@ -85,6 +85,7 @@
         box.append(actions);
         const err = api.errorNode('pause'); if (err) box.append(err);
       } else if (job.can_resume) {
+        box.append(el('p', 'Completed work is saved. Resume will continue with the remaining items.'));
         if (data.hold) box.append(el('p', data.hold === 'signed-out' ? 'Sign in to Linear again first.' : 'Turn Linear on for this project first.', 'linear-setup-warning'));
         const actions = el('div', null, 'linear-setup-actions');
         const action = api.button('Resume setup', () => api.act('resume', { rev: job.rev }, 'resume'), 'primary');

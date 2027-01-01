@@ -672,3 +672,17 @@ test('finished counts exclude items that already had issues', async ({ page }) =
   await page.reload();
   await expect(page.getByText('already had an issue')).toHaveCount(0);
 });
+
+
+test('stopped and paused progress explains resume after the bar', async ({ page }) => {
+  for (const state of ['stopped', 'paused']) {
+    await seed(job => { ready(job); job.state = state; job.approved_at = '2026-01-01T00:00:00.000Z'; });
+    await open(page);
+    const bar = page.getByLabel('Setup progress');
+    const explanation = page.getByText('Completed work is saved. Resume will continue with the remaining items.');
+    const resume = page.getByRole('button', { name: 'Resume setup' });
+    await expect(resume).toBeVisible();
+    expect((await bar.boundingBox()).y).toBeLessThan((await explanation.boundingBox()).y);
+    expect((await explanation.boundingBox()).y).toBeLessThan((await resume.boundingBox()).y);
+  }
+});
