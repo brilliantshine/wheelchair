@@ -92,6 +92,10 @@ class LinearUpdates {
     const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
     if (!enabled.size) return;
     const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => { this.visited.delete(id); return null; }))) : await this.hub.allThreads();
+    if (!ids) {
+      const found = new Set(threads.map(thread => thread.id));
+      for (const id of this.visited) if (!found.has(id)) this.visited.delete(id);
+    }
     for (const [key, entry] of Object.entries(data.projects)) {
       if (!enabled.has(key)) continue;
       const item = { key, machine: entry.machine, path: entry.path };

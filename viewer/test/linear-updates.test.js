@@ -950,5 +950,11 @@ test('a failed visit after an issue card leaves a settled merged thread due for 
     assert.equal(failed, true);
     await ctx.hub.linearUpdates.tick();
     await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[id][1].status.body?.includes('Corrected'); });
+    const allThreads = ctx.hub.allThreads;
+    ctx.hub.allThreads = async () => [];
+    try {
+      await ctx.hub.linearUpdates.tick();
+      assert.equal(ctx.hub.linearUpdates.visited.has(id), false);
+    } finally { ctx.hub.allThreads = allThreads; }
   } finally { views.currentStatus = currentStatus; }
 });
