@@ -540,10 +540,11 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T13 | Corrections to waking and restarting the project lead, and to merging an archived idea | `linear-setup/wake.js`, `states.js`, `runner-rows.js`, `stub-append.js`, `project-lead.js`, `linear-setup-wake.test.js`, `linear-setup-runner.test.js` | Standard (gemini-helium, high: first attempt broke Compare them) | wc-2b3878b37f0c-worker-20 | `linear-setup-wake.test.js`, `linear-setup-runner.test.js` | done |
 | T14 | Last corrections to the project lead's Linear reads: full pages, cursors after a restart, offline sentences | `project-lead-linear.js`, `linear-setup/edits.js`, `project-lead-linear.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-21 | `project-lead-linear.test.js` | done |
 | T15 | Small corrections to the Create in Linear card; two rules that were written twice | `linear-setup/creations*.js`, `wake.js`, `states.js`, `index.js`, `upkeep.js`, `linear/refusals.js`, `project-lead-linear.js`, `thread-work.js`, `projects.js` (one line), their tests | Standard (gemini-helium) | wc-2b3878b37f0c-worker-22 | `linear-create-card.test.js`, `linear-setup-wake.test.js` | done |
-| T17 | Prove the card summary reaches the next project lead; one lookup written once | `linear-setup/creations-run.js` (two places), `linear-create-card.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-24 | `linear-create-card.test.js` | in_progress |
+| T17 | Prove the card summary reaches the next project lead; one lookup written once | `linear-setup/creations-run.js` (two places), `linear-create-card.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-24 | `linear-create-card.test.js` | done |
+| T18 | Three last corrections to the setup page | `viewer/pages/linear-setup.js`, `linear-setup-proposal.js`, `linear-setup.spec.js` | Standard (gemini-helium) | – | `linear-setup.spec.js` | pending |
 | T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard (gemini-helium, xhigh) | wc-2b3878b37f0c-worker-18 | `linear-create-card.test.js` | done |
 | T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | done |
-| T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | in_progress |
+| T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | done |
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-25 | picker, code checks | in_progress |
 
 ## Log
@@ -636,3 +637,9 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T15, `thread-work.js`: the rule for an unfinished approved card is kept there and used by the card runner.
 - 2026-12-31 — Choice: T15, signed out with a malformed request answers 409 for the sign-in first, then 422 for the shape.
 - 2026-12-31 — Choice: T15, the "Create in Linear" label on the Projects page is tested in `app-project-board.spec.js`, because `app-views.spec.js` is frozen by size.
+- 2026-12-31 — T16 accepted (band: bigger-scout). On the merged build: node 130 of 130, browser 71 of 71. "Try again" went further than asked and can skip the unsaved-text rule on Approve; T18 narrows it.
+- 2026-12-31 — Choice: T16, `linear-setup-proposal.js`: while a row is being edited, a collapsed group stays open for that row only.
+- 2026-12-31 — Choice: T16, `linear-common.js`: a second request function reaches any app path; both share one error path.
+- 2026-12-31 — Choice: T16, `view.js`: a finished setup counts new items even while Linear is off or signed out.
+- 2026-12-31 — T17 accepted (band: scout). The next lead is now started through the app in the test.
+- 2026-12-31 — Choice: T17, test: a project that fails only after approval is made with a small stand-in for reading its context.
