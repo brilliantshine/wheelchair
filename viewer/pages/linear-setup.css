@@ -21,13 +21,14 @@
 .linear-setup-approve { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .linear-setup-approve p { margin: 8px 0; }
 .linear-setup-approve-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.linear-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.linear-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .linear-setup-err { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; font-size: 12px; }
+.linear-setup-err:empty { display: none; }
 .linear-setup-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
-.linear-setup-count, .linear-setup-chip { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 10px; }
+.linear-setup-count, .linear-setup-chip { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 9px 12px; }
 .linear-setup-count b { font-size: 17px; margin-right: 5px; }
 .linear-setup-chip { display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
-.linear-setup-controls { display: flex; gap: 8px; margin: 16px 0; }
+.linear-setup-controls { display: flex; gap: 8px; margin: 18px 0; }
 .linear-setup-controls input { flex: 1; min-width: 0; }
 @supports (field-sizing: content) { .linear-setup-controls select { field-sizing: content; flex: none; } }
 .linear-setup-group-head { display: flex; align-items: center; gap: 8px; padding: 13px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
@@ -70,9 +71,11 @@
   .linear-setup-entry button:not(.link) { min-height: 42px; }
   .linear-setup-approve, .linear-setup-controls, .linear-setup-row { flex-direction: column; align-items: stretch; }
   .linear-setup-approve-side { align-items: stretch; }
+  .linear-setup-row { gap: 10px; }
+  .linear-setup-row .linear-setup-editor { margin-bottom: 0; }
   .linear-setup-row select { max-width: 100%; width: 100%; }
   .linear-setup-counts { gap: 6px; }
-  .linear-setup-count { padding: 8px; }
+  .linear-setup-count { padding: 7px 9px; font-size: 12px; }
   .linear-setup-count b { font-size: 15px; }
   .linear-setup-controls input, .linear-setup-controls select, .linear-setup-approve button { width: 100%; }
   .linear-setup-group-head { gap: 6px; }
