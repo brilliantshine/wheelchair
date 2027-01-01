@@ -403,6 +403,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | A label archived in Linear between an uncertain create and its retry is shown as refused | Someone must archive it within seconds of a lost reply | build |
 | Removing a project and adding it again, or renewing a sign-in Linear itself ended, within one ten-second tick does not pause a running setup | Two unlikely steps within ten seconds, and the setup only goes on as approved | build |
 | Switching Linear off and on while one setup lookup is still being answered can let that one approved create go out, or its refusal show, before Resume | Two presses inside a fraction of a second; at most one approved issue, never a second | verification-6 |
+| If the reply to a create is lost and Linear then refuses the lookup that would find it, the item is shown as refused although it may exist | Needs a lost reply and a permission change together; asking again finds it, and no second one is made | verification-8 |
 
 ## Check Once Built
 
@@ -559,7 +560,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
 | T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | done |
 | T29 | Seventh verification fixes: label scope for a followed project, small layout differences, one test map entry | `linear-setup/labels.js`, `viewer/pages/linear-setup.css`, `linear-setup-proposal.js`, `linear-create-card.css`, `test-support/test-map.json`, their tests | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-39 | setup node tests, picker tests, three browser specs | done |
-| T30 | Eighth verification fix: a lookup Linear refuses stops setup with a reason, and a card goes on with its other items | `linear/refusals.js`, `linear/writes.js`, `linear-setup/runner.js`, `runner-state.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-40 | setup, card and write node tests | in_progress |
+| T30 | Eighth verification fix: a lookup Linear refuses stops setup with a reason, and a card goes on with its other items | `linear/refusals.js`, `linear/writes.js`, `linear-setup/runner.js`, `runner-state.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-40 | setup, card and write node tests | done |
 
 ## Log
 
@@ -727,3 +728,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Verification attempt 8 on aaeb64122: GPT FAIL with three gaps, Gemini PASS. The two refused-lookup gaps go to remediation (`REMEDIATION-8.md`, T30). The test map entry for `linear-setup/**` is the third finding on that rule, so the lead was asked.
 - 2026-12-31 — Choice: T30, wording for a link Linear refuses to open, which S1's table does not cover: "Linear would not open {identifier}. Ask a workspace admin to give you access to it."
 - 2026-12-31 — Lead ruling on attempt 8's test map finding: keep the `viewer/app/linear-setup/**` entry; it is not a repo law gap. `linear-setup-edits`, `linear-create-card` and `project-lead-linear` never name a file of that folder, so the picker needs the entry for them, and CONTRIBUTING.md:126 gives page-to-spec entries like its two specs as an example. Main's `viewer/app/linear-board/**` entry has the same shape. Overlap between a needed folder entry and imports is not a gap; an entry whose tests are all found through imports would still be one.
+- 2026-12-31 — T30 accepted (band: scout). The sub-lead then fixed the reason text for merge, drop and leave rows, and moved the three new runner tests to `linear-setup-refusals.test.js`, because the runner test file had reached its size limit. 695 Linear node tests pass.
+- 2026-12-31 — Choice: T30, `creations-run.js`: only the two Linear reads are inside the new catch, so a later failure cannot turn a found creation into a refusal.
+- 2026-12-31 — Choice: T30, tests: the fake's failure matches only the reserved id or the chosen issue, so other reads go through.
+- 2026-12-31 — Choice: T30, `linear-resource-writes.test.js`: the link sentence is checked for both the invalid and the not-allowed kind.
+- 2026-12-31 — Choice: sub-lead, `runner-state.js`: a merge, drop or leave row whose issue Linear refuses to open reads "Linear would not open the issue for {item}."
