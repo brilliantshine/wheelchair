@@ -327,7 +327,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await expect(page.getByText('✓ Board moved to Linear')).toBeVisible();
   await expect(page.getByText(/labels created/)).toHaveCount(0);
 
-  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; if (process.env.T7_CAPTURE) job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
+  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
   await page.clock.install(); await open(page);
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
   await expect(page.locator('.linear-setup-done')).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
