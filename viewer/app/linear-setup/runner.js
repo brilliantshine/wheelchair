@@ -37,6 +37,10 @@ async function step(owner, key) {
     if (selected.kind === 'label') return await label(owner, key, job, selected.index, context);
     return await (job.rows[selected.index].action === 'create' ? rows.create : rows.other)(owner, key, job, selected.index, context);
   } catch (error) {
+    if (error.kind === 'machine-unreachable') {
+      await state.waiting(owner, key, job, `Waiting for ${state.input(key).machine}.`);
+      return false;
+    }
     if (['offline', 'busy', 'linear-error'].includes(error.kind) || error.server) {
       await state.waiting(owner, key, job, 'Waiting for Linear.');
       return false;

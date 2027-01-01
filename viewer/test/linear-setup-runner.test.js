@@ -17,6 +17,10 @@ test('created issue uses reviewed text, agent line and the newly created label',
   assert.match(sent.description, /^Reviewed description/);
   assert.match(sent.description, /Written by an agent in Wheelchair\.$/);
   assert.deepEqual(sent.labelIds, [ctx.fake.data.labels.find(label => label.name === 'Fresh category').id]);
+  const writes = ctx.hub.linear.items.get('workspace').writes.entries.filter(entry => ['createLabel', 'createIssue'].includes(entry.op));
+  assert.deepEqual(writes.map(entry => entry.owner), [
+    { workspace_id: 'workspace', person_id: 'person' }, { workspace_id: 'workspace', person_id: 'person' }
+  ]);
   assert.equal((await job(ctx)).rev, finished.rev);
 });
 
@@ -588,4 +592,52 @@ test('a paused label edit wins over an existing-label lookup already in flight',
   const finished = await drive(ctx, current => current.state === 'finished');
   assert.equal(finished.labels[0].result.status, 'skipped');
   assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+});
+
+test('restart after a saved link finishes without linking a second time', async t => {
+  const ctx = await setup(t); await idea(ctx, 'link-restart');
+  const board = ctx.hub.linearBoard, original = board.link.bind(board);
+  let arrive;
+  const entered = new Promise(resolve => { arrive = resolve; });
+  board.link = async (...args) => { await original(...args); arrive(); throw new Error('simulated interruption'); };
+  await propose(ctx, [{ item: 'link-restart', action: 'link', issue: 'first' }]); await deadline(entered);
+  assert.equal((await job(ctx)).rows[0].result, null);
+  assert.equal((await board.store.get(await key(ctx))).links['link-restart'].issue_id, 'first');
+  await require('./helpers/linear-setup').restart(t, ctx, null, hub => {
+    hub.linearBoard.link = async () => { throw new Error('link was repeated'); };
+  });
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.text, 'Linked.');
+});
+
+test('a machine outage keeps archive pending until the machine returns', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'archive-wait');
+  const archive = ctx.hub.archive.bind(ctx.hub);
+  let offline = true;
+  ctx.hub.archive = (...args) => offline ? Promise.reject(Object.assign(new Error('unreachable'), { status: 503 })) : archive(...args);
+  await propose(ctx, [proposal('archive-wait', 'drop')]);
+  const waiting = await drive(ctx, current => current.waiting === 'Waiting for hub.');
+  assert.equal(waiting.state, 'running'); assert.equal(waiting.rows[0].result, null);
+  offline = false;
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.status, 'done');
+  assert.equal((await ctx.hub.thread('archive-wait')).archived, true);
+});
+
+test('restart after archive finishes without archiving twice', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'archived-before-save');
+  const archive = ctx.hub.archive.bind(ctx.hub);
+  let arrive;
+  const entered = new Promise(resolve => { arrive = resolve; });
+  ctx.hub.archive = async (...args) => { await archive(...args); arrive(); throw new Error('simulated interruption'); };
+  await propose(ctx, [proposal('archived-before-save', 'drop')]); await deadline(entered);
+  assert.equal((await ctx.hub.thread('archived-before-save')).archived, true);
+  assert.equal((await job(ctx)).rows[0].result, null);
+  await require('./helpers/linear-setup').restart(t, ctx, null, hub => {
+    hub.archive = async () => { throw new Error('archive was repeated'); };
+  });
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows[0].result.text, 'Dropped.');
 });

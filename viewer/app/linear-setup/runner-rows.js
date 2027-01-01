@@ -56,10 +56,12 @@ async function create(owner, key, job, index, context) {
 
 async function archive(owner, row) {
   try {
+    if ((await owner.hub.thread(row.item)).archived) return null;
     await owner.hub.archive(row.item, 'user');
     const thread = await owner.hub.thread(row.item);
-    return thread.archived ? null : 'This item could not be archived.';
+    return thread.archived ? null : { wait: true };
   } catch (error) {
+    if (error.status >= 500) throw Object.assign(error, { kind: 'machine-unreachable' });
     if (error.status) return error.message;
     throw error;
   }
@@ -84,7 +86,18 @@ async function other(owner, key, job, index) {
     return true;
   }
   if (row.action === 'link') {
-    await owner.hub.linearBoard.link({ ...state.input(key), thread: row.item, issue: row.issue.id }, { owner: state.identity(job) });
+    const board = owner.hub.linearBoard, entry = await board.store.get(key), link = entry.links[row.item];
+    if (link) {
+      if (board.sendingCreate(entry, row.item)) return false;
+      if (link.issue_id === row.issue.id) await state.result(owner, key, job, 'row', index, 'done', 'Linked.');
+      else {
+        const checked = await items.checkRow(owner, key, job, row);
+        if (checked?.wait) return false;
+        if (checked) await state.result(owner, key, job, 'row', index, checked.status, checked.text);
+      }
+      return true;
+    }
+    await board.link({ ...state.input(key), thread: row.item, issue: row.issue.id }, { owner: state.identity(job) });
     await state.result(owner, key, job, 'row', index, 'done', 'Linked.');
     return true;
   }
@@ -106,6 +119,7 @@ async function other(owner, key, job, index) {
     });
   }
   const error = await archive(owner, row);
+  if (error?.wait) return false;
   await state.result(owner, key, job, 'row', index, error ? 'skipped' : 'done', error || (row.action === 'merge' ? 'Merged.' : 'Dropped.'));
   return true;
 }

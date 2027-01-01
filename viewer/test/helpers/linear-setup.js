@@ -118,7 +118,7 @@ async function drive(ctx, condition) {
 module.exports.propose = propose;
 module.exports.drive = drive;
 
-async function restart(t, ctx, held) {
+async function restart(t, ctx, held, beforeInit) {
   const old = ctx.hub, dir = old.stateDir, now = old.now;
   const closing = old.close();
   if (held) held.release();
@@ -128,6 +128,7 @@ async function restart(t, ctx, held) {
   hub.linear.baseUrl = ctx.fake.url;
   hub.linear.attempts.client.baseUrl = ctx.fake.url;
   ctx.hub = hub;
+  if (beforeInit) beforeInit(hub);
   t.after(() => hub.close());
   await hub.init();
   clearInterval(hub.linearTimer);
