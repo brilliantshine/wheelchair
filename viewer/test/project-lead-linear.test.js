@@ -132,3 +132,15 @@ test('all Linear actions derive project scope from the authenticated lead', asyn
     await assert.rejects(dispatch(ctx.hub, { calling_session: 'other-session', action }, 'hub'), { status: 403 });
   }
 });
+
+test('Linear writes obey ordinary, setup, follow and delegated turn limits', () => {
+  const { checkScope } = require('../app/project-lead-actions');
+  const ordinary = { fenced: false };
+  const follow = { fenced: true, mode: 'read-only' };
+  const setupTurn = { ...follow, linear_setup: true };
+  const delegated = { fenced: true, mode: 'delegated', allowedTargets: new Set() };
+  for (const scope of [ordinary, setupTurn]) assert.doesNotThrow(() => checkScope(scope, { action: 'linear-setup-save' }));
+  for (const scope of [follow, delegated]) assert.throws(() => checkScope(scope, { action: 'linear-setup-save' }), { status: 403 });
+  for (const scope of [ordinary, delegated]) assert.doesNotThrow(() => checkScope(scope, { action: 'linear-create-ask' }));
+  for (const scope of [follow, setupTurn]) assert.throws(() => checkScope(scope, { action: 'linear-create-ask' }), { status: 403 });
+});

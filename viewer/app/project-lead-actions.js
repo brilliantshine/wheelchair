@@ -263,7 +263,7 @@ async function projectPolicy(hub, source) {
   };
 }
 
-const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'thread-overview', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules']);
+const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'thread-overview', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists']);
 const DELEGATED_TURN_TARGET_ACTIONS = new Set([
   'message',
   'press',
@@ -307,6 +307,7 @@ function checkScope(scope, input) {
   if (scope.mode !== 'delegated') throw appError(403, 'follow update turns are read-only');
   if (scope.run && input.thread && scope.stoppedTargets.has(input.thread)) throw appError(409, 'Collin stopped this handoff');
   if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
+  if (input.action === 'linear-create-ask') return;
   if (scope.run && input.action === 'schedule-quiet') return;
   if (input.action === 'refresh') return;
   const targets = scope.run && ['delegate', 'open-stub'].includes(input.action) ? scope.namedTargets : scope.allowedTargets;
