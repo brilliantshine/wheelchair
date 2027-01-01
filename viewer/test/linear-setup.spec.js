@@ -504,6 +504,18 @@ test('starting with every board item linked shows nothing to list', async ({ pag
   } finally { ctx.fake.data.issues.length = count; }
 });
 
+test('turning the board on shows the setup it started without a reload', async ({ page }) => {
+  await seed(() => null); await signIn(page, { server });
+  await page.goto(`${server.url}/app/projects?machine=hub&project=%2Fproject&tab=settings#linear`);
+  const entry = page.locator('.linear-setup-entry'), toggle = page.getByRole('switch', { name: 'Show Linear issues on the board' });
+  await expect(entry.getByRole('button')).toHaveText('Start setup');
+  await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(await entry.getByRole('button').innerText()).toBe('Open setup');
+  await entry.getByRole('button').click();
+  await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+});
+
 test('refused direct action reverts menu, shows error and Try again saves it', async ({ page }) => {
   await seed(ready); await open(page);
   const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });

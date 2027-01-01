@@ -5,7 +5,7 @@
   function mount(host, project, projectName) {
     const boardHost = document.createElement('div');
     const setup = window.LinearSetup.mount(document.getElementById('linear-setup'), project);
-    const board = window.ProjectLinearBoard.mount(boardHost, project, setup.row);
+    const board = window.ProjectLinearBoard.mount(boardHost, project, setup);
     let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
