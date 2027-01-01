@@ -1,5 +1,5 @@
 .card-linear_create, .wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid var(--warn-line); border-radius: 12px; padding: 16px; }
-.card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card-linear_create.is-answered, .wc-asst-card-linear_create.is-retracted { border-color: var(--line-2); }
+.card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card.wc-asst-card-linear_create.is-answered, .wc-asst-card.wc-asst-card-linear_create.is-retracted { border-color: var(--line-2); }
 .card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: var(--warn); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }
 .card-linear_create.is-answered .lc-eyebrow, .card-linear_create.is-retracted .lc-eyebrow, .wc-asst-card-linear_create.is-answered .lc-eyebrow, .wc-asst-card-linear_create.is-retracted .lc-eyebrow { color: var(--dim); }
 .card-linear_create h3, .wc-asst-card-linear_create h3 { font-size: 15px; font-weight: 700; line-height: 1.4; margin: 0; color: var(--ink); }
