@@ -233,7 +233,7 @@
       approveSide.append(approveBtn, approveErr);
       approval.append(approveText, approveSide);
       const controls = el('div', null, 'linear-setup-controls'), query = el('input'), select = el('select');
-      query.type = 'search'; query.placeholder = 'Search board items'; query.setAttribute('aria-label', 'Search board items'); query.value = search;
+      query.type = 'search'; query.placeholder = '⌕ Search board items'; query.setAttribute('aria-label', 'Search board items'); query.value = search;
       const all = el('option', 'All actions'); all.value = ''; select.append(all);
       for (const [id, title] of actions) { const option = el('option', title); option.value = id; select.append(option); }
       select.value = filter; select.setAttribute('aria-label', 'Filter actions');
