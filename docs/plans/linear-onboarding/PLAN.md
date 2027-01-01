@@ -733,3 +733,4 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T30, tests: the fake's failure matches only the reserved id or the chosen issue, so other reads go through.
 - 2026-12-31 — Choice: T30, `linear-resource-writes.test.js`: the link sentence is checked for both the invalid and the not-allowed kind.
 - 2026-12-31 — Choice: sub-lead, `runner-state.js`: a merge, drop or leave row whose issue Linear refuses to open reads "Linear would not open the issue for {item}."
+- 2026-12-31 — Verification attempt 9 on 5946cad2d: GPT and Gemini both FAIL with one and the same gap, a settings browser test whose fixture relied on the endless retry that round eight removed. The sub-lead fixed the fixture (`REMEDIATION-9.md`). From now on the browser specs run after every change to the hub side too.

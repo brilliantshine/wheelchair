@@ -51,6 +51,12 @@ verified-by:
   - round: 8
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 9
+    lane: GPT top tier (FAIL, one gap)
+    checks: standard (GPT and Gemini)
+  - round: 9
+    lane: Gemini top tier (FAIL, the same gap)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -517,4 +523,20 @@ test-support/test/pick-tests.test.js: # pass 32  # fail 0
 the GPT verifier's own probe (verify-edge.cjs): # pass 3  # fail 0
 ```
 
-No page or style changed in this round, so the browser specs were not run again.
+The browser specs were not run again in this round, because no page or style changed. That was a mistake: one test failed, see Remediation 9.
+
+### Remediation 9
+
+Attempt 9 checked 5946cad2d. Both verifiers confirmed the fixes from Remediation 8 and found the same one gap. The gap and its cause are in `REMEDIATION-9.md`.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| A settings browser test failed: its running job had an invalid issue id and only looked as if it was running, because the runner used to retry a refusal for ever | `viewer/test/project-linear.spec.js:787-793` | the same test, "setup entry follows every saved state and starts a missing setup": 5 of 5 runs pass |
+
+On the fix, with no hub or page code changed since the 695 node tests of Remediation 8:
+
+```
+node test-support/code-checks.js
+code checks: passed
+linear-setup, linear-create-card, project-linear, linear-settings, app-board-linear, app-new-thread-linear, app-project-board, background-settings-surfaces browser specs: 205 passed, 1 skipped
+```
