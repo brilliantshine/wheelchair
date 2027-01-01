@@ -772,3 +772,38 @@ test('full passes recover reopened work after the switch was off or a visit fail
     assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'open-a');
   });
 });
+
+
+test('an out-of-scope current round does not strand a recorded earlier run', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const id = 'earlier-switch';
+  await liveThread(ctx, id, { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+  await owner.store.change(item.key, draft => { draft.updates.since = null; });
+  await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+    thread.rounds = [{ n: 1, prs: [{ pr_url: 'https://github.com/o/r/pull/1' }] }];
+    thread.round = { n: 2, started_at: '2026-02-01T00:00:00Z' };
+  }));
+  await ctx.hub.linearUpdates.tick();
+  await owner.store.change(item.key, draft => { draft.updates.since = '2027-01-01T00:00:00Z'; });
+  await until(async () => {
+    await ctx.hub.linearUpdates.tick();
+    const state = await entry(), run = state.updates.runs[id][1];
+    return run.finished && run.told.merged && run.status.body?.startsWith('**Merged**') && !state.updates.outbox.length;
+  });
+  const state = await entry();
+  assert.equal(state.updates.runs[id][2], undefined);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'done-a');
+  assert.ok(ctx.fake.data.comments.some(comment => comment.body.includes('was merged')));
+  const views = require('../app/views'), original = views.currentStatus;
+  let calls = 0;
+  views.currentStatus = async (...args) => { calls++; return original(...args); };
+  try { await ctx.hub.linearUpdates.tick(); await ctx.hub.linearUpdates.tick(); }
+  finally { views.currentStatus = original; }
+  assert.equal(calls, 0);
+});

@@ -37,6 +37,12 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
   return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
 }
 
+function earlierPending(entry, thread) {
+  return Object.entries(entry.updates.runs[thread.id] || {}).some(([n, run]) =>
+    Number(n) < rounds.number(thread) && run.issue_id && !run.unlinked &&
+    (!run.finished || !run.told.merged || !run.status.body?.startsWith('**Merged**')));
+}
+
 class LinearUpdates {
   constructor(hub) {
     this.hub = hub;
@@ -128,8 +134,7 @@ class LinearUpdates {
     const run = runs[round], link = entry.links[thread.id];
     if (!run?.issue_id || run.unlinked || link?.issue_id !== run.issue_id || (link.round || 1) !== round) return false;
     if (entry.updates.outbox.some(row => row.owner?.thread === thread.id || row.owner?.coordinator === thread.id)) return false;
-    if (Object.entries(runs).some(([n, prior]) => Number(n) < round && prior.issue_id && !prior.unlinked &&
-      (!prior.finished || !prior.told.merged || !prior.status.body?.startsWith('**Merged**')))) return false;
+    if (earlierPending(entry, thread)) return false;
     const step = runStep(thread, round, null, run)?.step;
     if (step === 'Stopped' && run.status.body?.startsWith('**Stopped**')) return true;
     if (step === 'Finished') return Boolean(run.finished && run.status.body?.startsWith('**Finished**'));
@@ -154,10 +159,13 @@ class LinearUpdates {
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
+    const initial = await owner.store.get(item.key);
+    if (scope(initial, snapshot) !== 'saved') {
+      if (!special(snapshot) && !snapshot.handed_off && initial?.on && initial.updates?.since) await this.visitEarlier(snapshot, item);
+      return;
+    }
     const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(error => { if (error.status === 404) return null; throw error; }) : null;
     if (coordinator) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
-    const initial = await owner.store.get(item.key);
-    if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
     const priorPending = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.finished && !run.unlinked);
     if (snapshot.archived && !priorPending && !archivedRun?.issue_id && !initial.links[snapshot.id]) return;
@@ -219,6 +227,27 @@ class LinearUpdates {
     const current = await owner.store.get(item.key);
     for (const row of current.updates.outbox.filter(row => (row.owner.thread === snapshot.id || row.owner.coordinator === snapshot.id))) await this.handOver(item, row);
     if (created) finishes.add(created);
+    for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
+  }
+
+  async visitEarlier(snapshot, item) {
+    const hub = this.hub, owner = hub.linearBoard, finishes = new Set();
+    const entry = await owner.store.get(item.key);
+    if (!earlierPending(entry, snapshot)) return;
+    await hub.withThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      if (special(thread) || thread.handed_off) return;
+      await owner.store.change(item.key, draft => {
+        if (!draft.on || !draft.updates?.since) return Store.NO_CHANGE;
+        const before = JSON.stringify(draft.updates);
+        for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
+          if (Number(n) < rounds.number(thread)) this.updateRun(draft, thread, prior, Number(n), null, finishes);
+        }
+        if (!finishes.size && JSON.stringify(draft.updates) === before) return Store.NO_CHANGE;
+      });
+    });
+    const current = await owner.store.get(item.key);
+    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await this.handOver(item, row);
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }
 
