@@ -548,7 +548,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | done |
 | T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | wc-2b3878b37f0c-worker-28 | the linear suites, picker, code checks | done |
 | T20 | Verification fixes, hub side: label resume, declining without a lead | `linear-setup/runner-labels.js`, `runner-state.js`, `creations.js`, `creations-run.js`, their two test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-29 | `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
-| T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-31 | `linear-setup.spec.js`, `project-linear.spec.js` | in_progress |
+| T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-31 | `linear-setup.spec.js`, `project-linear.spec.js` | done |
 
 ## Log
 
@@ -665,3 +665,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — T20 accepted (band: scout). The sub-lead tidied it: whether a message can be delivered now is decided once, and an unused argument is gone.
 - 2026-12-31 — Choice: T20, `creations-run.js`: a message for a lead that has ended waits for the next lead; a live lead gets it at once as before.
 - 2026-12-31 — Choice: T20, `creations.js`: a decline with no live lead answers that nothing was queued for delivery now; the card is still saved.
+- 2026-12-31 — T21 accepted (band: scout). The sub-lead matched the progress bar's margin to the mockup and refreshed the guide's source lines.
+- 2026-12-31 — Choice: T21, `project-linear.spec.js`: the keyboard test expects the setup button between Follow and the first lane.
+- 2026-12-31 — Choice: T21, `projects.html`: the setup section sits after the settings panels and before Project tools.
+- 2026-12-31 — Choice: T21, `linear-setup-progress.js`: the finished page shows how many items already had an issue, when there are any.

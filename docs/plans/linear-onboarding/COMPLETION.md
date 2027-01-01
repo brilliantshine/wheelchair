@@ -2,7 +2,13 @@
 slug: linear-onboarding
 date: 2026-12-31
 implemented-by: standard (GPT gpt-6.1-terra; Gemini gemini-helium)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT top tier (FAIL, eight gaps)
+    checks: standard (GPT and Gemini)
+  - round: 1
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -26,7 +32,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S1 Owner from approval checked on admit; a change gives `workspace-changed` | this run | `viewer/app/linear/writes.js:156-162`; `viewer/app/linear/writes.js:23` | `viewer/test/linear-resource-writes.test.js` "resource writes reject changed approval owner and invalid ids" |
 | S1 No attribution: only name and fields are sent | this run | `viewer/app/linear/resources.js:22`; `viewer/app/linear/writes.js:305` | `viewer/test/linear-resource-writes.test.js` "resource creates preserve supplied ids, convert records and add no attribution" |
 | S1 `findExisting` ignores case and outer spaces; label team or workspace scope; state team and type; others by name | this run | `viewer/app/linear/resources.js:36-46` (match at :42) | `viewer/test/linear-resource-writes.test.js` "findExisting pages and respects scope, type and group labels" |
-| S1 Callers run `findExisting` before queuing; a match is "Already there" and nothing is sent | this run | `viewer/app/linear-setup/runner-labels.js:14-19` | `viewer/test/linear-setup-runner.test.js` "an existing label is used without creating it again" |
+| S1 Callers run `findExisting` before queuing; a match is "Already there" and nothing is sent | this run | `viewer/app/linear-setup/runner-labels.js:9-14` | `viewer/test/linear-setup-runner.test.js` "an existing label is used without creating it again" |
 | S1 `handle.role()` is a separate query, `null` on failure, and never blocks a send | this run | `viewer/app/linear/reads.js:169-171`; `viewer/app/linear/index.js:95`; `viewer/app/linear-setup/runner-state.js:59` (wording only) | `viewer/test/linear-resource-writes.test.js` "role failure is isolated and active issue count pages without archived issues" |
 | S1 `activeIssueCount(max)` pages 250 at a time and stops past `max` | this run | `viewer/app/linear/reads.js:172-179`; `viewer/app/linear/index.js:96` | `viewer/test/linear-resource-writes.test.js` "role failure is isolated and active issue count pages without archived issues" |
 | S1 Sign-in asks for read and write only | this run | `viewer/app/linear/attempts.js:63` | `viewer/test/linear-signin.test.js` "new sign-in uses PKCE, saves a workspace and shares repeated returns" (asserts scope `read,write`, line 283) |
@@ -68,10 +74,10 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S3 Each row checked again just before it starts; stale rows settled and run continues; table results | this run | `viewer/app/linear-setup/items.js:75-110`; `viewer/app/linear-setup/runner-rows.js:18-20, 76-78` | `viewer/test/linear-setup.test.js` "row recheck follows real board links, archives and Linear issue changes" |
 | S3 A create row already started is not checked by S3; S4 decides it | this run | `viewer/app/linear-setup/runner-rows.js:17-22` | `viewer/test/linear-setup-runner.test.js` "an uncertain issue receipt waits until Linear confirms the original issue" |
 | S3 Items added after listing are not touched | this run | `viewer/app/linear-setup/runner.js:13-14` | `viewer/test/linear-setup.test.js` "item added in ready is only counted and untouched when setup finishes" |
-| S3 Finished page says "{n} items were added since. Start again to include them." | this run | `viewer/pages/linear-setup-progress.js:144` | `viewer/test/linear-setup.spec.js` "ready page uses singular and plural wording for newly added items" |
+| S3 Finished page says "{n} items were added since. Start again to include them." | this run | `viewer/pages/linear-setup-progress.js:149` | `viewer/test/linear-setup.spec.js` "ready page uses singular and plural wording for newly added items" |
 | S4 Order: labels, then creates and links in board order, merges, drops | this run | `viewer/app/linear-setup/runner.js:9-16` | `viewer/test/linear-setup-runner.test.js` "labels, creates and links, merges, then drops run in board order" |
-| S4 Label: findExisting, save id, queue createLabel with key `linear-setup:<job>:label:<n>:<attempt>`, wait | this run | `viewer/app/linear-setup/runner-labels.js:12-43`; `viewer/app/linear-setup/runner-state.js:9-10` | `viewer/test/linear-setup-runner.test.js` "created issue uses reviewed text, agent line and the newly created label" |
-| S4 Label record added to the board store via `board.addLabel()` | this run | `viewer/app/linear-setup/runner-labels.js:17, 36`; `viewer/app/linear-board/index.js:223-229` | `viewer/test/linear-board-create.test.js` "adding a label replaces its record and the next create uses it without sync" |
+| S4 Label: findExisting, save id, queue createLabel with key `linear-setup:<job>:label:<n>:<attempt>`, wait | this run | `viewer/app/linear-setup/runner-labels.js:7-38`; `viewer/app/linear-setup/runner-state.js:9-10` | `viewer/test/linear-setup-runner.test.js` "created issue uses reviewed text, agent line and the newly created label" |
+| S4 Label record added to the board store via `board.addLabel()` | this run | `viewer/app/linear-setup/runner-labels.js:12, 31`; `viewer/app/linear-board/index.js:223-229` | `viewer/test/linear-board-create.test.js` "adding a label replaces its record and the next create uses it without sync" |
 | S4 `create` gains internal options `{issue_id, write_key, agent}`; `agent` omits `by_user` so the agent line is added | this run | `viewer/app/linear-board/actions.js:247-256`; `viewer/app/linear-board/actions.js:241` | `viewer/test/linear-board-create.test.js` "internal create carries its id and key, agent line, and settles the reserved link" |
 | S4 Browser route cannot send internal options; write key must start with `board:` | this run | `viewer/app/linear-board/actions.js:219` (route file searched: no `write_key`) | `viewer/test/linear-board-create.test.js` "internal options are refused by the browser and invalid write keys are refused" |
 | S4 Save `issue_id` and `attempt` in the job before calling create | this run | `viewer/app/linear-setup/runner-state.js:33-47`; `viewer/app/linear-setup/runner-rows.js:55-56` | `viewer/test/linear-setup-runner.test.js` "a saved create attempt with no reservation queues its original id after restart" |
@@ -94,7 +100,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S5 Restart press carries job id; 409 unless comparing; new attempt id per press; failed restart shows its reason | this run | `viewer/app/linear-setup/wake.js:339-358`; `viewer/app/linear-setup/routes.js:32`; `viewer/app/linear-setup/wake.js:188-201` | `viewer/test/linear-setup-wake.test.js` "restart route rejects a different job or a completed comparison" and "a refused live restart shows a reason and a new press makes a new attempt" |
 | S5 Restart replaces a live lead; replacement gets the message; both waits restart with no second press | this run | `viewer/app/linear-setup/wake.js:209-249` | `viewer/test/linear-setup-wake.test.js` "a live lead is replaced and the replacement receives the setup" |
 | S5 No live lead: start it as saved-idea placement does | this run | `viewer/app/linear-setup/wake.js:223-237` (`startLead` at :231); `viewer/app/project-lead.js:424` | `viewer/test/linear-setup-wake.test.js` "restart with no live lead starts one and sends the setup" |
-| S5 Project leads off: stay comparing with the text; turning them on wakes the setup | this run | `viewer/app/linear-setup/wake.js:157-175, 259-261`; `viewer/pages/linear-setup-progress.js:39`; `viewer/pages/linear-setup.js:138` | `viewer/test/linear-setup-wake.test.js` "project leads off is visible and turning them on wakes the setup" |
+| S5 Project leads off: stay comparing with the text; turning them on wakes the setup | this run | `viewer/app/linear-setup/wake.js:157-175, 259-261`; `viewer/pages/linear-setup-progress.js:41`; `viewer/pages/linear-setup.js:138` | `viewer/test/linear-setup-wake.test.js` "project leads off is visible and turning them on wakes the setup" |
 | S5 Follow-update turns permit only `linear-setup-save` | this run | `viewer/app/project-lead-actions.js:302-304`; `viewer/app/project-follow-delivery.js:314-316, 388-389` | `viewer/test/project-lead-linear.test.js` "setup turn permits only proposal saves after a follow update" |
 | S5 `linear-create-ask` refused in follow-update turns, allowed in delegated turns | this run | `viewer/app/project-lead-actions.js:307, 310` | `viewer/test/project-lead-linear.test.js` "Linear writes obey ordinary, setup, follow and delegated turn limits" |
 | S5 Linear reads allowed in every turn | this run | `viewer/app/project-lead-actions.js:266, 353`; `machine/lib/service/routes-agent.js:300` | `viewer/test/project-lead-linear.test.js` "all six Linear actions respect actual project lead turn scopes" |
@@ -117,19 +123,19 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S6 press accepts only picked with create or don't create, otherwise 400 | this run | `viewer/app/linear-setup/creations.js:164`, `viewer/app/threads.js:1485` | `viewer/test/linear-create-card.test.js` "pressing a creation card with an unexpected value is 400 and creates nothing" |
 | S6 press create answers the card in one save and sets approved {workspace_id, person_id, at} | this run | `viewer/app/linear-setup/creations.js:167-182` (approved at :178, save at :180) | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
 | S6 press makes no network call | this run | `viewer/app/linear-setup/creations.js:165-181` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" (asserts fake request count unchanged) |
-| S6 don't create sets finished_at and not approved | this run | `viewer/app/linear-setup/creations.js:184-190` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
-| S6 don't create tells the lead "[card <id>] picked: don't create" | this run | `viewer/app/linear-setup/creations.js:192-193` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
+| S6 don't create sets finished_at and not approved | this run | `viewer/app/linear-setup/creations.js:184-189` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
+| S6 don't create tells the lead "[card <id>] picked: don't create" | this run | `viewer/app/linear-setup/creations.js:191-192` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
 | S6 repeated press changes nothing | this run | `viewer/app/linear-setup/creations.js:165` (422 "card is already answered") | `viewer/test/linear-create-card.test.js` "4. pressing again changes nothing" |
 | S6 runner is kicked by the press and by the tick | this run | `viewer/app/linear-setup/creations.js:181, 201`, `viewer/app/linear-setup/upkeep.js:114-115` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
-| S6 tick reads approved cards without finished_at | this run | `viewer/app/linear-setup/creations-run.js:272-283`, `viewer/app/thread-work.js:70` | `viewer/test/linear-create-card.test.js` "linear_create work index tracks approved cards, clears on finish, and survives hub restart" |
-| S6 lost workspace or person finishes the card with the workspace sentence; only the item being sent may exist | this run | `viewer/app/linear-setup/creations-run.js:120-127, 166-168, 231-232`, `viewer/app/linear/refusals.js:5` | `viewer/test/linear-create-card.test.js` "9. disconnect mid-card finishes with workspace sentence (may exist only on sending item); offline retries" |
-| S6 items run one at a time with key linear-card:<card>:<n> | this run | `viewer/app/linear-setup/creations-run.js:154-159, 180` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
-| S6 sending item is saved before it is queued | this run | `viewer/app/linear-setup/creations-run.js:141-152, 228-229` (writes.add at :236) | `viewer/test/linear-create-card.test.js` "8. hub restart while an item is being sent leaves one record and finishes the card" |
-| S6 outcome read with writes.get and saved before the next item | this run | `viewer/app/linear-setup/creations-run.js:181, 129-139` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
+| S6 tick reads approved cards without finished_at | this run | `viewer/app/linear-setup/creations-run.js:280-291`, `viewer/app/thread-work.js:70` | `viewer/test/linear-create-card.test.js` "linear_create work index tracks approved cards, clears on finish, and survives hub restart" |
+| S6 lost workspace or person finishes the card with the workspace sentence; only the item being sent may exist | this run | `viewer/app/linear-setup/creations-run.js:128-135, 174-176, 239-240`, `viewer/app/linear/refusals.js:5` | `viewer/test/linear-create-card.test.js` "9. disconnect mid-card finishes with workspace sentence (may exist only on sending item); offline retries" |
+| S6 items run one at a time with key linear-card:<card>:<n> | this run | `viewer/app/linear-setup/creations-run.js:162-167, 188` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
+| S6 sending item is saved before it is queued | this run | `viewer/app/linear-setup/creations-run.js:149-160, 236-237` (writes.add at :236) | `viewer/test/linear-create-card.test.js` "8. hub restart while an item is being sent leaves one record and finishes the card" |
+| S6 outcome read with writes.get and saved before the next item | this run | `viewer/app/linear-setup/creations-run.js:189, 137-147` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
 | S6 #n uses the team's real id, created or already there | this run | `viewer/app/linear-setup/creations-run.js:25-30` | `viewer/test/linear-create-card.test.js` "7. existing item settles as Already there and #n children use its real id" |
-| S6 failed team gives #n items the parent-failed sentence; unrelated items still run | this run | `viewer/app/linear-setup/creations-run.js:26-28, 173-178`, `viewer/app/linear/refusals.js:4` | `viewer/test/linear-create-card.test.js` "6. partial result: refused team marks #n items with parent sentence while unrelated items succeed" |
-| S6 each item shows Created, Already there or Not created with the S1 sentence | this run | `viewer/app/linear-setup/creations-run.js:58-63, 206, 224` | `viewer/test/linear-create-card.test.js` "7. existing item settles as Already there and #n children use its real id" |
-| S6 lead gets "[card <id>] Linear: N created, N not created" with names and reasons | this run | `viewer/app/linear-setup/creations-run.js:50-65, 106` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
+| S6 failed team gives #n items the parent-failed sentence; unrelated items still run | this run | `viewer/app/linear-setup/creations-run.js:26-28, 181-186`, `viewer/app/linear/refusals.js:4` | `viewer/test/linear-create-card.test.js` "6. partial result: refused team marks #n items with parent sentence while unrelated items succeed" |
+| S6 each item shows Created, Already there or Not created with the S1 sentence | this run | `viewer/app/linear-setup/creations-run.js:58-63, 214, 232` | `viewer/test/linear-create-card.test.js` "7. existing item settles as Already there and #n children use its real id" |
+| S6 lead gets "[card <id>] Linear: N created, N not created" with names and reasons | this run | `viewer/app/linear-setup/creations-run.js:50-65, 112` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
 | S6 workspace changed before press gives the exact 409 | this run | `viewer/app/linear-setup/creations.js:12, 170-171` | `viewer/test/linear-create-card.test.js` "10. another workspace before the press gives the exact 409" |
 | S6 lead can retract an unanswered card, not an answered one | this run | `viewer/app/card.js:484, 491` | `viewer/test/linear-create-card.test.js` "12. lead can retract an unanswered card but not an answered one" |
 | S6 assistant press refused, 403 "that needs you" | this run | `viewer/app/threads.js:1482`, `viewer/app/cards.js:18` | `viewer/test/linear-create-card.test.js` "11. assistant and project lead presses are 403 that needs you" |
@@ -246,7 +252,7 @@ ok 3 - setup delivered after a follow update permits saving rows but refuses boa
 
 ## Validation evidence
 
-On the final code (commit a93987aa2):
+On the build given to verification attempt 1 (commit a93987aa2; later results are under Remediation 1):
 
 ```
 node test-support/code-checks.js
@@ -285,4 +291,29 @@ The three failures: `protocol-rules.test.js` lacked the new card kind (fixed in 
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+Attempt 1 checked b6ade96e7. GPT found eight gaps; Gemini passed. The sub-lead's wide browser run on fd0ad0040 (2,866 passed, 49 skipped, 5 failed) added a ninth: four failures were `background-settings-surfaces.spec.js:197`, which this build broke, and one was a timeout under load that then passed 10 of 10. The list and briefs are in `REMEDIATION-1.md`, the causes in the fix commits and `reports/T20.md`, `reports/T21.md`.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| Resuming could create a refused label twice | `viewer/app/linear-setup/runner-labels.js:7` | `viewer/test/linear-setup-runner.test.js` "a refused label added by an admin is reused on resume"; "a refused label stops and resume retries its saved id with a fresh key" |
+| Don't create failed with an ended lead | `viewer/app/linear-setup/creations.js:184`, `viewer/app/linear-setup/creations-run.js:91` | `viewer/test/linear-create-card.test.js` "decline after the lead ends is saved and delivered once to its successor" |
+| Finished page counted kept ideas as removed | `viewer/pages/linear-setup-progress.js:5-7, 121-140` | `viewer/test/linear-setup.spec.js` "finished counts exclude items that already had issues" |
+| Guide left out reading issue descriptions | `docs/guide/linear.md:105` | read against `viewer/app/project-lead-linear.js`; `Source:` check 1732 checked, 0 bad |
+| Edit issue above an open editor | `viewer/pages/linear-setup-proposal.js:61-73` | `viewer/test/linear-setup.spec.js` "open editor and search preserve focus and caret across polls, setOpen and row conflict" |
+| Progress spacing | `viewer/pages/linear-setup.css:17, 46` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
+| Stopped page order | `viewer/pages/linear-setup-progress.js:88` | `viewer/test/linear-setup.spec.js` "stopped and paused progress explains resume after the bar" |
+| Settings row place | `viewer/pages/project-linear-board.js:140` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
+| Settings panel test | `viewer/pages/projects.html:180` | `viewer/test/background-settings-surfaces.spec.js:197`, unchanged |
+
+On the merged fixes:
+
+```
+node test-support/code-checks.js
+code checks: passed
+ten linear, project lead, rules and page node files: # pass 321  # fail 0
+linear-setup, project-linear, background-settings-surfaces, linear-create-card browser specs: 88 passed
+```
+
+`linear-privacy.test.js:166` failed once for each verifier. It is also on main: 3 of 12 runs at a88a57a5b, same test and error ("Cannot read properties of undefined (reading 'startsWith')").
