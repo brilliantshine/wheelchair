@@ -635,3 +635,17 @@ test('group headings align flush with row titles at 15px on desktop and phone', 
     expect(metrics.fontWeight).toBeGreaterThanOrEqual(600);
   }
 });
+
+test('opening a create row editor shows the proposed title and saved idea description', async ({ page }) => {
+  await seed(job => {
+    ready(job);
+    const row = job.rows.find(item => item.item === 'idea-1');
+    Object.assign(row, { action: 'create', team_id: 'team-a', title_new: 'Proposed issue title', description: 'Proposed saved idea description' });
+  });
+  await open(page);
+  await page.locator('.linear-setup-group[data-action="create"]').getByRole('button', { name: 'Show all 8' }).click();
+  const row = page.locator('.linear-setup-row[data-item="idea-1"]');
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByLabel('Title')).toHaveValue('Proposed issue title');
+  await expect(row.getByLabel('Description')).toHaveValue('Proposed saved idea description');
+});

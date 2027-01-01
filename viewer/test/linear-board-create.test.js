@@ -114,12 +114,20 @@ test('create requires a team for a followed project with multiple teams', async 
 test('create refuses settings changed between checking and saving', async t => {
   const ctx = await linkedSetup(t);
   await thread(ctx, 'started');
-  const store = ctx.hub.linearBoard.store;
+  const board = ctx.hub.linearBoard;
+  const store = board.store;
+  const touch = board.sync.touch.bind(board.sync);
   const change = store.change.bind(store);
-  let intercept = true;
+  let intercept = false;
+  board.sync.touch = (...args) => {
+    intercept = true;
+    board.sync.touch = touch;
+    return touch(...args);
+  };
   store.change = async (...args) => {
     if (intercept) {
       intercept = false;
+      store.change = change;
       const settings = await boardRoute(ctx, 'GET', 'settings');
       await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
     }

@@ -373,6 +373,11 @@ test('browser routes require sign in and origin and reject unknown keys and miss
   for (const [action, body] of [['start', { ...project, id: saved.id }], ['wake', project], ['wake', { ...project, id: saved.id, extra: true }]]) {
     assert.equal((await api(`/linear-setup/${action}`, { method: 'POST', body })).status, 400);
   }
+  const blocked = await api('/linear-setup/start', { method: 'POST', body: project });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.detail, 'A setup is already under way. Reload to see it.');
+  const settings = await api(`/linear-board/settings?${query}`);
+  await api('/linear-board/settings', { method: 'PUT', body: { ...project, rev: settings.body.rev, on: true, follow: { kind: 'team', id: 'team-b' } } });
   const restarted = await api('/linear-setup/start', { method: 'POST', body: project });
   assert.deepEqual(restarted, { status: 200, body: { ok: true } });
   const latest = (await api(`/linear-setup?${query}`)).body.job;
@@ -681,4 +686,87 @@ test('stopped setup whose workspace changed gets the changed reason', async t =>
   const view = await ctx.hub.linearSetup.view(project);
   assert.equal(view.job.can_resume, false);
   assert.equal(view.job.reason, 'The board now follows something else in Linear. Start again to compare with it.');
+});
+
+test('start refuses comparing and ready jobs without losing edits, and replaces finished or stopped jobs', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea-one');
+  const first = await start(ctx);
+  await assert.rejects(start(ctx), { status: 409, message: 'A setup is already under way. Reload to see it.' });
+  assert.equal((await job(ctx)).id, first.id);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: first.id, item: 'idea-one', row_rev: 1, action: 'leave', reason: 'User choice' });
+  const ready = await job(ctx);
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.rows[0].user_edited, true);
+  await assert.rejects(start(ctx), { status: 409, message: 'A setup is already under way. Reload to see it.' });
+  const kept = await job(ctx);
+  assert.equal(kept.id, first.id);
+  assert.equal(kept.rows[0].action, 'leave');
+  assert.equal(kept.rows[0].reason, 'User choice');
+  assert.equal(kept.rows[0].user_edited, true);
+  await edit(ctx, draft => { draft.state = 'finished'; });
+  const second = await start(ctx);
+  assert.notEqual(second.id, first.id);
+  await edit(ctx, draft => { draft.state = 'stopped'; });
+  const third = await start(ctx);
+  assert.notEqual(third.id, second.id);
+});
+
+test('turning the board on or saving a changed follow replaces a ready job for the old follow', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea-one');
+  const first = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveRow({ ...project, id: first.id, item: 'idea-one', row_rev: 1, action: 'leave' });
+  assert.equal((await job(ctx)).state, 'ready');
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } });
+  settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-b' } });
+  const second = await job(ctx);
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.follow.id, 'team-b');
+  await api.saveRow({ ...project, id: second.id, item: 'idea-one', row_rev: 1, action: 'leave' });
+  assert.equal((await job(ctx)).state, 'ready');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-a' } });
+  await api.turnedOn(project);
+  const third = await job(ctx);
+  assert.notEqual(third.id, second.id);
+  assert.equal(third.follow.id, 'team-a');
+});
+
+test('proposal reason of 200 characters saves while empty and 201 characters fail for that row only', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'ok-200'); await idea(ctx, 'empty-reason'); await idea(ctx, 'too-long');
+  const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  const maxReason = 'r'.repeat(200);
+  const result = await api.saveProposals({ ...project, id: saved.id, rows: [
+    { item: 'ok-200', action: 'leave', reason: maxReason },
+    { item: 'empty-reason', action: 'leave', reason: '' },
+    { item: 'too-long', action: 'leave', reason: 'x'.repeat(201) }
+  ] });
+  assert.deepEqual(result.rows.map(row => row.saved), [true, false, false]);
+  const current = await job(ctx);
+  assert.equal(current.rows.find(row => row.item === 'ok-200').reason, maxReason);
+  assert.equal(current.rows.find(row => row.item === 'empty-reason').action, null);
+  assert.equal(current.rows.find(row => row.item === 'too-long').action, null);
+});
+
+test('item added in ready is only counted and untouched when setup finishes', async t => {
+  const ctx = await setup(t);
+  await idea(ctx, 'existing');
+  const saved = await start(ctx);
+  const api = ctx.hub.linearSetup;
+  await api.saveProposals({ ...project, id: saved.id, rows: [{ item: 'existing', action: 'leave', reason: 'Keep' }] });
+  assert.equal((await job(ctx)).state, 'ready');
+  await idea(ctx, 'added-later');
+  await api.refresh(await key(ctx));
+  const ready = await job(ctx);
+  assert.equal(ready.new_items, 1);
+  assert.equal(ready.rows.some(row => row.item === 'added-later'), false);
+  await api.approve({ ...project, id: saved.id, rev: ready.rev });
+  const finished = await require('./helpers/linear-setup').drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows.some(row => row.item === 'added-later'), false);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  assert.equal((await ctx.hub.thread('added-later')).archived, false);
+  assert.equal((await ctx.hub.linearSetup.view(project)).job.new_items, 1);
 });

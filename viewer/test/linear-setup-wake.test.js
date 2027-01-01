@@ -797,3 +797,21 @@ test('refused restart leaves waiting setup message in live lead queue and delive
   await ctx.hub.linearSetup.tick();
   assert.equal(setupSubmits(machine).length, 1);
 });
+
+test('restarting the lead from the page closes the stopped-before-finishing card', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { machine }); await idea(ctx, 'close-notice');
+  const { id } = await startBusyLead(ctx);
+  const saved = await start(ctx);
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  ctx.advance(15 * 60 * 1000);
+  await ctx.hub.linearSetup.tick();
+  const cards = async () => (await ctx.hub.thread(id)).cards.filter(card => card.reason === 'linear_setup');
+  let notices = await cards();
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, 'Your project lead stopped before finishing');
+  assert.equal(notices[0].answered, false);
+  assert.equal((await appRoute(ctx, 'POST', 'linear-setup/wake', { ...project, id: saved.id })).status, 200);
+  notices = await cards();
+  assert.equal(notices[0].answered, true);
+});
