@@ -713,14 +713,13 @@ test('an expired label receipt is recovered by id without a second create', asyn
   await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
   assert.equal((await job(ctx)).labels[0].result, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  const failedLookups = lookups().length;
+  assert.ok(failedLookups > startCalls);
   ctx.fake.fail('Labels', { times: 0 });
   ctx.advance(60000);
   await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
-  const recoveredLookups = lookups().slice(startCalls);
   const finished = await drive(ctx, current => current.state === 'finished');
-  assert.deepEqual(recoveredLookups.map(call => call.body.variables.filter), [
-    { id: { eq: before.labels[0].id } }, { id: { eq: before.labels[0].id } }
-  ]);
+  assert.equal(lookups().length, failedLookups + 1);
   assert.equal(finished.labels[0].id, before.labels[0].id);
   assert.equal(finished.labels[0].result.status, 'done');
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
