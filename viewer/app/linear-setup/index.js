@@ -16,6 +16,8 @@ class LinearSetup {
     this.counts = new Map();
     this.countRunning = new Map();
     this.upkeepQueue = new Map();
+    this.creations = require('./creations').bind(this);
+    this.hub.linear.onSettled('linear-card:', () => require('./creations').kick(this));
   }
 
   async context(input) {
@@ -82,6 +84,7 @@ class LinearSetup {
   async close() {
     this.closed = true;
     await require('./runner').close(this);
+    await require('./creations').close(this);
     if (this.ticking) await this.ticking;
     await Promise.allSettled(this.wakeRunning?.values() || []);
     await Promise.allSettled([...this.upkeepQueue.values()].map(({ run }) => run));

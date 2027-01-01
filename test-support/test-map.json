@@ -461,5 +461,17 @@
     "tests": [
       "viewer/test/app-agreed-mockups.test.js"
     ]
+  },
+  {
+    "glob": "viewer/pages/linear-create-card.js",
+    "tests": [
+      "viewer/test/linear-create-card.spec.js"
+    ]
+  },
+  {
+    "glob": "viewer/app/linear-setup/creations*.js",
+    "tests": [
+      "viewer/test/linear-create-card.test.js"
+    ]
   }
 ]

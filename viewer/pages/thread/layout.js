@@ -89,7 +89,7 @@ export function isOpenDecision(card) {
   if (card.answered || card.retracted_at || !sinceImport(card.created_at || card.at)) return false;
   if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
   if (card.kind === 'sudo') return card.state === 'waiting';
-  return ['offer', 'question', 'approval', 'needs', 'reach', 'permit'].includes(card.kind);
+  return ['offer', 'question', 'approval', 'needs', 'reach', 'permit', 'linear_create'].includes(card.kind);
 }
 function decisionInChat() {
   return decisionId && chatEl.querySelector('[data-card="' + CSS.escape(decisionId) + '"]');

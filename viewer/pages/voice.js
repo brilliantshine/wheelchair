@@ -1639,7 +1639,7 @@
     if (!card || card.answered || card.retracted_at || card.replaced) return '';
     if (card.kind === 'question') return 'question';
     if (card.kind === 'needs') return card.system === true ? '' : 'card';
-    if (['approval', 'permit', 'reach', 'private_secret'].includes(card.kind)) return 'card';
+    if (['approval', 'permit', 'reach', 'linear_create', 'private_secret'].includes(card.kind)) return 'card';
     if (card.kind === 'sudo') return card.state === 'waiting' ? 'card' : '';
     if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state) ? 'card' : '';
     if (card.kind === 'check' && (card.steps || []).some((step) => step && step.agent === 'broken')) return 'card';

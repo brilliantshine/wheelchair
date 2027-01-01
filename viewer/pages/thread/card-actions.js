@@ -141,7 +141,7 @@ export async function press(card, action, value, node) {
     sigs.chat = null; sigs.pinned = null; render();
     return;
   }
-  const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit';
+  const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit' || card.kind === 'linear_create';
   if (card.reason === 'lead_restart' || card.reason === 'start_problem') { pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render(); }
   if (once) { pressing[card.id] = true; card.answered = true; sigs.chat = null; sigs.pinned = null; render(); }
   try {
