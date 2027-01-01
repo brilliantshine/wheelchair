@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  function mount(host, project) {
+  function mount(host, project, setupRow) {
     const query = new URLSearchParams({ machine: project.machine, project: project.path });
     const base = '/wheelchair/api/linear-board/';
     const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
@@ -161,6 +161,7 @@
           box.append(grid);
         }
       }
+      if (data.on) box.append(setupRow);
       if (message) box.append(node('p', message, 'v-error'));
       host.replaceChildren(box);
       const target = key && [...host.querySelectorAll('[data-board-key]')].find(item => item.dataset.boardKey === key && !item.disabled);
