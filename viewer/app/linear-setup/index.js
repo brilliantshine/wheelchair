@@ -46,7 +46,7 @@ class LinearSetup {
       wake: { sent_at: null, saved_at: null, attempts: 0, problem: null }, labels: [], rows: listing.rows,
       created_at: now, approved_at: null, finished_at: null };
     await this.store.change(context.key, current => {
-      if (current && (current.state === 'running' || current.state === 'paused' && current.approved_at)) throw appError(409, 'This setup is already running or paused.');
+      if (current && !['finished', 'stopped'].includes(current.state)) throw appError(409, 'A setup is already under way. Reload to see it.');
       if (!listing.rows.length) { const error = appError(409, 'Every board item already has an issue.'); error.code = 'nothing-to-list'; throw error; }
       return { job };
     });
