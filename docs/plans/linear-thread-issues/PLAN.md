@@ -274,6 +274,8 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 |------|--------------|-------|
 | Signing out or changing workspace in the seconds while an issue is being created, then coming back, could create it twice | Two unlikely things together; the leftover issue is visible and easy to delete | planning |
 | A crash between queuing a lead's reminder and saving its mark can send that one reminder twice | Needs a crash inside a very short window; the lead sees one extra message, and a reminder is never lost | build |
+| An issue reserved while Linear is unreachable or signed out is still created if the switch is turned off before Linear returns | Needs an outage and the switch turned off during it; the card already shows the issue as waiting, and it holds only text written for teammates | build |
+| A later round of a package member whose sub-issue Linear refuses loses its "Follows" line at the next rewording, keeping "Part of" | Needs a later round, a refused parent and a rewording; only one line of text is lost | build |
 
 ## Check Once Built
 
@@ -439,6 +441,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 | T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | done |
+| T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard | | linear-updates, app-packages | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -521,3 +524,6 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — T12's first worker (worker-16, Gemini) was refused a command before it confirmed its handoff and never began. Stopped; replaced by a GPT worker on the same brief. Not a failed attempt at the task.
 - 2026-12-31 — T12 accepted (band: scout): The Linear guide text now matches what the code does, and every sentence is cited to lines that show it.
 - 2026-12-31 — Choice: T12, docs/guide/linear.md: two more sources, for the agent line and for the switch starting off
+- 2026-12-31 — Spec commands on the merged code (ec00a465e, before T12's guide text): `project-linear.spec.js` and `app-board-linear.spec.js` 84 pass; `bash machine/test/run.sh` 2725 pass, 0 fail, 3 skipped.
+- 2026-12-31 — A scout compared every Spec rule with the code. Two faults go to T13 with nine missing tests: a building package shows Planning while its roadmap is being edited, and a package with no roadmap posts "0 of 0 parts merged". Two rare cases went to Accepted Risks.
+- 2026-12-31 — Choice: an `issue` card sent while the switch is off, or for a thread out of scope or unlinked, gets its receipt before its text is checked. Nothing is stored or sent, so the 422 checks apply only to text that would be saved.
