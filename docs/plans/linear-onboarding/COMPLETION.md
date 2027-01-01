@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 3
+    lane: GPT top tier (FAIL, two gaps)
+    checks: standard (GPT and Gemini)
+  - round: 3
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -308,7 +314,7 @@ Attempt 1 checked b6ade96e7. GPT found eight gaps; Gemini passed. The sub-lead's
 | Finished page counted kept ideas as removed | `viewer/pages/linear-setup-progress.js:5-7, 121-140` | `viewer/test/linear-setup.spec.js` "finished counts exclude items that already had issues" |
 | Guide left out reading issue descriptions | `docs/guide/linear.md:105` | read against `viewer/app/project-lead-linear.js`; `Source:` check 1732 checked, 0 bad |
 | Edit issue above an open editor | `viewer/pages/linear-setup-proposal.js:61-73` | `viewer/test/linear-setup.spec.js` "open editor and search preserve focus and caret across polls, setOpen and row conflict" |
-| Progress spacing | `viewer/pages/linear-setup.css:17, 46` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
+| Progress spacing | `viewer/pages/linear-setup.css:17, 50` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
 | Stopped page order | `viewer/pages/linear-setup-progress.js:88` | `viewer/test/linear-setup.spec.js` "stopped and paused progress explains resume after the bar" |
 | Settings row place | `viewer/pages/project-linear-board.js:140` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
 | Settings panel test | `viewer/pages/projects.html:180` | `viewer/test/background-settings-surfaces.spec.js:197`, unchanged |
@@ -333,7 +339,7 @@ Attempt 2 checked 1342f7f0f. GPT found five gaps; Gemini passed. The sub-lead th
 | A Leave row that gained an issue was counted twice. Every count now comes from one function that gives each row one outcome | `viewer/pages/linear-setup-progress.js:5` | `viewer/test/linear-setup.spec.js` "finished outcomes partition done actions, existing issues and skipped rows" (the numbers add up to the rows) |
 | Lookup by id written in two more places | `viewer/app/linear/resources.js:48`, used by `viewer/app/linear-setup/runner-labels.js` and `creations-run.js` | `viewer/test/linear-resource-writes.test.js` "findById reads each resource and distinguishes missing from failed requests"; `linear-setup-runner.test.js` "an expired label receipt is recovered by id without a second create"; `linear-create-card.test.js` "expired sending receipt uses one id lookup and retries a failed lookup" |
 | Change issue above the reason | `viewer/pages/linear-setup-proposal.js:62-74` | `viewer/test/linear-setup.spec.js` "row edit buttons follow their explanation on the same line and hide in editors" |
-| Small desktop buttons | `viewer/pages/linear-setup.css:59-64` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
+| Small desktop buttons | `viewer/pages/linear-setup.css:63-68` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
 | No divider under Needs attention | `viewer/pages/linear-setup-progress.js:112-123` | `viewer/test/linear-setup.spec.js` "stopped attention group divides each refused item from its heading" |
 
 The finished page also gained a line with the number of skipped items, when there are any, so its numbers add up.
@@ -345,5 +351,24 @@ node test-support/code-checks.js
 code checks: passed
 seven linear and project lead node files: # tests 164  # pass 164  # fail 0
 linear-setup, project-linear, background-settings-surfaces, linear-create-card browser specs: 92 passed
+Source: check: 1732 checked, 0 bad
+```
+
+### Remediation 3
+
+Attempt 3 checked be52dd974. GPT confirmed every fix from Remediation 2 with real runner results and found two layout gaps; Gemini passed. The sub-lead added the remaining measured differences from the mockups. The brief is in `REMEDIATION-3.md`; `reports/T24.md` holds a table of built and mockup sizes for all eight setup screens.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:6-8`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
+| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:34`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
+| Smaller spacing differences | `viewer/pages/linear-setup.css` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
+
+On the merged fixes:
+
+```
+node test-support/code-checks.js
+code checks: passed
+linear-setup, project-linear, background-settings-surfaces, linear-create-card browser specs: 95 passed
 Source: check: 1732 checked, 0 bad
 ```
