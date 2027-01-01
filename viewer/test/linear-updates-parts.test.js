@@ -298,7 +298,7 @@ test('real package Open moves one sub-issue to its member and takes it on', asyn
   const opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'open-package-lead', item: 'a' });
   await until(() => ctx.fake.data.issues.find(issue => issue.id === id)?.assignee?.id === 'person');
   const entry = await owner.store.get(item.key);
-  assert.equal(entry.links[opened.thread].issue_id, id);
+  assert.deepEqual(entry.links[opened.thread], { issue_id: id, round: 1 });
   assert.equal(entry.updates.runs[opened.thread][1].made_here, true);
   assert.equal(entry.updates.parts['open-package'].a, undefined);
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);

@@ -850,3 +850,19 @@ test('a Duplicate issue records a finish without sending a state change', async 
   assert.deepEqual((await entry()).updates.runs[id][1].finished, { state_id: 'duplicate-a' });
   assert.equal(ctx.fake.requests('UpdateIssue').length, sent);
 });
+
+
+test('link and automatic creation save the current round on their links', async t => {
+  assert.equal(typeof require('../app/linear-board/actions').writeLink, 'function');
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'round-link', { round: { n: 2, started_at: '2026-02-01T00:00:00Z' } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'round-link', issue: 'first' });
+  assert.deepEqual((await owner.store.get(item.key)).links['round-link'], { issue_id: 'first', round: 2 });
+  await liveThread(ctx, 'round-create', { round: { n: 2, started_at: '2026-02-01T00:00:00Z' } });
+  await postIssue(ctx, 'round-create', { title: 'Public', summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).links['round-create']?.issue_id; });
+  const link = (await owner.store.get(item.key)).links['round-create'];
+  assert.equal(link.round, 2);
+  assert.equal(link.issue_id, (await owner.store.get(item.key)).updates.runs['round-create'][2].issue_id);
+});
