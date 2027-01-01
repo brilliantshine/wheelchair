@@ -17,16 +17,18 @@ function canConvert(thread) {
   return !thread.package && !thread.package_of && !thread.parent && !thread.round && !(thread.cards || []).some(c => c.kind === 'done' || (c.kind === 'approval' && c.answered_action === 'start-building'));
 }
 
-function hasClosing(thread) {
+function closingCard(thread) {
   const finishedAt = thread?.package?.finished_at;
-  if (!finishedAt) return false;
-  return (thread.cards || []).some((c) => {
+  if (!finishedAt) return null;
+  return (thread.cards || []).find((c) => {
     if (c.kind !== 'package_done' || c.retracted_at || c.replaced) return false;
     if (c.finished_at) return c.finished_at === finishedAt;
     if (thread._package_reconcile?.require_closing_finished_at) return false;
     return c.at >= finishedAt;
-  });
+  }) || null;
 }
+
+function hasClosing(thread) { return Boolean(closingCard(thread)); }
 
 // A thread is owned here when this hub has its record and that record is not handed off.
 function ownedHere(thread) { return Boolean(thread) && !thread.handed_off; }
@@ -704,6 +706,7 @@ module.exports = {
   memberLink,
   canConvert,
   hasClosing,
+  closingCard,
   assertClosing,
   effectiveFinishedAt,
   itemStates,

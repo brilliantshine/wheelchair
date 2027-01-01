@@ -24,11 +24,9 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
   }
   const packages = require('../packages');
   if (thread.package) {
-    const pkg = thread.package, closed = packages.hasClosing(thread);
-    const closing = (thread.cards || []).find(card => card.kind === 'package_done' && !card.retracted_at && !card.replaced &&
-      (card.finished_at ? card.finished_at === pkg.finished_at : !thread._package_reconcile?.require_closing_finished_at && card.at >= pkg.finished_at));
+    const pkg = thread.package, closing = packages.closingCard(thread);
     const states = packages.itemStates(thread, members);
-    return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
+    return { step: steps.packageStep({ finished: Boolean(closing), abandoned: closing?.abandoned, stopped: pkg.stopped_at,
       archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.confirmed_rev) }),
     prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
   }
