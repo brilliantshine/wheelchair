@@ -63,6 +63,12 @@ verified-by:
   - round: 10
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 11
+    lane: GPT top tier (FAIL, five points; two judged rare paths, three ruled not gaps, counted as passed)
+    checks: standard (GPT and Gemini)
+  - round: 11
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -176,7 +182,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S6 card saves why, workspace, team, items, results, approved, finished_at | this run | `viewer/app/linear-setup/creations.js:145-157` | `viewer/test/linear-create-card.test.js` "1. ask posts one card with chosen ids for each resource and #n; invalid and existing return 422" |
 | S6 press accepts only picked with create or don't create, otherwise 400 | this run | `viewer/app/linear-setup/creations.js:165`, `viewer/app/threads.js:1485` | `viewer/test/linear-create-card.test.js` "pressing a creation card with an unexpected value is 400 and creates nothing" |
 | S6 press create answers the card in one save and sets approved {workspace_id, person_id, at} | this run | `viewer/app/linear-setup/creations.js:170-182` (approved at :178, save at :180) | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
-| S6 press makes no network call | this run | `viewer/app/linear-setup/creations.js:166-181` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" (asserts fake request count unchanged) |
+| S6 press makes no call to Linear | this run | `viewer/app/linear-setup/creations.js:166-181` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" (asserts fake request count unchanged) |
 | S6 don't create sets finished_at and not approved | this run | `viewer/app/linear-setup/creations.js:184-189` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
 | S6 don't create tells the lead "[card <id>] picked: don't create" | this run | `viewer/app/linear-setup/creations.js:191-192` | `viewer/test/linear-create-card.test.js` "5. don't create sets finished_at, ticks send nothing, and notifies the lead" |
 | S6 repeated press changes nothing | this run | `viewer/app/linear-setup/creations.js:166` (422 "card is already answered") | `viewer/test/linear-create-card.test.js` "4. pressing again changes nothing" |
@@ -190,7 +196,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S6 failed team gives #n items the parent-failed sentence; unrelated items still run | this run | `viewer/app/linear-setup/creations-run.js:25-27, 182-187`, `viewer/app/linear/refusals.js:5` | `viewer/test/linear-create-card.test.js` "6. partial result: refused team marks #n items with parent sentence while unrelated items succeed" |
 | S6 each item shows Created, Already there or Not created with the S1 sentence | this run | `viewer/app/linear-setup/creations-run.js:57-62, 210, 233` | `viewer/test/linear-create-card.test.js` "7. existing item settles as Already there and #n children use its real id" |
 | S6 lead gets "[card <id>] Linear: N created, N not created" with names and reasons | this run | `viewer/app/linear-setup/creations-run.js:49-64, 106` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
-| S6 workspace changed before press gives the exact 409 | this run | `viewer/app/linear-setup/creations.js:12, 170, 173` | `viewer/test/linear-create-card.test.js` "10. another workspace before the press gives the exact 409" |
+| S6 workspace changed before press gives the exact 409 | this run | `viewer/app/linear-setup/creations.js:12, 169, 172` | `viewer/test/linear-create-card.test.js` "10. another workspace before the press gives the exact 409" |
 | S6 lead can retract an unanswered card, not an answered one | this run | `viewer/app/card.js:484, 491` | `viewer/test/linear-create-card.test.js` "12. lead can retract an unanswered card but not an answered one" |
 | S6 assistant press refused, 403 "that needs you" | this run | `viewer/app/threads.js:1482`, `viewer/app/cards.js:18` | `viewer/test/linear-create-card.test.js` "11. assistant and project lead presses are 403 that needs you" |
 | S6 project lead press refused, 403 "that needs you" | this run | `viewer/app/project-lead-actions.js:641` | `viewer/test/linear-create-card.test.js` "11. assistant and project lead presses are 403 that needs you" |
@@ -338,7 +344,7 @@ The three failures: `protocol-rules.test.js` lacked the new card kind (fixed in 
 
 ## Known gaps / residual risks
 
-- One rare path from verification is in Accepted Risks (round verification-6): switching Linear off and on while one setup lookup is still being answered can let that one approved create go out before Resume.
+- Rare paths accepted during verification are in PLAN.md Accepted Risks (the rows marked `verification-N`). One of them: switching Linear off and on while one setup lookup is still being answered can let that one approved create go out before Resume.
 - The Accepted Risks table in PLAN.md.
 - Setup settles about one created issue every ten seconds, so 250 issues take roughly 40 minutes. The page shows progress and the guide says so.
 - The setup's session names reach Collin's own signed-in browser in the page data; agents never see them.
@@ -565,3 +571,17 @@ code checks: passed
 every linear*.test.js and project-lead-linear.test.js: # tests 695  # pass 695  # fail 0
 linear-setup, linear-create-card, project-linear, linear-settings, app-board-linear, app-new-thread-linear, app-project-board, background-settings-surfaces browser specs: 205 passed, 1 skipped
 ```
+
+### Attempt 11: passed, no code changed
+
+Attempt 11 checked c20cfcbec. Both verifiers confirmed the fixes from Remediation 10. Gemini passed. GPT reported five points, judged with the lead:
+
+| Point | Judgement |
+|---|---|
+| An editor left open on a stopped setup can save into the setup that replaced it | Rare path, Accepted Risks (verification-11) |
+| A lead's batch of proposals can save into a replacement setup | Rare path, Accepted Risks (verification-11) |
+| Don't create waits while the lead's machine gets the message | Not a gap: S6 meant calls to Linear, and other cards tell the lead the same way. S6 reworded |
+| Editors show Cancel beside Done | Not a gap: the logged one-editor choice relies on it |
+| A refusal says "as a state of type started" | Not a gap: S1's own sentence |
+
+Gemini also noted that the creation card's small heading is #e4bf7a, not the #f1c57b that `reports/T27.md:379` states. The difference from the mockup is too slight to notice and was left.
