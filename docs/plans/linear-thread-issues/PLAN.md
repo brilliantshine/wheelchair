@@ -137,7 +137,7 @@ Records live in the board's own file so that a run and its link are saved in one
                                  summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged},
                                  unlinked, create_refused, reminded: {issue, parts_rev}, finished, finish_refused } } },
   parts: { <coordinator>: { <item id>: { issue_id, text, linear, tried, hands_off, create_refused, cancelled, suffix } } },
-  outbox: [ { key, owner, slot, issue_id, request, handed } ]   // owner: {thread, round} or {coordinator, item} }
+  outbox: [ { key, owner, slot, issue_id, request, handed, moment } ]   // owner: {thread, round} or {coordinator, item}; moment: which key moment a comment is for }
 ```
 
 ### 4. The switch
@@ -555,3 +555,5 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T16, linear-updates/outbox.js: waiting comments now save which moment they belong to; rows saved without one are kept
 - 2026-12-31 — Choice: T16, linear-updates-sending.test.js: the signed-out coalescing test now expects a cleared, unsent blocker to leave the outbox
 - 2026-12-31 — Choice: T16, tests: added a deleted issue case for merge and reopen, and a round check on the real package Open
+- 2026-12-31 — Spec 3's record shape now lists the outbox row's `moment`, which T16 needed to drop a blocked comment that is no longer true. Behaviour is unchanged.
+- 2026-12-31 — Verification attempt 3 starts with a GPT and a Claude verifier. Gemini built T9, but its top tier had reached its usage limit, and the lead chose Claude in its place for attempt 2.
