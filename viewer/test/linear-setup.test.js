@@ -24,7 +24,10 @@ test('start lists unlinked local items and counts linked items without reading L
   assert.deepEqual(saved.rows.map(row => row.item), ['idea-one']);
   assert.equal(saved.already_linked, 1);
   assert.equal(ctx.fake.allRequests().length, before);
-  assert.deepEqual((await ctx.hub.linearSetup.view(project)).merge_targets, [{ item: 'idea-linked', title: 'idea-linked' }]);
+  const view = await ctx.hub.linearSetup.view(project);
+  assert.deepEqual(view.merge_targets, [{ item: 'idea-linked', title: 'idea-linked' }]);
+  assert.equal('idea_text' in view.job.rows[0], false);
+  assert.equal(view.job.can_resume, false);
 });
 
 test('actions reflect unopened ideas, attachments, package parts, saving files and opened threads', async t => {
@@ -595,4 +598,39 @@ test('page and tick share a single refresh for the same project', async t => {
     const second = api.refresh(projectKey, { share: true }); assert.equal(first, second);
     release(); await Promise.all([first, second]);
   } finally { release(); boards.getLocalBoard = original; }
+});
+
+test('setup view reflects the project lead setting even without a job', async t => {
+  const ctx = await setup(t);
+  const settings = require('../app/settings');
+  await settings.update(ctx.hub, value => { value.project_leads = 'off'; });
+  assert.equal((await ctx.hub.linearSetup.view(project)).project_leads, false);
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  assert.equal((await ctx.hub.linearSetup.view(project)).project_leads, true);
+});
+
+test('can_resume and scope change on a refused stopped job, plus new items on a finished job', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea-one');
+  const saved = await start(ctx);
+  await edit(ctx, draft => {
+    draft.state = 'stopped'; draft.approved_at = '2026-01-01T00:00:00.000Z';
+    draft.reason = 'Linear refused this issue. Then resume.';
+    draft.rows[0].result = { status: 'refused', text: 'Linear refused this issue.', at: draft.approved_at };
+  });
+  let view = await ctx.hub.linearSetup.view(project);
+  assert.equal(view.job.can_resume, true);
+  assert.equal(view.job.reason, 'Linear refused this issue. Then resume.');
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-b' } });
+  view = await ctx.hub.linearSetup.view(project);
+  assert.equal(view.job.id, saved.id);
+  assert.equal(view.job.state, 'stopped');
+  assert.equal(view.job.can_resume, false);
+  assert.equal(view.job.reason, 'The board now follows something else in Linear. Start again to compare with it.');
+  settings = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-a' } });
+  await edit(ctx, draft => { draft.state = 'finished'; draft.finished_at = '2026-01-01T00:00:01.000Z'; draft.rows[0].result = { status: 'done', text: 'Done.', at: draft.finished_at }; });
+  await idea(ctx, 'idea-added-later');
+  view = await ctx.hub.linearSetup.view(project);
+  assert.equal(view.job.new_items, 1);
 });

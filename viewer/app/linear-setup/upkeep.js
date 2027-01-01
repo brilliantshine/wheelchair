@@ -37,13 +37,15 @@ async function refreshOnce(owner, key) {
   const context = await owner.context(input);
   const different = scopeChanged(job, context);
   const eligible = !different && !context.hold && context.on && ['comparing', 'ready'].includes(job.state);
-  const listing = eligible ? await items.list(owner, input, context.entry) : null;
+  const countFinished = !different && !context.hold && context.on && job.state === 'finished';
+  const listing = eligible || countFinished ? await items.list(owner, input, context.entry) : null;
   let stateChanged = false;
   await owner.store.change(key, draft => {
     if (!draft || draft.id !== job.id) return Store.NO_CHANGE;
     const before = JSON.stringify(draft);
     const oldState = draft.state;
-    if (different && !['finished', 'stopped'].includes(draft.state)) {
+    const oldReason = draft.reason;
+    if (different && draft.state !== 'finished') {
       draft.state = 'stopped'; draft.reason = SCOPE_CHANGED;
     } else if (context.hold && draft.state === 'running') {
       draft.state = 'paused';
@@ -78,9 +80,12 @@ async function refreshOnce(owner, key) {
         if (!same(draft.labels, nextLabels)) { draft.labels = nextLabels; changedProposal = true; }
       }
       if (draft.state === 'comparing' && draft.rows.every(row => row.action)) draft.state = 'ready';
+    } else if (listing && draft.state === 'finished') {
+      const existing = new Set(draft.rows.map(row => row.item));
+      draft.new_items = listing.rows.filter(row => !existing.has(row.item)).length;
     }
     if (changedProposal) draft.rev++;
-    stateChanged = oldState !== draft.state;
+    stateChanged = oldState !== draft.state || (draft.state === 'stopped' && oldReason !== draft.reason);
     if (JSON.stringify(draft) === before) return Store.NO_CHANGE;
   });
   if (stateChanged) await notice.changed(owner, key);
