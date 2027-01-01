@@ -1,9 +1,9 @@
 // Picks the drawing function; pictures, files, small cards
 import { PROVIDER_LABEL, id, chatEl, el, prose } from './page.js';
-import { sigs, thread, isMulti, planRoot, isArtifact, frozen, canSendNow, cantSendWhy, agentName } from './thread-data.js';
+import { sigs, thread, isMulti, planRoot, isArtifact, frozen, canSendNow, cantSendWhy, agentName, live } from './thread-data.js';
 import { sendAsUser } from './messages.js';
 import { imageHref, pictureHref, REMOVED, humanSize, sentImageLink, sentUrl, sentAvailable, previewAvailable, sentPreview } from './files.js';
-import { cardErrors, answeredTag, head } from './card-actions.js';
+import { cardErrors, pressing, answeredTag, head, press } from './card-actions.js';
 import { drawOffer, drawPoints, drawQuestion, drawApproval } from './cards-plan.js';
 import { drawRound, drawNextRound, drawProgress } from './cards-progress.js';
 import { drawNeeds, drawMerged, drawPackageDone, drawDone, drawPostVerify, drawCheck } from './cards-finish.js';
@@ -52,6 +52,18 @@ export function keyName(project) {
   return (groupNames && groupNames[key]) || 'a multi-repo project';
 }
 
+let linearCreateLoading = false;
+function ensureLinearCreateCard() {
+  if (window.WCLinearCreateCard || linearCreateLoading) return Boolean(window.WCLinearCreateCard);
+  linearCreateLoading = true;
+  const s = document.createElement('script');
+  s.src = '/wheelchair/assets/pages/linear-create-card.js';
+  s.onload = () => { linearCreateLoading = false; sigs.chat = null; sigs.pinned = null; render(); };
+  s.onerror = () => { linearCreateLoading = false; };
+  document.head.appendChild(s);
+  return false;
+}
+
 export function renderCard(card, { inPinned = false, owner = '', popupFor = null } = {}) {
   const box = el('div', 'card card-' + card.kind);
   // The app resolves links to mockup previews through their gallery or group, so only standalone cards own fragment IDs.
@@ -70,9 +82,17 @@ export function renderCard(card, { inPinned = false, owner = '', popupFor = null
     case 'question': drawQuestion(card, box, off, inPinned); break;
     case 'reach': drawReach(card, box, off); break;
     case 'permit': drawPermit(card, box, off); break;
+    case 'linear_create':
+      if (ensureLinearCreateCard()) window.WCLinearCreateCard.draw(card, box, { off: off || Boolean(pressing[card.id]), onPick: (value) => press(live(card), 'picked', value) });
+      break;
     case 'approval': drawApproval(card, box, off); break;
     case 'progress': drawProgress(card, box, inPinned); break;
-    case 'needs': drawNeeds(card, box); break;
+    case 'needs':
+      drawNeeds(card, box);
+      if (card.reason === 'linear_setup' && !card.answered && !card.retracted_at && ensureLinearCreateCard()) {
+        window.WCLinearCreateCard.addSetupLink(box, thread());
+      }
+      break;
     case 'merged': drawMerged(card, box, off); break;
     case 'package_done': drawPackageDone(card, box); break;
     case 'done': drawDone(card, box); break;

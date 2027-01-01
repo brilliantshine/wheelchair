@@ -5,10 +5,8 @@
   // one of them in a sheet (under 900px) or a side panel, with a switch when there are two. It
   // reads the same chat route and posts to the same messages, restart and card press routes as the
   // thread page, including context and card answers.
-  if (!window.WCSchedules) {
-    await new Promise(resolve => { const script = document.createElement('script'); script.src = '/wheelchair/assets/pages/project-schedule.js'; script.onload = resolve; script.onerror = resolve; document.head.append(script); });
-  }
-  if (!document.querySelector('link[href="/wheelchair/assets/pages/project-schedule.css"]')) { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/project-schedule.css'; document.head.append(css); }
+  for (const [ok, name] of [[window.WCSchedules, 'project-schedule.js'], [window.WCLinearCreateCard, 'linear-create-card.js']]) if (!ok) await new Promise(r => { const s = document.createElement('script'); s.src = '/wheelchair/assets/pages/' + name; s.onload = s.onerror = r; document.head.append(s); });
+  if (!document.querySelector('link[href="/wheelchair/assets/pages/project-schedule.css"]')) { const css = el('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/project-schedule.css'; document.head.append(css); }
   const API = '/wheelchair/api';
   if (window.WCPopup) return;
   const OFF = { assistant: 'the assistant is off', lead: 'project leads are off' };
@@ -1131,6 +1129,7 @@
         box.append(row);
       }
       if (card.answered && !card.retracted_at) { const label = card.resolved_by ? 'Answered in chat' + (card.resolved_note ? ' · ' + card.resolved_note : '') : card.answered_action === 'answered' ? 'You answered: ' + card.answered_value : card.answered_value != null ? 'You picked ' + card.answered_value : 'Answered'; const by = card.answered_by === 'project-lead' ? ' · by your project lead' : card.answered_by === 'assistant' ? ' · by your assistant' : ''; box.append(el('p', '', label + by)); }
+    } else if (card.kind === 'linear_create') { window.WCLinearCreateCard?.draw(card, box, { off: Boolean(card.answered || card.retracted_at || data.thread.archived || data.thread.handed_off || data.thread.handoff_op || pressing[card.id]), onPick: (v) => press(c, card, 'picked', v) });
     } else if (card.kind === 'needs') {
       eyebrow('NEEDS YOU');
       box.append(el('h3', '', card.title || ''));
@@ -1156,6 +1155,7 @@
           restart.disabled = Boolean(card.restarting || pressing[card.id] || data.thread.archived || data.thread.handed_off || data.thread.handoff_op);
           restart.addEventListener('click', () => press(c, card, 'stop-and-restart')); box.append(restart);
         } else if (card.session && data.thread.sessions?.some(s => s.name === card.session && s.transport !== 'native')) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
+        if (card.reason === 'linear_setup') window.WCLinearCreateCard?.addSetupLink(box, data.thread);
         if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.disabled = Boolean(pressing[card.id]); dismiss.addEventListener('click', async () => {
           const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
@@ -1212,7 +1212,7 @@
     if (pressing[card.id]) return;
     const targetThread = c.thread;
     pressing[card.id] = true;
-    const once = card.kind === 'question';
+    const once = card.kind === 'question' || card.kind === 'linear_create';
     if (once && c === cur) { card.answered = true; sig = ''; render(); }
     else if ((card.reason === 'lead_restart' || card.reason === 'start_problem') && c === cur) { sig = ''; render(); }
     try { await post(threadApi(c) + '/cards/' + encodeURIComponent(card.id) + '/press', value === undefined ? { action } : { action, value }); delete cardErrors[card.id]; }
