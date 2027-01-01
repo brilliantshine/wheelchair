@@ -545,7 +545,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard (gemini-helium, xhigh) | wc-2b3878b37f0c-worker-18 | `linear-create-card.test.js` | done |
 | T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | done |
 | T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | done |
-| T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | in_progress |
+| T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-27 | picker, code checks | done |
+| T19 | Last corrections before verification | `linear-setup/index.js`, `linear/resources.js`, rules, API and guide text, test map, linear test suites | Standard (gemini-helium) | — | the linear suites, picker, code checks | pending |
 
 ## Log
 
@@ -647,3 +648,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — The browser test "board retains saved choices when Linear is offline" failed 2 of 46 times here and 0 of 80 on main. Its fake outage fails one kind of request only, so a background read can clear it. T8 attempt 2 makes it a full outage.
 - 2026-12-31 — T18 accepted (band: scout). "Try again" now appears only for a direct row action that failed for a reason other than a change elsewhere.
 - 2026-12-31 — Choice: T18, test: the edited row is found by its item id, because another row's text names it.
+- 2026-12-31 — T8 accepted (band: bigger-scout). The scout found text that does not match the code (when a creation may be asked for, which fields each action needs, a list of five cards that should be six); T19 corrects it.
+- 2026-12-31 — Choice: T8, `project-linear.spec.js`: the offline test signs in to its own workspace, because only a workspace has the full outage switch.
+- 2026-12-31 — Choice: T8, `test-map.json`: which tests the new setup files select; `linear-create-card.test.js` and `linear-setup-wake.test.js` also run for session changes.
+- 2026-12-31 — Choice: T8, `cards-lead.md`: the "stopped before finishing" card is described with the creation card.
+- 2026-12-31 — Found while checking: Start could replace a proposal still being compared or reviewed (S2 allows only finished or stopped); a workflow state without a colour was refused although S1 gives a default; `linear-board-create.test.js` "create refuses settings changed" failed 7 of 25 runs because the board's background read used up the test's hook. T19 fixes all three.
