@@ -287,6 +287,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'done', text: 'Created.', at: job.approved_at }; });
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
   await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
+  if (process.env.T7_CAPTURE) console.log('progress phone card bottom:', (await page.locator('.linear-setup-progress-details').boundingBox()).y + (await page.locator('.linear-setup-progress-details').boundingBox()).height);
   await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();
 
@@ -685,4 +686,59 @@ test('stopped and paused progress explains resume after the bar', async ({ page 
     expect((await bar.boundingBox()).y).toBeLessThan((await explanation.boundingBox()).y);
     expect((await explanation.boundingBox()).y).toBeLessThan((await resume.boundingBox()).y);
   }
+});
+
+test('finished outcomes partition done actions, existing issues and skipped rows', async ({ page }) => {
+  await seed(job => {
+    ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z';
+    const rows = job.rows, actions = ['create', 'link', 'merge', 'drop', 'leave'];
+    while (rows.length < 11) rows.push(structuredClone(rows[0]));
+    rows.forEach((row, i) => {
+      row.action = actions[i % 5];
+      row.result = { status: i === 10 ? 'skipped' : 'done', text: i === 10 ? 'Skipped.' : i >= 5 ? 'Already has ABC-first.' : 'Done.' };
+    });
+  });
+  await open(page);
+  for (const line of ['1 issue created', '1 item linked to existing issues', '1 idea merged and permanently removed from the board', '1 redundant idea permanently removed from the board', '1 item left as it was', '5 items already had an issue', '1 item skipped']) await expect(page.getByText(line, { exact: true })).toBeVisible();
+  const numbers = await page.locator('.linear-setup-progress p > b').allTextContents();
+  expect(numbers.map(Number).filter(Number.isFinite).reduce((a, b) => a + b, 0)).toBe(11);
+});
+
+test('row edit buttons follow their explanation on the same line and hide in editors', async ({ page }) => {
+  await seed(visual);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 1000 }); await open(page);
+    for (const [action, name] of [['link', 'Change issue'], ['create', 'Edit issue'], ['merge', 'Change item']]) {
+      const row = page.locator(`.linear-setup-group[data-action="${action}"] .linear-setup-row`).first();
+      const button = row.getByRole('button', { name });
+      const relation = await button.evaluate(node => {
+        const range = document.createRange(); range.selectNodeContents(node.parentNode.firstChild);
+        const text = range.getBoundingClientRect(), button = node.getBoundingClientRect();
+        return { textBottom: text.bottom, buttonBottom: button.bottom, follows: node.previousSibling != null };
+      });
+      expect(relation.follows).toBe(true);
+      expect(Math.abs(relation.textBottom - relation.buttonBottom)).toBeLessThan(5);
+      await button.click(); await expect(button).toHaveCount(0);
+      await row.getByRole('button', { name: 'Cancel' }).click();
+    }
+  }
+});
+
+test('desktop setup controls use full height while inline controls remain compact', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await seed(visual); await open(page);
+  for (const locator of [page.getByRole('button', { name: 'Approve and start' }), page.getByLabel('Search board items'), page.locator('.linear-setup-row select').first()]) expect((await locator.boundingBox()).height).toBeGreaterThanOrEqual(42);
+  expect((await page.getByRole('button', { name: 'Change issue' }).first().boundingBox()).height).toBeLessThan(42);
+  for (const [state, name] of [['running', 'Pause setup'], ['stopped', 'Resume setup'], ['finished', 'Go to board']]) {
+    await seed(job => { ready(job); job.state = state; job.approved_at = '2026-01-01T00:00:00.000Z'; if (state === 'finished') for (const row of job.rows) row.result = { status: 'done', text: 'Created.' }; });
+    await open(page); expect((await page.getByText(name, { exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(42);
+  }
+});
+
+test('stopped attention group divides each refused item from its heading', async ({ page }) => {
+  await seed(job => { ready(job); job.state = 'stopped'; job.approved_at = '2026-01-01T00:00:00.000Z'; for (const row of job.rows.slice(0, 2)) row.result = { status: 'refused', text: 'Linear refused this issue.' }; });
+  await open(page);
+  const group = page.locator('.linear-setup-group').filter({ hasText: 'Needs attention' });
+  await expect(group.locator('.linear-setup-row')).toHaveCount(2);
+  await expect(group.locator('.linear-setup-group-head')).toContainText('2');
+  expect(await group.locator('.linear-setup-group-head').evaluate(node => parseFloat(getComputedStyle(node).borderBottomWidth))).toBeGreaterThan(0);
 });
