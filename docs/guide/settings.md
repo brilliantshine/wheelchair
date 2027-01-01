@@ -23,7 +23,7 @@ Source: `viewer/app/settings.js:116`, `viewer/pages/settings.js:1463`, `viewer/p
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:126`, `viewer/pages/projects.html:127`, `viewer/pages/projects.html:128`, `viewer/pages/projects.js:605`, `viewer/pages/projects.js:639`, `viewer/app/settings.js:102`
+Source: `viewer/pages/projects.html:132`, `viewer/pages/projects.html:133`, `viewer/pages/projects.html:134`, `viewer/pages/projects.js:605`, `viewer/pages/projects.js:639`, `viewer/app/settings.js:102`
 
 ### Can I choose who reviews and checks work?
 
@@ -71,7 +71,7 @@ Source: `viewer/pages/settings.js:2201`, `viewer/pages/settings.js:2207`, `viewe
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1452`, `viewer/pages/settings.js:1455`, `viewer/app/project-lead.js:470`, `viewer/app/agents.js:239-260`, `viewer/pages/agents.js:271-274`
+Source: `viewer/pages/settings.js:1452`, `viewer/pages/settings.js:1455`, `viewer/app/project-lead.js:474`, `viewer/app/agents.js:239-260`, `viewer/pages/agents.js:271-274`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 
