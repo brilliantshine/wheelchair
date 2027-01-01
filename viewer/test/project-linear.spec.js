@@ -477,6 +477,16 @@ test('board starts off and saves a followed team', async ({ page }) => {
 test('board project shows each team and saves a lane', async ({ page }) => {
   boardFixtures(); await connectBoard(page); await followBoard(page, 'Project: Voyage');
   await expect(page.locator('.linear-board-team')).toHaveText(['Orchard', 'Lagoon']);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 1100 });
+    const hint = page.getByText('Lane moves on items with an issue appear in Linear for your teammates.');
+    const entry = page.locator('.linear-setup-entry');
+    const teamHint = page.getByText('Choose states for each team.');
+    const mapping = page.locator('.linear-board-mapping').first();
+    expect((await hint.boundingBox()).y).toBeLessThan((await entry.boundingBox()).y);
+    expect((await entry.boundingBox()).y).toBeLessThan((await teamHint.boundingBox()).y);
+    expect((await teamHint.boundingBox()).y).toBeLessThan((await mapping.boundingBox()).y);
+  }
   if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/multiple-desktop.png' }); }
   const active = page.locator('.linear-board-mapping').first().getByLabel('Active');
   for (const [index, team] of ['one', 'two'].entries()) {
@@ -561,6 +571,7 @@ test('board can be enabled and mapped with keyboard', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
   await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
   const active = page.getByLabel('Active'); await expect(active).toBeVisible();
+  await page.keyboard.press('Tab'); await expect(page.locator('.linear-setup-entry').getByRole('button')).toBeFocused();
   await page.keyboard.press('Tab'); await expect(active).toBeFocused();
   await page.keyboard.press('End'); await page.keyboard.press('Enter');
   await expect(active).toHaveValue('one-review'); await expect(active).toBeFocused();
@@ -713,12 +724,20 @@ test('a changed board refresh lets the focused lane open the picker next', async
 });
 
 test('board settings opens setup and returns to Linear settings', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/settings#you`);
+  await expect.poll(() => page.evaluate(() => window.wcBackground.current().metadata !== null)).toBe(true);
+  await page.getByLabel('Choose background image').setInputFiles({ name: 'quadrants.png', mimeType: 'image/png', buffer: await require('node:fs/promises').readFile(require('node:path').join(__dirname, 'fixtures/background-browser/quadrants.png')) });
+  await page.getByLabel('Visibility').fill('100');
+  await page.locator('.background-editor').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.wcBackground.current().available)).toBe(true);
   boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
   const entry = page.locator('.linear-setup-entry');
   await expect(entry).toContainText('Project leads are off. Turn them on in Settings.');
   await entry.getByRole('button', { name: 'Open setup' }).click();
   await expect(page).toHaveURL(/#linear-setup$/);
   await expect(page.locator('#linear-setup')).toContainText('Move board to Linear');
+  await expect(page.locator('.background-layer img')).toHaveCount(1);
+  expect(await page.locator('#linear-setup').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
   await page.getByRole('link', { name: '← Linear settings' }).click();
   await expect(page).toHaveURL(/#linear$/);
   await expect(entry).toBeVisible();

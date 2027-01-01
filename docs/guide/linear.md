@@ -52,7 +52,7 @@ Source: `viewer/pages/project-linear-board.js:91-135`, `viewer/app/linear-board/
 
 In the same settings, choose a state for each lane, for each team. By default Active uses the first started state, Up next the first unstarted state, and Backlog the first backlog state. Someday starts unmatched. One state can match only one lane. An unmatched lane keeps moves on this board. Changing the matching sends nothing to Linear.
 
-Source: `viewer/pages/project-linear-board.js:138-165`, `viewer/app/linear-board/match.js:7-27`, `viewer/app/linear-board/index.js:268-304`
+Source: `viewer/pages/project-linear-board.js:138-166`, `viewer/app/linear-board/match.js:7-27`, `viewer/app/linear-board/index.js:268-304`
 
 ### What Linear issues does the board show?
 
@@ -102,9 +102,9 @@ Source: `viewer/pages/board-linear.js:44-67`, `viewer/pages/board-linear.js:94-1
 
 ### What can the project lead see and do with Linear?
 
-The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can move a linked thread or idea, which can change its issue's state or labels. It can also open a saved idea, which takes on its linked issue if nobody or you have it. It cannot move an issue card or reassign, link, create or unlink issues. Issue descriptions reach an agent when you send them or save them in an idea. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
+The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can search issues in the followed team or project and read the start of their descriptions (up to 1,000 characters), and look up teams, projects, labels and states. Descriptions can also reach an agent when you send them or save them in an idea. It can move a linked thread or idea, which can change its issue's state or labels, and open a saved idea, taking on its linked issue if nobody or you have it. It can save setup suggestions to create or link issues for your approval, and ask you to create labels, teams, states or projects on a card. It cannot move an issue card, reassign or unlink issues. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
 
-Source: `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:84-107`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:401-436`
+Source: `viewer/app/project-lead-linear.js:226-264`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:84-107`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:401-436`
 
 ### How do I move my existing board to Linear?
 

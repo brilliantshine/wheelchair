@@ -119,6 +119,7 @@ test('open editor and search preserve focus and caret across polls, setOpen and 
 
   const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-0' });
   await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByRole('button', { name: 'Edit issue' })).toHaveCount(0);
   const title = row.getByLabel('Title'), desc = row.getByLabel('Description');
   await title.click(); await title.fill('My unsaved title');
   await title.evaluate(el => el.setSelectionRange(4, 4));
@@ -126,6 +127,10 @@ test('open editor and search preserve focus and caret across polls, setOpen and 
   await pollSetup(page, 10000); await pollSetup(page, 10000);
   expect(await title.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 4, val: 'My unsaved title' });
 
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row.getByRole('button', { name: 'Edit issue' })).toBeVisible();
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await title.fill('My unsaved title');
   await desc.click(); await desc.fill('Custom description');
   await desc.evaluate(el => el.setSelectionRange(6, 6));
   await pollSetup(page, 10000);
@@ -648,4 +653,36 @@ test('opening a create row editor shows the proposed title and saved idea descri
   await row.getByRole('button', { name: 'Edit issue' }).click();
   await expect(row.getByLabel('Title')).toHaveValue('Proposed issue title');
   await expect(row.getByLabel('Description')).toHaveValue('Proposed saved idea description');
+});
+
+test('finished counts exclude items that already had issues', async ({ page }) => {
+  await seed(job => {
+    ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z';
+    for (const row of job.rows) row.result = { status: 'done', text: 'Created.', at: job.finished_at };
+    for (const [row, action] of job.rows.slice(0, 3).map((row, i) => [row, ['drop', 'merge', 'link'][i]])) {
+      row.action = action; row.result.text = 'Already has ABC-first.';
+    }
+  });
+  await open(page);
+  await expect(page.getByText('0 items linked to existing issues')).toBeVisible();
+  await expect(page.getByText('0 ideas merged and permanently removed from the board')).toBeVisible();
+  await expect(page.getByText('0 redundant ideas permanently removed from the board')).toBeVisible();
+  await expect(page.getByText('3 items already had an issue')).toBeVisible();
+  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; for (const row of job.rows) row.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
+  await page.reload();
+  await expect(page.getByText('already had an issue')).toHaveCount(0);
+});
+
+
+test('stopped and paused progress explains resume after the bar', async ({ page }) => {
+  for (const state of ['stopped', 'paused']) {
+    await seed(job => { ready(job); job.state = state; job.approved_at = '2026-01-01T00:00:00.000Z'; });
+    await open(page);
+    const bar = page.getByLabel('Setup progress');
+    const explanation = page.getByText('Completed work is saved. Resume will continue with the remaining items.');
+    const resume = page.getByRole('button', { name: 'Resume setup' });
+    await expect(resume).toBeVisible();
+    expect((await bar.boundingBox()).y).toBeLessThan((await explanation.boundingBox()).y);
+    expect((await explanation.boundingBox()).y).toBeLessThan((await resume.boundingBox()).y);
+  }
 });
