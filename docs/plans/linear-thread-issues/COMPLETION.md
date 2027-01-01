@@ -281,5 +281,5 @@ On `896f3ff2e`:
 
 ```text
 $ npx playwright test app-packages.spec.js app-board-linear.spec.js app-new-thread-linear.spec.js project-linear.spec.js linear-setup.spec.js linear-create-card.spec.js linear-settings.spec.js
-
+  184 passed (3.0m)
 ```
