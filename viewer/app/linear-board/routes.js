@@ -64,7 +64,7 @@ async function handle(...args) {
   try { return await dispatch(...args); }
   catch (error) {
     const [, , response, , , , send] = args;
-    return require('../linear-setup/errors').sendLinearError(error, response, send);
+    return require('../linear/route-errors').sendLinearError(error, response, send);
   }
 }
 async function thread(hub, id, clean, response, send) {

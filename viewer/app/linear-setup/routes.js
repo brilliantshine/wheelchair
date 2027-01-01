@@ -1,6 +1,6 @@
 'use strict';
 const { appError } = require('../state');
-const { sendLinearError } = require('./errors');
+const { sendLinearError } = require('../linear/route-errors');
 const string = value => typeof value === 'string' && value.length > 0;
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const keys = (value, allowed) => object(value) && Object.keys(value).every(key => allowed.includes(key));
