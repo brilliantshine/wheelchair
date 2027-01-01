@@ -438,7 +438,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard, effort high (gemini-helium) | wc-2ab380abd9d0-worker-15 | code checks, pick-tests | done |
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
-| T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | in_progress |
+| T12 | Correct the new Linear guide text and its sources | `docs/guide/linear.md` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-17 | code checks, protocol-rules | done |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -519,3 +519,5 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T9, linear-updates/index.js: a package counts as settled on its saved finish and Finished status, with no merged comment expected
 - 2026-12-31 — T9's merged code: every Linear test with packages, rounds and protocol rules, 802 pass, 0 fail; code checks passed.
 - 2026-12-31 — T12's first worker (worker-16, Gemini) was refused a command before it confirmed its handoff and never began. Stopped; replaced by a GPT worker on the same brief. Not a failed attempt at the task.
+- 2026-12-31 — T12 accepted (band: scout): The Linear guide text now matches what the code does, and every sentence is cited to lines that show it.
+- 2026-12-31 — Choice: T12, docs/guide/linear.md: two more sources, for the agent line and for the switch starting off
