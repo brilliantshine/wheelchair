@@ -119,6 +119,7 @@ test('open editor and search preserve focus and caret across polls, setOpen and 
 
   const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-0' });
   await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByRole('button', { name: 'Edit issue' })).toHaveCount(0);
   const title = row.getByLabel('Title'), desc = row.getByLabel('Description');
   await title.click(); await title.fill('My unsaved title');
   await title.evaluate(el => el.setSelectionRange(4, 4));
@@ -126,6 +127,10 @@ test('open editor and search preserve focus and caret across polls, setOpen and 
   await pollSetup(page, 10000); await pollSetup(page, 10000);
   expect(await title.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 4, val: 'My unsaved title' });
 
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row.getByRole('button', { name: 'Edit issue' })).toBeVisible();
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await title.fill('My unsaved title');
   await desc.click(); await desc.fill('Custom description');
   await desc.evaluate(el => el.setSelectionRange(6, 6));
   await pollSetup(page, 10000);
