@@ -151,15 +151,15 @@ test('Linear sign-in stays out of server outputs and machine requests', async t 
   const renewed = await waitForHubEffect(async () => { const value = JSON.parse(await fs.readFile(signin, 'utf8')); return value.access_token !== beforeRenewal.access_token && value; }, 'renewal');
   assert(ctx.fake.requests('refresh').some(request => request.body.refresh_token === beforeRenewal.refresh_token));
   markers.push(renewed.access_token, renewed.refresh_token);
+  // The renewed token's own retry must be answered before the next rejections are set, or it takes one of them.
+  await waitForHubEffect(() => ctx.fake.requests('Viewer').some(request => request.headers.authorization === `Bearer ${renewed.access_token}`), 'first renewal retry');
   ctx.fake.fail('Viewer', { status: 401, times: 2 });
-  const refreshCount = ctx.fake.requests('refresh').length; const heldRefresh = ctx.fake.hold('refresh');
+  const heldRefresh = ctx.fake.hold('refresh');
   assert.equal((await call('/settings/linear/check', { method: 'POST', body: { workspace_id: 'workspace' } })).status, 200);
-  await waitForHubEffect(() => ctx.fake.requests('refresh').length > refreshCount, 'second renewal request');
-  const viewerCount = ctx.fake.requests('Viewer').length;
+  await waitForHubEffect(() => ctx.fake.requests('refresh').some(request => request.body.refresh_token === renewed.refresh_token), 'second renewal request');
   const heldViewer = ctx.fake.hold('Viewer'); heldRefresh.release();
-  await waitForHubEffect(() => ctx.fake.requests('Viewer').length > viewerCount, 'retried viewer request');
-  const finalPair = JSON.parse(await fs.readFile(signin, 'utf8'));
-  assert.notEqual(finalPair.access_token, renewed.access_token); markers.push(finalPair.access_token, finalPair.refresh_token);
+  const finalPair = await waitForHubEffect(async () => { const value = JSON.parse(await fs.readFile(signin, 'utf8')); return value.access_token && value.access_token !== renewed.access_token && value; }, 'second renewal');
+  markers.push(finalPair.access_token, finalPair.refresh_token);
   heldViewer.release();
   const ended = await waitForHubEffect(async () => { const value = await api(ctx, '/settings/linear'); return value.status === 200 && value.body.workspaces.find(w => w.id === 'workspace')?.state === 'ended' && value; }, 'revoked sign-in');
   outputs.push(ended);
