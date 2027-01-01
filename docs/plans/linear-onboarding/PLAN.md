@@ -554,8 +554,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | done |
 | T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | done |
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
-| T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) |  | `linear-setup-runner.test.js`, `linear-board-on.test.js` | pending |
-| T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) |  | `linear-setup.spec.js`, `linear-create-card.spec.js` | pending |
+| T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | in_progress |
+| T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | in_progress |
 
 ## Log
 
