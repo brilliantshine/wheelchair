@@ -500,9 +500,10 @@ test('blocked transitions while signed out coalesce into the latest unsent momen
     await postIssue(ctx, 'signed-out-moments', { blocked });
     await ctx.hub.linearUpdates.tick();
     const row = (await owner.store.get(item.key)).updates.outbox.find(value => value.slot === 'moment');
-    if (!key) key = row.key;
-    assert.equal(row.key, key);
-    assert.equal(row.handed, false);
+    if (blocked) {
+      key = row.key;
+      assert.equal(row.handed, false);
+    } else assert.equal(row, undefined);
   }
   const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
   const response = await fetch(start.url, { redirect: 'manual' });

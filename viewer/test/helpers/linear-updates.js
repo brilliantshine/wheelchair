@@ -26,5 +26,15 @@ async function enabled(t, options) {
   return { ctx, owner, item };
 }
 
+async function signOut(ctx, item) {
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [item.key] });
+}
 
-module.exports = { machineRoute, liveThread, postIssue, enabled };
+async function signIn(ctx) {
+  const start = await ctx.signin('sign-in', { project: { machine: 'hub', path: '/project' }, client_id: 'invented-client', from: null, waiting: 0 });
+  const response = await fetch(start.url, { redirect: 'manual' });
+  const redirect = new URL(response.headers.get('location'));
+  await ctx.signin('return', { state: redirect.searchParams.get('state'), code: redirect.searchParams.get('code') });
+}
+
+module.exports = { machineRoute, liveThread, postIssue, enabled, signOut, signIn };

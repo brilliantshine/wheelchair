@@ -230,7 +230,7 @@ class LinearUpdates {
     if (this.finishRun(draft, run, state.step, { thread: thread.id, round })) finishes.add(run.issue_id);
     if (body !== run.status.body) require('./outbox').reserve(draft, { thread: thread.id, round }, 'status', run.issue_id,
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
-    else require('./outbox').discardUnsentStatus(draft, { thread: thread.id, round }, run.issue_id);
+    else require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, 'status');
   }
 
   partsMissing(entry, thread, run) {
@@ -344,11 +344,15 @@ class LinearUpdates {
     const ready = prs.filter(url => !told.ready.includes(url));
     const blocked = step === 'Blocked' && !told.blocked;
     const merged = step === 'Merged' && !told.merged;
-    if (!ready.length && !blocked && !merged) return;
+    if (!ready.length && !blocked && !merged) {
+      if (step !== 'Blocked') require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, 'moment', 'blocked');
+      return;
+    }
     const words = require('./steps');
     const body = merged ? words.mergedBody({ prs }) : blocked ? words.blockedBody({ reason: run.blocked }) : words.readyBody({ prs, summary: run.summary });
     const row = require('./outbox').reserve(draft, { thread: thread.id, round }, 'moment', run.issue_id,
-      { op: 'createComment', input: { body } });
+      { op: 'createComment', input: { body } }, merged ? 'merged' : blocked ? 'blocked' : 'ready');
+    if (step !== 'Blocked') require('./outbox').discardUnsent(draft, { thread: thread.id, round }, run.issue_id, 'moment', 'blocked');
     if (!row) return;
     told.ready.push(...ready);
     if (blocked) told.blocked = true;
