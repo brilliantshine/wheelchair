@@ -559,7 +559,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
 | T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | done |
 | T29 | Seventh verification fixes: label scope for a followed project, small layout differences, one test map entry | `linear-setup/labels.js`, `viewer/pages/linear-setup.css`, `linear-setup-proposal.js`, `linear-create-card.css`, `test-support/test-map.json`, their tests | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-39 | setup node tests, picker tests, three browser specs | done |
-| T30 | Eighth verification fix: a lookup Linear refuses stops setup with a reason, and a card goes on with its other items | `linear/refusals.js`, `linear/writes.js`, `linear-setup/runner.js`, `runner-state.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) |  | setup, card and write node tests | pending |
+| T30 | Eighth verification fix: a lookup Linear refuses stops setup with a reason, and a card goes on with its other items | `linear/refusals.js`, `linear/writes.js`, `linear-setup/runner.js`, `runner-state.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-40 | setup, card and write node tests | in_progress |
 
 ## Log
 
