@@ -541,7 +541,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T14 | Last corrections to the project lead's Linear reads: full pages, cursors after a restart, offline sentences | `project-lead-linear.js`, `linear-setup/edits.js`, `project-lead-linear.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-21 | `project-lead-linear.test.js` | done |
 | T15 | Small corrections to the Create in Linear card; two rules that were written twice | `linear-setup/creations*.js`, `wake.js`, `states.js`, `index.js`, `upkeep.js`, `linear/refusals.js`, `project-lead-linear.js`, `thread-work.js`, `projects.js` (one line), their tests | Standard (gemini-helium) | wc-2b3878b37f0c-worker-22 | `linear-create-card.test.js`, `linear-setup-wake.test.js` | in_progress |
 | T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard (gemini-helium, xhigh) | wc-2b3878b37f0c-worker-18 | `linear-create-card.test.js` | done |
-| T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | in_progress |
+| T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | done |
+| T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | – | `linear-setup.spec.js`, `linear-setup.test.js` | pending |
 | T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard | – | picker, code checks | pending |
 
 ## Log
@@ -623,3 +624,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T13, `wake.js`: every new cycle sends its own message and first removes an older one still waiting, unless it may already have been sent.
 - 2026-12-31 — Choice: T13, `sessions/queue.js`: the rule for "may already have been sent" is now one function, shared with taking a message back.
 - 2026-12-31 — Choice: T13, `wake.js`: the waits count from when the lead is ready, kept in `ready_at`; a failed restart is kept only as the problem shown.
+- 2026-12-31 — T7 accepted on attempt 3 (band: self). Node 269 of 270 on the merged build, browser 66 of 66; the one failure is the missing `linear_create` section in `cards-lead.md`, which T8 writes. Small faults found in review go to T16.
+- 2026-12-31 — Choice: T7, `view.js`: the followed team or project is returned as `followed`, because the chat serializer removes `follow`.
+- 2026-12-31 — Choice: T7, page requests go through the shared Linear request helper with a path that steps out of its own; T16 gives the helper a proper way.
+- 2026-12-31 — Choice: T7, page: one editor at a time; opening another while text is unsaved shows "Finish or cancel the open edit first." in the clicked row.
+- 2026-12-31 — Choice: T7, stopped page: shows a refused issue or label where the mockup has a team (Decision 16).
