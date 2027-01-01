@@ -790,6 +790,21 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   expect(await gap()).toBeCloseTo(10, 0);
   await row.getByRole('button', { name: 'Edit issue' }).click();
   await expect(row.locator('.linear-setup-editor')).toBeVisible();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 2560 });
+    const styles = await page.locator('#linear-setup').evaluate(root => {
+      const style = node => { const s = getComputedStyle(node); return { background: s.backgroundColor, border: s.borderTopColor }; };
+      return { card: style(root.querySelector('.linear-setup-card')), editor: style(root.querySelector('.linear-setup-editor')),
+        controls: [...root.querySelectorAll('.linear-setup-controls input, .linear-setup-controls select, .linear-setup-row > select, .linear-setup-editor input, .linear-setup-editor select, .linear-setup-editor textarea')].map(style) };
+    });
+    expect(styles.controls.length).toBeGreaterThanOrEqual(5);
+    for (const control of styles.controls) {
+      expect(control.background).toBe(styles.card.background);
+      expect(control.background).not.toBe(styles.editor.background);
+      expect(control.border).toBe('rgb(58, 63, 72)');
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 2560 });
   expect(await gap()).toBeCloseTo(10, 0);
   await page.setViewportSize({ width: 1280, height: 2200 });
   expect(await row.evaluate(node => node.getBoundingClientRect().bottom - node.querySelector('.linear-setup-editor').getBoundingClientRect().bottom)).toBeLessThan(16);

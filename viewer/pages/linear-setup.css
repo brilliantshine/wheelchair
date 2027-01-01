@@ -7,6 +7,7 @@
 #panel-settings.linear-setup-open { max-width: none; }
 #linear-setup { max-width: 100%; gap: 0; }
 #linear-setup .linear-setup-meta { margin: 0; }
+#linear-setup :is(input:not([type="checkbox"]), select, textarea) { background: var(--panel); border-color: var(--line-2); }
 #linear-setup h2 { font-size: 24px; margin: 12px 0 8px; }
 #linear-setup h3 { font-size: 18px; margin: 0 0 8px; }
 #linear-setup p { margin: 8px 0; line-height: 1.5; }
