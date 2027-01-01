@@ -560,7 +560,7 @@ Attempt 10 checked 2e15e1e0f. GPT found four gaps, none from a recent change; Ge
 | Gap | Fixed at | Validated by |
 |---|---|---|
 | A merge row named its destination as plain text; the mockups show a link | `viewer/pages/linear-setup-proposal.js:72-77` | `viewer/test/linear-setup.spec.js` "actions create, link, merge, drop and leave save to server including Change issue and Change item" |
-| An existing project under a team from the same card reached the approval card | `viewer/app/linear-setup/creations.js:36` | `viewer/test/linear-create-card.test.js` "1. ask posts one card with chosen ids for each resource and #n; invalid and existing return 422" |
+| An existing project under a team from the same card reached the approval card | `viewer/app/linear-setup/creations.js:87-88` | `viewer/test/linear-create-card.test.js` "1. ask posts one card with chosen ids for each resource and #n; invalid and existing return 422" |
 | Don't create was accepted after the project moved to another workspace | `viewer/app/linear-setup/creations.js:169` | `viewer/test/linear-create-card.test.js` "10. another workspace before the press gives the exact 409" |
 
 On the fixes, each undone once to see its test fail:
@@ -585,3 +585,49 @@ Attempt 11 checked c20cfcbec. Both verifiers confirmed the fixes from Remediatio
 | A refusal says "as a state of type started" | Not a gap: S1's own sentence |
 
 Gemini also noted that the creation card's small heading is #e4bf7a, not the #f1c57b that `reports/T27.md:379` states. The difference from the mockup is too slight to notice and was left.
+
+### Full test run
+
+`bash test-support/full-run.sh` ran twice on c4e4d6457, which is the code both verifiers checked (c20cfcbec) plus plan files. The second run passed:
+
+```
+commit c4e4d6457bfdbac01f8bfccbf1d00629602a368d
+suite viewer-browser exit 0 seconds 262
+suite viewer-node exit 0 seconds 20
+suite machine exit 0 seconds 65
+suite test-support exit 0 seconds 73
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 35
+```
+
+The runner keeps a file's earlier pass when nothing it uses has changed. So the second run used the passes from the first and ran again only the files that had failed, plus the few it never keeps.
+
+The first run, on a busy machine, exited 1 in three suites:
+
+```
+commit c4e4d6457bfdbac01f8bfccbf1d00629602a368d
+suite viewer-browser exit 1 seconds 1040
+suite viewer-node exit 1 seconds 527
+suite machine exit 1 seconds 578
+suite test-support exit 0 seconds 69
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+suite code-checks exit 0 seconds 31
+```
+
+| File that failed in the first run | What failed | Run alone on the same commit |
+|---|---|---|
+| `viewer/test/app-mockups.spec.js` | "comparison treats a missing Mockup as terminal": 30-second timeout waiting for a new tab | both browser files together: 203 of 203 passed |
+| `viewer/test/app-mockup-split.spec.js` | two tests that open a picture in a new tab: one timed out waiting for the tab, the other while the tab was loading | as above |
+| `viewer/test/linear-privacy.test.js` | line 166, "Cannot read properties of undefined (reading 'startsWith')"; main fails the same way in 3 of 12 runs | 3 of 3 runs passed |
+| `viewer/test/app-follow-through-http.test.js` | one of 53 tests; the runner's shortened log does not name it | 3 of 3 runs passed |
+| `machine/test/service.test.js` | one of 193 tests; the runner's shortened log does not name it | 3 of 3 runs passed |
+
+This branch changes none of these five test files. Apart from `linear-privacy`, the failures were not looked for on main; they are taken as load failures because they did not come back.
