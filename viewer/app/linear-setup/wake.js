@@ -40,11 +40,17 @@ async function send(owner, key, job, thread, attempt) {
   await record(owner, key, job, { at, attempt });
 }
 
-async function problem(owner, key, job, value) {
+async function projectLeads(owner, key, job, on) {
   let changed = false;
   await owner.store.change(key, draft => {
-    if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.cycle !== job.wake.cycle || draft.wake.problem === value) return Store.NO_CHANGE;
-    draft.wake.problem = value; changed = true;
+    if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.cycle !== job.wake.cycle) return Store.NO_CHANGE;
+    if (!on && draft.wake.problem !== 'project-leads-off') {
+      draft.wake.off_problem = draft.wake.problem;
+      draft.wake.problem = 'project-leads-off'; changed = true;
+    } else if (on && draft.wake.problem === 'project-leads-off') {
+      draft.wake.problem = draft.wake.off_problem || null;
+      delete draft.wake.off_problem; changed = true;
+    } else return Store.NO_CHANGE;
   });
   if (changed) await notice.changed(owner, key);
 }
@@ -121,8 +127,12 @@ async function run(owner, key) {
   const [machine, project] = JSON.parse(key);
   const context = await owner.context({ machine, project });
   if (context.hold || !context.on || scopeChanged(job, context)) return;
-  if (!await leads.isOn(owner.hub)) { await problem(owner, key, job, 'project-leads-off'); return; }
-  if (job.wake.problem === 'project-leads-off') await problem(owner, key, job, null);
+  if (!await leads.isOn(owner.hub)) { await projectLeads(owner, key, job, false); return; }
+  if (job.wake.problem === 'project-leads-off') {
+    await projectLeads(owner, key, job, true);
+    job = await owner.store.get(key);
+    if (!job || job.state !== 'comparing') return;
+  }
   if (job.wake.problem === 'restarting') {
     const thread = await leads.ensure(owner.hub, { machine, path: project });
     await restartLead(owner, key, job, thread);
