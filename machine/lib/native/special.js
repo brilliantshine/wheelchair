@@ -88,6 +88,12 @@ const profiles = {
     'live-restart': ['Request a live restart of a running thread lead.',
       { thread: string, expected_lead: string, attempt_id: string }, ['thread']],
     'retry-delivery': ['Retry stalled message delivery on a thread.', { thread: string, token: string }, ['thread']],
+    'linear-setup': ['Read the Linear setup state and counts.', {}, []],
+    'linear-items': ['Read setup items and merge targets.', { after: string, missing_only: bool }, []],
+    'linear-issues': ['Read issues in the followed Linear scope.', { query: string, identifiers: ids, include_finished: bool, after: string }, []],
+    'linear-lists': ['List Linear teams, projects, labels or workflow states.', { kind: { type: 'string', enum: ['teams', 'projects', 'labels', 'states'] }, after: string }, ['kind']],
+    'linear-setup-save': ['Save setup proposals for the user to review.', { rows: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', additionalProperties: false, properties: { item: string, action: string, reason: string, issue: string, team: string, title: string, description: string, into: string }, required: ['item', 'action', 'reason'] } } }, ['rows']],
+    'linear-create-ask': ['Ask the user to approve Linear resource creation.', { why: string, items: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', additionalProperties: false, properties: { resource: string, name: string, team: string, type: string, key: string, color: string }, required: ['resource', 'name'] } } }, ['why', 'items']],
     schedules: ['List active schedules, revisions, handoffs and hub time zone.', {}, []],
     'schedule-create': ['Create a schedule agreed with the user.', {
       schedule: { type: 'object', additionalProperties: false, properties: schedule, required: ['title', 'instruction', 'time'] },
@@ -104,7 +110,7 @@ const profiles = {
 };
 
 const reads = new Set(['threads', 'thread', 'projects', 'settings', 'board', 'attachments', 'handoffs', 'memory',
-  'follows', 'follow-history', 'delegations', 'schedules']);
+  'follows', 'follow-history', 'delegations', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists']);
 
 function entries(mode) {
   if (!Object.hasOwn(profiles, mode)) return [];

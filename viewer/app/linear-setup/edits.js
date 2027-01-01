@@ -90,10 +90,10 @@ function proposalError(error) {
 async function saveProposals(owner, input) {
   if (!Array.isArray(input.rows) || input.rows.length < 1 || input.rows.length > 50) throw appError(400, 'Choose 1–50 rows.');
   const ctx = await prepare(owner, input);
-  const records = await Promise.all(input.rows.map(async fields => {
+  const records = await Promise.all(input.rows.map(async (fields, index) => {
     const item = typeof fields?.item === 'string' && !Array.isArray(fields) ? fields.item : '';
     if (!item) return { item: null };
-    try { return { item, issue: await readIssue(ctx, fields) }; }
+    try { if (input.lookupErrors?.[index]) throw input.lookupErrors[index]; return { item, issue: await readIssue(ctx, fields) }; }
     catch (error) { return { item, error }; }
   }));
   const results = [];

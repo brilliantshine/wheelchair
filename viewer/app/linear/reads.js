@@ -38,6 +38,11 @@ function issueFilter(filter = {}) {
   const out = {}, groups = [];
   for (const [key, value] of Object.entries(filter)) {
     if (key === 'ids') out.id = { in: value };
+    else if (key === 'identifiers' && Array.isArray(value)) {
+      const parsed = value.map(id => typeof id === 'string' && /^([a-z][a-z0-9]*)-(\d+)$/i.exec(id));
+      if (parsed.some(match => !match)) throw new LinearError('invalid');
+      groups.push({ or: parsed.map(match => ({ number: { eq: Number(match[2]) }, team: { key: { eq: match[1].toUpperCase() } } })) });
+    }
     else if (key === 'updated_since') out.updatedAt = { gte: value };
     else if (['team_id', 'project_id', 'assignee_id', 'state_id'].includes(key)) out[key.slice(0, -3)] = { id: { eq: value } };
     else if (key === 'creator_id') out.creator = { id: { eq: value } };

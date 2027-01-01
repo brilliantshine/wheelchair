@@ -263,7 +263,7 @@ async function projectPolicy(hub, source) {
   };
 }
 
-const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'thread-overview', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules']);
+const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'thread-overview', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists']);
 const DELEGATED_TURN_TARGET_ACTIONS = new Set([
   'message',
   'press',
@@ -307,6 +307,7 @@ function checkScope(scope, input) {
   if (scope.mode !== 'delegated') throw appError(403, 'follow update turns are read-only');
   if (scope.run && input.thread && scope.stoppedTargets.has(input.thread)) throw appError(409, 'Collin stopped this handoff');
   if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
+  if (input.action === 'linear-create-ask') return;
   if (scope.run && input.action === 'schedule-quiet') return;
   if (input.action === 'refresh') return;
   const targets = scope.run && ['delegate', 'open-stub'].includes(input.action) ? scope.namedTargets : scope.allowedTargets;
@@ -338,7 +339,8 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
 async function runAction(hub, input, source, deps = {}) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'thread-overview', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet', 'linear-setup-save'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'thread-overview', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet', 'linear-setup-save', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists', 'linear-create-ask'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (input.action.startsWith('linear-') && (Object.hasOwn(input, 'machine') || Object.hasOwn(input, 'project'))) throw appError(400, 'machine and project come from the session');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
@@ -347,8 +349,14 @@ async function runAction(hub, input, source, deps = {}) {
     const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
     checkScope(scope, input);
   }
+  const linearReads = { 'linear-setup': 'setupView', 'linear-items': 'itemView', 'linear-issues': 'issueView', 'linear-lists': 'listView' };
+  if (Object.hasOwn(linearReads, input.action)) {
+    return require('./project-lead-linear')[linearReads[input.action]](hub, source, input);
+  }
+  if (input.action === 'linear-create-ask') {
+    return require('./project-lead-linear').createAsk(hub, source, input);
+  }
   if (input.action === 'linear-setup-save') {
-    if (Object.hasOwn(input, 'machine') || Object.hasOwn(input, 'project')) throw appError(400, 'machine and project come from the session');
     return require('./project-lead-linear.js').save(hub, source, input);
   }
   if (input.action === 'thread-overview') return require('./project-lead-overview.js').overview(hub, input, policy, deps.overview);

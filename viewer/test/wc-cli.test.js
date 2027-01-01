@@ -256,3 +256,29 @@ test('session list and restart context carry the effective base, single and mult
     assert.deepEqual(threads.restartContextState(thread).base_branch, expected);
   }
 });
+
+test('project lead Linear CLI sends six requests and retries only reads', async () => {
+  const dir = makeTempSync('wc linear '), file = path.join(dir, 'input.json');
+  const received = []; let fail = false;
+  const server = http.createServer(async (req, res) => { let text = ''; for await (const chunk of req) text += chunk; received.push({ path: req.url, body: JSON.parse(text) }); res.statusCode = fail && received.length === 1 ? 503 : 200; res.end(JSON.stringify({ ok: res.statusCode === 200 })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'project-lead', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', () => resolve(JSON.parse(out))); });
+  const rows = [{ item: 'idea', action: 'leave', reason: 'Keep' }], items = [{ resource: 'team', name: 'Alpha' }];
+  try {
+    const cases = [
+      [['linear-setup'], { action: 'linear-setup' }],
+      [['linear-items', '--after', 'item', '--missing-only'], { action: 'linear-items', after: 'item', missing_only: true }],
+      [['linear-issues', '--query', 'text', '--identifier', 'ABC-1', '--identifier', 'ABC-2', '--include-finished', '--after', '1'], { action: 'linear-issues', query: 'text', identifiers: ['ABC-1', 'ABC-2'], include_finished: true, after: '1' }],
+      [['linear-lists', '--kind', 'states', '--after', '1'], { action: 'linear-lists', kind: 'states', after: '1' }],
+      [['linear-setup-save', '--file', file], { action: 'linear-setup-save', rows }],
+      [['linear-create-ask', '--file', file], { action: 'linear-create-ask', why: 'Needed', items }]
+    ];
+    for (const [args, body] of cases) {
+      if (body.rows) fs.writeFileSync(file, JSON.stringify({ rows }));
+      if (body.items) fs.writeFileSync(file, JSON.stringify({ why: 'Needed', items }));
+      received.length = 0; fail = true; await run(args);
+      assert.deepEqual(received, Array(args[0] === 'linear-setup-save' || args[0] === 'linear-create-ask' ? 1 : 2).fill({ path: '/project-lead', body }));
+    }
+    received.length = 0; assert.match((await run(['linear-items', '--unknown'])).error, /invalid/); assert.equal(received.length, 0);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
