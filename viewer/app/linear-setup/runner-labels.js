@@ -4,10 +4,6 @@ const state = require('./runner-state');
 
 async function label(owner, key, job, index, context) {
   const row = job.labels[index], handle = context.linear;
-  if (!row.wanted) {
-    await state.result(owner, key, job, 'label', index, 'skipped', 'Not created.');
-    return true;
-  }
   if (row.result?.status === 'refused') {
     if (job.state !== 'running') return false;
     if (!await state.reserve(owner, key, job, 'label', index)) return false;

@@ -48,6 +48,9 @@ async function create(owner, key, job, index, context) {
     await state.result(owner, key, job, 'row', index, 'done', 'Created.');
     return true;
   }
+  const checked = await items.checkRow(owner, key, job, row);
+  if (checked?.wait) return false;
+  if (checked) { await state.result(owner, key, job, 'row', index, checked.status, checked.text); return true; }
   if (job.state !== 'running') return false;
   await board.create({ ...state.input(key), thread: row.item, team_id: row.team_id, title: row.title_new, description: row.description },
     { issue_id: row.issue_id, write_key: writeKey, agent: true, owner: state.identity(job) });
@@ -81,6 +84,18 @@ async function other(owner, key, job, index) {
     });
     if (!started) return false;
   }
+  if (row.step && row.action !== 'leave') {
+    const entry = await owner.hub.linearBoard.store.get(key);
+    const source = await owner.hub.thread(row.item);
+    const target = row.action === 'merge' ? await owner.hub.thread(row.into) : null;
+    const applied = row.action === 'link' ? Boolean(entry.links[row.item]) :
+      source.archived || (target && (target.merged_from || []).includes(row.item));
+    if (!applied) {
+      const checked = await items.checkRow(owner, key, job, row);
+      if (checked?.wait) return false;
+      if (checked) { await state.result(owner, key, job, 'row', index, checked.status, checked.text); return true; }
+    }
+  }
   if (row.action === 'leave') {
     await state.result(owner, key, job, 'row', index, 'done', 'Kept.');
     return true;
@@ -103,8 +118,9 @@ async function other(owner, key, job, index) {
   }
   if (row.action === 'merge' && row.step !== 'appended') {
     const source = await owner.hub.thread(row.item);
+    const target = await owner.hub.thread(row.into);
     try {
-      await require('../stub-append').append(owner.hub, row.into, { title: row.title,
+      if (!(target.merged_from || []).includes(row.item)) await require('../stub-append').append(owner.hub, row.into, { title: row.title,
         date: (source.created_at || state.now(owner)).slice(0, 10), text: threads.stubParts(source).text,
         label: 'Added from', source: row.item });
     } catch (error) {

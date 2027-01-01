@@ -590,7 +590,7 @@ test('a paused label edit wins over an existing-label lookup already in flight',
   } finally { held.release(); }
   await require('../app/linear-setup/runner').tick(api);
   const finished = await drive(ctx, current => current.state === 'finished');
-  assert.equal(finished.labels[0].result.status, 'skipped');
+  assert.equal(finished.labels[0].result, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 0);
 });
 
@@ -672,3 +672,76 @@ test('an unexpected runner failure reaches the awaiting tick', async t => {
     await assert.rejects(require('../app/linear-setup/runner').tick(api), { message: 'simulated internal failure' });
   } finally { api.refresh = refresh; }
 });
+
+test('saved create attempt settles when its item is archived during a Linear outage', async t => {
+  const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+  const ctx = await setup(t, { outageWorkspace: true, machine }); await idea(ctx, 'stale-create');
+  const board = ctx.hub.linearBoard, original = board.create.bind(board);
+  let arrive; const entered = new Promise(resolve => { arrive = resolve; });
+  board.create = async () => { board.create = original; ctx.fake.outage(true); arrive(); throw Object.assign(new Error('offline'), { kind: 'offline' }); };
+  await propose(ctx, [proposal('stale-create')]); await deadline(entered);
+  const before = await job(ctx); assert.equal(before.rows[0].attempt, 1);
+  await ctx.hub.archive('stale-create', 'user'); ctx.fake.outage(false);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.deepEqual([finished.rows[0].result.status, finished.rows[0].result.text], ['skipped', 'This item is no longer on the board.']);
+  assert.equal(ctx.fake.data.issues.filter(issue => issue.id === before.rows[0].issue_id).length, 0);
+});
+
+test('saved link step settles when its issue closes during a Linear outage', async t => {
+  const ctx = await setup(t, { outageWorkspace: true }); await idea(ctx, 'stale-link');
+  const board = ctx.hub.linearBoard, original = board.link.bind(board);
+  let arrive; const entered = new Promise(resolve => { arrive = resolve; });
+  board.link = async () => { board.link = original; ctx.fake.outage(true); arrive(); throw Object.assign(new Error('offline'), { kind: 'offline' }); };
+  await propose(ctx, [{ item: 'stale-link', action: 'link', issue: 'first' }]); await deadline(entered);
+  assert.equal((await job(ctx)).rows[0].step, 'starting');
+  ctx.fake.data.issues.find(issue => issue.id === 'first').state = { id: 'done-a' }; ctx.fake.outage(false);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.deepEqual([finished.rows[0].result.status, finished.rows[0].result.text], ['skipped', 'ABC-first is no longer open in Alpha.']);
+});
+
+for (const appended of [false, true]) {
+  test(`restart ${appended ? 'after' : 'before'} merge append when target opens`, async t => {
+    const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+    const ctx = await setup(t, { machine }); await idea(ctx, 'source', { context: 'Distinct merge text' }); await idea(ctx, 'target');
+    const append = require('../app/stub-append'), original = append.append;
+    let arrive; const entered = new Promise(resolve => { arrive = resolve; });
+    append.append = async (...args) => { append.append = original; if (appended) await original(...args); arrive(); throw new Error('interrupted'); };
+    t.after(() => { append.append = original; });
+    await propose(ctx, [proposal('target', 'leave'), { item: 'source', action: 'merge', into: 'target' }]); await deadline(entered);
+    assert.equal((await job(ctx)).rows.find(row => row.item === 'source').step, 'starting');
+    const target = await ctx.hub.thread('target'); target.sessions.push({ name: 'opened', role: 'lead', live: false }); await ctx.hub.save(target);
+    await require('./helpers/linear-setup').restart(t, ctx);
+    const finished = await drive(ctx, current => current.state === 'finished');
+    const result = finished.rows.find(row => row.item === 'source').result;
+    assert.equal(result.status, appended ? 'done' : 'skipped');
+    assert.equal(result.text, appended ? 'Merged.' : "target can no longer take this idea's text.");
+    assert.equal((await ctx.hub.thread('source')).archived, appended);
+    assert.equal((await ctx.hub.thread('target')).context.split('Distinct merge text').length - 1, appended ? 1 : 0);
+  });
+}
+
+for (const initiallyWanted of [false, true]) {
+  test(`label ${initiallyWanted ? 'refused then turned off' : 'off at approval then turned on'} follows the resumed choice`, async t => {
+    const { start } = require('./helpers/linear-setup');
+    const ctx = await setup(t); await idea(ctx, 'label-choice');
+    const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Choice label' });
+    await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'label-choice', group: group.id }] });
+    const api = ctx.hub.linearSetup, saved = await start(ctx);
+    await api.saveProposals({ ...project, id: saved.id, rows: [{ ...proposal('label-choice'), reason: 'Reviewed' }] });
+    if (!initiallyWanted) {
+      await api.setLabel({ ...project, id: saved.id, rev: (await job(ctx)).rev, category: group.id, wanted: false });
+      ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+    } else ctx.fake.fail('CreateLabel', { code: 'FORBIDDEN' });
+    await api.approve({ ...project, id: saved.id, rev: (await job(ctx)).rev });
+    const stopped = await drive(ctx, current => current.state === 'stopped');
+    assert.equal(stopped.labels[0].result?.status ?? null, initiallyWanted ? 'refused' : null);
+    if (!initiallyWanted) await until(async () => !(await ctx.hub.linearBoard.store.get(await key(ctx))).links['label-choice']);
+    await api.setLabel({ ...project, id: saved.id, rev: (await job(ctx)).rev, category: group.id, wanted: !initiallyWanted });
+    await resume(ctx);
+    const finished = await drive(ctx, current => current.state === 'finished');
+    assert.equal(finished.rows[0].result.status, 'done');
+    assert.equal(finished.labels[0].result?.status, initiallyWanted ? 'refused' : 'done');
+    assert.equal(ctx.fake.data.labels.filter(label => label.name === 'Choice label').length, initiallyWanted ? 0 : 1);
+    assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  });
+}
