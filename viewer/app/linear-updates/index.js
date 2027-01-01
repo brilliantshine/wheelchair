@@ -154,6 +154,7 @@ class LinearUpdates {
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
+    if (snapshot.package_of && snapshot.package_item) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
@@ -183,6 +184,10 @@ class LinearUpdates {
         if (scope(draft, thread) !== 'saved') return Store.NO_CHANGE;
         const before = JSON.stringify(draft.updates);
         const run = ensureRun(draft, thread);
+        for (const part of thread.package?.items || []) {
+          const member = part.thread && members.get(part.thread);
+          if (member?.package_of === thread.id && member.package_item === part.id) require('./parts').moveStarted(draft, thread.id, part.id, member);
+        }
         if (local && this.due(thread, draft, run)) {
           const team = owner.newIssueTeam(draft);
           if (team && local.items.some(row => row.id === thread.id)) {
@@ -335,6 +340,21 @@ class LinearUpdates {
     record.status.body = row.request.input.body;
     if (result.ok) record.status.comment_id = result.id;
     else if (row.request.op === 'updateComment' && ['not-found', 'not-allowed'].includes(result.kind)) record.status.comment_id = null;
+  }
+
+  async partStarted(coordinatorId, itemId, threadId) {
+    const coordinator = await this.hub.threadSnapshot(coordinatorId);
+    if (!coordinator.package?.items.some(item => item.id === itemId && item.thread === threadId)) return;
+    const member = await this.hub.threadSnapshot(threadId);
+    if (member.package_of !== coordinatorId || member.package_item !== itemId) return;
+    const key = await entryKey(this.hub, coordinator);
+    if (!key) return;
+    let moved = false;
+    await this.hub.linearBoard.store.change(key, draft => {
+      moved = require('./parts').moveStarted(draft, coordinatorId, itemId, member);
+      if (!moved) return Store.NO_CHANGE;
+    });
+    if (moved) this.soon(threadId);
   }
 
   waitForPackage() { return false; }

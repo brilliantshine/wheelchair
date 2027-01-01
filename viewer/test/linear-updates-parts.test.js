@@ -234,3 +234,69 @@ test('a removed part is cancelled and gets a new issue when restored', async t =
   assert.equal(parts.a.cancelled, false);
   assert.equal(ctx.fake.data.issues.find(i => i.id === old).state.id, 'cancel');
 });
+
+test('partStarted moves the issue, text, and queued owner once', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyPart } = require('../app/linear-board/store');
+  await ctx.hub.linearUpdates.close();
+  await liveThread(ctx, 'coordinator-move', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: 'member-move' }] } });
+  await liveThread(ctx, 'member-move', { package_of: 'coordinator-move', package_item: 'a' });
+  await owner.store.change(item.key, draft => {
+    const part = emptyPart(); part.issue_id = 'first'; part.text = { title: 'Public', description: 'Words' };
+    part.linear = { title: 'Old' }; part.tried = { title: 'Old' }; part.hands_off = ['description']; part.suffix = 'Part of link';
+    draft.updates.parts['coordinator-move'] = { a: part };
+    outbox.reserve(draft, { coordinator: 'coordinator-move', item: 'a' }, 'title', 'first',
+      { op: 'updateIssue', input: { title: 'Public' }, expect: { title: 'Old' } });
+  });
+  await ctx.hub.linearUpdates.partStarted('coordinator-move', 'a', 'member-move');
+  await ctx.hub.linearUpdates.partStarted('coordinator-move', 'a', 'member-move');
+  const saved = await owner.store.get(item.key), run = saved.updates.runs['member-move'][1];
+  assert.equal(saved.links['member-move'].issue_id, 'first');
+  assert.equal(saved.updates.parts['coordinator-move'].a, undefined);
+  assert.deepEqual(run.text, { title: 'Public', description: 'Words' });
+  assert.deepEqual(run.linear, { title: 'Old' });
+  assert.deepEqual(run.tried, { title: 'Old' });
+  assert.deepEqual(run.hands_off, ['description']);
+  assert.equal(run.suffix, 'Part of link');
+  assert.equal(run.made_here, true);
+  assert.deepEqual(saved.updates.outbox[0].owner, { thread: 'member-move', round: 1 });
+});
+
+test('real package Open moves one sub-issue to its member and takes it on', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  await liveThread(ctx, 'open-package', { title: 'Private package title', package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private part title', scope: 'Private part scope', needs: [], thread: null }] } });
+  await postIssue(ctx, 'open-package', { summary: 'Public package', parts: [{ item: 'a', title: 'Public part', description: 'Public part description' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'open-package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const part = (await owner.store.get(item.key)).updates.parts['open-package'].a; return part?.issue_id && ctx.fake.data.issues.some(i => i.id === part.issue_id); });
+  const id = (await owner.store.get(item.key)).updates.parts['open-package'].a.issue_id;
+  const opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'open-package-lead', item: 'a' });
+  await until(() => ctx.fake.data.issues.find(issue => issue.id === id)?.assignee?.id === 'person');
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.links[opened.thread].issue_id, id);
+  assert.equal(entry.updates.runs[opened.thread][1].made_here, true);
+  assert.equal(entry.updates.parts['open-package'].a, undefined);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
+
+test('the pass repairs a member saved before partStarted', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { emptyPart } = require('../app/linear-board/store');
+  await liveThread(ctx, 'repair-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: 'repair-member' }] } });
+  await liveThread(ctx, 'repair-member', { package_of: 'repair-package', package_item: 'a' });
+  await owner.store.change(item.key, draft => {
+    const part = emptyPart(); part.issue_id = 'first'; part.text = { title: 'Public', description: 'Description' };
+    draft.updates.parts['repair-package'] = { a: part };
+  });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).links['repair-member']?.issue_id === 'first'; });
+  const entry = await owner.store.get(item.key);
+  assert.equal(entry.updates.parts['repair-package'].a, undefined);
+  assert.equal(entry.updates.runs['repair-member'][1].made_here, true);
+});
