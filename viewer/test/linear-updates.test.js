@@ -926,3 +926,29 @@ test('unlink marks the linked earlier round and stops its pending updates', asyn
     assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'open-a');
   });
 });
+
+test('a failed visit after an issue card leaves a settled merged thread due for another look', async t => {
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const { ctx, owner, item } = await enabled(t), id = 'retry-settled';
+  const url = 'https://github.com/o/r/pull/1';
+  await liveThread(ctx, id, { cards: [
+    { id: 'done', kind: 'done', pr_url: url, at: '2026-01-01T00:00:01Z' },
+    { id: 'merged', kind: 'merged', pr_url: url, at: '2026-01-01T00:00:02Z' }
+  ] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Original' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const entry = await owner.store.get(item.key); const run = entry.updates.runs[id]?.[1]; return run?.finished && run.told.merged && run.status.body?.includes('Original') && !entry.updates.outbox.length; });
+  const views = require('../app/views'), currentStatus = views.currentStatus;
+  let failed = false;
+  views.currentStatus = async (...args) => {
+    if (!failed && args[1].id === id) { failed = true; throw new Error('plan read failed'); }
+    return currentStatus(...args);
+  };
+  try {
+    await postIssue(ctx, id, { summary: 'Corrected' });
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(failed, true);
+    await ctx.hub.linearUpdates.tick();
+    await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[id][1].status.body?.includes('Corrected'); });
+  } finally { views.currentStatus = currentStatus; }
+});

@@ -77,6 +77,7 @@ class LinearUpdates {
 
   soon(id) {
     if (this.closed) return;
+    this.visited.delete(id);
     this.pending.add(id);
     if (!this.scheduled) this.scheduled = setImmediate(() => {
       this.scheduled = null;
@@ -110,7 +111,7 @@ class LinearUpdates {
     const data = await owner.store.load();
     const enabled = new Set(Object.entries(data.projects).filter(([, entry]) => entry.on && entry.updates?.since).map(([key]) => key));
     if (!enabled.size) return;
-    const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => null))) : await this.hub.allThreads();
+    const threads = ids ? await Promise.all(ids.map(id => this.hub.threadSnapshot(id).catch(() => { this.visited.delete(id); return null; }))) : await this.hub.allThreads();
     for (const [key, entry] of Object.entries(data.projects)) {
       if (!enabled.has(key)) continue;
       const item = { key, machine: entry.machine, path: entry.path };
@@ -143,7 +144,7 @@ class LinearUpdates {
         if (!ids && !requested.has(thread.id) && this.visited.has(thread.id) && this.settled(initial, thread)) continue;
         await this.visit(thread, item, boards);
         this.visited.add(thread.id);
-      } catch { console.error('Linear updates: thread pass failed'); }
+      } catch { this.visited.delete(thread.id); console.error('Linear updates: thread pass failed'); }
     }
   }
 
