@@ -825,3 +825,28 @@ test('session list associates made_here with the issue shown immediately after r
     assert.equal(list.body.linear.issue.made_here, false);
   } finally { ctx.hub.linearUpdates.soon = original; }
 });
+
+
+test('a Duplicate issue records a finish without sending a state change', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const id = 'duplicate-finished';
+  await liveThread(ctx, id, { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+  await owner.store.change(item.key, draft => {
+    draft.states.push({ id: 'duplicate-a', team_id: 'team-a', type: 'duplicate', name: 'Duplicate', position: 9 });
+    draft.issues.first.record.state_id = 'duplicate-a';
+  });
+  const sent = ctx.fake.requests('UpdateIssue').length;
+  await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+    thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
+    const completion = require('../app/completion-merges');
+    completion.record(thread, completion.canonical(thread), [{ pr_url: 'https://github.com/o/r/pull/1', head: 'abc', state: 'MERGED' }]);
+  }));
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.body?.startsWith('**Merged**'); });
+  assert.deepEqual((await entry()).updates.runs[id][1].finished, { state_id: 'duplicate-a' });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, sent);
+});

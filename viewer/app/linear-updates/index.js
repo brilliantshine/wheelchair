@@ -323,7 +323,9 @@ class LinearUpdates {
     if (!issue) return false;
     const changes = require('../linear-board/changes');
     const state = draft.states.find(value => value.id === issue.state_id);
-    const finished = ['completed', 'canceled'].includes(state?.type);
+    const status = require('../linear-board/match').issueStatus(issue, state);
+    if (status === 'deleted') return false;
+    const finished = status === 'done' || status === 'cancelled';
     if (step === 'Merged' || step === 'Finished') {
       if (run.finished) return false;
       if (finished) { run.finished = { state_id: issue.state_id }; return false; }
