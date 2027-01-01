@@ -3031,11 +3031,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
   const { available, create, automaticTool } = require('../lib/native/tools');
   const plNames = new Set(available('project-lead').map(s => s.name));
   const asstNames = new Set(available('assistant').map(s => s.name));
-  for (const action of ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive',
-    'refresh', 'board', 'board_group', 'board_move', 'save_idea', 'consult_reply', 'follow', 'unfollow', 'follows',
-    'follow_history', 'delegate', 'stop_delegation', 'delegations', 'memory', 'memory_save', 'memory_correct',
-    'dismiss', 'open_stub', 'edit_stub', 'verification', 'live_restart', 'retry_delivery',
-    'schedules', 'schedule_create', 'schedule_change', 'schedule_cancel', 'schedule_quiet']) {
+  for (const action of require('./helpers/native-project-lead-actions')) {
     assert.ok(plNames.has('wheelchair_project_lead_' + action), 'missing project-lead tool: ' + action);
   }
   for (const action of ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']) {

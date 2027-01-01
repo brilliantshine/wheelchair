@@ -186,7 +186,31 @@ function baseRequest(operation, tail) {
   throw new Error(usage);
 }
 
+function linearRequest(operation, tail) {
+  const allowed = { 'linear-setup': {}, 'linear-items': { after: 'after', 'missing-only': 'missing_only' },
+    'linear-issues': { after: 'after', query: 'query', identifier: 'identifiers', 'include-finished': 'include_finished' },
+    'linear-lists': { after: 'after', kind: 'kind' }, 'linear-setup-save': { file: 'file' }, 'linear-create-ask': { file: 'file' } };
+  const body = { action: operation }, options = allowed[operation];
+  for (let i = 0; i < tail.length; i++) {
+    const flag = tail[i].startsWith('--') ? tail[i].slice(2) : '';
+    if (!Object.hasOwn(options, flag)) throw new Error(`invalid ${operation} arguments`);
+    const key = options[flag];
+    if (flag === 'missing-only' || flag === 'include-finished') { if (body[key]) throw new Error(`duplicate --${flag}`); body[key] = true; continue; }
+    const value = tail[++i];
+    if (!value || value.startsWith('--') || key !== 'identifiers' && body[key] !== undefined) throw new Error(`invalid --${flag}`);
+    if (key === 'identifiers') (body.identifiers ||= []).push(value); else body[key] = value;
+  }
+  if (['linear-setup-save', 'linear-create-ask'].includes(operation)) {
+    if (!body.file) throw new Error(`${operation} requires --file`);
+    const payload = JSON.parse(fs.readFileSync(body.file, 'utf8'));
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.hasOwn(payload, 'action')) throw new Error('file must contain a JSON object');
+    delete body.file; Object.assign(body, payload);
+  }
+  return { path: '/project-lead', body };
+}
+
 function assistantRequest(operation, tail, projectLead = false) {
+  if (projectLead && ['linear-setup', 'linear-items', 'linear-issues', 'linear-lists', 'linear-setup-save', 'linear-create-ask'].includes(operation)) return linearRequest(operation, tail);
   if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'memory', 'memory-save', 'memory-correct', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   if (projectLead && ['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(operation)) {
     const usage = `invalid ${operation} arguments`;
@@ -489,10 +513,10 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|switch-base|create-branch|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|linear-setup|linear-items|linear-issues|linear-lists|linear-setup-save|linear-create-ask|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|switch-base|create-branch|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
+  const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, (group === 'session' && operation === 'start') || group === 'round')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
