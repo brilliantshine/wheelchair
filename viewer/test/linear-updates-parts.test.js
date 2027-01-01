@@ -219,6 +219,10 @@ test('a removed part is cancelled and gets a new issue when restored', async t =
   await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'roadmap', issue: 'first' });
   await until(async () => { await ctx.hub.linearUpdates.tick(); const record = (await owner.store.get(item.key)).updates.parts.roadmap.a; return record?.issue_id && ctx.fake.data.issues.some(i => i.id === record.issue_id); });
   const old = (await owner.store.get(item.key)).updates.parts.roadmap.a.issue_id;
+  await until(async () => Boolean((await owner.store.get(item.key)).updates.parts.roadmap.a.linear.title));
+  await postIssue(ctx, 'roadmap', { parts: [{ item: 'a', title: 'Revised public A', description: 'Revised description A' }] });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const issue = ctx.fake.data.issues.find(i => i.id === old); return issue?.title === 'Revised public A' && issue.description.includes('Revised description A'); });
+  assert.match(ctx.fake.data.issues.find(i => i.id === old).description, /Revised description A/);
   await saveRoadmap([items[2]]);
   await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.data.issues.find(i => i.id === old)?.state.id === 'cancel'; });
   let parts = (await owner.store.get(item.key)).updates.parts.roadmap;

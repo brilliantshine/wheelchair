@@ -71,7 +71,7 @@ async function settle(updates, result) {
     const [row] = draft.updates.outbox.splice(index, 1);
     const record = recordOf(draft, row.owner);
     if (record?.issue_id === row.issue_id) updates.recordResult(record, row, result);
-    thread = row.owner.thread;
+    thread = row.owner.thread || row.owner.coordinator;
   });
   if (thread) updates.soon(thread);
 }

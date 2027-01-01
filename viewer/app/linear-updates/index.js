@@ -197,6 +197,9 @@ class LinearUpdates {
         for (const id of require('./parts').cancelRemoved(draft, thread)) finishes.add(id);
         for (const id of require('./parts').reserveParts(owner, draft, thread, run)) finishes.add(id);
         this.reword(draft, thread, run);
+        for (const [part, record] of Object.entries(draft.updates.parts[thread.id] || {})) {
+          if (!record.cancelled) this.rewordRecord(draft, { coordinator: thread.id, item: part }, record);
+        }
         this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes, members);
         for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
           if (Number(n) >= rounds.number(thread)) continue;
@@ -207,7 +210,7 @@ class LinearUpdates {
       await this.remind(thread, item, planStatus);
     });
     const current = await owner.store.get(item.key);
-    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await this.handOver(item, row);
+    for (const row of current.updates.outbox.filter(row => (row.owner.thread === snapshot.id || row.owner.coordinator === snapshot.id))) await this.handOver(item, row);
     if (created) finishes.add(created);
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }
@@ -290,7 +293,11 @@ class LinearUpdates {
 
   reword(draft, thread, run) {
     if (!run.made_here || !run.issue_id || run.unlinked) return;
-    const owner = { thread: thread.id, round: rounds.number(thread) };
+    this.rewordRecord(draft, { thread: thread.id, round: rounds.number(thread) }, run);
+  }
+
+  rewordRecord(draft, owner, run) {
+    if (!run.issue_id) return;
     for (const field of ['title', 'description']) {
       const value = field === 'title' ? run.text.title : require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix });
       if (!value || run.hands_off.includes(field) || value === run.tried[field] || !Object.hasOwn(run.linear, field)) continue;
