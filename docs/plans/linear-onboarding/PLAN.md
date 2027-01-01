@@ -551,7 +551,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T21 | Verification fixes, pages and guide: finished counts, editor button, spacing, order, settings row, guide | `viewer/pages/linear-setup*`, `project-linear-board.js`, `projects.html`, `docs/guide/`, two browser specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-31 | `linear-setup.spec.js`, `project-linear.spec.js` | done |
 | T22 | Second verification fixes, hub side: one lookup by id | `linear/resources.js`, `linear/index.js`, `linear-setup/runner-labels.js`, `creations-run.js`, three test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-32 | `linear-resource-writes.test.js`, `linear-setup-runner.test.js`, `linear-create-card.test.js` | done |
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | done |
-| T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | — | `linear-setup.spec.js` | pending |
+| T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | in_progress |
 
 ## Log
 
