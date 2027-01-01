@@ -554,7 +554,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T23 | Second verification fixes, pages: finished counts, button order and size, Needs attention, mockup details | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-33 | `linear-setup.spec.js` | done |
 | T24 | Third verification fixes: phone fit, proposal toolbar, remaining spacing | `viewer/pages/linear-setup*`, `linear-setup.spec.js` | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-34 | `linear-setup.spec.js` | done |
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
-| T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | in_progress |
+| T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | in_progress |
 
 ## Log
@@ -700,3 +700,8 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T25, commits: the flaky test took two commits, the second after the load run showed another cause.
 - 2026-12-31 — Choice: T25, `upkeep.js`, `runner.js` (seen in the diff, not in its report): the pause reason stays on the page after Linear is back on, until Resume.
 - 2026-12-31 — Verification attempt 5 on a926781bb: GPT FAIL with two gaps, Gemini PASS. Both go to remediation (`REMEDIATION-5.md`, T26 and T27); neither is a rare path. The pause gap is on its second and last fix attempt.
+- 2026-12-31 — T26 accepted (band: scout). The sub-lead moved the lost-workspace notice of a new sign-in to after its locks, with a test, and reran every Linear node file (688 passed).
+- 2026-12-31 — Choice (sub-lead): T26, leaving and rejoining a workspace during a create: as in the S4 table, the first Resume saves the dropped write's refusal and stops; the second finishes with one issue.
+- 2026-12-31 — Choice: T26, `signin.js`: a sign-out reports its projects after its final wait, still before the request is answered.
+- 2026-12-31 — Choice: T26, `linear-board-on.test.js`: a separate test for the switched-off handlers.
+- 2026-12-31 — Choice: T26, `linear-setup-runner.test.js`: a sign-out test was added, and workspace moves go through the real route.
