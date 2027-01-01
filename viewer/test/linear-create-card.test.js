@@ -703,6 +703,41 @@ test('board store failure while saving created label retries next tick without d
   assert.ok(entry.labels.some(label => label.name === 'Boarded'));
 });
 
+test('expired sending receipt uses one id lookup and retries a failed lookup', async t => {
+  const ctx = await setupLead(t);
+  const { id } = await ctx.ask('Recover a label', [{ resource: 'label', name: 'Recovered' }]);
+  const original = ctx.hub.linearBoard.addLabel.bind(ctx.hub.linearBoard);
+  let failed = false;
+  ctx.hub.linearBoard.addLabel = async () => { failed = true; throw new Error('store unavailable'); };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await ctx.press(id, 'create');
+    await until(async () => { ctx.hub.linear.tick(); await ctx.hub.linearSetup.creations.tick(); return failed; });
+  } finally { console.error = originalError; }
+  const before = await ctx.getCard(id);
+  assert.equal(before.sending, 0);
+  assert.equal(before.results.length, 0);
+  ctx.hub.linearBoard.addLabel = original;
+  ctx.advance(31 * 86400000);
+  const workspace = ctx.hub.linear.items.get('workspace'), tokens = ctx.fake.grant();
+  await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
+  const startCalls = ctx.fake.requests('Labels').length;
+  ctx.fake.fail('Labels', { status: 503 });
+  await ctx.hub.linearSetup.creations.tick();
+  const pending = await ctx.getCard(id);
+  assert.equal(pending.results.length, 0);
+  assert.equal(pending.finished_at, null);
+  assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  ctx.advance(60000);
+  const finished = await ctx.driveCard(id);
+  assert.equal(finished.results[0].status, 'created');
+  assert.deepEqual(ctx.fake.requests('Labels').slice(startCalls).map(call => call.body.variables.filter), [
+    { id: { eq: before.items[0].id } }, { id: { eq: before.items[0].id } }
+  ]);
+  assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+});
+
 test('linear_create work index tracks approved cards, clears on finish, and survives hub restart', async t => {
   const ctx = await setupLead(t);
   assert.equal(ctx.hub.threadWork.has('linear_create', ctx.leadId), false);

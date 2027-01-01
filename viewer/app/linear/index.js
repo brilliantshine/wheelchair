@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const settings = require('../settings');
 const { LinearError } = require('./client');
-const { findExisting } = require('./resources');
+const { findExisting, findById } = require('./resources');
 const { Registration } = require('./registration');
 const { Workspace, WORKSPACE_ID } = require('./workspace');
 const { Projects } = require('./projects');
@@ -90,7 +90,8 @@ class Linear {
     const handle = { identity: () => { check(); return workspace.signin.identity(); }, status: () => { check(); return { ...workspace.status(), waiting: workspace.writes.waiting(item.key) }; }, writes: {
       add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
     } };
-    for (const name of ['issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    for (const name of ['resource', 'issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
+    handle.findById = (resource, id) => findById(handle, resource, id);
     handle.findExisting = (resource, input) => findExisting(handle, resource, input);
     handle.role = () => { check(); return workspace.reads.role(); };
     handle.activeIssueCount = max => { check(); return workspace.reads.activeIssueCount(max); };

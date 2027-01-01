@@ -24,8 +24,7 @@ async function label(owner, key, job, index, context) {
   }
   let record = receipt?.record;
   if (!record) {
-    const labels = await require('../linear-board').allPages(after => handle.labels({ after }));
-    record = labels.find(value => value.id === row.id);
+    record = await handle.findById('label', row.id);
   }
   if (record) {
     await owner.hub.linearBoard.addLabel(state.input(key), record);
