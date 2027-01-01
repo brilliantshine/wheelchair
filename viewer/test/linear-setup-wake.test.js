@@ -44,10 +44,13 @@ test('one resend waits for an idle lead, then the stopped timer runs while busy'
   });
   await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.attempts, 2);
+  assert.equal(Object.keys((await ctx.hub.thread('resend-lead'))._linear_setup_wakes).length, 2);
   ctx.advance(300000); await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.attempts, 2);
+  assert.equal(Object.keys((await ctx.hub.thread('resend-lead'))._linear_setup_wakes).length, 2);
   ctx.advance(300000); await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.problem, 'stopped');
+  assert.equal(Object.keys((await ctx.hub.thread('resend-lead'))._linear_setup_wakes).length, 2);
 });
 
 test('project leads off is visible and turning them on wakes the setup', async t => {
@@ -140,6 +143,7 @@ test('turning on the board starts one setup and a lead that can save its proposa
   await require('./helpers/linear-board').boardRoute(ctx, 'PUT', 'settings', { ...project, rev: 0, on: true, follow: { kind: 'team', id: 'team-a' } });
   await until(async () => (await job(ctx)).wake.attempts === 1);
   const leads = (await ctx.hub.allThreads()).filter(item => item.project_lead);
+  assert.equal((await ctx.hub.linearSetup.store.all()).length, 1);
   assert.equal(leads.length, 1);
   assert.equal(machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').length, 1);
   assert.equal(Object.keys(leads[0]._linear_setup_wakes || {}).length, 1);
