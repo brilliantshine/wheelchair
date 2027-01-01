@@ -730,3 +730,45 @@ test('unsent blocked moments disappear on clearing or archiving, but a replaceme
     if (outcome === 'ready') assert.ok(comments.some(row => row.body.includes('ready for review')));
   });
 });
+
+
+test('full passes recover reopened work after the switch was off or a visit failed', async t => {
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  for (const missed of ['switch off', 'failed visit']) await t.test(missed, async t => {
+    const { ctx, owner, item } = await enabled(t);
+    const id = missed === 'switch off' ? 'reopen-off' : 'reopen-failed';
+    const progress = { id: 'build', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' };
+    await liveThread(ctx, id, { cards: [progress] });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+    await postIssue(ctx, id, { summary: 'Summary' });
+    const entry = () => owner.store.get(item.key);
+    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+      thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
+      const completion = require('../app/completion-merges');
+      completion.record(thread, completion.canonical(thread), [{ pr_url: 'https://github.com/o/r/pull/1', head: 'abc', state: 'MERGED' }]);
+    }));
+    await until(async () => {
+      await ctx.hub.linearUpdates.tick();
+      const state = await entry(), run = state.updates.runs[id][1];
+      return run.finished && run.told.merged && run.status.body?.startsWith('**Merged**') && !state.updates.outbox.length;
+    });
+    await ctx.hub.linearUpdates.tick();
+    if (missed === 'switch off') await owner.store.change(item.key, draft => { draft.updates.since = null; });
+    const views = require('../app/views'), original = views.currentStatus;
+    if (missed === 'failed visit') views.currentStatus = async () => { throw Error('one failed visit'); };
+    try {
+      await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+        thread.cards.push({ ...progress, id: 'reopened', at: '2026-01-01T00:00:03Z' });
+      }));
+      await ctx.hub.linearUpdates.tick();
+    } finally { views.currentStatus = original; }
+    if (missed === 'switch off') await owner.store.change(item.key, draft => { draft.updates.since = '2027-01-01T00:00:00Z'; });
+    await until(async () => {
+      await ctx.hub.linearUpdates.tick();
+      const state = await entry(), run = state.updates.runs[id][1];
+      return run.status.body?.startsWith('**Building**') && !run.finished && state.issues.first.record.state_id === 'open-a';
+    });
+    assert.equal(ctx.fake.data.issues.find(issue => issue.id === 'first').state.id, 'open-a');
+  });
+});

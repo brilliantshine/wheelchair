@@ -770,7 +770,10 @@ test('unfinished earlier runs and waiting rows prevent skipping a finished run',
   current.issue_id = 'current'; current.finished = { state_id: 'done-a' }; current.told.merged = true; current.status.body = '**Merged**';
   entry.updates.runs.thread = { 2: current };
   entry.links.thread = { issue_id: 'current', round: 2 };
-  const thread = { id: 'thread', round: { n: 2 } };
+  const thread = { id: 'thread', round: { n: 2 }, cards: [
+    { id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:01Z' },
+    { id: 'merged', kind: 'merged', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:02Z' }
+  ] };
   assert.equal(ctx.hub.linearUpdates.settled(entry, thread), true);
   const prior = emptyRun(); prior.issue_id = 'earlier';
   entry.updates.runs.thread[1] = prior;

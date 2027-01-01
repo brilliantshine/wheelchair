@@ -130,9 +130,10 @@ class LinearUpdates {
     if (entry.updates.outbox.some(row => row.owner?.thread === thread.id || row.owner?.coordinator === thread.id)) return false;
     if (Object.entries(runs).some(([n, prior]) => Number(n) < round && prior.issue_id && !prior.unlinked &&
       (!prior.finished || !prior.told.merged || !prior.status.body?.startsWith('**Merged**')))) return false;
-    if (thread.archived && run.status.body?.startsWith('**Stopped**')) return true;
-    if (thread.package) return Boolean(run.finished && run.status.body?.startsWith('**Finished**'));
-    return Boolean(run.finished && run.told.merged && run.status.body?.startsWith('**Merged**'));
+    const step = runStep(thread, round, null, run)?.step;
+    if (step === 'Stopped' && run.status.body?.startsWith('**Stopped**')) return true;
+    if (step === 'Finished') return Boolean(run.finished && run.status.body?.startsWith('**Finished**'));
+    return Boolean(step === 'Merged' && run.finished && run.told.merged && run.status.body?.startsWith('**Merged**'));
   }
 
   async handOver(item, row) {
