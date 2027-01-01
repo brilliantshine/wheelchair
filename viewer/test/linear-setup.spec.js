@@ -1,0 +1,462 @@
+'use strict';
+const { test, expect } = require('@playwright/test');
+const fixtures = require('./helpers/linear-setup');
+const { startServer } = require('./helpers/server');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { startMachine } = require('./helpers/app-machine');
+const { signIn } = require('./helpers/app-threads-world');
+const boards = require('../app/boards');
+const settings = require('../app/settings');
+let ctx, machine, server, baseJob, parking, active, snapshot, group;
+const cleanups = [];
+const project = fixtures.project;
+const input = { machine: project.machine, project: project.project };
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(async () => {
+  machine = await startMachine();
+  ctx = await fixtures.setup({ after: fn => cleanups.push(fn) }, { machine });
+  ctx.fake.data.issues.push(fixtures.issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  group = (await boards.createGroup(ctx.hub, { ...project, name: 'Shipping' })).group;
+  const invalid = (await boards.createGroup(ctx.hub, { ...project, name: 'Delivery 🚀' })).group;
+  for (let n = 0; n < 8; n++) {
+    const item = await fixtures.idea(ctx, `idea-${n}`, n === 7 ? { context: 'File\n\n[attached: /test/file]', stub_attachments: ['/test/file'] } : {});
+    await boards.setThreadBoard(ctx.hub, item, { group: n === 6 ? invalid.id : group.id });
+  }
+  await fixtures.start(ctx);
+  baseJob = structuredClone(await fixtures.job(ctx));
+  await ctx.hub.close();
+  const root = ctx.hub.stateDir;
+  active = path.join(root, 'active'); parking = path.join(root, 'parking'); snapshot = path.join(root, 'snapshot');
+  const entries = await fs.readdir(root); await fs.mkdir(active); await fs.mkdir(parking); await fs.mkdir(snapshot);
+  for (const entry of entries) {
+    await fs.cp(path.join(root, entry), path.join(active, entry), { recursive: true });
+    await fs.cp(path.join(root, entry), path.join(snapshot, entry), { recursive: true });
+  }
+  ctx.hub.linearSetup.store.file = path.join(active, 'linear', 'setups.json');
+  server = await startServer({ stateDir: root, allowReset: true, env: { WHEELCHAIR_LINEAR_TEST_URL: ctx.fake.url, WHEELCHAIR_LINEAR_TICK_MS: '600000' } });
+});
+test.afterAll(async () => { await server?.stop(); for (const cleanup of cleanups) await cleanup(); await machine?.stop(); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+async function seed(change = () => {}) {
+  await server.reset({ stateDir: parking });
+  await fs.copyFile(path.join(snapshot, 'linear', 'boards.json'), path.join(active, 'linear', 'boards.json'));
+  ctx.hub.linearSetup.store.data = null;
+  await fixtures.edit(ctx, () => { const job = structuredClone(baseJob), result = change(job); return { job: result === undefined ? job : result }; });
+  await server.reset({ stateDir: active });
+}
+function ready(job) {
+  job.state = 'ready'; job.wake.problem = null; job.rev = 2;
+  for (const row of job.rows) Object.assign(row, { action: 'create', team_id: 'team-a', title_new: row.title, description: 'Original description', reason: 'A useful idea', rev: 2 });
+}
+function visual(job) {
+  ready(job);
+  for (const row of job.rows) {
+    if (['idea-7', 'idea-6'].includes(row.item)) Object.assign(row, { action: 'link', issue: { id: 'first', identifier: 'ABC-first', title: 'Issue first', url: 'https://example.invalid/first' } });
+    if (row.item === 'idea-4') Object.assign(row, { action: 'merge', into: 'idea-1' });
+    if (row.item === 'idea-3') row.action = 'drop';
+    if (['idea-2', 'idea-0'].includes(row.item)) row.action = 'leave';
+  }
+}
+async function open(page) {
+  await signIn(page, { server });
+  await page.goto(`${server.url}/app/projects?machine=hub&project=%2Fproject&tab=settings#linear-setup`);
+  await expect(page.locator('#linear-setup')).toBeVisible();
+}
+async function api(page, action, body) {
+  return page.evaluate(async ({ action, body, input }) => {
+    const result = await fetch('/wheelchair/api/linear-setup/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, ...body }) });
+    return { status: result.status, body: await result.json() };
+  }, { action, body, input });
+}
+async function read(page) { return page.evaluate(async input => (await (await fetch('/wheelchair/api/linear-setup?' + new URLSearchParams(input))).json()), input); }
+async function pollSetup(page, ms = 10000) {
+  const response = page.waitForResponse(res => res.url().includes('/linear-setup?'));
+  await page.clock.runFor(ms);
+  await response;
+}
+async function capture(page, name, width, height, focus) {
+  if (!process.env.T7_CAPTURE) return;
+  await page.setViewportSize({ width, height }); await page.evaluate(() => window.scrollTo(0, 0));
+  if (focus) await page.locator(focus).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(process.env.T7_CAPTURE, name + '.png') });
+}
+
+test('ready proposal renders real job groups, counts order, collapse and five-row cap', async ({ page }) => {
+  await seed(ready); await page.clock.install(); await open(page);
+  await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  await expect(page.locator('.linear-setup-meta')).toHaveText('Workspace · Alpha');
+  const chips = await page.locator('.linear-setup-count').allTextContents();
+  expect(chips).toEqual(['8 items', '8 create', '0 link', '0 merge', '0 drop', '0 leave']);
+  await expect(page.locator('.linear-setup-row')).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Show all 8' })).toBeVisible();
+  const toggle = page.locator('.linear-setup-group-toggle').first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.linear-setup-rows')).toBeHidden();
+  await pollSetup(page, 10000);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.linear-setup-rows')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Show all 8' }).click();
+  await expect(page.locator('.linear-setup-row')).toHaveCount(8);
+  await page.getByLabel('Search board items').fill('idea-6');
+  await expect(page.locator('.linear-setup-row')).toHaveCount(1);
+  await expect(page.getByText('idea-6', { exact: true })).toBeVisible();
+});
+
+test('open editor and search preserve focus and caret across polls, setOpen and row conflict', async ({ page }) => {
+  await seed(ready); await page.clock.install(); await open(page);
+  await page.getByRole('button', { name: 'Show all 8' }).click();
+  const search = page.getByLabel('Search board items');
+  await search.click(); await search.fill('idea-');
+  await search.evaluate(el => el.setSelectionRange(2, 2));
+  await pollSetup(page, 10000); await pollSetup(page, 10000);
+  expect(await search.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 2, val: 'idea-' });
+  await search.fill('');
+
+  const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-0' });
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  const title = row.getByLabel('Title'), desc = row.getByLabel('Description');
+  await title.click(); await title.fill('My unsaved title');
+  await title.evaluate(el => el.setSelectionRange(4, 4));
+  await expect(page.getByRole('button', { name: 'Approve and start' })).toBeDisabled();
+  await pollSetup(page, 10000); await pollSetup(page, 10000);
+  expect(await title.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 4, val: 'My unsaved title' });
+
+  await desc.click(); await desc.fill('Custom description');
+  await desc.evaluate(el => el.setSelectionRange(6, 6));
+  await pollSetup(page, 10000);
+  expect(await desc.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 6, val: 'Custom description' });
+
+  const otherRow = page.locator('.linear-setup-row').filter({ hasText: 'idea-1' });
+  await otherRow.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(otherRow.getByText('Finish or cancel the open edit first.')).toBeVisible();
+  await expect(title).toHaveValue('My unsaved title');
+
+  const current = await read(page), item = current.job.rows.find(value => value.item === 'idea-0');
+  expect((await api(page, 'row', { id: current.job.id, item: item.item, row_rev: item.rev, action: 'leave' })).status).toBe(200);
+  await pollSetup(page, 10000);
+  await expect(title).toHaveValue('My unsaved title');
+  await row.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(row.getByText('Your project lead changed this row. Check it and save again.')).toBeVisible();
+  await expect(row.getByText('Latest version from your project lead')).toBeVisible();
+  await expect(row.getByText('Action: leave')).toBeVisible();
+  await expect(title).toHaveValue('My unsaved title');
+
+  await row.getByLabel('Action for idea-0').selectOption('link');
+  const issueSearch = row.getByLabel('Search Linear issues');
+  await expect(issueSearch).toBeVisible();
+  await issueSearch.click(); await issueSearch.fill('first');
+  await issueSearch.evaluate(el => el.setSelectionRange(3, 3));
+  await pollSetup(page, 10000);
+  expect(await issueSearch.evaluate(el => ({ active: document.activeElement === el, start: el.selectionStart, val: el.value }))).toEqual({ active: true, start: 3, val: 'first' });
+});
+
+test('stale approval reloads, marks changed rows past first five and keeps scroll position', async ({ page }) => {
+  await seed(ready); await page.setViewportSize({ width: 390, height: 700 }); await open(page);
+  const approve = page.getByRole('button', { name: 'Approve and start' });
+  const firstRow = page.locator('.linear-setup-row').first();
+  await firstRow.getByRole('button', { name: 'Edit issue' }).click();
+  await firstRow.getByLabel('Title').fill('Dirty edit');
+  await expect(approve).toBeDisabled();
+  await firstRow.getByRole('button', { name: 'Cancel' }).click();
+  await expect(approve).toBeEnabled();
+
+  const current = await read(page), item = current.job.rows.find(value => value.item === 'idea-0');
+  expect((await api(page, 'row', { id: current.job.id, item: item.item, row_rev: item.rev, action: 'leave' })).status).toBe(200);
+  await page.evaluate(() => window.scrollTo(0, 500)); const scroll = await page.evaluate(() => scrollY);
+  expect(scroll).toBeGreaterThan(0);
+  await approve.evaluate(element => element.click());
+  await expect(page.locator('.linear-setup-approve').getByText('The proposal changed while you were looking. Check it and approve again.')).toBeVisible();
+  await expect(page.locator('.linear-setup-row').filter({ hasText: 'idea-0' }).locator('.linear-setup-warning')).toHaveText('Changed');
+  expect(await page.evaluate(() => scrollY)).toBe(scroll);
+  await expect(approve).toBeEnabled();
+});
+
+test('actions create, link, merge, drop and leave save to server including Change issue and Change item', async ({ page }) => {
+  await seed(ready); await open(page); await page.getByRole('button', { name: 'Show all 8' }).click();
+  const first = page.locator('.linear-setup-row').filter({ hasText: 'idea-0' });
+  await first.getByLabel('Action for idea-0').selectOption('leave');
+  await expect(page.locator('.linear-setup-group[data-action="leave"]').getByText('idea-0', { exact: true })).toBeVisible();
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0').action).toBe('leave');
+
+  await first.getByLabel('Action for idea-0').selectOption('create');
+  await expect(first.getByLabel('Title')).toHaveValue('idea-0');
+  await expect(first.getByLabel('Description')).toHaveValue('Idea text');
+  await first.getByLabel('Title').fill('Saved create title');
+  await first.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first.getByLabel('Title')).toHaveCount(0);
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0')).toMatchObject({ action: 'create', title_new: 'Saved create title' });
+
+  await first.getByLabel('Action for idea-0').selectOption('link');
+  await expect(first.getByRole('button', { name: 'ABC-first · Issue first' })).toBeVisible();
+  await first.getByRole('button', { name: 'ABC-first · Issue first' }).click();
+  await first.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Change issue' })).toBeVisible();
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0').issue.identifier).toBe('ABC-first');
+
+  await first.getByRole('button', { name: 'Change issue' }).click();
+  await expect(first.getByRole('button', { name: 'ABC-second · Issue second' })).toBeVisible();
+  await first.getByRole('button', { name: 'ABC-second · Issue second' }).click();
+  await first.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+  await expect(first).toContainText('ABC-second · Issue second');
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0').issue.identifier).toBe('ABC-second');
+
+  await first.getByLabel('Action for idea-0').selectOption('merge');
+  await first.getByLabel('Board item').selectOption('idea-1');
+  await first.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+  await expect(first.getByRole('button', { name: 'Change item' })).toBeVisible();
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0')).toMatchObject({ action: 'merge', into: 'idea-1' });
+
+  await first.getByRole('button', { name: 'Change item' }).click();
+  await first.getByLabel('Board item').selectOption('idea-2');
+  await first.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+  await expect(first).toContainText('Into: idea-2');
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0')).toMatchObject({ action: 'merge', into: 'idea-2' });
+
+  await first.getByLabel('Action for idea-0').selectOption('drop');
+  await expect(first).toContainText('This idea will leave the board permanently.');
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-0').action).toBe('drop');
+});
+
+test('search reasons, issue identifiers, action filter and label and attachment warnings', async ({ page }) => {
+  const length = ctx.fake.data.issues.length;
+  ctx.fake.data.issues.push(...Array.from({ length: 251 }, (_, index) => fixtures.issue(`count-${index}`, 'team-a', 'open-a', 'person', 'person')));
+  try {
+    await seed(job => { ready(job); Object.assign(job.rows.find(row => row.item === 'idea-0'), { action: 'link', issue: { id: 'first', identifier: 'ABC-first', title: 'Issue first', url: 'javascript:alert(1)' }, reason: 'Unique matching reason' }); job.rows.find(row => row.item === 'idea-7').action = 'drop'; job.active_issues = 250; });
+    await open(page);
+    await expect(page.getByText(/past 250 active issues/)).toBeVisible();
+    await expect(page.getByText('Its attachments will be deleted.')).toBeVisible();
+    await page.getByLabel('Search board items').fill('matching reason'); await expect(page.getByText('idea-0', { exact: true })).toBeVisible();
+    await page.getByLabel('Search board items').fill('ABC-first'); await expect(page.getByText('idea-0', { exact: true })).toBeVisible();
+    await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+    await page.getByLabel('Search board items').fill(''); await page.getByLabel('Filter actions').selectOption('drop');
+    await expect(page.getByText('idea-7', { exact: true })).toBeVisible(); await expect(page.getByText('idea-0', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Change labels' }).click();
+    const label = page.getByLabel('Shipping'); await expect(label).toBeChecked();
+    await label.uncheck(); await expect(label).not.toBeChecked();
+    expect((await read(page)).job.labels.find(l => l.name === 'Shipping').wanted).toBe(false);
+    await label.check(); await expect(label).toBeChecked();
+    expect((await read(page)).job.labels.find(l => l.name === 'Shipping').wanted).toBe(true);
+  } finally { ctx.fake.data.issues.length = length; }
+});
+
+test('comparing and wake states use real wake where possible and saved states', async ({ page }) => {
+  await seed(() => null); await open(page);
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'off' }) }));
+  await page.reload();
+  await expect(page.locator('#linear-setup').getByText('Project leads are off. Turn them on in Settings to compare your board.')).toBeVisible();
+  await page.getByRole('button', { name: 'Start setup' }).click();
+  await expect(page.locator('#linear-setup').getByText('Project leads are off. Turn them on in Settings to compare your board.')).toBeVisible();
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }));
+
+  for (const [problem, text] of [['stopped', 'Your project lead stopped before finishing.'], ['restarting', 'Restarting your project lead…'], [{ kind: 'restart-failed', reason: 'The lead could not restart.' }, 'The lead could not restart.']]) {
+    await seed(job => { job.state = 'comparing'; job.wake.problem = problem; }); await open(page);
+    await expect(page.locator('#linear-setup').getByText(text, { exact: true })).toBeVisible();
+    if (problem === 'stopped' || problem?.kind === 'restart-failed') await expect(page.getByRole('button', { name: 'Restart lead and ask again' })).toBeVisible();
+  }
+  await seed(job => { job.state = 'comparing'; job.wake.problem = null; for (const row of job.rows.slice(0, 4)) row.action = 'leave'; }); await open(page);
+  await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+  await capture(page, 'comparing-desktop', 1280, 800);
+});
+
+test('pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again', async ({ page }) => {
+  await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'done', text: 'Created.', at: job.approved_at }; });
+  await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
+  await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
+  await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
+  await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();
+
+  await seed(job => {
+    ready(job);
+    for (const row of job.rows) row.action = 'leave';
+    Object.assign(job.rows[0], { action: 'create', team_id: 'team-a', title_new: 'idea-7', description: 'Desc', result: { status: 'refused', text: 'Linear refused this issue.', at: '2026-01-01T00:00:00.000Z' } });
+    job.state = 'stopped'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.reason = 'Linear refused this issue. Then resume.';
+    job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, id: null, attempt: 0, result: null }];
+  });
+  await open(page); await expect(page.getByText('Setup stopped', { exact: true })).toBeVisible();
+  await capture(page, 'stopped-desktop', 1280, 900); await capture(page, 'stopped-phone', 390, 1200);
+  await page.getByRole('button', { name: 'Show all 7' }).click();
+  await expect(page.getByText('Labels to create in Linear')).toBeVisible();
+  const refused = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });
+  await refused.getByLabel('Action for idea-7').selectOption('leave');
+  await expect.poll(async () => (await read(page)).job.rows.find(r => r.item === 'idea-7').action).toBe('leave');
+  await page.getByRole('button', { name: 'Change labels' }).click();
+  await page.getByLabel('Shipping').uncheck();
+  await page.getByRole('button', { name: 'Resume setup' }).click();
+  await expect(page.getByText('✓ Board moved to Linear')).toBeVisible();
+  await expect(page.getByText(/labels created/)).toHaveCount(0);
+
+  await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
+  await page.clock.install(); await open(page);
+  await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
+  await capture(page, 'finished-phone', 390, 1000);
+  await page.getByRole('button', { name: 'View details' }).click();
+  await expect(page.getByText('idea-6: Created.')).toBeVisible();
+  await pollSetup(page, 10000);
+  await expect(page.getByText('idea-6: Created.')).toBeVisible();
+  await page.getByRole('button', { name: 'Start again' }).click();
+  await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+});
+
+test('open clean editor on Approve does not freeze progress and refused stopped job offers Start again after team change', async ({ page }) => {
+  await seed(job => { ready(job); for (const row of job.rows) row.action = 'leave'; job.rows[0].action = 'create'; });
+  await open(page);
+  await page.locator('.linear-setup-row').filter({ hasText: 'idea-7' }).getByRole('button', { name: 'Edit issue' }).click();
+  await page.getByRole('button', { name: 'Approve and start' }).click();
+  await expect(page.locator('#linear-setup').getByText('Moving your board to Linear', { exact: true }).or(page.locator('#linear-setup').getByText('✓ Board moved to Linear', { exact: true }))).toBeVisible();
+
+  await seed(job => { ready(job); job.state = 'stopped'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.reason = 'Linear refused this issue. Then resume.'; job.rows[0].result = { status: 'refused', text: 'Linear refused this issue.', at: job.approved_at }; });
+  await open(page);
+  await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
+  const changed = await page.evaluate(async input => {
+    const url = '/wheelchair/api/linear-board/settings', cur = await (await fetch(url + '?' + new URLSearchParams(input))).json();
+    return (await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, rev: cur.rev, on: true, follow: { kind: 'team', id: 'team-b' } }) })).status;
+  }, input);
+  expect(changed).toBe(200);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Start again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume setup' })).toHaveCount(0);
+  await expect(page.getByText(/Resume will continue/)).toHaveCount(0);
+  await page.evaluate(async input => {
+    const url = '/wheelchair/api/linear-board/settings', cur = await (await fetch(url + '?' + new URLSearchParams(input))).json();
+    await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, rev: cur.rev, on: true, follow: { kind: 'team', id: 'team-a' } }) });
+  }, input);
+});
+
+test('phone proposal controls fit and remain usable', async ({ page }) => {
+  await seed(visual); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
+  await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
+  await capture(page, 'proposal-phone', 390, 2560);
+  await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  const controlBox = await page.locator('.linear-setup-controls').boundingBox(); expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(390);
+  await page.getByLabel('Search board items').fill('idea-1'); await expect(page.getByText('idea-1', { exact: true })).toBeVisible();
+  await page.getByLabel('Action for idea-1').selectOption('leave'); await expect(page.getByLabel('Action for idea-1')).toHaveValue('leave');
+});
+
+test('hidden setup stops polling and a failed read offers retry', async ({ page, context }) => {
+  await seed(job => { job.state = 'comparing'; });
+  await page.addInitScript(() => { window.testHidden = false; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.testHidden ? 'hidden' : 'visible' }); });
+  await page.clock.install(); await open(page);
+  await expect(page.getByText('Comparing your board with Linear')).toBeVisible(); await page.waitForLoadState('networkidle');
+  let reads = 0; page.on('request', request => { if (request.url().includes('/linear-setup?')) reads++; });
+  await page.evaluate(() => { window.testHidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.runFor(12000); expect(reads).toBe(0);
+  await page.evaluate(() => { window.testHidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.goto(`${server.url}/app/projects?machine=hub&project=%2Fproject&tab=work`);
+  await expect(page.getByRole('tab', { name: 'Settings' })).toBeVisible();
+  await context.setOffline(true);
+  try {
+    await page.getByRole('tab', { name: 'Settings' }).click(); await page.evaluate(() => { location.hash = 'linear-setup'; });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  } finally { await context.setOffline(false); }
+  await page.getByRole('button', { name: 'Try again' }).click(); await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+});
+
+test('a refused wake press keeps its reason beside the button across polls until dismissed', async ({ page }) => {
+  await seed(job => { job.state = 'comparing'; job.wake.problem = 'stopped'; });
+  await page.clock.install(); await open(page);
+  await page.route('**/wheelchair/api/linear-setup/wake', route => route.fulfill({ status: 409, json: { detail: 'The lead could not restart.' } }));
+  await page.getByRole('button', { name: 'Restart lead and ask again' }).click();
+  const card = page.locator('.linear-setup-card').filter({ hasText: 'Restart lead and ask again' });
+  await expect(card.getByText('The lead could not restart.')).toBeVisible();
+  await pollSetup(page, 2000);
+  await pollSetup(page, 2000);
+  await expect(card.getByText('The lead could not restart.')).toBeVisible();
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(card.getByText('The lead could not restart.')).toHaveCount(0);
+});
+
+test('ready and settings captures use the real page', async ({ page }) => {
+  await seed(visual); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
+  await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
+  await capture(page, 'proposal-desktop', 1280, 2200);
+  await page.getByRole('link', { name: '← Linear settings' }).click();
+  await expect(page.locator('.linear-setup-entry')).toContainText('Review the proposed changes for 8 board items.');
+  await capture(page, 'settings-phone', 390, 1100, '.linear-setup-entry');
+});
+
+test('new board items can be compared and merge target conflicts show in the row', async ({ page }) => {
+  await seed(job => { ready(job); job.rows = job.rows.filter(row => row.item !== 'idea-0'); }); await open(page);
+  await expect(page.getByText('1 items were added since.')).toBeVisible();
+  await page.getByRole('button', { name: 'Compare them' }).click();
+  await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+  await seed(job => { ready(job); const source = job.rows.find(row => row.item === 'idea-0'); source.action = 'merge'; source.into = 'idea-1'; }); await open(page);
+  await page.getByLabel('Search board items').fill('idea-1');
+  const targetRow = page.locator('.linear-setup-row').filter({ hasText: 'idea-1' });
+  await targetRow.getByLabel('Action for idea-1').selectOption('drop');
+  await expect(targetRow.getByText('idea-0 is being merged into this item. Change that first.')).toBeVisible();
+});
+
+test('on hold, waiting, locked rows and labels follow the real view', async ({ page }) => {
+  ctx.fake.fail('Issues', { status: 503, times: 5 });
+  try {
+    await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = []; Object.assign(job.rows[0], { issue_id: 'waiting-id', attempt: 1 }); });
+    await open(page); await expect(page.getByText('Waiting for Linear.')).toBeVisible();
+  } finally { ctx.fake.fail('Issues', { times: 0 }); }
+  const result = await page.evaluate(async input => {
+    const url = '/wheelchair/api/linear-board/settings', current = await (await fetch(url + '?' + new URLSearchParams(input))).json();
+    return (await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, rev: current.rev, on: false, follow: { kind: current.followed.kind, id: current.followed.id } }) })).status;
+  }, input);
+  expect(result).toBe(200); await page.reload();
+  await expect(page.getByText('Turn Linear on for this project first.', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume setup' })).toBeDisabled();
+  await seed(job => {
+    ready(job); job.state = 'paused'; job.approved_at = '2026-01-01T00:00:00.000Z';
+    Object.assign(job.rows[0], { issue_id: 'reserved', attempt: 99 });
+    job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, id: 'locked-label-not-in-linear', attempt: 99, result: null }];
+  });
+  await page.evaluate(async input => {
+    const url = '/wheelchair/api/linear-board/settings', current = await (await fetch(url + '?' + new URLSearchParams(input))).json();
+    await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, rev: current.rev, on: false, follow: { kind: current.followed.kind, id: current.followed.id } }) });
+  }, input);
+  await open(page);
+  const lockedRow = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });
+  await expect(lockedRow.getByText('Being sent to Linear.')).toBeVisible();
+  await expect(lockedRow.getByLabel('Action for idea-7')).toHaveCount(0);
+  await expect(lockedRow.getByRole('button', { name: 'Edit issue' })).toHaveCount(0);
+  await expect(page.locator('.linear-setup-card').filter({ hasText: 'Labels to create in Linear' })).toContainText('Being sent to Linear.');
+  await page.evaluate(async input => { const url = '/wheelchair/api/linear-board/settings', current = await (await fetch(url + '?' + new URLSearchParams(input))).json(); await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, rev: current.rev, on: true, follow: { kind: current.followed.kind, id: current.followed.id } }) }); }, input);
+  await seed(ready); await open(page); await expect(page.getByText("Can't be a Linear label")).toBeVisible();
+});
+
+test('loading remains visible until the real setup response arrives', async ({ page }) => {
+  await seed(ready);
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    window.releaseSetup = release;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (String(args[0]).includes('/linear-setup?')) await held;
+      return response;
+    };
+  });
+  await open(page); await expect(page.getByText('Loading setup…')).toBeVisible();
+  await page.evaluate(() => window.releaseSetup());
+  await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+});
+
+test('starting with every board item linked shows nothing to list', async ({ page }) => {
+  const count = ctx.fake.data.issues.length;
+  ctx.fake.data.issues.push(...Array.from({ length: 8 }, (_, index) => fixtures.issue(`linked-${index}`, 'team-a', 'open-a', 'person', 'person')));
+  try {
+    await seed(() => null); await signIn(page, { server });
+    for (let index = 0; index < 8; index++) {
+      const response = await page.evaluate(async ({ input, index }) => (await fetch('/wheelchair/api/linear-board/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, thread: `idea-${index}`, issue: `linked-${index}` }) })).status, { input, index });
+      expect(response).toBe(200);
+    }
+    await page.goto(`${server.url}/app/projects?machine=hub&project=%2Fproject&tab=settings#linear`);
+    const entry = page.locator('.linear-setup-entry'); await entry.getByRole('button', { name: 'Start setup' }).click();
+    await expect(entry.getByText('Every board item already has an issue.')).toBeVisible();
+  } finally { ctx.fake.data.issues.length = count; }
+});

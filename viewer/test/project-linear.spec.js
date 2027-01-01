@@ -7,7 +7,7 @@ let ctx, fake;
 const project = '/tmp/harbor';
 test.beforeEach(async ({ page }) => {
   fake = await startFakeLinear();
-  ctx = await setup({ env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  ctx = await setup({ allowReset: true, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
   await thread(ctx, { project });
   await signIn(page, ctx);
 });
@@ -699,4 +699,61 @@ test('a changed board refresh lets the focused lane open the picker next', async
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await refresh;
   await page.getByRole('button', { name: 'Team: Orchard' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Team: Lagoon' })).toBeVisible();
+});
+
+test('board settings opens setup and returns to Linear settings', async ({ page }) => {
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const entry = page.locator('.linear-setup-entry');
+  await expect(entry).toContainText('Project leads are off. Turn them on in Settings.');
+  await entry.getByRole('button', { name: 'Open setup' }).click();
+  await expect(page).toHaveURL(/#linear-setup$/);
+  await expect(page.locator('#linear-setup')).toContainText('Move board to Linear');
+  await page.getByRole('link', { name: '← Linear settings' }).click();
+  await expect(page).toHaveURL(/#linear$/);
+  await expect(entry).toBeVisible();
+});
+
+test('setup entry follows every saved state and starts a missing setup', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { Store } = require('../app/linear-setup/store');
+  const helpers = require('./helpers/linear-setup');
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const enabled = await page.evaluate(async () => (await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) })).status);
+  expect(enabled).toBe(200);
+  const root = ctx.state, active = path.join(root, 'setup-active'), parking = path.join(root, 'setup-parking');
+  const names = await fs.readdir(root); await fs.mkdir(active); await fs.mkdir(parking);
+  await ctx.server.reset({ stateDir: parking });
+  for (const name of names) await fs.cp(path.join(root, name), path.join(active, name), { recursive: true });
+  const store = new Store({ stateDir: active, state: { queued: (_file, fn) => fn() } });
+  const key = Object.keys((await store.load()).projects)[0];
+  const initial = structuredClone(await store.get(key));
+  const helper = { hub: { linearBoard: { project: async () => ({ key }) }, linearSetup: { store } } };
+  async function setJob(change) {
+    await page.goto(`${ctx.server.url}/whoami`);
+    await ctx.server.reset({ stateDir: parking }); store.data = null;
+    await helpers.edit(helper, () => { const job = structuredClone(initial); return { job: change(job) }; });
+    await ctx.server.reset({ stateDir: active }); await open(page);
+  }
+  await setJob(() => null);
+  const entry = page.locator('.linear-setup-entry');
+  await expect(entry).toContainText('Compare this board with Linear and choose what to move.');
+  await entry.getByRole('button', { name: 'Start setup' }).click(); await expect(page).toHaveURL(/#linear-setup$/);
+  await page.getByRole('link', { name: '← Linear settings' }).click(); await expect(page).toHaveURL(/#linear$/);
+  for (const [state, text] of [['comparing', 'Comparing: 0 of 1.'], ['ready', 'Review the proposed changes for 1 board item.'], ['running', 'Moving: 0 of 1.'], ['paused', 'Setup paused.'], ['stopped', 'Setup stopped.'], ['finished', 'Board moved to Linear.']]) {
+    await setJob(job => {
+      job.state = state; job.approved_at = ['running', 'paused', 'stopped', 'finished'].includes(state) ? '2026-01-01T00:00:00.000Z' : null;
+      for (const row of job.rows) {
+        row.action = state === 'comparing' ? null : state === 'running' ? 'create' : 'leave';
+        if (state === 'running') Object.assign(row, { team_id: 'one', title_new: row.title, description: 'Desc', issue_id: 'pending-id', attempt: 1 });
+        row.result = null;
+      }
+      return job;
+    });
+    await expect(entry).toContainText(text);
+    await expect(entry.getByRole('button', { name: 'Open setup' })).toHaveClass(/primary/);
+  }
+  await setJob(job => { job.state = 'comparing'; job.wake.problem = 'stopped'; return job; });
+  await expect(entry).toContainText('Your project lead stopped before finishing.');
+  await setJob(job => { job.state = 'comparing'; job.wake.problem = { kind: 'restart-failed', reason: 'Lead could not restart.' }; return job; });
+  await expect(entry).toContainText('Your project lead stopped before finishing.');
 });
