@@ -452,6 +452,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
 | T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | done |
 | T17 | One rule for when a key-moment comment may be sent, and the five other gaps from verification attempt 3 (`REMEDIATION-3.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, their tests, `docs/guide/linear.md` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-22 | all linear tests, app-packages, project-linear.spec | done |
+| T18 | Merge main's Linear setup page and make it work with thread issues `tricky` | `linear-board/changes.js`, `linear-setup/items.js`, `linear-setup-thread-issues.test.js` | Standard, effort high (gpt-6.1-terra) | pending | all linear tests, app-packages, app-rounds, linear-setup.spec | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -573,3 +574,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T17, linear-updates-parts.test.js: the queue replay test hands its made-up status over directly, because a pass now drops a status with no step behind it
 - 2026-12-31 — Choice: T17, docs/guide/linear.md: the answers on linking and on outages follow the new rule
 - 2026-12-31 — Choice: T17, project-linear.spec.js: the overflow check uses 390 x 844
+- 2027-01-01 — The lead approved merging origin/main (`ea3b574c6`) before verification attempt 4; merged as `c7a50ee95`. That commit is the new comparison commit
+- 2027-01-01 — Choice: T18, actions.js: `reserveCreate` holds every rule for creating an issue; `reserveIssue` keeps the name and arguments main's tests call, and only opens the store change around it
+- 2027-01-01 — Choice: T18, helpers/linear-updates.js: the shared setup waits for the first board read to finish; a read still under way put back a state a test had just set (0 of 72 loaded runs fail after, 2 of 24 before)
+- 2027-01-01 — Three tests from main fail now and then on main itself, each a race inside the test: linear-writes "1 all operations…" (5 of 96 loaded runs on main), linear-board-changes "an applied move with a lost reply…" and linear-guarded-writes "guarded refusal settles…" (9 of 72 together). Left as they are
