@@ -477,6 +477,16 @@ test('board starts off and saves a followed team', async ({ page }) => {
 test('board project shows each team and saves a lane', async ({ page }) => {
   boardFixtures(); await connectBoard(page); await followBoard(page, 'Project: Voyage');
   await expect(page.locator('.linear-board-team')).toHaveText(['Orchard', 'Lagoon']);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 1100 });
+    const hint = page.getByText('Lane moves on items with an issue appear in Linear for your teammates.');
+    const entry = page.locator('.linear-setup-entry');
+    const teamHint = page.getByText('Choose states for each team.');
+    const mapping = page.locator('.linear-board-mapping').first();
+    expect((await hint.boundingBox()).y).toBeLessThan((await entry.boundingBox()).y);
+    expect((await entry.boundingBox()).y).toBeLessThan((await teamHint.boundingBox()).y);
+    expect((await teamHint.boundingBox()).y).toBeLessThan((await mapping.boundingBox()).y);
+  }
   if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/multiple-desktop.png' }); }
   const active = page.locator('.linear-board-mapping').first().getByLabel('Active');
   for (const [index, team] of ['one', 'two'].entries()) {
