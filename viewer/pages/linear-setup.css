@@ -14,7 +14,7 @@
 .linear-setup-notice { padding: 12px; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
 .linear-setup-card, .linear-setup-group { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; margin: 14px 0; overflow: hidden; }
 .linear-setup-card { padding: 16px; }
-.linear-setup-card p { margin: 8px 0; line-height: 1.5; }
+.linear-setup-card p { margin: 8px 0; }
 .linear-setup-approve { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .linear-setup-approve p { margin: 8px 0; }
 .linear-setup-approve-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -43,7 +43,7 @@
 .linear-setup-conflict { margin: 8px 0; padding: 10px; border: 1px solid var(--warn-line); border-radius: 7px; background: var(--warn-bg); font-size: 12px; }
 #linear-setup .linear-setup-inline-btn { padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font-size: 12px; min-height: 0; }
 .linear-setup-progress { max-width: 760px; }
-.linear-setup-progress progress { display: block; width: 100%; height: 8px; margin: 18px 0; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: var(--line-2); accent-color: var(--accent); }
+.linear-setup-progress progress { display: block; width: 100%; height: 8px; margin: 16px 0; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: var(--line-2); accent-color: var(--accent); }
 .linear-setup-progress progress::-webkit-progress-bar { background: var(--line-2); }
 .linear-setup-progress progress::-webkit-progress-value { background: var(--accent); }
 .linear-setup-progress progress::-moz-progress-bar { background: var(--accent); }

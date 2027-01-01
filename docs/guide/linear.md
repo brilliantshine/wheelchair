@@ -104,7 +104,7 @@ Source: `viewer/pages/board-linear.js:44-67`, `viewer/pages/board-linear.js:94-1
 
 The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can search issues in the followed team or project and read the start of their descriptions (up to 1,000 characters), and look up teams, projects, labels and states. Descriptions can also reach an agent when you send them or save them in an idea. It can move a linked thread or idea, which can change its issue's state or labels, and open a saved idea, taking on its linked issue if nobody or you have it. It can save setup suggestions to create or link issues for your approval, and ask you to create labels, teams, states or projects on a card. It cannot move an issue card, reassign or unlink issues. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
 
-Source: `viewer/app/project-lead-linear.js:226-264`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:84-107`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:401-436`
+Source: `viewer/app/project-lead-linear.js:226-272`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:84-107`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:401-436`
 
 ### How do I move my existing board to Linear?
 
@@ -120,4 +120,4 @@ Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items
 
 Ask the project lead in chat. It posts a **Create in Linear?** card showing the exact items to create (up to 20 per card). The card can contain a new team and labels or states that belong to it; on the card, `#1` means the first item listed. Only you can press **Create** or **Don't create**—the assistant and project lead are refused. Once approved, the hub creates items one at a time and reports each result (`Created`, `Already there` or `Not created`) back to the project lead.
 
-Source: `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/linear-setup/creations.js:155-186`, `viewer/app/project-lead-actions.js:641`, `viewer/app/threads.js:1482`, `protocol/app/cards-lead.md:559-589`
+Source: `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/linear-setup/creations.js:155-185`, `viewer/app/project-lead-actions.js:641`, `viewer/app/threads.js:1482`, `protocol/app/cards-lead.md:559-589`
