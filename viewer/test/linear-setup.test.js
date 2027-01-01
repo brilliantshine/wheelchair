@@ -712,7 +712,7 @@ test('start refuses comparing and ready jobs without losing edits, and replaces 
   assert.notEqual(third.id, second.id);
 });
 
-test('turning the board on or saving a changed follow replaces a ready job for the old follow', async t => {
+test('turning the board on for a changed follow replaces a ready job, and Start does after a change while it is on', async t => {
   const ctx = await setup(t); await idea(ctx, 'idea-one');
   const first = await start(ctx);
   const api = ctx.hub.linearSetup;
@@ -727,7 +727,8 @@ test('turning the board on or saving a changed follow replaces a ready job for t
   await api.saveRow({ ...project, id: second.id, item: 'idea-one', row_rev: 1, action: 'leave' });
   assert.equal((await job(ctx)).state, 'ready');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-a' } });
-  await api.turnedOn(project);
+  assert.equal((await job(ctx)).id, second.id);
+  await api.start(project);
   const third = await job(ctx);
   assert.notEqual(third.id, second.id);
   assert.equal(third.follow.id, 'team-a');
