@@ -614,8 +614,8 @@ test('a directly created member falls back from a refused parent and stays linke
 
 test('an archived thread with saved issue text creates no issue', async t => {
   const { ctx } = await enabled(t);
-  await liveThread(ctx, 'archived-text', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
   ctx.hub.linearUpdates.soon = () => {};
+  await liveThread(ctx, 'archived-text', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
   await postIssue(ctx, 'archived-text', { title: 'Public', summary: 'Summary' });
   const thread = await ctx.hub.thread('archived-text');
   thread.archived = true;
