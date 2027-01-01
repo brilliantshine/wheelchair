@@ -371,6 +371,11 @@ test('phone proposal controls fit and remain usable', async ({ page }) => {
   await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-phone', 390, 2560);
+  for (const [item, text, expected] of [['idea-7', 'A useful idea', 0], ['idea-4', 'A useful idea', 0], ['idea-4', 'This idea will leave the board permanently.', 0], ['idea-3', 'This idea will leave the board permanently.', 4]]) {
+    const line = page.locator(`.linear-setup-row[data-item="${item}"] .linear-setup-row-copy > div`).filter({ hasText: text }).last();
+    const spacing = await line.evaluate(node => node.getBoundingClientRect().top - node.previousElementSibling.getBoundingClientRect().bottom);
+    expect(Math.abs(spacing - expected)).toBeLessThanOrEqual(1);
+  }
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   const controlBox = await page.locator('.linear-setup-controls').boundingBox(); expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(390);
@@ -815,6 +820,8 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   await page.evaluate(() => document.fonts.ready);
   const padding = await card.evaluate((node) => { const a = node.getBoundingClientRect(), b = node.querySelector('button.primary').getBoundingClientRect(); return a.bottom - b.bottom; });
   expect(padding).toBeCloseTo(15, 0);
+  const approvalGap = await card.evaluate(node => node.querySelector('button.primary').getBoundingClientRect().top - node.querySelector('.linear-setup-muted').getBoundingClientRect().bottom);
+  expect(Math.abs(approvalGap - 18)).toBeLessThanOrEqual(1);
   const row = page.locator('.linear-setup-row[data-item="idea-1"]');
   const gap = () => row.evaluate(node => node.querySelector(':scope > select').getBoundingClientRect().top - node.querySelector('.linear-setup-row-copy').lastElementChild.getBoundingClientRect().bottom);
   expect(await gap()).toBeCloseTo(10, 0);

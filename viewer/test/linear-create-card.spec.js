@@ -137,6 +137,8 @@ test.describe('Create in Linear card and setup notice', () => {
     await expect(waiting).toContainText('Shipping');
     await expect(waiting).toContainText('Operations');
     await expect(waiting).toContainText('Workflow state · In progress');
+    await expect(waiting.getByRole('button', { name: 'Create', exact: true })).toHaveCSS('font-size', '14px');
+    await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toHaveCSS('font-size', '14px');
     await expect(waiting.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
     await expect(waiting.getByRole('button', { name: "Don't create", exact: true })).toBeEnabled();
 
