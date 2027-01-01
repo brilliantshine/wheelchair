@@ -32,7 +32,7 @@
 .linear-setup-count, .linear-setup-chip { border: 1px solid var(--line-2); background: var(--panel); }
 .linear-setup-count { border-radius: 8px; padding: 9px 12px; }
 .linear-setup-count b { font-size: 17px; margin-right: 5px; }
-.linear-setup-chip { background: var(--line); border-color: color-mix(in srgb, var(--line-2) 92%, var(--ink)); display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
+.linear-setup-chip { background: var(--line); border-color: color-mix(in srgb, var(--line-2) 89%, var(--ink-2)); display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
 .linear-setup-controls { display: flex; gap: 8px; margin: 18px 0; }
 .linear-setup-controls input { flex: 1; min-width: 0; }
 @supports (field-sizing: content) { .linear-setup-controls select { field-sizing: content; flex: none; } }

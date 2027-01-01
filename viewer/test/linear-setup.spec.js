@@ -797,7 +797,7 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   await expect(page.locator('.linear-setup-group-toggle').first()).toHaveCSS('font-weight', '700');
   await expect(page.locator('.linear-setup-approve button.primary')).toHaveCSS('border-radius', '7px');
   await expect(page.locator('.linear-setup-approve button.primary')).toHaveCSS('font-weight', '650');
-  await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('border-top-color', 'color(srgb 0.281412 0.300078 0.333804)');
+  await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('border-top-color', 'color(srgb 0.287412 0.30702 0.342314)');
   const more = page.locator('.linear-setup-more').first();
   await expect(more).toHaveCSS('background-color', 'rgb(28, 31, 37)');
   await expect(more).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
