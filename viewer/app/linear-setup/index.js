@@ -49,6 +49,7 @@ class LinearSetup {
       if (!listing.rows.length) { const error = appError(409, 'Every board item already has an issue.'); error.code = 'nothing-to-list'; throw error; }
       return { job };
     });
+    await require('./notice').changed(this, context.key);
     await wake.started(this, context.key);
     return job;
   }

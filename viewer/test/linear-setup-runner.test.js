@@ -385,3 +385,69 @@ test('an uncertain issue receipt waits until Linear confirms the original issue'
   const finished = await drive(ctx, current => current.state === 'finished');
   assert.equal(ctx.fake.data.issues.filter(value => value.id === finished.rows[0].issue_id).length, 1);
 });
+
+test('ready and stopped notices close on leaving and return once per new entry, including after restart', async t => {
+  const { thread, start } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await thread(ctx, 'project-lead', { project_lead: true }); await idea(ctx, 'notice');
+  const api = ctx.hub.linearSetup, saved = await start(ctx);
+  await api.saveProposals({ ...project, id: saved.id, rows: [{ ...proposal('notice'), reason: 'Reviewed' }] });
+  const cards = async () => (await ctx.hub.thread('project-lead')).cards.filter(card => card.reason === 'linear_setup');
+  let notices = await cards();
+  assert.equal(notices.length, 1); assert.equal(notices[0].system, true);
+  assert.equal(notices[0].title, 'Your board is ready to move to Linear');
+  assert.equal(notices[0].body, 'Review 1 suggestions. Nothing changes until you approve.');
+  await require('../app/linear-setup/notice').tick(api);
+  assert.equal((await cards()).length, 1);
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await api.approve({ ...project, id: saved.id, rev: (await job(ctx)).rev });
+  let stopped = await drive(ctx, current => current.state === 'stopped');
+  notices = await cards();
+  assert.equal(notices.length, 2); assert.equal(notices[0].answered, true);
+  assert.equal(notices[1].title, 'Moving your board to Linear stopped');
+  assert.equal(notices[1].body, stopped.reason);
+  await ctx.hub.dismiss('project-lead', notices[1].id);
+  await require('../app/linear-setup/notice').tick(api);
+  assert.equal((await cards()).length, 2);
+  await until(async () => !(await ctx.hub.linearBoard.store.get(await key(ctx))).links.notice);
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await resume(ctx);
+  stopped = await drive(ctx, current => current.state === 'stopped');
+  notices = await cards(); assert.equal(notices.length, 3); assert.equal(notices[2].answered, false);
+  assert.equal(notices[2].body, stopped.reason);
+  await require('./helpers/linear-setup').restart(t, ctx);
+  await require('../app/linear-setup/notice').tick(ctx.hub.linearSetup);
+  notices = await cards(); assert.equal(notices.length, 3); assert.equal(notices[2].answered, false);
+  await ctx.hub.linearSetup.start(project);
+  notices = await cards(); assert.equal(notices[2].answered, true);
+});
+
+test('a missing ready notice is restored by a tick after hub restart', async t => {
+  const { thread, start } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await idea(ctx, 'waiting');
+  const saved = await start(ctx);
+  await ctx.hub.linearSetup.saveProposals({ ...project, id: saved.id,
+    rows: [{ item: 'waiting', action: 'leave', reason: 'Reviewed' }] });
+  assert.equal((await job(ctx)).state, 'ready');
+  await require('./helpers/linear-setup').restart(t, ctx);
+  await thread(ctx, 'late-lead', { project_lead: true });
+  await require('../app/linear-setup/notice').tick(ctx.hub.linearSetup);
+  const notices = (await ctx.hub.thread('late-lead')).cards.filter(card => card.reason === 'linear_setup');
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, 'Your board is ready to move to Linear');
+});
+
+test('comparing wake failure notice closes when the wake problem clears', async t => {
+  const { thread, start, edit } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await thread(ctx, 'project-lead', { project_lead: true });
+  await idea(ctx, 'pending'); await start(ctx);
+  await edit(ctx, draft => { draft.wake.problem = 'stopped'; });
+  const notice = require('../app/linear-setup/notice');
+  await notice.changed(ctx.hub.linearSetup, await key(ctx));
+  let cards = (await ctx.hub.thread('project-lead')).cards.filter(card => card.reason === 'linear_setup');
+  assert.equal(cards[0].title, 'Your project lead stopped before finishing');
+  assert.equal(cards[0].body, 'Open the setup to restart it and ask again.');
+  await edit(ctx, draft => { draft.wake.problem = null; });
+  await notice.changed(ctx.hub.linearSetup, await key(ctx));
+  cards = (await ctx.hub.thread('project-lead')).cards.filter(card => card.reason === 'linear_setup');
+  assert.equal(cards[0].answered, true);
+});
