@@ -64,7 +64,7 @@ class LinearUpdates {
     const link = entry.links[thread.id];
     const id = run?.unlinked && !link ? null : ((link?.round || 1) === rounds.number(thread) && link?.issue_id) || run?.issue_id;
     const saved = id && require('../linear-board/changes').savedIssue(entry, id)?.record;
-    return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.made_here) } : null,
+    return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.issue_id === id && run?.made_here) } : null,
       needs: needs(entry, thread, run), parts_missing: this.partsMissing(entry, thread, run), blocked: run?.blocked || null };
   }
 

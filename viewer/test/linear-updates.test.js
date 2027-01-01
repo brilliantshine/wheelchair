@@ -807,3 +807,21 @@ test('an out-of-scope current round does not strand a recorded earlier run', asy
   finally { views.currentStatus = original; }
   assert.equal(calls, 0);
 });
+
+
+test('session list associates made_here with the issue shown immediately after relinking', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'relinked-session');
+  await postIssue(ctx, 'relinked-session', { title: 'Public', summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const run = (await owner.store.get(item.key)).updates.runs['relinked-session'][1]; return run?.made_here && run.issue_id && (await owner.store.get(item.key)).issues[run.issue_id]; });
+  const original = ctx.hub.linearUpdates.soon;
+  ctx.hub.linearUpdates.soon = () => {};
+  try {
+    await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'relinked-session' });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'relinked-session', issue: 'first' });
+    const list = await machineRoute(ctx, 'session', { action: 'list', calling_session: 'relinked-session-lead' });
+    assert.equal(list.body.linear.issue.identifier, 'ABC-first');
+    assert.equal(list.body.linear.issue.made_here, false);
+  } finally { ctx.hub.linearUpdates.soon = original; }
+});
