@@ -77,3 +77,20 @@ test('a refused live restart shows a reason and a new press makes a new attempt'
   assert.notEqual((await job(ctx)).wake.restart.id, first);
   await until(async () => (await job(ctx)).wake.problem?.kind === 'restart-failed');
 });
+
+test('compare new resets the wake clocks and sends a fresh request', async t => {
+  const ctx = await setup(t); await idea(ctx, 'compared-idea');
+  await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
+  await thread(ctx, 'compare-lead', { project_lead: true, sessions: [{ name: 'compare-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  const saved = await start(ctx); await until(async () => (await job(ctx)).wake.attempts === 1);
+  const first = (await job(ctx)).wake.sent_at;
+  ctx.advance(1000);
+  await ctx.hub.linearSetup.saveProposals({ ...project, id: saved.id, rows: [{ item: 'compared-idea', action: 'leave', reason: 'Keep' }] });
+  assert.equal((await job(ctx)).state, 'ready');
+  await idea(ctx, 'new-idea'); ctx.advance(1000);
+  await ctx.hub.linearSetup.compareNew({ ...project, id: saved.id });
+  await until(async () => (await job(ctx)).wake.attempts === 1);
+  const wake = (await job(ctx)).wake;
+  assert.notEqual(wake.sent_at, first); assert.equal(wake.saved_at, null); assert.equal(wake.problem, null);
+  assert.equal((await ctx.hub.thread('compare-lead')).sessions[0].queue.length, 2);
+});

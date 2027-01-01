@@ -64,7 +64,9 @@ async function compareNew(owner, input) {
       const existing = new Set(job.rows.map(row => row.item));
       const added = ctx.listing.rows.filter(row => !existing.has(row.item));
       if (added.length) { job.rows.push(...added); job.rev++; }
-      job.state = 'comparing'; job.new_items = 0; job.wake.attempts = 0;
+      job.state = 'comparing'; job.new_items = 0;
+      Object.assign(job.wake, { sent_at: null, saved_at: null, attempts: 0, problem: null });
+      delete job.wake.restart;
     });
   });
   await notice.changed(owner, key); await wake.started(owner, key);
