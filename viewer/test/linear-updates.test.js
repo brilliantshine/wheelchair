@@ -674,3 +674,23 @@ test('a refused key moment is not sent again on later passes', async t => {
   for (let i = 0; i < 3; i++) await ctx.hub.linearUpdates.tick();
   assert.equal(ctx.fake.requests('CreateComment').length, 2);
 });
+
+test('unlink before the first pass prevents creation until another issue is linked', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, issue } = require('./helpers/linear-board');
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  const soon = ctx.hub.linearUpdates.soon;
+  ctx.hub.linearUpdates.soon = () => {};
+  await liveThread(ctx, 'early-unlink');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'early-unlink', issue: 'first' });
+  assert.equal((await owner.store.get(item.key)).updates.runs['early-unlink'], undefined);
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'early-unlink' });
+  ctx.hub.linearUpdates.soon = soon;
+  assert.equal((await postIssue(ctx, 'early-unlink', { title: 'Public', summary: 'Summary' })).body.linear, 'unlinked');
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  assert.equal((await owner.store.get(item.key)).updates.runs['early-unlink'][1].issue_id, null);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'early-unlink', issue: 'second' });
+  assert.equal((await postIssue(ctx, 'early-unlink', { summary: 'Summary' })).body.linear, 'saved');
+  assert.equal((await owner.store.get(item.key)).updates.runs['early-unlink'][1].unlinked, false);
+});

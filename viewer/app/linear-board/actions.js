@@ -58,13 +58,15 @@ async function unlink(owner, input) {
   const board = await boards.getLocalBoard(owner.hub, input);
   if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
   const id = entry.links[input.thread]?.issue_id;
-  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
+  const thread = await owner.hub.threadSnapshot(input.thread);
+  const round = rounds.number(thread);
   if (!id) throw appError(404, 'Issue not linked');
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
     delete draft.links[input.thread];
-    const run = runOf(draft, input.thread, round);
+    const { scope, ensureRun } = require('../linear-updates/runs');
+    const run = runOf(draft, input.thread, round) || (scope(draft, thread) === 'saved' && ensureRun(draft, thread));
     if (run) run.unlinked = true;
     if (draft.updates) draft.updates.outbox = draft.updates.outbox.filter(row => !(row.issue_id === id && row.owner.thread === input.thread && row.owner.round === round));
     if (draft.changes[id]) draft.changes[id].waiting = null;
