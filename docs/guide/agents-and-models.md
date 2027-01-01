@@ -44,7 +44,7 @@ Source: `machine/lib/native/shell.js:52-62`, `machine/lib/native/shell.js:73`, `
 
 The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups when the AI has a built-in helper, and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `protocol/app/lead.md:477`, `viewer/pages/settings.js:1126`, `viewer/pages/settings.js:1127`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:494`, `protocol/app/lead.md:495`, `protocol/app/lead.md:496`, `protocol/app/lead.md:497`, `viewer/pages/settings.js:1126`, `viewer/pages/settings.js:1127`
 
 ### How do I restart a live lead?
 
