@@ -159,3 +159,42 @@ test('package status counts merged parts and Finished precedes archive', () => {
   coordinator.cards[0].abandoned = true;
   assert.equal(runStep(coordinator, 1, null, {}, new Map()).step, 'Stopped');
 });
+
+test('confirmed roadmap reserves all available sub-issues only after the parent exists', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  const { postIssue } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  await liveThread(ctx, 'package', { package: { rev: 0, confirmed_rev: null, items: [] } });
+  const items = [{ id: 'a', title: 'Private roadmap A', scope: 'Private scope A', needs: [] },
+    { id: 'b', title: 'Private roadmap B', scope: 'Private scope B', needs: [] },
+    { id: 'c', title: 'Private roadmap C', scope: 'Private scope C', needs: [] }];
+  await dispatch(ctx.hub, { action: 'roadmap', calling_session: 'package-lead', items });
+  await postIssue(ctx, 'package', { summary: 'Public package', parts: [
+    { item: 'a', title: 'Public A', description: 'Public description A' },
+    { item: 'b', title: 'Public B', description: 'Public description B' },
+    { item: 'c', title: 'Public C' }
+  ] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'package', issue: 'first' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'package' });
+  const thread = await ctx.hub.thread('package');
+  thread.package.confirmed_rev = thread.package.rev;
+  await ctx.hub.save(thread);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'package', issue: 'first' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 2; });
+  const creates = ctx.fake.requests('CreateIssue');
+  for (const request of creates) {
+    const input = request.body.variables.input;
+    assert.equal(input.parentId, 'first');
+    assert.equal(input.assigneeId, null);
+    assert.equal(input.stateId, 'back');
+    assert.doesNotMatch(JSON.stringify(input), /Private roadmap|Private scope/);
+  }
+  const parts = (await owner.store.get(item.key)).updates.parts.package;
+  assert.ok(parts.a.issue_id && parts.b.issue_id);
+  assert.equal(parts.c.issue_id, null);
+});
