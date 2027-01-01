@@ -636,3 +636,49 @@ test('can_resume and scope change on a refused stopped job, plus new items on a 
   view = await ctx.hub.linearSetup.view(project);
   assert.equal(view.job.new_items, 1);
 });
+
+test('finished setup counts new items in view and tick does not list the board', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea-one');
+  await start(ctx);
+  await edit(ctx, draft => {
+    draft.state = 'finished';
+    draft.approved_at = draft.finished_at = '2026-01-01T00:00:00.000Z';
+    draft.rows[0].result = { status: 'done', text: 'Done.', at: draft.finished_at };
+  });
+  await idea(ctx, 'idea-added-later');
+  const origList = boards.getLocalBoard;
+  let reads = 0;
+  boards.getLocalBoard = async (...args) => { reads++; return origList(...args); };
+  try {
+    await ctx.hub.linearSetup.tick();
+    assert.equal(reads, 0);
+    const view = await ctx.hub.linearSetup.view(project);
+    assert.equal(reads, 1);
+    assert.equal(view.job.new_items, 1);
+    assert.equal('follow' in view, false);
+    assert.equal(view.followed.id, 'team-a');
+  } finally {
+    boards.getLocalBoard = origList;
+  }
+});
+
+test('stopped setup whose workspace changed gets the changed reason', async t => {
+  const ctx = await setup(t); await idea(ctx, 'idea-one');
+  await start(ctx);
+  await edit(ctx, draft => {
+    draft.state = 'stopped';
+    draft.approved_at = '2026-01-01T00:00:00.000Z';
+    draft.reason = 'Linear refused this issue. Then resume.';
+    draft.rows[0].result = { status: 'refused', text: 'Linear refused this issue.', at: draft.approved_at };
+  });
+  await ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 0, projects: [await key(ctx)] });
+  ctx.fake.identity({ id: 'other', name: 'Other' }, { id: 'workspace-2', name: 'Other Workspace', urlKey: 'other' });
+  await signIn(ctx);
+  await ctx.hub.linearSetup.refresh(await key(ctx));
+  const saved = await job(ctx);
+  assert.equal(saved.state, 'stopped');
+  assert.equal(saved.reason, 'The board now follows something else in Linear. Start again to compare with it.');
+  const view = await ctx.hub.linearSetup.view(project);
+  assert.equal(view.job.can_resume, false);
+  assert.equal(view.job.reason, 'The board now follows something else in Linear. Start again to compare with it.');
+});

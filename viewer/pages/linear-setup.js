@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { request: linearRequest } = window.wcLinearCommon;
+  const { apiRequest } = window.wcLinearCommon;
   const node = (tag, text, cls) => {
     const element = document.createElement(tag);
     if (text != null) element.textContent = text;
@@ -15,11 +15,11 @@
     let data = null, alive = true, open = false, timer = null, busy = false, inFlight = null, loadError = '';
     const header = node('div'), back = node('a', '← Linear settings'), title = node('h2', 'Move board to Linear'), meta = node('p', '', 'linear-setup-meta'), body = node('div');
     back.href = '#linear'; meta.hidden = true; header.append(back, title, meta);
-    const request = (action, bodyPayload) => linearRequest('/../../linear-setup' + (action ? '/' + action : '?' + new URLSearchParams(input)),
+    const request = (action, bodyPayload) => apiRequest('/linear-setup' + (action ? '/' + action : '?' + new URLSearchParams(input)),
       bodyPayload ? 'POST' : 'GET', bodyPayload ? { ...input, ...bodyPayload } : undefined);
-    const issues = query => linearRequest('/../../linear-setup/issues?' + query);
+    const issues = query => apiRequest('/linear-setup/issues?' + query);
     const ideaText = async id => {
-      const answer = await linearRequest('/../../threads/' + encodeURIComponent(id) + '/chat');
+      const answer = await apiRequest('/threads/' + encodeURIComponent(id) + '/chat');
       return (answer.thread.stub_text ?? answer.thread.context ?? '').slice(0, 4000);
     };
     function schedule() {
@@ -51,14 +51,15 @@
       return run;
     }
     function setError(slot, text) {
-      if (text) errors.set(slot, text); else errors.delete(slot);
+      if (text) errors.set(slot, { text }); else errors.delete(slot);
       draw();
     }
     function errorNode(slot) {
-      const text = errors.get(slot);
-      if (!text) return null;
+      const entry = errors.get(slot);
+      if (!entry) return null;
       const box = node('div', null, 'linear-setup-err');
-      box.append(node('span', text, 'v-error'));
+      box.append(node('span', entry.text, 'v-error'));
+      if (entry.retry) box.append(button('Try again', entry.retry, 'link'));
       const dismiss = node('button', 'Dismiss', 'link');
       dismiss.type = 'button';
       dismiss.onclick = () => { errors.delete(slot); draw(); };
@@ -68,20 +69,23 @@
     async function act(action, fields = {}, slot = action) {
       if (['approve', 'resume', 'pause'].includes(action) && proposal.editing() && !proposal.dirty()) proposal.closeEditor();
       busy = true; errors.clear(); draw();
+      let ok = false;
       try {
         await request(action, { ...(action === 'start' ? {} : { id: data.job.id }), ...fields });
         if (action === 'approve') proposal.clearChanged();
         await refresh({ force: true });
+        ok = true;
       } catch (failure) {
-        if (action === 'approve' && failure.status === 409) {
-          const beforeRows = data.job.rows, beforeLabels = data.job.labels, top = window.scrollY;
+        if (failure.status === 409) {
+          const beforeRows = data?.job?.rows || [], beforeLabels = data?.job?.labels || [], top = window.scrollY;
           await refresh({ force: true });
-          if (data?.job) proposal.markChanged(beforeRows, data.job.rows, beforeLabels, data.job.labels);
+          if (action === 'approve' && data?.job) proposal.markChanged(beforeRows, data.job.rows, beforeLabels, data.job.labels);
           window.scrollTo(0, top);
         }
-        errors.set(slot, failure.message);
+        errors.set(slot, { text: failure.message, retry: () => act(action, fields, slot) });
       }
       busy = false; draw();
+      return ok;
     }
     function button(text, fn, cls) {
       const value = node('button', text, cls); value.type = 'button'; value.disabled = busy; value.onclick = fn; return value;
@@ -103,12 +107,12 @@
     }
     const api = {
       data: () => data, input: () => input, busy: () => busy, issues, ideaText, act, button, request, refresh,
-      redraw: () => draw(), setError, errorText: slot => errors.get(slot) || '', errorNode
+      redraw: () => draw(), setError, errorText: slot => errors.get(slot)?.text || '', errorNode
     };
     const proposal = window.LinearSetupProposal.create(api);
     const progress = window.LinearSetupProgress.create({ ...api, proposal });
     function drawRow() {
-      const text = data ? summary() : '', hasJob = Boolean(data?.job), startErr = errors.get('start') || '';
+      const text = data ? summary() : '', hasJob = Boolean(data?.job), startErr = errors.get('start')?.text || '';
       const sig = JSON.stringify([Boolean(data), text, hasJob, startErr, busy]);
       if (row._sig === sig) return;
       row._sig = sig;
@@ -122,7 +126,7 @@
       row.append(copy, action);
     }
     function drawNoJob() {
-      const sig = JSON.stringify(['no-job', data.on, data.hold, data.project_leads, errors.get('start') || '', busy]);
+      const sig = JSON.stringify(['no-job', data.on, data.hold, data.project_leads, errors.get('start')?.text || '', busy]);
       if (body._sig === sig) return;
       body._sig = sig;
       const box = node('section', null, 'linear-setup-card');
@@ -146,7 +150,7 @@
       host.parentElement.classList.toggle('linear-setup-open', selected);
       if (!selected) return;
       if (header.parentNode !== host) host.replaceChildren(header, body);
-      const metaText = [data?.workspace?.name, (data?.followed || data?.follow)?.name].filter(Boolean).join(' · ');
+      const metaText = [data?.workspace?.name, data?.followed?.name].filter(Boolean).join(' · ');
       meta.textContent = metaText; meta.hidden = !metaText;
       if (!data) {
         const sig = JSON.stringify(['empty', loadError, busy]);
