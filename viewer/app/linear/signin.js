@@ -100,7 +100,8 @@ class Signin {
     });
   }
   async signout({ waiting, projects }) {
-    return this.exclusive(async () => {
+    let lost = [];
+    await this.exclusive(async () => {
       await this.projects.exclusive(() => this.writes.exclusive(async () => {
         const current = this.writes.waiting(), list = await this.projectList(this.workspaceId);
         if (current > waiting || list.some(p => !projects.includes(p.key))) {
@@ -109,12 +110,13 @@ class Signin {
         if (this.record && !this.record.signing_out) await this.save({ ...this.record, signing_out: true });
         this.signingOut = true;
         if (this.onSignout) this.onSignout();
-        await this.projects.clearWorkspace(this.workspaceId);
+        lost = await this.projects.clearWorkspace(this.workspaceId);
         for (const cancel of this.accessWaiters) cancel();
         await this.changed();
       }));
-      return this.finishSignout();
     });
+    if (this.projects.onWorkspaceLost) await this.projects.onWorkspaceLost(lost);
+    return this.exclusive(() => this.finishSignout());
   }
   async finishSignout() {
     await this.projects.exclusive(() => this.projects.clearWorkspace(this.workspaceId));

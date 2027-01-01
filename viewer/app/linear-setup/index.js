@@ -17,6 +17,7 @@ class LinearSetup {
     this.countRunning = new Map();
     this.upkeepQueue = new Map();
     this.creations = require('./creations').bind(this);
+    this.hub.linear.onWorkspaceLost(key => this.refresh(key));
     this.hub.linear.onSettled('linear-card:', () => require('./creations').kick(this));
   }
 

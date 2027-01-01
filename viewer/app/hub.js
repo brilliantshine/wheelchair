@@ -82,6 +82,7 @@ class Hub {
     this.linearBoard = new (require('./linear-board').LinearBoard)(this);
     this.linearSetup = new (require('./linear-setup').LinearSetup)(this);
     this.linearBoard.onTurnedOn(input => this.linearSetup.turnedOn(input));
+    this.linearBoard.onTurnedOff(async input => this.linearSetup.refresh((await this.linearBoard.project(input)).key));
     this.linearTickInterval = linearTickInterval ?? Number(process.env.WHEELCHAIR_LINEAR_TICK_MS ?? 10000);
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();

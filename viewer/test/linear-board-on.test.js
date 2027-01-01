@@ -51,3 +51,16 @@ test('turning on after switching workspaces fires the hook despite the saved fla
   assert.equal(result.on, true);
   assert.deepEqual(calls, [project]);
 });
+
+test('turned-off hooks run after save, are awaited and failures do not fail the save', async t => {
+  const ctx = await linkedSetup(t), board = ctx.hub.linearBoard, calls = [];
+  board.onTurnedOff(async input => { calls.push({ input, on: (await board.settings(project)).on }); });
+  board.onTurnedOff(() => { throw Error('private data'); });
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  const follow = { kind: 'team', id: 'team-a' };
+  settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
+  assert.equal(settings.on, false);
+  assert.deepEqual(calls, [{ input: project, on: false }]);
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
+  assert.equal(calls.length, 1);
+});
