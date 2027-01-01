@@ -56,7 +56,7 @@
 .linear-setup-progress progress::-moz-progress-bar { background: var(--accent); }
 #linear-setup .linear-setup-progress-details h3 { font-size: 15px; }
 .linear-setup-progress hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
-.linear-setup-stopped { border-color: var(--warn-line); background: var(--warn-bg); }
+.linear-setup-stopped { padding: 13px; border-color: var(--warn-line); background: var(--warn-bg); }
 
 #linear-setup button:where(:not(.link, .linear-setup-group-toggle, .linear-setup-inline-btn)),
 #linear-setup .btn,
