@@ -96,6 +96,37 @@ test('pause keeps the in-flight create locked, saves its result, and starts no s
   assert.equal(ctx.fake.requests('CreateIssue').length, 2);
 });
 
+for (const manualPause of [false, true]) {
+  test(`board off holds an in-flight create until resume${manualPause ? ' after user pause' : ''}`, async t => {
+    const ctx = await setup(t); await idea(ctx, 'one'); await idea(ctx, 'two');
+    const held = ctx.fake.hold('CreateIssue');
+    await propose(ctx, [proposal('one'), proposal('two')]); await deadline(held.waitUntilHeld);
+    if (manualPause) { await pause(ctx); assert.equal((await job(ctx)).reason, null); }
+    let settings = await boardRoute(ctx, 'GET', 'settings');
+    const follow = { kind: 'team', id: 'team-a' };
+    settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
+    await ctx.hub.linearSetup.refresh(await key(ctx));
+    held.release();
+    const workspace = ctx.hub.linear.items.get('workspace');
+    await until(() => workspace.writes.entries.some(entry => entry.op === 'createIssue' && entry.status === 'settled'));
+    await ctx.hub.linearSetup.tick();
+    let current = await job(ctx), first = current.rows.find(row => row.issue_id);
+    assert.equal(current.state, 'paused'); assert.ok(current.reason);
+    assert.equal(require('../app/linear-setup/items').locked(first), true); assert.equal(first.result, null);
+    await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
+    await ctx.hub.linearSetup.tick(); await ctx.hub.linearSetup.tick();
+    current = await job(ctx); first = current.rows.find(row => row.issue_id);
+    assert.equal(current.state, 'paused'); assert.ok(current.reason);
+    assert.equal(require('../app/linear-setup/items').locked(first), true); assert.equal(first.result, null);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+    await resume(ctx);
+    const finished = await drive(ctx, value => value.state === 'finished');
+    assert.equal(finished.reason, null); assert.equal(finished.rows.find(row => row.item === first.item).result.status, 'done');
+    assert.equal(finished.rows.filter(row => row.result?.status === 'done').length, 2);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+  });
+}
+
 test('a label queued before pause stays locked and settles once while paused', async t => {
   const ctx = await setup(t); await idea(ctx, 'one');
   const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Fresh label' });
