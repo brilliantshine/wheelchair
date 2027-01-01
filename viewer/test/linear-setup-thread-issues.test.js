@@ -55,3 +55,32 @@ for (const origin of ['automatic', 'setup']) {
     await setup.until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await entry(ctx)).links.work); });
   });
 }
+
+test('setup sees an issue held by an unstarted package part', async t => {
+  const ctx = await ready(t);
+  await thread(ctx, 'package', { package: { rev: 0, confirmed_rev: null, items: [] } });
+  await thread(ctx, 'candidate');
+  const dispatch = require('../app/packages').dispatch;
+  await dispatch(ctx.hub, { action: 'roadmap', calling_session: 'package-lead', items: [
+    { id: 'part', title: 'Private roadmap title', scope: 'Private scope', needs: [] }
+  ] });
+  await ctx.hub.withThread('package', () => ctx.hub.updateThread('package', value => { value.package.confirmed_rev = value.package.rev; }));
+  await updates.postIssue(ctx, 'package', { summary: 'Package summary', parts: [
+    { item: 'part', title: 'Public part title', description: 'Public part description' }
+  ] });
+  await setup.boardRoute(ctx, 'POST', 'link', { ...setup.project, thread: 'package', issue: 'first' });
+  await setup.until(async () => {
+    await ctx.hub.linearUpdates.tick();
+    const part = (await entry(ctx)).updates.parts.package?.part;
+    return Boolean(part?.issue_id && ctx.fake.data.issues.some(issue => issue.id === part.issue_id));
+  });
+  const partId = (await entry(ctx)).updates.parts.package.part.issue_id;
+  const started = await setup.start(ctx);
+  const job = await setup.job(ctx);
+  const row = job.rows.find(value => value.item === 'candidate');
+  assert.ok(row);
+  await assert.rejects(ctx.hub.linearSetup.saveRow({ ...setup.project, id: started.id, item: 'candidate',
+    row_rev: row.rev, action: 'link', issue: partId }), { status: 409, message: 'This issue is already in use.' });
+  const list = await ctx.hub.linearSetup.issues({ ...setup.project, query: '' });
+  assert.deepEqual(list.items.find(value => value.id === partId).linked_to, { item: null, title: 'Public part title' });
+});

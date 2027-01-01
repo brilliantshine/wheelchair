@@ -3,6 +3,7 @@
 const boards = require('../boards');
 const threads = require('../threads');
 const match = require('../linear-board/match');
+const { unstartedPart } = require('../linear-board/store');
 const { allPages } = require('../linear-board');
 
 function kindOf(hub, boardItem, thread) {
@@ -52,6 +53,8 @@ async function mergeTarget(owner, board, entry, job, sourceId, targetId) {
 function issueUse(board, entry, job, issueId, except) {
   const item = board.items.find(candidate => candidate.id !== except && entry.links[candidate.id]?.issue_id === issueId);
   if (item) return { item: item.id, title: item.title };
+  const part = unstartedPart(entry, issueId);
+  if (part) return { item: null, title: entry.updates.parts[part.coordinator][part.item].text.title };
   const row = job?.rows.find(candidate => candidate.item !== except && candidate.action === 'link' && candidate.issue?.id === issueId);
   return row ? { item: row.item, title: row.title } : null;
 }
