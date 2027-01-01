@@ -662,3 +662,13 @@ test('an expired label receipt is recovered by id without a second create', asyn
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
   assert.deepEqual(ctx.fake.requests('CreateIssue')[0].body.variables.input.labelIds, [before.labels[0].id]);
 });
+
+test('an unexpected runner failure reaches the awaiting tick', async t => {
+  const { start } = require('./helpers/linear-setup');
+  const ctx = await setup(t); await idea(ctx, 'internal-error'); await start(ctx);
+  const api = ctx.hub.linearSetup, refresh = api.refresh;
+  api.refresh = async () => { throw new Error('simulated internal failure'); };
+  try {
+    await assert.rejects(require('../app/linear-setup/runner').tick(api), { message: 'simulated internal failure' });
+  } finally { api.refresh = refresh; }
+});

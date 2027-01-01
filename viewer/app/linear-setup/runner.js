@@ -58,8 +58,8 @@ function kick(owner, key) {
   if (!work) { work = new Map(); active.set(owner, work); }
   if (work.has(key)) return work.get(key);
   const run = (async () => { while (!owner.closed && await step(owner, key)) {} })()
-    .catch(() => { console.error('linear setup runner: internal'); })
     .finally(() => work.delete(key));
+  run.catch(() => { console.error('linear setup runner: internal'); });
   work.set(key, run);
   return run;
 }
