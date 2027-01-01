@@ -18,7 +18,7 @@
 .linear-setup-warning { color: var(--warn); }
 .linear-setup-done { color: var(--good-text); }
 .linear-setup-notice { padding: 12px; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
-.linear-setup-card, .linear-setup-group { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; margin: 14px 0; overflow: hidden; }
+.linear-setup-card, .linear-setup-group { background: var(--panel); border: 1px solid var(--line-2); border-radius: 9px; margin: 14px 0; overflow: hidden; }
 .linear-setup-card { padding: 16px; }
 .linear-setup-card p { margin: 8px 0; }
 .linear-setup-approve { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -28,7 +28,7 @@
 .linear-setup-err { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; font-size: 12px; }
 .linear-setup-approve-side > div:empty { display: none; }
 .linear-setup-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
-.linear-setup-count, .linear-setup-chip { border: 1px solid var(--line); background: var(--panel); }
+.linear-setup-count, .linear-setup-chip { border: 1px solid var(--line-2); background: var(--panel); }
 .linear-setup-count { border-radius: 8px; padding: 9px 12px; }
 .linear-setup-count b { font-size: 17px; margin-right: 5px; }
 .linear-setup-chip { display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 12px; margin: 4px 6px 4px 0; }
@@ -46,7 +46,7 @@
 .linear-setup-row-copy > :first-child { margin-top: 0; }
 .linear-setup-row select { width: 270px; max-width: 40%; }
 .linear-setup-label { display: flex; gap: 8px; align-items: center; margin: 7px 0; }
-.linear-setup-editor { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0 0; }
+.linear-setup-editor { background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 12px; margin: 12px 0 0; }
 .linear-setup-editor > strong { color: var(--dim); font-size: 12px; }
 .linear-setup-editor label { display: block; margin: 8px 0; font-size: 12px; font-weight: 600; }
 .linear-setup-editor label input, .linear-setup-editor label textarea, .linear-setup-editor label select { display: block; width: 100%; max-width: 100%; margin-top: 5px; font-weight: normal; }

@@ -797,6 +797,7 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
       return { card: style(root.querySelector('.linear-setup-card')), editor: style(root.querySelector('.linear-setup-editor')),
         controls: [...root.querySelectorAll('.linear-setup-controls input, .linear-setup-controls select, .linear-setup-row > select, .linear-setup-editor input, .linear-setup-editor select, .linear-setup-editor textarea')].map(style) };
     });
+    for (const surface of await page.locator('.linear-setup-card, .linear-setup-group, .linear-setup-count, .linear-setup-editor').all()) await expect(surface).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
     expect(styles.controls.length).toBeGreaterThanOrEqual(5);
     for (const control of styles.controls) {
       expect(control.background).toBe(styles.card.background);
