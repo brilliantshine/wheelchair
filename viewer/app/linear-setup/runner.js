@@ -8,7 +8,7 @@ const active = new WeakMap();
 
 function select(job) {
   const pending = row => !row.result || row.result.status === 'refused';
-  const labelIndex = job.labels.findIndex(row => pending(row) && (job.state === 'running' || items.locked(row)));
+  const labelIndex = job.labels.findIndex(row => pending(row) && (row.wanted || items.locked(row)) && (job.state === 'running' || items.locked(row)));
   if (labelIndex >= 0) return { kind: 'label', index: labelIndex };
   for (const actions of [['create', 'link', 'leave'], ['merge'], ['drop']]) {
     const index = job.rows.findIndex(row => actions.includes(row.action) && pending(row) && (job.state === 'running' || items.locked(row)));
