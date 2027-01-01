@@ -22,3 +22,12 @@ Gaps 1 to 6 touch the same files, so one worker (T14) fixes them in order, one c
 4. **A reopened run undoes a queued finish.** A finish that is only waiting is removed when its run is no longer merged or finished. One already being sent is recorded on the run when it settles, so the existing reopen step moves the issue back.
 5. **Ordinary threads use the ordinary stage.** `memberStage` is for package members only; every other thread uses the `key` from `resolveThreadStatus`.
 6. **One closing-card rule.** `packages.js` owns and exports the function that finds the closing card; `hasClosing` and `linear-updates/index.js` both use it.
+
+## Two unsteady tests found during this round
+
+T14's combined test run failed in two places. Neither is caused by the app's code, and neither is hidden by a retry, a sleep or a longer wait. Both are fixed by T15.
+
+- **`linear-privacy.test.js`, "Linear sign-in stays out of server outputs and machine requests"** (`Cannot read properties of undefined (reading 'startsWith')`). The test makes the fake Linear reject the next two sign-in checks while the first renewal's own retried check may still be on its way. Under load that retry takes one of the two rejections, so the app rightly ends the sign-in, and the test then reads tokens that are no longer there. A trace on main's code shows that order in the failing runs. Fix: wait until the renewed token's own check has arrived before setting the rejections, and wait for each later step by its own token instead of counting requests. On main's code under the same load: 9 of 24 runs fail without the fix, 0 of 48 with it. The combined command on main fails this test in 2 of 3 runs, on this branch before T14 in 0 of 3 and after T14 in 1 of 3.
+- **`linear-updates-parts.test.js`, "full passes skip finished packages unless a part has queued work or the thread changes"**, a test this build added. It waits until the pass reads the thread's status, then checks a value the pass saves afterwards. With an 80 ms pause put between the two, it fails 3 of 3 with the error T14 saw; waiting for the saved value instead, it passes 3 of 3.
+
+T15 also covers one case T14 left: a waiting outbox row whose thread no longer exists would fail on every pass. It is dropped, like a handed-off one.
