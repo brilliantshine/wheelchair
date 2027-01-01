@@ -101,7 +101,7 @@ class Signin {
   }
   async signout({ waiting, projects }) {
     let lost = [];
-    await this.exclusive(async () => {
+    const result = await this.exclusive(async () => {
       await this.projects.exclusive(() => this.writes.exclusive(async () => {
         const current = this.writes.waiting(), list = await this.projectList(this.workspaceId);
         if (current > waiting || list.some(p => !projects.includes(p.key))) {
@@ -114,9 +114,10 @@ class Signin {
         for (const cancel of this.accessWaiters) cancel();
         await this.changed();
       }));
+      return this.finishSignout();
     });
     if (this.projects.onWorkspaceLost) await this.projects.onWorkspaceLost(lost);
-    return this.exclusive(() => this.finishSignout());
+    return result;
   }
   async finishSignout() {
     await this.projects.exclusive(() => this.projects.clearWorkspace(this.workspaceId));

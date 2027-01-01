@@ -123,6 +123,7 @@ for (const manualPause of [false, true]) {
     assert.equal(finished.reason, null); assert.equal(finished.rows.find(row => row.item === first.item).result.status, 'done');
     assert.equal(finished.rows.filter(row => row.result?.status === 'done').length, 2);
     assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+    for (const row of finished.rows) assert.equal(ctx.fake.requests('CreateIssue').filter(req => req.body.variables.input.id === row.issue_id).length, 1);
   });
 }
 
@@ -881,19 +882,34 @@ test('leaving and immediately rejoining a workspace holds the started create unt
   assert.equal(require('../app/linear-setup/items').locked(row), true); assert.equal(row.result, null);
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
   await resume(ctx);
-  const finished = await drive(ctx, value => { if (value.state === 'stopped') throw Error('stopped: ' + value.reason); return value.state === 'finished'; });
+  const stopped = await drive(ctx, value => value.state === 'stopped');
+  assert.match(stopped.reason, /workspace changed before this finished/i);
+  await resume(ctx);
+  const finished = await drive(ctx, value => value.state === 'finished');
   assert.equal(finished.rows.filter(value => value.result?.status === 'done').length, 2);
-  for (const value of finished.rows) assert.equal(ctx.fake.requests('CreateIssue').filter(req => req.body.variables.input.id === value.issue_id).length, 1);
+  for (const value of finished.rows) assert.equal(ctx.fake.data.issues.filter(issue => issue.id === value.issue_id).length, 1);
+  assert.equal(ctx.fake.requests('CreateIssue').filter(req => req.body.variables.input.id === first.issue_id).length, 1);
 });
 
 test('off and leaving workspace answer while a create is held', async t => {
-  const ctx = await setup(t); await idea(ctx, 'one');
+  const ctx = await setup(t); await idea(ctx, 'one'); await idea(ctx, 'two');
   const held = ctx.fake.hold('CreateIssue');
-  await propose(ctx, [proposal('one')]); await deadline(held.waitUntilHeld);
-  const settings = await boardRoute(ctx, 'GET', 'settings');
-  await deadline(boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow: { kind: 'team', id: 'team-a' } }), 'switch off');
+  await propose(ctx, [proposal('one'), proposal('two')]); await deadline(held.waitUntilHeld);
+  let settings = await boardRoute(ctx, 'GET', 'settings');
+  const follow = { kind: 'team', id: 'team-a' };
+  settings = await deadline(boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow }), 'switch off');
+  assert.equal((await job(ctx)).state, 'paused'); assert.ok((await job(ctx)).reason);
   await deadline(moveWorkspace(ctx, 'workspace', null), 'leave workspace');
+  await moveWorkspace(ctx, null, 'workspace');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
   held.release();
+  await ctx.hub.linearSetup.tick(); await ctx.hub.linearSetup.tick();
+  assert.equal((await job(ctx)).state, 'paused');
+  await resume(ctx);
+  await drive(ctx, value => value.state === 'stopped');
+  await resume(ctx);
+  const finished = await drive(ctx, value => value.state === 'finished');
+  for (const row of finished.rows) assert.equal(ctx.fake.data.issues.filter(issue => issue.id === row.issue_id).length, 1);
 });
 
 test('saving lane changes while on does not pause a running setup', async t => {
@@ -915,4 +931,16 @@ test('a comparing setup keeps its state across off and on', async t => {
   settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
   assert.equal((await job(ctx)).state, 'comparing');
+});
+
+
+test('signing out records the hold before the request answers', async t => {
+  const ctx = await setup(t); await idea(ctx, 'one');
+  const held = ctx.fake.hold('CreateIssue');
+  await propose(ctx, [proposal('one')]); await deadline(held.waitUntilHeld);
+  const signingOut = ctx.signin('sign-out', { workspace_id: 'workspace', waiting: 100, projects: [await key(ctx)] });
+  held.release();
+  await deadline(signingOut, 'sign out');
+  const paused = await job(ctx);
+  assert.equal(paused.state, 'paused'); assert.ok(paused.reason);
 });
