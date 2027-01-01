@@ -46,7 +46,7 @@ Source: `protocol/app/cards-lead.md:412`, `protocol/app/cards-lead.md:502`, `pro
 
 ### What is a Create in Linear card?
 
-When you ask a project lead to create labels, teams, workflow states or projects in Linear, the hub posts a **Create in Linear?** card listing the exact items (1–20). An item's `team` uses a team key or `#n` counting from 1 (`#1` is the first item on the card), naming an earlier team item on the same card; anything else is refused, and a team item cannot name a team. Only you can press **Create** or **Don't create**. Once created, items are permanent in Linear and the hub reports each outcome back to the project lead.
+When you ask a project lead to create labels, teams, workflow states or projects in Linear, the hub posts a **Create in Linear?** card listing the exact items (1–20). Only you can press **Create** or **Don't create**. Once created, items are permanent in Linear and the hub reports each outcome back to the project lead.
 
 Source: `protocol/app/cards-lead.md:559-589`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/threads.js:1482`, `viewer/app/project-lead-actions.js:641`
 

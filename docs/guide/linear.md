@@ -22,7 +22,7 @@ Source: `viewer/pages/project-linear.js:66-75`, `viewer/pages/project-linear.js:
 
 Choose **Reconnect** in the project's settings or under **Settings → Linear**. If needed, the page asks for a client ID. If another person signs in to a workspace already signed in here, Wheelchair refuses the new sign-in and tells you to sign out of that workspace first. If reconnecting returns to another workspace, the notice names both. If **Linear is unreachable**, Wheelchair keeps trying. For a changed return address, add the shown address in Linear, then choose **I added it** under **Settings → Linear**.
 
-Source: `viewer/pages/project-linear.js:80-85`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:24-25`, `viewer/app/linear/attempts.js:119-126`
+Source: `viewer/pages/project-linear.js:80-85`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:27-28`, `viewer/app/linear/attempts.js:119-126`
 
 ### What happens when I sign out?
 
@@ -110,7 +110,7 @@ Source: `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/i
 
 Turning **Show Linear issues on the board** on starts a setup job and wakes the project lead to compare your unlinked board items with open issues in the followed team or project. If the board is already on, choose **Start setup** in the project's Linear settings. Open the setup page from there, or from **Open setup** on the **Needs you** card in the project lead's chat when the proposal is ready, stops, or waits after the lead stops comparing.
 
-You can edit any row's action, text or target before approving. Only unopened saved ideas can be merged into another kept saved idea or dropped; merging appends the idea's text and archives it, and dropping archives it (with a warning when it has attachments). Archiving and created issues, labels, teams, states and projects have no undo. Only you can approve the setup on the setup page; the project lead can only save suggestions and cannot approve or press the card.
+You can edit any row's action, text or target before approving. Only unopened saved ideas can be merged into another kept saved idea or dropped; merging appends the idea's text and archives it, and dropping archives it (with a warning when it has attachments). Archiving and created issues, labels, teams, states and projects have no undo. Only you can approve the setup on the setup page; the project lead can only save suggestions and cannot approve the setup.
 
 After approval, the hub works through the list alone—labels, then creates and links in board order, then merges, then drops—settling about one created issue every ten seconds. You can **Pause** and **Resume** at any time; an item already being sent finishes or settles before stopping. If Linear is off or signed out, setup cannot approve or resume until you fix it ("Turn Linear on for this project first." or "Sign in to Linear again first."). If Linear refuses a write, setup stops and shows the reason so you can adjust the row and resume. On Linear's free plan (250 active issues and 2 teams), the page warns before approval when planned creates would pass 250 active issues.
 
@@ -118,6 +118,6 @@ Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items
 
 ### How do I ask the project lead to create labels, teams, states or projects in Linear?
 
-Ask the project lead in chat. It posts a **Create in Linear?** card showing the exact items to create (up to 20 per card). When an item references a team being created earlier on the same card, it uses `#n` counting from 1 (`#1` is the first item on the card); anything else is refused, and a team item cannot name a team. Only you can press **Create** or **Don't create**—the assistant and project lead are refused. Once approved, the hub creates items one at a time and reports each result (`Created`, `Already there` or `Not created`) back to the project lead.
+Ask the project lead in chat. It posts a **Create in Linear?** card showing the exact items to create (up to 20 per card). The card can contain a new team and labels or states that belong to it; on the card, `#1` means the first item listed. Only you can press **Create** or **Don't create**—the assistant and project lead are refused. Once approved, the hub creates items one at a time and reports each result (`Created`, `Already there` or `Not created`) back to the project lead.
 
 Source: `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/linear-setup/creations.js:155-186`, `viewer/app/project-lead-actions.js:641`, `viewer/app/threads.js:1482`, `protocol/app/cards-lead.md:559-589`

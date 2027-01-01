@@ -523,7 +523,18 @@ test('board off and on retains choice and lane', async ({ page }) => {
 });
 
 test('board retains saved choices when Linear is offline', async ({ page }) => {
-  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard'); fake.fail('Viewer', { status: 503, times: 100 });
+  const w = fake.workspace({ name: 'Example Workspace', clientId: 'offline-client' });
+  w.data.teams.push({ id: 'one', name: 'Orchard', key: 'ORC' }, { id: 'two', name: 'Lagoon', key: 'LAG' });
+  w.data.projects.push({ id: 'both', name: 'Voyage', teamIds: ['one', 'two'] });
+  for (const team of ['one', 'two']) for (const [id, name, type] of [['doing', 'Doing', 'started'], ['todo', 'Todo', 'unstarted'], ['backlog', 'Backlog', 'backlog'], ['review', 'Review', 'started']]) {
+    w.data.states.push({ id: `${team}-${id}`, name, type, position: id === 'review' ? 4 : 1, team: { id: team } });
+  }
+  fake.approveIn(w); await open(page);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('offline-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toBeVisible();
+  await followBoard(page, 'Team: Orchard'); w.outage(true);
   await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
   await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/linear-board/settings?machine=hub&project=%2Ftmp%2Fharbor')).json()).state), { intervals: [50] }).toBe('offline');
   await page.reload(); await expect(page.getByText('Linear is unreachable. You can turn this off, but other changes have to wait.')).toBeVisible();
