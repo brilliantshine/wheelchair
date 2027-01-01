@@ -291,6 +291,14 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
   await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('border-radius', '9px');
   await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('background-color', 'color(srgb 0.202353 0.221961 0.257255)');
+  const barImage = (await page.locator('.linear-setup-progress progress').screenshot()).toString('base64');
+  const trackPixel = await page.evaluate(async data => {
+    const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(image.width - 5, Math.floor(image.height / 2), 1, 1).data);
+  }, barImage);
+  expect(trackPixel).toEqual([52, 57, 66, 255]);
   await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
   await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();

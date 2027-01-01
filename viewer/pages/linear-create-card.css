@@ -14,7 +14,7 @@
 .card-linear_create .lc-actions, .wc-asst-card-linear_create .lc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .card-linear_create .lc-actions button, .wc-asst-card-linear_create .lc-actions button { min-height: 44px; padding: 10px 15px; border-radius: 8px; font-weight: 600; }
 .card-linear_create .lc-tag, .wc-asst-card-linear_create .lc-tag { display: inline-block; color: color-mix(in srgb, var(--good-text) 85%, var(--ink)); background: color-mix(in srgb, var(--good-soft) 80%, var(--good-line)); border-radius: 20px; padding: 4px 10px; font-size: 12px; margin-top: 12px; }
-.card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); background: var(--panel-2); }
+.card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: var(--dim); background: var(--panel-2); }
 .wc-setup-open-link { text-decoration: none; display: inline-flex; align-items: center; }
 .wc-asst-card-needs .wc-setup-open-link { margin: 8px 8px 0 0; }
 
