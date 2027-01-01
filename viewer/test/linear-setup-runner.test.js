@@ -641,3 +641,24 @@ test('restart after archive finishes without archiving twice', async t => {
   const finished = await drive(ctx, current => current.state === 'finished');
   assert.equal(finished.rows[0].result.text, 'Dropped.');
 });
+
+test('an expired label receipt is recovered by id without a second create', async t => {
+  const ctx = await setup(t); await idea(ctx, 'label-expiry');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Old label' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'label-expiry', group: group.id }] });
+  const held = ctx.fake.hold('CreateLabel');
+  await propose(ctx, [proposal('label-expiry')]); await deadline(held.waitUntilHeld); await pause(ctx); held.release();
+  const workspace = ctx.hub.linear.items.get('workspace');
+  await until(() => workspace.writes.entries.some(entry => entry.op === 'createLabel' && entry.status === 'settled'));
+  const before = await job(ctx);
+  assert.equal(before.labels[0].result, null);
+  ctx.advance(31 * 86400000);
+  const tokens = ctx.fake.grant();
+  await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
+  await resume(ctx);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.labels[0].id, before.labels[0].id);
+  assert.equal(finished.labels[0].result.status, 'done');
+  assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  assert.deepEqual(ctx.fake.requests('CreateIssue')[0].body.variables.input.labelIds, [before.labels[0].id]);
+});
