@@ -282,12 +282,23 @@ test('comparing and wake states use real wake where possible and saved states', 
   }
   await seed(job => { job.state = 'comparing'; job.wake.problem = null; for (const row of job.rows.slice(0, 4)) row.action = 'leave'; }); await open(page);
   await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
+  await expect(page.locator('#linear-setup h2')).toHaveCSS('font-weight', '700');
   await capture(page, 'comparing-desktop', 1280, 800);
 });
 
 test('pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again', async ({ page }) => {
   await seed(job => { ready(job); job.state = 'running'; job.approved_at = '2026-01-01T00:00:00.000Z'; job.rows[0].result = { status: 'done', text: 'Created.', at: job.approved_at }; });
   await open(page); await expect(page.getByText('Moving your board to Linear')).toBeVisible();
+  await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('border-radius', '9px');
+  await expect(page.locator('.linear-setup-progress progress')).toHaveCSS('background-color', 'color(srgb 0.202353 0.221961 0.257255)');
+  const barImage = (await page.locator('.linear-setup-progress progress').screenshot()).toString('base64');
+  const trackPixel = await page.evaluate(async data => {
+    const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(image.width - 5, Math.floor(image.height / 2), 1, 1).data);
+  }, barImage);
+  expect(trackPixel).toEqual([52, 57, 66, 255]);
   await capture(page, 'progress-desktop', 1280, 800); await capture(page, 'progress-phone', 390, 900);
   await page.getByRole('button', { name: 'Pause setup' }).click(); await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume setup' }).click(); await expect(page.getByRole('button', { name: 'Pause setup' })).toBeVisible();
@@ -300,6 +311,9 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
     job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, id: null, attempt: 0, result: null }];
   });
   await open(page); await expect(page.getByText('Setup stopped', { exact: true })).toBeVisible();
+  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-radius', '8px');
+  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('background-color', 'color(srgb 0.183765 0.152863 0.0927059)');
+  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-top-color', 'color(srgb 0.44 0.363333 0.208235)');
   await capture(page, 'stopped-desktop', 1280, 900); await capture(page, 'stopped-phone', 390, 1200);
   await page.getByRole('button', { name: 'Show all 7' }).click();
   await expect(page.getByText('Labels to create in Linear')).toBeVisible();
@@ -315,6 +329,8 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await seed(job => { ready(job); job.state = 'finished'; job.approved_at = job.finished_at = '2026-01-01T00:00:00.000Z'; if (process.env.T7_CAPTURE) job.labels = ['One', 'Two'].map(name => ({ name, wanted: true, result: { status: 'done', text: 'Created.' } })); job.rows[0].result = { status: 'skipped', text: 'This item is no longer on the board.', at: job.finished_at }; for (const r of job.rows.slice(1)) r.result = { status: 'done', text: 'Created.', at: job.finished_at }; });
   await page.clock.install(); await open(page);
   await expect(page.getByText(/This item is no longer on the board/)).toBeVisible();
+  await expect(page.locator('.linear-setup-done')).toHaveCSS('color', 'color(srgb 0.611961 0.829804 0.71549)');
+  await expect(page.getByRole('link', { name: 'Go to board' })).toHaveCSS('border-radius', '7px');
   await capture(page, 'finished-phone', 390, 1000);
   await page.getByRole('button', { name: 'View details' }).click();
   await expect(page.getByText('idea-6: Created.')).toBeVisible();
@@ -398,6 +414,7 @@ test('ready and settings captures use the real page', async ({ page }) => {
   await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-desktop', 1280, 2200);
+
   await page.getByRole('link', { name: '← Linear settings' }).click();
   await expect(page.locator('.linear-setup-entry')).toContainText('Review the proposed changes for 8 board items.');
   await capture(page, 'settings-phone', 390, 1100, '.linear-setup-entry');
@@ -779,8 +796,19 @@ test('proposal filter sizes to its choice and search fills its row', async ({ pa
 });
 
 test('phone approval padding and editor to select spacing', async ({ page }) => {
-  await seed(visual); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
+  await seed(job => { visual(job); job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; }); await page.setViewportSize({ width: 390, height: 2560 }); await open(page);
   await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  await expect(page.locator('.linear-setup-meta')).toHaveCSS('color', 'color(srgb 0.613333 0.638431 0.681961)');
+  await expect(page.locator('.linear-setup-warning').first()).toHaveCSS('color', 'color(srgb 0.92549 0.821569 0.627451)');
+  await expect(page.getByLabel('Search board items')).toHaveCSS('border-radius', '7px');
+  await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('background-color', 'rgb(42, 47, 56)');
+  await expect(page.locator('.linear-setup-group-toggle').first()).toHaveCSS('font-weight', '700');
+  await expect(page.locator('.linear-setup-approve button.primary')).toHaveCSS('border-radius', '7px');
+  await expect(page.locator('.linear-setup-approve button.primary')).toHaveCSS('font-weight', '650');
+  await expect(page.locator('.linear-setup-chip').first()).toHaveCSS('border-top-color', 'color(srgb 0.287412 0.30702 0.342314)');
+  const more = page.locator('.linear-setup-more').first();
+  await expect(more).toHaveCSS('background-color', 'rgb(28, 31, 37)');
+  await expect(more).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
   const card = page.locator('.linear-setup-approve');
   await page.evaluate(() => document.fonts.ready);
   const padding = await card.evaluate((node) => { const a = node.getBoundingClientRect(), b = node.querySelector('button.primary').getBoundingClientRect(); return a.bottom - b.bottom; });
@@ -790,6 +818,29 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   expect(await gap()).toBeCloseTo(10, 0);
   await row.getByRole('button', { name: 'Edit issue' }).click();
   await expect(row.locator('.linear-setup-editor')).toBeVisible();
+  await expect(row.locator('.linear-setup-editor')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
+  await expect(row.locator('.linear-setup-editor label').first()).toHaveCSS('color', 'rgb(197, 202, 211)');
+  await expect(page.locator('.linear-setup-inline-btn').first()).toHaveCSS('color', 'color(srgb 0.54651 0.730353 0.904784)');
+  await expect(page.getByRole('link', { name: '← Linear settings' })).toHaveCSS('color', 'color(srgb 0.54651 0.730353 0.904784)');
+  await expect(page.locator('.linear-setup-group-head').first()).toHaveCSS('border-bottom-color', 'color(srgb 0.199216 0.218824 0.254118)');
+  await expect(row.locator('.linear-setup-editor > strong')).toHaveCSS('color', 'color(srgb 0.670196 0.693333 0.733922)');
+  await expect(page.locator('.linear-setup-row').first()).toHaveCSS('border-bottom-color', 'color(srgb 0.199216 0.218824 0.254118)');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 2560 });
+    const styles = await page.locator('#linear-setup').evaluate(root => {
+      const style = node => { const s = getComputedStyle(node); return { background: s.backgroundColor, border: s.borderTopColor }; };
+      return { card: style(root.querySelector('.linear-setup-card')), editor: style(root.querySelector('.linear-setup-editor')),
+        controls: [...root.querySelectorAll('.linear-setup-controls input, .linear-setup-controls select, .linear-setup-row > select, .linear-setup-editor input, .linear-setup-editor select, .linear-setup-editor textarea')].map(style) };
+    });
+    for (const surface of await page.locator('.linear-setup-card, .linear-setup-group, .linear-setup-count, .linear-setup-editor').all()) await expect(surface).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
+    expect(styles.controls.length).toBeGreaterThanOrEqual(5);
+    for (const control of styles.controls) {
+      expect(control.background).toBe(styles.card.background);
+      expect(control.background).not.toBe(styles.editor.background);
+      expect(control.border).toBe('rgb(58, 63, 72)');
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 2560 });
   expect(await gap()).toBeCloseTo(10, 0);
   await page.setViewportSize({ width: 1280, height: 2200 });
   expect(await row.evaluate(node => node.getBoundingClientRect().bottom - node.querySelector('.linear-setup-editor').getBoundingClientRect().bottom)).toBeLessThan(16);
