@@ -34,7 +34,7 @@ async function handOver(updates, item, row) {
     if (!current) return Store.NO_CHANGE;
     request = structuredClone(current);
     if (current.handed === true) return Store.NO_CHANGE;
-    newlyHanded = true;
+    newlyHanded = current.handed === false;
     current.handed = true;
   });
   if (!request) return;

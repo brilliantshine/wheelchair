@@ -640,3 +640,25 @@ test('partStarted keeps all part fields even before an issue exists', async t =>
   assert.deepEqual(run.hands_off, ['description']);
   assert.equal(run.suffix, 'Part of https://example.invalid/first');
 });
+
+test('an older outbox row without a handover flag stays immutable after sign-out', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  await ctx.hub.linearUpdates.close();
+  await owner.store.change(item.key, draft => {
+    const run = ensureRun(draft, { id: 'old-row', sessions: [], round: { n: 1 } }); run.issue_id = 'first';
+    const row = outbox.reserve(draft, { thread: 'old-row', round: 1 }, 'status', 'first', { op: 'createComment', input: { body: 'Already queued' } });
+    delete row.handed;
+  });
+  const original = owner.handle.bind(owner);
+  owner.handle = async (...args) => {
+    const handle = await original(...args);
+    handle.writes.add = async () => { throw Object.assign(new Error('signed out'), { kind: 'signed-out' }); };
+    return handle;
+  };
+  const row = (await owner.store.get(item.key)).updates.outbox[0];
+  await outbox.handOver(ctx.hub.linearUpdates, item, row);
+  await owner.store.change(item.key, draft => {
+    assert.equal(outbox.reserve(draft, row.owner, 'status', 'first', { op: 'createComment', input: { body: 'Newer' } }), null);
+  });
+  assert.equal((await owner.store.get(item.key)).updates.outbox[0].request.input.body, 'Already queued');
+});
