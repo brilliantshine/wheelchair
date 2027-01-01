@@ -3,9 +3,9 @@
 .linear-setup-entry p { margin: 4px 0 0; }
 @media (max-width: 600px) { .linear-setup-entry { align-items: flex-start; flex-direction: column; } }
 #panel-settings.linear-setup-open { max-width: none; }
-#linear-setup { max-width: 100%; }
-#linear-setup .linear-setup-meta { margin: 0 0 4px; }
-#linear-setup h2 { font-size: 26px; margin: 14px 0 8px; }
+#linear-setup { max-width: 100%; gap: 0; }
+#linear-setup .linear-setup-meta { margin: 0; }
+#linear-setup h2 { font-size: 24px; margin: 12px 0 8px; }
 #linear-setup h3 { font-size: 18px; margin: 0 0 8px; }
 #linear-setup p { margin: 8px 0; line-height: 1.5; }
 #linear-setup a { text-decoration: none; }
@@ -65,6 +65,7 @@
 
 @media (max-width: 600px) {
   #linear-setup, .linear-setup-card, .linear-setup-group, .linear-setup-editor { min-width: 0; overflow-wrap: anywhere; }
+  .linear-setup-card { padding: 14px; }
   .linear-setup-entry button:not(.link) { min-height: 42px; }
   .linear-setup-approve, .linear-setup-controls, .linear-setup-row { flex-direction: column; align-items: stretch; }
   .linear-setup-approve-side { align-items: stretch; }
