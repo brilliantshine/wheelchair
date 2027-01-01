@@ -544,7 +544,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T6 | Create in Linear card, its press and results; notice card link | `linear-setup/creations.js`, `threads.js`, `card.js`, `cards.js`, `compact.js`, `status.js`, `quiet.js`, thread pages, `linear-create-card.js`, popup, `linear-create-card.test.js` | Standard (gemini-helium, xhigh) | wc-2b3878b37f0c-worker-18 | `linear-create-card.test.js` | done |
 | T7 | Setup page and settings row | `viewer/pages/linear-setup.*`, `project-linear*.js`, `projects.*`, `linear-setup/view.js`, `upkeep.js`, `linear-setup.spec.js`, `project-linear.spec.js` | Heavy (gemini-4-neon): the xhigh attempt redrew open editors and lost errors | wc-2b3878b37f0c-worker-19 | both specs | done |
 | T16 | Small corrections to the setup page | `viewer/pages/linear-setup*`, `linear-common.js`, `linear-setup/view.js`, `upkeep.js` (two branches), `linear-setup.spec.js`, `linear-setup.test.js` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-23 | `linear-setup.spec.js`, `linear-setup.test.js` | in_progress |
-| T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard | – | picker, code checks | pending |
+| T8 | Rules, guide, API and router text, test map | `protocol/`, `docs/guide/`, `API.md`, routers, `test-map.json` | Standard (gemini-helium) | wc-2b3878b37f0c-worker-25 | picker, code checks | in_progress |
 
 ## Log
 
