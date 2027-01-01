@@ -300,3 +300,63 @@ test('the pass repairs a member saved before partStarted', async t => {
   assert.equal(entry.updates.parts['repair-package'].a, undefined);
   assert.equal(entry.updates.runs['repair-member'][1].made_here, true);
 });
+
+test('a member opened during its parent create waits and becomes a child', async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const { ctx, owner, item } = await enabled(t, { machine });
+  const { deadline } = require('./helpers/linear-board');
+  const { postIssue, machineRoute } = require('./helpers/linear-updates');
+  const { dispatch } = require('../app/packages');
+  await liveThread(ctx, 'creating-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private title', scope: 'Private scope', needs: [], thread: null }] } });
+  const held = ctx.fake.hold('CreateIssue');
+  await postIssue(ctx, 'creating-package', { title: 'Public package', summary: 'Package summary',
+    parts: [{ item: 'a', title: 'Public part', description: 'Public description' }] });
+  await deadline(held.waitUntilHeld);
+  const opened = await dispatch(ctx.hub, { action: 'open', calling_session: 'creating-package-lead', item: 'a' });
+  const member = await ctx.hub.thread(opened.thread);
+  const lead = member.sessions.find(session => session.role === 'lead');
+  await machineRoute(ctx, 'cards', { thread_id: member.id, session: lead.name, kind: 'issue', summary: 'Part summary' });
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  const parent = (await owner.store.get(item.key)).updates.runs['creating-package'][1].issue_id;
+  held.release();
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 2; });
+  const child = ctx.fake.requests('CreateIssue')[1].body.variables.input;
+  assert.equal(child.parentId, parent);
+  assert.equal(child.title, 'Public part');
+  assert.doesNotMatch(JSON.stringify(ctx.fake.requests('CreateIssue')), /Private title|Private scope/);
+});
+
+test('a member visited before its eligible package waits for the parent', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { postIssue } = require('./helpers/linear-updates');
+  const updates = ctx.hub.linearUpdates;
+  updates.soon = () => {};
+  await liveThread(ctx, 'later-parent', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private scope', needs: [], thread: 'early-member' }] } });
+  await liveThread(ctx, 'early-member', { package_of: 'later-parent', package_item: 'a' });
+  await postIssue(ctx, 'later-parent', { title: 'Public parent', summary: 'Parent summary' });
+  await postIssue(ctx, 'early-member', { title: 'Public member', summary: 'Member summary' });
+  await updates.visit(await ctx.hub.threadSnapshot('early-member'), item, new Map());
+  assert.equal((await owner.store.get(item.key)).links['early-member'], undefined);
+  await updates.visit(await ctx.hub.threadSnapshot('later-parent'), item, new Map());
+  await until(async () => Boolean((await owner.store.get(item.key)).issues[(await owner.store.get(item.key)).links['later-parent']?.issue_id]));
+  await updates.visit(await ctx.hub.threadSnapshot('early-member'), item, new Map());
+  await until(() => ctx.fake.requests('CreateIssue').length === 2);
+  const parent = (await owner.store.get(item.key)).links['later-parent'].issue_id;
+  assert.equal(ctx.fake.requests('CreateIssue')[1].body.variables.input.parentId, parent);
+});
+
+test('a member gets its own issue when its package has no issue text', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { postIssue } = require('./helpers/linear-updates');
+  await liveThread(ctx, 'no-parent-text', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', title: 'Private', scope: 'Private', needs: [], thread: 'independent-member' }] } });
+  await liveThread(ctx, 'independent-member', { package_of: 'no-parent-text', package_item: 'a' });
+  await postIssue(ctx, 'independent-member', { title: 'Public part', summary: 'Public summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await owner.store.get(item.key)).links['independent-member']); });
+  await until(() => ctx.fake.requests('CreateIssue').length === 1);
+  assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, undefined);
+});

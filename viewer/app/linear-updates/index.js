@@ -146,15 +146,16 @@ class LinearUpdates {
     return Boolean(link && (link.round || 1) < rounds.number(thread));
   }
 
-  due(thread, entry, run) {
+  due(thread, entry, run, coordinator = null) {
     return !run?.issue_id && !entry.links[thread.id] && !run?.unlinked && !run?.create_refused &&
       !rounds.imported(thread) && !thread.archived && run?.text.title && run?.summary &&
-      !this.waitForPackage(thread, entry) && !this.waitForEarlierLink(thread, entry);
+      !this.packageParent(thread, entry, coordinator).waiting && !this.waitForEarlierLink(thread, entry);
   }
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
-    if (snapshot.package_of && snapshot.package_item) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
+    const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(() => null) : null;
+    if (coordinator) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
@@ -168,9 +169,9 @@ class LinearUpdates {
     const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
     const reminderDue = this.reminderDue(snapshot, initial, existing, planStatus);
     const earlier = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.unlinked);
-    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !earlier && !this.due(snapshot, initial, existing) && !reminderDue) return;
+    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !earlier && !this.due(snapshot, initial, existing, coordinator) && !reminderDue) return;
     let local = null;
-    if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
+    if (this.due(snapshot, initial, existing, coordinator) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
       local = await boards.get(item.key);
     }
@@ -188,11 +189,12 @@ class LinearUpdates {
           const member = part.thread && members.get(part.thread);
           if (member?.package_of === thread.id && member.package_item === part.id) require('./parts').moveStarted(draft, thread.id, part.id, member);
         }
-        if (local && this.due(thread, draft, run)) {
+        if (local && this.due(thread, draft, run, coordinator)) {
           const team = owner.newIssueTeam(draft);
           if (team && local.items.some(row => row.id === thread.id)) {
             created = require('../linear-board/actions').reserveCreate(owner, draft, local, {
               target: { thread: thread.id, round: rounds.number(thread) }, team_id: team,
+              parent_id: this.packageParent(thread, draft, coordinator).id,
               title: run.text.title, description: require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix })
             });
             run.issue_id = created;
@@ -357,7 +359,17 @@ class LinearUpdates {
     if (moved) this.soon(threadId);
   }
 
-  waitForPackage() { return false; }
+  packageParent(thread, entry, coordinator) {
+    if (!coordinator?.package?.items.some(part => part.id === thread.package_item && part.thread === thread.id)) return { id: null, waiting: false };
+    const round = rounds.number(coordinator);
+    const run = runOf(entry, coordinator.id, round);
+    const link = entry.links[coordinator.id];
+    const id = (link?.round || 1) === round && link?.issue_id || run?.issue_id;
+    if (id && entry.changes[id]?.sending?.request.op === 'createIssue') return { id: null, waiting: true };
+    if (id && entry.issues[id]) return { id, waiting: false };
+    const eligible = scope(entry, coordinator) === 'saved' && this.due(coordinator, entry, run);
+    return { id: null, waiting: Boolean(eligible) };
+  }
 
   async close() {
     this.closed = true;
