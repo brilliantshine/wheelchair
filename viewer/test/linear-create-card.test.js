@@ -11,6 +11,8 @@ const { setup, thread, appRoute, deadline, until, restart, ORIGIN } = require('.
 const { Readable } = require('node:stream');
 const settings = require('../app/settings');
 const { dispatch: leadDispatch } = require('../app/project-lead-actions');
+const { dispatch: assistantDispatch } = require('../app/assistant-actions');
+const { overview: threadOverview } = require('../app/project-lead-overview');
 const { validate } = require('../app/card');
 const { projectChat, normalizeQuery } = require('../app/compact');
 const { collectNeeds } = require('../app/status');
@@ -187,6 +189,10 @@ test('3. press create saves once with no network call, runs sequentially, saves 
   const teamId = finished.items[0].id;
   assert.equal(ctx.fake.requests('CreateLabel')[0].body.variables.input.teamId, teamId);
   assert.equal(ctx.fake.requests('CreateWorkflowState')[0].body.variables.input.teamId, teamId);
+  const scope = await ctx.hub.linear.projectView({ machine: 'hub', path: '/project' });
+  assert.ok(scope);
+  const ctxLinear = await ctx.hub.linearSetup.context({ machine: 'hub', project: '/project' });
+  for (let i = 0; i < 3; i++) assert.equal(ctxLinear.linear.writes.get(`linear-card:${id}:${i}`)?.status, 'settled');
 
   const msg = (await ctx.hub.thread(ctx.leadId)).sessions[0].queue.at(-1).text;
   assert.equal(
@@ -423,4 +429,99 @@ test('kind lists and linear_setup queue exclusions', async t => {
     }
   }
   await until(() => true);
+});
+
+test('threads, thread, and thread-overview strip internal Linear ids and setup fields for both readers', async t => {
+  const ctx = await setupLead(t);
+  await settings.update(ctx.hub, value => { value.assistant = 'on'; });
+  const assistantThread = await thread(ctx, 'assistant-reader', {
+    assistant: true,
+    sessions: [{ name: 'wc-asst-lead', role: 'lead', live: true, ready: true, status: 'ready', turn_ended: true, machine: 'hub', queue: [] }],
+  });
+  const sensitiveCreate = {
+    id: 'lc-redact',
+    kind: 'linear_create',
+    system: false,
+    answered: false,
+    why: 'Match board labels.',
+    workspace: 'Acme',
+    workspace_id: 'secret-ws-id',
+    person_id: 'secret-person-id',
+    team: 'Alpha',
+    approved: { workspace_id: 'secret-ws-id', person_id: 'secret-person-id', at: '2026-12-31T12:00:00.000Z' },
+    sending: 0,
+    items: [{ id: 'secret-item-id', resource: 'label', name: 'Ops', team: '#1', team_ref: 0, team_id: 'secret-team-id', team_ids: ['secret-team-id'], color: '#112233' }],
+    results: [{ status: 'refused', kind: 'not-allowed', text: 'Ask an admin to create Ops.', real_id: 'secret-real-id', at: '2026-12-31T12:00:00.000Z' }],
+    finished_at: null,
+  };
+  const sensitiveNotice = {
+    id: 'ns-redact',
+    kind: 'needs',
+    reason: 'linear_setup',
+    system: true,
+    answered: false,
+    title: 'Your board is ready to move to Linear',
+    body: 'Review 3 suggestions.',
+    setup_job: 'secret-job-id',
+    setup_state: 'comparing-stopped',
+    setup_active: true,
+  };
+  // Neither reader exposes the project lead thread itself.
+  const leadHolder = await ctx.hub.thread(ctx.leadId);
+  leadHolder.cards.push(structuredClone(sensitiveCreate), structuredClone(sensitiveNotice));
+  await ctx.hub.save(leadHolder);
+
+  const visible = await thread(ctx, 'visible-cards', {
+    cards: [structuredClone(sensitiveCreate), structuredClone(sensitiveNotice)],
+    sessions: [{ name: 'wc-vis-lead', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', queue: [] }],
+  });
+
+  const forbiddenKeys = new Set(['setup_job', 'setup_state', 'setup_active', 'workspace_id', 'person_id', 'approved', 'sending', 'team_id', 'team_ids', 'real_id', 'team_ref']);
+  const forbiddenValues = new Set(['secret-ws-id', 'secret-person-id', 'secret-item-id', 'secret-team-id', 'secret-real-id', 'secret-job-id', 'comparing-stopped']);
+  const walkClean = (label, data) => {
+    const stack = [data];
+    while (stack.length) {
+      const value = stack.pop();
+      if (typeof value === 'string') assert.equal(forbiddenValues.has(value), false, `${label} leaked value ${value}`);
+      if (!value || typeof value !== 'object') continue;
+      if (Array.isArray(value)) { for (const entry of value) stack.push(entry); continue; }
+      for (const [key, entry] of Object.entries(value)) {
+        assert.equal(forbiddenKeys.has(key), false, `${label} leaked key ${key}`);
+        stack.push(entry);
+      }
+    }
+  };
+
+  const asstPolicy = { source: assistantThread, include: row => !require('../app/assistant').special(row), target: async () => {} };
+  const asstReads = {
+    threads: await assistantDispatch(ctx.hub, { calling_session: 'wc-asst-lead', action: 'threads' }),
+    thread: await assistantDispatch(ctx.hub, { calling_session: 'wc-asst-lead', action: 'thread', thread: visible.id }),
+    overview: await threadOverview(ctx.hub, { thread: visible.id }, asstPolicy),
+  };
+  const leadReads = {
+    threads: await leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'threads' }, 'hub'),
+    thread: await leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'thread', thread: visible.id }, 'hub'),
+    overview: await leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'thread-overview', thread: visible.id }, 'hub'),
+  };
+
+  for (const [reader, reads] of [['assistant', asstReads], ['project-lead', leadReads]]) {
+    assert.equal(reads.threads.threads.some(row => row.id === ctx.leadId), false, `${reader} listed project lead thread`);
+    for (const [name, payload] of Object.entries(reads)) walkClean(`${reader}.${name}`, payload);
+    const createCard = reads.thread.cards.find(card => card.id === 'lc-redact');
+    const noticeCard = reads.thread.cards.find(card => card.id === 'ns-redact');
+    assert.equal(createCard.why, 'Match board labels.');
+    assert.equal(createCard.workspace, 'Acme');
+    assert.equal(createCard.team, 'Alpha');
+    assert.equal(createCard.items[0].name, 'Ops');
+    assert.equal(createCard.results[0].text, 'Ask an admin to create Ops.');
+    assert.equal(noticeCard.title, 'Your board is ready to move to Linear');
+    assert.equal(noticeCard.body, 'Review 3 suggestions.');
+    assert.equal(noticeCard.reason, 'linear_setup');
+    assert.ok(reads.overview.cards.some(card => card.id === 'lc-redact'));
+    assert.ok(reads.overview.cards.some(card => card.id === 'ns-redact'));
+  }
+
+  await assert.rejects(assistantDispatch(ctx.hub, { calling_session: 'wc-asst-lead', action: 'thread', thread: ctx.leadId }), { status: 403 });
+  await assert.rejects(leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'thread', thread: ctx.leadId }, 'hub'), { status: 403 });
+  await assert.rejects(leadDispatch(ctx.hub, { calling_session: 'wc-pl-lead', action: 'thread-overview', thread: ctx.leadId }, 'hub'), { status: 403 });
 });

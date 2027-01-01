@@ -5,7 +5,7 @@
   // one of them in a sheet (under 900px) or a side panel, with a switch when there are two. It
   // reads the same chat route and posts to the same messages, restart and card press routes as the
   // thread page, including context and card answers.
-  for (const [ok, name] of [[window.WCSchedules, 'project-schedule.js'], [window.WCLinearCreateCard, 'linear-create-card.js']]) if (!ok) await new Promise(r => { const s = document.createElement('script'); s.src = '/wheelchair/assets/pages/' + name; s.onload = s.onerror = r; document.head.append(s); });
+  if (!window.WCSchedules) await new Promise(r => { const s = document.createElement('script'); s.src = '/wheelchair/assets/pages/project-schedule.js'; s.onload = s.onerror = r; document.head.append(s); });
   if (!document.querySelector('link[href="/wheelchair/assets/pages/project-schedule.css"]')) { const css = el('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/project-schedule.css'; document.head.append(css); }
   const API = '/wheelchair/api';
   if (window.WCPopup) return;

@@ -119,7 +119,9 @@ test('creation request validates its shape and waits for the card owner', async 
   const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
   await assert.rejects(call('linear-create-ask', { why: '', items: [] }), { status: 400 });
   await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team' }] }), { status: 400 });
-  await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { status: 501 });
+  const posted = await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] });
+  assert.equal(posted.ok, true);
+  assert.equal((await ctx.hub.thread('project-lead-test')).cards.find(card => card.id === posted.id)?.kind, 'linear_create');
   let received;
   ctx.hub.linearSetup.creations = { ask: async (source, input) => { received = { source: source.id, input }; return { id: 'card-1' }; } };
   assert.deepEqual(await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] }), { id: 'card-1' });

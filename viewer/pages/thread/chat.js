@@ -76,8 +76,7 @@ export function cardSig(card, pinned) {
     card.kind === 'needs' && [cardHasTerminal(card), archiveBusy()],
     card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id]), chatGapDetails[card.id]] : null,
     card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
-    card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null,
-    card.kind === 'linear_create' || card.reason === 'linear_setup' ? Boolean(window.WCLinearCreateCard) : null]);
+    card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
 }
 // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
 // entry with the same key and signature keeps its node; one holding an iframe is never moved

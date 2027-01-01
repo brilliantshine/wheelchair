@@ -52,18 +52,6 @@ export function keyName(project) {
   return (groupNames && groupNames[key]) || 'a multi-repo project';
 }
 
-let linearCreateLoading = false;
-function ensureLinearCreateCard() {
-  if (window.WCLinearCreateCard || linearCreateLoading) return Boolean(window.WCLinearCreateCard);
-  linearCreateLoading = true;
-  const s = document.createElement('script');
-  s.src = '/wheelchair/assets/pages/linear-create-card.js';
-  s.onload = () => { linearCreateLoading = false; sigs.chat = null; sigs.pinned = null; render(); };
-  s.onerror = () => { linearCreateLoading = false; };
-  document.head.appendChild(s);
-  return false;
-}
-
 export function renderCard(card, { inPinned = false, owner = '', popupFor = null } = {}) {
   const box = el('div', 'card card-' + card.kind);
   // The app resolves links to mockup previews through their gallery or group, so only standalone cards own fragment IDs.
@@ -83,14 +71,14 @@ export function renderCard(card, { inPinned = false, owner = '', popupFor = null
     case 'reach': drawReach(card, box, off); break;
     case 'permit': drawPermit(card, box, off); break;
     case 'linear_create':
-      if (ensureLinearCreateCard()) window.WCLinearCreateCard.draw(card, box, { off: off || Boolean(pressing[card.id]), onPick: (value) => press(live(card), 'picked', value) });
+      window.WCLinearCreateCard?.draw(card, box, { off: off || Boolean(pressing[card.id]), onPick: (value) => press(live(card), 'picked', value) });
       break;
     case 'approval': drawApproval(card, box, off); break;
     case 'progress': drawProgress(card, box, inPinned); break;
     case 'needs':
       drawNeeds(card, box);
-      if (card.reason === 'linear_setup' && !card.answered && !card.retracted_at && ensureLinearCreateCard()) {
-        window.WCLinearCreateCard.addSetupLink(box, thread());
+      if (card.reason === 'linear_setup' && !card.answered && !card.retracted_at) {
+        window.WCLinearCreateCard?.addSetupLink(box, thread());
       }
       break;
     case 'merged': drawMerged(card, box, off); break;

@@ -2,37 +2,8 @@
   'use strict';
   if (window.WCLinearCreateCard) return;
 
-  const STYLE_ID = 'wc-linear-create-card-style';
   const RESOURCE_LABEL = { label: 'Label', team: 'Team', state: 'Workflow state', project: 'Project' };
   const STATE_TYPE = { backlog: 'Backlog', unstarted: 'Todo', started: 'In progress', completed: 'Done', canceled: 'Canceled' };
-
-  function ensureStyle() {
-    if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = [
-      '.card-linear_create, .wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid var(--warn-line); border-radius: 12px; padding: 16px; }',
-      '.card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card-linear_create.is-answered, .wc-asst-card-linear_create.is-retracted { border-color: var(--line); }',
-      '.card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: var(--warn); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }',
-      '.card-linear_create.is-answered .lc-eyebrow, .card-linear_create.is-retracted .lc-eyebrow, .wc-asst-card-linear_create.is-answered .lc-eyebrow, .wc-asst-card-linear_create.is-retracted .lc-eyebrow { color: var(--dim); }',
-      '.card-linear_create h3, .wc-asst-card-linear_create h3 { font-size: 15px; font-weight: 600; line-height: 1.4; margin: 0; color: var(--ink); }',
-      '.card-linear_create .lc-why, .card-linear_create .lc-reason, .wc-asst-card-linear_create .lc-why, .wc-asst-card-linear_create .lc-reason { font-size: 13px; line-height: 1.5; margin: 8px 0; color: var(--ink-2); }',
-      '.card-linear_create .lc-scope, .wc-asst-card-linear_create .lc-scope { margin: 12px 0 8px; font-size: 12px; color: var(--dim); }',
-      '.card-linear_create .lc-list, .wc-asst-card-linear_create .lc-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }',
-      '.card-linear_create .lc-list li, .wc-asst-card-linear_create .lc-list li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }',
-      '.card-linear_create .lc-list b, .wc-asst-card-linear_create .lc-list b { display: block; color: var(--ink); font-weight: 600; }',
-      '.card-linear_create .lc-kind, .wc-asst-card-linear_create .lc-kind { color: var(--dim); font-size: 12px; }',
-      '.card-linear_create .lc-kind.good, .wc-asst-card-linear_create .lc-kind.good { color: var(--good-text); }',
-      '.card-linear_create .lc-kind.warn, .wc-asst-card-linear_create .lc-kind.warn { color: var(--warn); }',
-      '.card-linear_create .lc-actions, .wc-asst-card-linear_create .lc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }',
-      '.card-linear_create .lc-actions button, .wc-asst-card-linear_create .lc-actions button { min-height: 44px; padding: 10px 15px; border-radius: 8px; font-weight: 600; }',
-      '.card-linear_create .lc-tag, .wc-asst-card-linear_create .lc-tag { display: inline-block; color: var(--good-text); background: var(--good-soft); border-radius: 20px; padding: 4px 10px; font-size: 12px; margin-top: 12px; }',
-      '.card-linear_create .lc-tag.declined, .wc-asst-card-linear_create .lc-tag.declined { color: var(--dim); background: var(--panel-2); }',
-      '.wc-setup-open-link { text-decoration: none; display: inline-flex; align-items: center; }',
-      '.wc-asst-card-needs .wc-setup-open-link { margin: 8px 8px 0 0; }',
-    ].join('\n');
-    document.head.appendChild(style);
-  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -74,7 +45,6 @@
   function addSetupLink(box, thread, actions) {
     const href = setupHref(thread);
     if (!href || !box || box.querySelector('.wc-setup-open-link')) return;
-    ensureStyle();
     const link = el('a', 'btn primary wc-setup-open-link', 'Open setup');
     link.href = href;
     if (actions) {
@@ -92,7 +62,6 @@
   }
 
   function draw(card, box, { off = false, onPick } = {}) {
-    ensureStyle();
     const items = Array.isArray(card.items) ? card.items : [];
     const results = Array.isArray(card.results) ? card.results : [];
     const approved = Boolean(card.approved);

@@ -127,6 +127,8 @@ test.describe('Create in Linear card and setup notice', () => {
     await expect(partial).toContainText('Label · Created');
     await expect(partial).toContainText('Workflow state · Not created');
     await expect(partial).toContainText('Create approved');
+    await expect(page.locator('link[href$="/pages/linear-create-card.css"]')).toHaveCount(1);
+    await expect(page.locator('script[src$="/pages/linear-create-card.js"]')).toHaveCount(1);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(overflow).toBe(true);
 
@@ -214,5 +216,31 @@ test.describe('Create in Linear card and setup notice', () => {
     await notice.getByRole('button', { name: 'Dismiss' }).click();
     await expect(notice).toContainText('Dismissed');
     await expect(notice.getByRole('link', { name: 'Open setup' })).toHaveCount(0);
+  });
+
+  test('popup on projects page loads linear-create-card assets once and renders styled cards', async ({ page }) => {
+    await seedLead([waitingCard(), partialCard(), noticeCard()]);
+    await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fproject`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const waiting = panel.locator('[data-card="lc-waiting"]');
+    const partial = panel.locator('[data-card="lc-partial"]');
+    const notice = panel.locator('[data-card="lc-notice"]');
+
+    await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
+    await expect(partial.locator('h3')).toHaveText('2 created, 1 not created');
+    await expect(notice.getByRole('link', { name: 'Open setup' })).toHaveAttribute(
+      'href',
+      '/wheelchair/app/projects?machine=hub&project=%2Ftmp%2Fproject&tab=settings#linear-setup',
+    );
+    await expect(page.locator('link[href$="/pages/linear-create-card.css"]')).toHaveCount(1);
+    await expect(page.locator('script[src$="/pages/linear-create-card.js"]')).toHaveCount(1);
+    const styles = await panel.evaluate((root) => ({
+      cardRadius: getComputedStyle(root.querySelector('.wc-asst-card-linear_create')).borderRadius,
+      linkDisplay: getComputedStyle(root.querySelector('.wc-setup-open-link')).display,
+      linkMarginRight: getComputedStyle(root.querySelector('.wc-setup-open-link')).marginRight,
+      overflow: document.documentElement.scrollWidth <= window.innerWidth,
+    }));
+    expect(styles).toEqual({ cardRadius: '12px', linkDisplay: 'inline-flex', linkMarginRight: '8px', overflow: true });
   });
 });
