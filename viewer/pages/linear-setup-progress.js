@@ -2,9 +2,12 @@
 (() => {
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-  const alreadyHadIssue = row => row.result?.status === 'done' && row.result.text?.startsWith('Already has ');
-  const completedAction = (row, action) => row.action === action && row.result?.status === 'done' && !alreadyHadIssue(row);
-  const isCreatedIssue = row => completedAction(row, 'create');
+  function rowOutcome(row, pendingAction = false) {
+    const status = row.result?.status;
+    if (!status) return pendingAction ? row.action : 'pending';
+    if (status === 'done') return row.result.text?.startsWith('Already has ') ? 'already' : row.action;
+    return status;
+  }
   const isCreatedLabel = label => label.result?.status === 'done' && label.result.text !== 'Already there.';
   const labelNeedsAttention = label => label.result?.status === 'refused' && label.wanted && label.result.text !== "Can't be a Linear label";
   function card(title, text, titleCls) {
@@ -52,19 +55,19 @@
     }
     function renderActive(host, data) {
       const job = data.job, rows = job.rows, total = rows.length;
-      const done = rows.filter(row => row.result && row.result.status !== 'refused').length;
+      const done = rows.filter(row => !['pending', 'refused'].includes(rowOutcome(row))).length;
       const moving = job.state === 'running';
       const createdLabels = job.labels.filter(isCreatedLabel).length;
-      const createdIssues = rows.filter(isCreatedIssue).length;
-      const linked = rows.filter(row => completedAction(row, 'link')).length;
-      const pending = rows.filter(row => !row.result);
+      const createdIssues = rows.filter(row => rowOutcome(row) === 'create').length;
+      const linked = rows.filter(row => rowOutcome(row) === 'link').length;
+      const pending = rows.filter(row => rowOutcome(row) === 'pending');
       const refused = [
         ...job.labels.filter(labelNeedsAttention).map(label => ({ title: label.name, text: label.result.text })),
-        ...rows.filter(row => row.result?.status === 'refused').map(row => ({ title: row.title, text: row.result.text }))
+        ...rows.filter(row => rowOutcome(row) === 'refused').map(row => ({ title: row.title, text: row.result.text }))
       ];
       const errSlot = moving ? 'pause' : job.can_resume ? 'resume' : 'start';
       const sig = JSON.stringify([job.state, job.reason, job.waiting, job.can_resume, job.rev, done, total, data.hold, createdLabels, createdIssues, linked,
-        pending.map(r => r.action), refused, api.errorText(errSlot), api.busy(), api.proposal.dirty()]);
+        pending.map(r => rowOutcome(r, true)), refused, api.errorText(errSlot), api.busy(), api.proposal.dirty()]);
       if (host._sig === sig) return;
       host._sig = sig;
       resumeBtn = null;
@@ -102,14 +105,21 @@
       frag.append(box);
       if (moving) {
         const details = card('Completed', `${plural(createdLabels, 'label')} created · ${plural(createdIssues, 'issue')} created · ${plural(linked, 'item')} linked`);
+        details.classList.add('linear-setup-progress-details');
         details.append(el('hr'), el('h3', 'Up next'), el('p',
-          `${plural(pending.filter(r => r.action === 'create').length, 'issue')} to create · ${plural(pending.filter(r => r.action === 'link').length, 'item')} to link · ${plural(pending.filter(r => r.action === 'merge').length, 'idea')} to merge · ${plural(pending.filter(r => r.action === 'drop').length, 'idea')} to drop · ${plural(pending.filter(r => r.action === 'leave').length, 'item')} to leave`));
+          `${plural(pending.filter(r => rowOutcome(r, true) === 'create').length, 'issue')} to create · ${plural(pending.filter(r => rowOutcome(r, true) === 'link').length, 'item')} to link · ${plural(pending.filter(r => rowOutcome(r, true) === 'merge').length, 'idea')} to merge · ${plural(pending.filter(r => rowOutcome(r, true) === 'drop').length, 'idea')} to drop · ${plural(pending.filter(r => rowOutcome(r, true) === 'leave').length, 'item')} to leave`));
         frag.append(details);
       } else if (refused.length) {
-        const attention = el('section', null, 'linear-setup-card');
-        const h = el('h3', 'Needs attention '); h.append(el('span', String(refused.length), 'linear-setup-muted'));
-        attention.append(h);
-        for (const item of refused) attention.append(el('strong', item.title), el('p', item.text, 'linear-setup-warning'));
+        const attention = el('section', null, 'linear-setup-group');
+        const head = el('div', null, 'linear-setup-group-head');
+        const h = el('h4', 'Needs attention '); h.append(el('span', String(refused.length), 'linear-setup-muted'));
+        head.append(h); attention.append(head);
+        for (const item of refused) {
+          const row = el('div', null, 'linear-setup-row');
+          const copy = el('div', null, 'linear-setup-row-copy');
+          copy.append(el('strong', item.title), el('div', item.text, 'linear-setup-warning'));
+          row.append(copy); attention.append(row);
+        }
         frag.append(attention);
       }
       host.replaceChildren(frag);
@@ -117,14 +127,14 @@
     function renderFinished(host, data) {
       const job = data.job, rows = job.rows;
       const createdLabels = job.labels.filter(isCreatedLabel);
-      const created = rows.filter(isCreatedIssue).length;
-      const linked = rows.filter(r => completedAction(r, 'link')).length;
-      const merged = rows.filter(r => completedAction(r, 'merge')).length;
-      const dropped = rows.filter(r => completedAction(r, 'drop')).length;
-      const left = rows.filter(r => r.action === 'leave' && r.result?.status === 'done').length;
-      const already = rows.filter(alreadyHadIssue).length;
-      const skipped = rows.filter(v => v.result?.status === 'skipped');
-      const handled = rows.filter(v => v.result && v.result.status !== 'skipped');
+      const created = rows.filter(row => rowOutcome(row) === 'create').length;
+      const linked = rows.filter(r => rowOutcome(r) === 'link').length;
+      const merged = rows.filter(r => rowOutcome(r) === 'merge').length;
+      const dropped = rows.filter(r => rowOutcome(r) === 'drop').length;
+      const left = rows.filter(r => rowOutcome(r) === 'leave').length;
+      const already = rows.filter(r => rowOutcome(r) === 'already').length;
+      const skipped = rows.filter(v => rowOutcome(v) === 'skipped');
+      const handled = rows.filter(v => !['skipped', 'pending', 'refused'].includes(rowOutcome(v)));
       const sig = JSON.stringify(['finished', rows.length, created, linked, merged, dropped, left, already, createdLabels.map(l => l.name),
         skipped.map(r => [r.title, r.result.text]), handled.map(r => [r.title, r.result.text]), job.new_items, detailsOpen, api.errorText('start'), api.busy()]);
       if (host._sig === sig) return;
@@ -138,6 +148,7 @@
         boldLine(left, `${left === 1 ? 'item' : 'items'} left as ${left === 1 ? 'it was' : 'they were'}`)
       );
       if (already) box.append(boldLine(already, `${already === 1 ? 'item' : 'items'} already had an issue`));
+      if (skipped.length) box.append(boldLine(skipped.length, `${skipped.length === 1 ? 'item' : 'items'} skipped`));
       if (createdLabels.length) {
         box.append(el('hr'), boldLine(createdLabels.length, `${createdLabels.length === 1 ? 'label' : 'labels'} created: ${createdLabels.map(l => l.name).join(', ')}`));
       }
