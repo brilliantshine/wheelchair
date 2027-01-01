@@ -386,7 +386,7 @@ test('ready and settings captures use the real page', async ({ page }) => {
 
 test('new board items can be compared and merge target conflicts show in the row', async ({ page }) => {
   await seed(job => { ready(job); job.rows = job.rows.filter(row => row.item !== 'idea-0'); }); await open(page);
-  await expect(page.getByText('1 items were added since.')).toBeVisible();
+  await expect(page.getByText('1 item was added since.')).toBeVisible();
   await page.getByRole('button', { name: 'Compare them' }).click();
   await expect(page.getByText('Comparing your board with Linear')).toBeVisible();
   await seed(job => { ready(job); const source = job.rows.find(row => row.item === 'idea-0'); source.action = 'merge'; source.into = 'idea-1'; }); await open(page);
@@ -459,4 +459,106 @@ test('starting with every board item linked shows nothing to list', async ({ pag
     const entry = page.locator('.linear-setup-entry'); await entry.getByRole('button', { name: 'Start setup' }).click();
     await expect(entry.getByText('Every board item already has an issue.')).toBeVisible();
   } finally { ctx.fake.data.issues.length = count; }
+});
+
+test('refused direct action reverts menu, shows error and Try again saves it', async ({ page }) => {
+  await seed(ready); await open(page);
+  const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });
+  const menu = row.getByLabel('Action for idea-7');
+  await expect(menu).toHaveValue('create');
+  let failOnce = true;
+  await page.route('**/wheelchair/api/linear-setup/row', route => {
+    if (failOnce) {
+      failOnce = false;
+      return route.fulfill({ status: 500, json: { detail: 'Could not save that action.' } });
+    }
+    return route.continue();
+  });
+  await menu.focus();
+  await menu.selectOption('leave');
+  await expect(row.getByText('Could not save that action.')).toBeVisible();
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveValue('create');
+  await row.getByRole('button', { name: 'Try again' }).click();
+  await expect(row.getByText('Could not save that action.')).toHaveCount(0);
+  await expect(page.locator('.linear-setup-group[data-action="leave"]').getByText('idea-7', { exact: true })).toBeVisible();
+  expect((await read(page)).job.rows.find(r => r.item === 'idea-7').action).toBe('leave');
+});
+
+test('row save 409 reloads the newer setup immediately without polling', async ({ page }) => {
+  await seed(ready); await page.clock.install(); await open(page);
+  await expect(page.getByRole('heading', { name: 'Ready to approve' })).toBeVisible();
+  const current = await read(page);
+  const other = current.job.rows.find(r => r.item === 'idea-6');
+  expect((await api(page, 'row', { id: current.job.id, item: other.item, row_rev: other.rev, action: 'drop' })).status).toBe(200);
+  const target = current.job.rows.find(r => r.item === 'idea-7');
+  expect((await api(page, 'row', { id: current.job.id, item: target.item, row_rev: target.rev, action: 'drop' })).status).toBe(200);
+  const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-7' });
+  let reads = 0;
+  const onReq = req => { if (req.url().includes('/linear-setup?') && req.method() === 'GET') reads++; };
+  page.on('request', onReq);
+  const postDone = page.waitForResponse(r => r.url().endsWith('/linear-setup/row') && r.status() === 409);
+  await row.getByLabel('Action for idea-7').selectOption('leave');
+  await postDone;
+  await expect(page.locator('.linear-setup-group[data-action="drop"]').getByText('idea-6', { exact: true })).toBeVisible({ timeout: 2000 });
+  await expect(page.locator('.linear-setup-group[data-action="drop"]').getByText('idea-7', { exact: true })).toBeVisible({ timeout: 2000 });
+  await expect(page.locator('.linear-setup-group[data-action="drop"]').filter({ hasText: 'idea-7' }).getByText('Your project lead changed this row. Check it and save again.')).toBeVisible();
+  page.off('request', onReq);
+  expect(reads).toBe(1);
+});
+
+test('open editor stays visible through search, filter and collapse until closed', async ({ page }) => {
+  await seed(visual); await open(page);
+  const row = page.locator('.linear-setup-row').filter({ hasText: 'idea-1' });
+  await row.getByRole('button', { name: 'Edit issue' }).click();
+  await expect(row.getByLabel('Title')).toBeVisible();
+
+  await page.getByLabel('Search board items').fill('no-such-item-anywhere');
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel('Title')).toBeVisible();
+
+  await page.getByLabel('Filter actions').selectOption('drop');
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel('Title')).toBeVisible();
+
+  const groupToggle = page.locator('.linear-setup-group[data-action="create"] .linear-setup-group-toggle');
+  await groupToggle.click();
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel('Title')).toBeVisible();
+
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.linear-setup-group[data-action="create"]')).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+});
+
+test('ready page uses singular and plural wording for newly added items', async ({ page }) => {
+  await seed(job => { ready(job); job.rows = job.rows.filter(row => row.item !== 'idea-0'); });
+  await open(page);
+  await expect(page.getByText('1 item was added since.')).toBeVisible();
+  await expect(page.getByText('1 items were added since.')).toHaveCount(0);
+
+  await seed(job => { ready(job); job.rows = job.rows.filter(row => !['idea-0', 'idea-1'].includes(row.item)); });
+  await open(page);
+  await expect(page.getByText('2 items were added since.')).toBeVisible();
+});
+
+test('group headings align flush with row titles at 15px on desktop and phone', async ({ page }) => {
+  await seed(visual);
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 900 }]) {
+    await page.setViewportSize(size);
+    await open(page);
+    const metrics = await page.locator('.linear-setup-group').first().evaluate(group => {
+      const toggle = group.querySelector('.linear-setup-group-toggle');
+      const title = group.querySelector('.linear-setup-row-copy > strong');
+      return {
+        toggleLeft: Math.round(toggle.getBoundingClientRect().left),
+        titleLeft: Math.round(title.getBoundingClientRect().left),
+        fontSize: getComputedStyle(toggle).fontSize,
+        fontWeight: Number(getComputedStyle(toggle).fontWeight)
+      };
+    });
+    expect(metrics.toggleLeft).toBe(metrics.titleLeft);
+    expect(metrics.fontSize).toBe('15px');
+    expect(metrics.fontWeight).toBeGreaterThanOrEqual(600);
+  }
 });

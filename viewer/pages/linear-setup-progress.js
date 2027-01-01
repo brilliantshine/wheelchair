@@ -138,7 +138,12 @@
       }
       box.append(el('p', 'No existing Linear issues were closed.', 'linear-setup-muted'));
       for (const row of skipped) box.append(el('p', `${row.title}: ${row.result.text}`, 'linear-setup-warning'));
-      if (job.new_items) box.append(el('p', `${job.new_items} items were added since. Start again to include them.`));
+      if (job.new_items) {
+        const added = job.new_items === 1
+          ? '1 item was added since. Start again to include it.'
+          : `${job.new_items} items were added since. Start again to include them.`;
+        box.append(el('p', added));
+      }
       const board = el('a', 'Go to board', 'btn primary');
       const params = new URLSearchParams(location.search); params.set('tab', 'board'); board.href = location.pathname + '?' + params;
       const detail = el('div'); detail.hidden = !detailsOpen;

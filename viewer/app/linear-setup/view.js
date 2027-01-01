@@ -15,14 +15,16 @@ async function view(owner, input) {
   }
   const names = new Map(listing.board.groups.map(group => [group.id, group.name]));
   const counts = job && items.counts(job);
+  const existing = job?.state === 'finished' ? new Set(job.rows.map(row => row.item)) : null;
+  const new_items = existing ? listing.rows.filter(row => !existing.has(row.item)).length : job?.new_items;
   return {
     project_leads: await require('../project-lead').isOn(owner.hub),
     on: context.on, hold: context.hold, workspace: context.identity?.workspace || null,
-    follow: context.entry?.follow || null, followed: context.entry?.follow || null, teams: context.entry?.teams || [],
+    followed: context.entry?.follow || null, teams: context.entry?.teams || [],
     job: job && {
       id: job.id, state: job.state, reason: job.reason, waiting: job.waiting, rev: job.rev,
       can_resume: Boolean(job.approved_at) && !upkeep.scopeChanged(job, context),
-      already_linked: job.already_linked, new_items: job.new_items, active_issues: job.active_issues,
+      already_linked: job.already_linked, new_items, active_issues: job.active_issues,
       over_limit: job.active_issues !== null && job.active_issues + counts.create > 250,
       counts, wake: job.wake, labels: job.labels.map(label => ({ ...label, locked: items.locked(label), category_name: names.get(label.category) || null })),
       rows: job.rows.map(row => ({ ...row, category_name: names.get(row.category) || null, allowed: items.allowedActions(row), locked: items.locked(row) })),

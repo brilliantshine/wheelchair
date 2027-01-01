@@ -103,18 +103,27 @@
           } else {
             if (editing) editor.close();
             changedRows.delete(item.item);
-            api.act('row', { item: item.item, row_rev: item.rev, action: next }, `row:${item.item}`);
+            api.act('row', { item: item.item, row_rev: item.rev, action: next }, `row:${item.item}`).then(ok => {
+              if (!ok && select.isConnected && !editor.active(item.item)) {
+                const current = api.data()?.job?.rows.find(row => row.item === item.item);
+                if (current) select.value = current.action;
+              }
+            });
           }
         };
       }
     }
     function updateGroups(host, job, data) {
       const term = search.trim().toLowerCase();
+      const editingId = editor.open() ? editor.item() : null;
       const existingGroups = new Map([...host.children].map(node => [node.dataset.action, node]));
       const activeGroups = [];
       for (const [action, title] of actions) {
-        if (filter && filter !== action) continue;
-        const list = job.rows.filter(item => item.action === action && (!term || [item.title, item.reason, item.issue?.identifier].some(v => v?.toLowerCase().includes(term))));
+        const hasEditing = Boolean(editingId && job.rows.some(item => item.action === action && item.item === editingId));
+        if (filter && filter !== action && !hasEditing) continue;
+        const list = job.rows.filter(item => item.action === action && (
+          item.item === editingId || !term || [item.title, item.reason, item.issue?.identifier].some(v => v?.toLowerCase().includes(term))
+        ));
         if (!list.length) continue;
         let group = existingGroups.get(action);
         if (!group) {
@@ -131,16 +140,18 @@
         }
         const { toggle, chev, countEl, more, rowsHost } = group._parts;
         const isCollapsed = collapsed.has(action), isExpanded = expanded.has(action);
-        chev.textContent = isCollapsed ? '›' : '⌄';
-        toggle.setAttribute('aria-expanded', String(!isCollapsed));
+        chev.textContent = isCollapsed && !hasEditing ? '›' : '⌄';
+        toggle.setAttribute('aria-expanded', String(!isCollapsed || hasEditing));
         countEl.textContent = String(list.length);
         toggle.onclick = () => { isCollapsed ? collapsed.delete(action) : collapsed.add(action); updateGroups(host, api.data().job, api.data()); };
         more.hidden = isCollapsed || list.length <= 5;
         more.textContent = isExpanded ? 'Show less' : `Show all ${list.length}`;
         more.onclick = () => { isExpanded ? expanded.delete(action) : expanded.add(action); updateGroups(host, api.data().job, api.data()); };
-        rowsHost.hidden = isCollapsed;
-        if (!isCollapsed) {
-          const shown = isExpanded ? list : [...list.slice(0, 5), ...list.slice(5).filter(item => changedRows.has(item.item))];
+        rowsHost.hidden = isCollapsed && !hasEditing;
+        if (!rowsHost.hidden) {
+          const shown = isExpanded ? list : isCollapsed
+            ? list.filter(item => item.item === editingId)
+            : [...list.slice(0, 5), ...list.slice(5).filter(item => changedRows.has(item.item) || item.item === editingId)];
           const existingRows = new Map([...rowsHost.children].map(node => [node.dataset.item, node]));
           const nextRows = shown.map(item => {
             const node = existingRows.get(item.item) || buildRow(item, job, data);
@@ -248,7 +259,8 @@
         readyUi.newItems._sig = newSig;
         readyUi.newItems.replaceChildren();
         if (job.new_items) {
-          const note = el('div', `${job.new_items} items were added since. `, 'linear-setup-notice');
+          const added = job.new_items === 1 ? '1 item was added since. ' : `${job.new_items} items were added since. `;
+          const note = el('div', added, 'linear-setup-notice');
           note.append(api.button('Compare them', () => api.act('compare-new', {}, 'compare-new')));
           const err = api.errorNode('compare-new'); if (err) note.append(err);
           readyUi.newItems.append(note);
