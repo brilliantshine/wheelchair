@@ -33,7 +33,7 @@ test('a saved setup queues one hidden message for the live lead', async t => {
 test('one resend waits for an idle lead, then the stopped timer runs while busy', async t => {
   const ctx = await setup(t); await idea(ctx, 'resend-idea');
   await settings.update(ctx.hub, value => { value.project_leads = 'on'; });
-  await thread(ctx, 'resend-lead', { project_lead: true, sessions: [{ name: 'resend-session', role: 'lead', live: true, ready: false, status: 'ready', queue: [] }] });
+  await thread(ctx, 'resend-lead', { project_lead: true, sessions: [{ name: 'resend-session', role: 'lead', live: true, ready: true, turn_ended: false, status: 'ready', queue: [] }] });
   await start(ctx); await until(async () => (await job(ctx)).wake.attempts === 1);
   ctx.advance(300000); await ctx.hub.linearSetup.tick();
   assert.equal((await job(ctx)).wake.attempts, 1);
