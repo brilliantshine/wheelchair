@@ -448,7 +448,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | done |
 | T14 | Fix the six code gaps from verification attempt 1 (`REMEDIATION-1.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, `packages.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-19 | linear-updates, linear-board, app-packages | done |
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
-| T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | in_progress |
+| T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | done |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -548,3 +548,10 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — All 15 tasks are done. Three combined runs on the final code: 718 pass, 0 fail each. Verification attempt 2 starts with a GPT and a Gemini verifier.
 - 2026-12-31 — Verification attempt 2: the second verifier, on the Gemini provider, hit a usage limit before checking anything and gave no verdict. At the lead's choice a Claude verifier takes its place on the same commit and brief, with a closer look at T9. The service had recorded the limit message as a report and would not refill that slot, so the Claude verifier runs in its own one-slot round (103eda32). This is still attempt 2 and uses up no fix attempt.
 - 2026-12-31 — Verification attempt 2 on 6b4aa9b66: GPT verifier FAIL with eleven gaps, Claude verifier FAIL with three, one in both. Seven go to T16, four are rare paths (Accepted Risks), and two are not gaps (`REMEDIATION-2.md` says why).
+- 2026-12-31 — T16 accepted (band: self): fixed the seven gaps from verification attempt 2. Three combined runs 731 pass, 0 fail; 0 of 24 loaded runs failed
+- 2026-12-31 — Choice: T16, linear-board/actions.js: Start also writes its link through the new `writeLink`, so every board action writes the round in one place
+- 2026-12-31 — Choice: T16, linear-updates/index.js: when the current round is out of scope, earlier rounds are brought up to date without looking up the plan, and skipped once everything they owe is done
+- 2026-12-31 — Choice: T16, linear-updates/index.js: also fixed an earlier round's owed status and comment being dropped once the later round was archived
+- 2026-12-31 — Choice: T16, linear-updates/outbox.js: waiting comments now save which moment they belong to; rows saved without one are kept
+- 2026-12-31 — Choice: T16, linear-updates-sending.test.js: the signed-out coalescing test now expects a cleared, unsent blocker to leave the outbox
+- 2026-12-31 — Choice: T16, tests: added a deleted issue case for merge and reopen, and a round check on the real package Open
