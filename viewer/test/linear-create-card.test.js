@@ -232,6 +232,10 @@ test("5. don't create sets finished_at, ticks send nothing, and notifies the lea
   ctx.hub.linear.tick();
   await ctx.hub.linearSetup.creations.tick();
   assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+  const before = structuredClone(await ctx.hub.thread(ctx.leadId));
+  await ctx.press(id, "don't create");
+  assert.deepEqual(await ctx.hub.thread(ctx.leadId), before);
+  assert.equal(before.sessions[0].queue.filter(entry => entry.text === `[card ${id}] picked: don't create`).length, 1);
 });
 
 test('6. partial result: refused team marks #n items with parent sentence while unrelated items succeed', async t => {
@@ -586,6 +590,39 @@ test('stopped lead while card sends still finishes and delivers summary once to 
   await require('../app/sessions').event(ctx.hub, { thread_id: leadId, session: nextLead.name, type: 'turn-ended' });
   assert.equal(summarySubmits().length, 1);
   assert.equal(summarySubmits(nextLead.name).length, 1);
+});
+
+test("decline after the lead ends is saved and delivered once to its successor", async t => {
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const ctx = await setup(t, { machine });
+  await idea(ctx, 'seed-project');
+  await appRoute(ctx, 'PUT', 'settings/preferences', { project_leads: 'on' });
+  const ensured = await appRoute(ctx, 'POST', 'project-leads', { machine: 'hub', path: '/project' });
+  const leadId = ensured.body.thread;
+  await appRoute(ctx, 'POST', `threads/${leadId}/messages`, { text: 'Start project lead' });
+  const oldLead = (await ctx.hub.thread(leadId)).sessions.find(s => s.role === 'lead' && s.live);
+  const posted = await leadDispatch(ctx.hub, { calling_session: oldLead.name, action: 'linear-create-ask',
+    why: 'Add label', items: [{ resource: 'label', name: 'Declined' }] }, 'hub');
+  const dying = machine.sessions.get(oldLead.name);
+  dying.status = 'stopped'; dying.running = false;
+  await require('../app/sessions').pollDead(ctx.hub);
+  const pressed = await appRoute(ctx, 'POST', `threads/${leadId}/cards/${posted.id}/press`, { action: 'picked', value: "don't create" });
+  assert.equal(pressed.status, 202);
+  const card = (await ctx.hub.thread(leadId)).cards.find(item => item.id === posted.id);
+  assert.equal(card.answered, true); assert.ok(card.finished_at); assert.equal(card.approved, null);
+  await ctx.hub.linearSetup.creations.tick(); ctx.hub.linear.tick(); await ctx.hub.linearSetup.creations.tick();
+  assert.equal(ctx.fake.requests('CreateLabel').length, 0);
+  const text = `[card ${posted.id}] picked: don't create`;
+  const submits = () => machine.calls.filter(call => call.path.endsWith('/submit') && call.body?.text?.includes(text));
+  assert.equal(submits().length, 0);
+  assert.equal((await appRoute(ctx, 'POST', `threads/${leadId}/restart`, {})).status, 201);
+  const next = (await ctx.hub.thread(leadId)).sessions.find(s => s.role === 'lead' && s.live);
+  await require('../app/sessions').event(ctx.hub, { thread_id: leadId, session: next.name, type: 'turn-ended' });
+  await until(() => submits().length === 1);
+  await ctx.hub.linearSetup.creations.tick();
+  await require('../app/sessions').event(ctx.hub, { thread_id: leadId, session: next.name, type: 'turn-ended' });
+  assert.equal(submits().length, 1);
 });
 
 test('failing card on one project lead does not stop another project lead card', async t => {
