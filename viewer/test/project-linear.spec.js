@@ -571,6 +571,7 @@ test('board can be enabled and mapped with keyboard', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
   await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
   const active = page.getByLabel('Active'); await expect(active).toBeVisible();
+  await page.keyboard.press('Tab'); await expect(page.locator('.linear-setup-entry').getByRole('button')).toBeFocused();
   await page.keyboard.press('Tab'); await expect(active).toBeFocused();
   await page.keyboard.press('End'); await page.keyboard.press('Enter');
   await expect(active).toHaveValue('one-review'); await expect(active).toBeFocused();
