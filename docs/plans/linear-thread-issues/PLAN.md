@@ -452,7 +452,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
 | T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-21 | all linear tests, app-packages | done |
 | T17 | One rule for when a key-moment comment may be sent, and the five other gaps from verification attempt 3 (`REMEDIATION-3.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, their tests, `docs/guide/linear.md` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-22 | all linear tests, app-packages, project-linear.spec | done |
-| T18 | Merge main's Linear setup page and make it work with thread issues `tricky` | `linear-board/changes.js`, `linear-setup/items.js`, `linear-setup-thread-issues.test.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-23 | all linear tests, app-packages, app-rounds, linear-setup.spec | in_progress |
+| T18 | Merge main's Linear setup page and make it work with thread issues `tricky` | `linear-board/changes.js`, `linear-setup/items.js`, `linear-setup-thread-issues.test.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-23 | all linear tests, app-packages, app-rounds, linear-setup.spec | done |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -580,3 +580,8 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2027-01-01 — Three tests from main fail now and then on main itself, each a race inside the test: linear-writes "1 all operations…" (5 of 96 loaded runs on main), linear-board-changes "an applied move with a lost reply…" and linear-guarded-writes "guarded refusal settles…" (9 of 72 together). Left as they are
 - 2027-01-01 — Clarification (lead): when Linear refuses the setup page's create for a thread, the lead's first `issue` card may make the app create one, since the refused issue never existed. Setup, resumed or retried, then sees the thread's link and never creates a second issue
 - 2027-01-01 — Clarification (lead): T18's test of a setup row proposed before a part got its issue is dropped. A part holds its issue id before the create is sent, so that order cannot happen; the order that can is tested instead
+- 2027-01-01 — T18 accepted (band: self): Thread issues and the Linear setup page share one create step; a create given up on a workspace change is released everywhere, and setup sees issues held by unstarted parts
+- 2027-01-01 — Choice: T18, linear-setup-thread-issues.test.js: early passes are turned off and driven by hand to control the order; the workspace is switched through the real route just before the saved create is handed over
+- 2027-01-01 — Choice: T18, linear-setup-thread-issues.test.js: two cases added, an unstarted part when the workspace changes and the lead's late-card case
+- 2027-01-01 — Choice: T18, items.js: an issue held by a part is shown as used with its public title and no thread
+- 2027-01-01 — Choice: T18, test-map.json: the new test runs for board, setup and updates changes
