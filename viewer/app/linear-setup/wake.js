@@ -162,7 +162,7 @@ async function projectLeads(owner, key, job, on) {
       draft.wake.off_problem = draft.wake.problem;
       draft.wake.problem = 'project-leads-off'; changed = true;
     } else if (on && draft.wake.problem === 'project-leads-off') {
-      if (draft.wake.restart && draft.wake.off_problem?.kind !== 'restart-failed') {
+      if (draft.wake.restart) {
         draft.wake.problem = 'restarting';
         delete draft.wake.off_problem;
       } else {
@@ -209,11 +209,6 @@ function replacementAfter(thread, previous) {
 async function restartLead(owner, key, job, thread) {
   const attempt = job.wake.restart;
   if (attempt.expected) {
-    await owner.hub.withThread(thread.id, async () => {
-      const current = await owner.hub.thread(thread.id);
-      if (restart.isPending(current) || restart.findAttempt(current, attempt.id)) return;
-      await removeUndelivered(owner.hub, current);
-    });
     let result;
     try { result = await restart.startOrReplay(owner.hub, thread.id, { expected_lead: attempt.expected, attempt_id: attempt.id }); }
     catch (error) { await failed(owner, key, job, startErrorReason(error)); return; }
@@ -233,7 +228,6 @@ async function restartLead(owner, key, job, thread) {
           if (restart.isPending(current)) return;
           await leads.guard(owner.hub, current);
           if (!replacementAfter(current, attempt.previous)) {
-            await removeUndelivered(owner.hub, current);
             await leads.startLead(owner.hub, current);
           }
         });

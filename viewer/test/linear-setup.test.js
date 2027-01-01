@@ -488,11 +488,13 @@ test('browser approve refuses when Linear is off or signed out', async t => {
   const action = (name, rev) => route(`/linear-setup/${name}`, { method: 'POST', body: { ...project, id: saved.id, rev } });
   let refused = await action('approve', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Turn Linear on for this project first.');
   refused = await action('resume', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Turn Linear on for this project first.');
+  refused = await route('/linear-setup/start', { method: 'POST', body: project }); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Turn Linear on for this project first.');
   const on = await route('/linear-board/settings', { method: 'PUT', body: { ...project, rev: off.body.rev, on: true, follow: { kind: 'team', id: 'team-a' } } }); assert.equal(on.status, 200);
   refused = await action('resume', job.rev); assert.equal(refused.status, 409);
   const signout = await route('/settings/linear/sign-out', { method: 'POST', body: { workspace_id: 'workspace', waiting: 0, projects: [JSON.stringify(['hub', '/project'])] } }); assert.equal(signout.status, 200);
   refused = await action('approve', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Sign in to Linear again first.');
   refused = await action('resume', job.rev); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Sign in to Linear again first.');
+  refused = await route('/linear-setup/start', { method: 'POST', body: project }); assert.equal(refused.status, 409); assert.equal(refused.body.detail, 'Sign in to Linear again first.');
 });
 
 test('browser compare-new preserves saved rows and issue search paginates', async t => {

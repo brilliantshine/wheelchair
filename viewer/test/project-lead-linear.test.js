@@ -128,8 +128,8 @@ test('lead reads setup, item pages, issues and lists without Linear ids', async 
 
 test('creation request validates its shape and waits for the card owner', async t => {
   const ctx = await setup(t); await idea(ctx, 'one'); await start(ctx); const call = await lead(ctx);
-  await assert.rejects(call('linear-create-ask', { why: '', items: [] }), { status: 400 });
-  await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team' }] }), { status: 400 });
+  await assert.rejects(call('linear-create-ask', { why: '', items: [] }), { status: 422 });
+  await assert.rejects(call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team' }] }), { status: 422 });
   const posted = await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New' }] });
   assert.equal(posted.ok, true);
   assert.equal((await ctx.hub.thread('project-lead-test')).cards.find(card => card.id === posted.id)?.kind, 'linear_create');

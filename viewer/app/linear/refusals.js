@@ -1,8 +1,8 @@
 'use strict';
-function sentence({ kind, resource, name, type, team, workspace, role, parent }) {
+function sentence({ kind, resource, name, type, team, workspace, role, parent, may_exist }) {
   let text;
   if (kind === 'parent-failed') text = `Not created, because ${parent} was not created.`;
-  else if (kind === 'workspace-changed') text = 'The Linear workspace changed before this finished. It may exist in the old workspace.';
+  else if (kind === 'workspace-changed') text = `The Linear workspace changed before this finished.${may_exist === false ? '' : ' It may exist in the old workspace.'}`;
   else if (kind === 'not-allowed') {
     if (resource === 'team' || resource === 'project') {
       const plural = resource === 'team' ? 'teams' : 'projects';

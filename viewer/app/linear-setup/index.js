@@ -37,8 +37,7 @@ class LinearSetup {
     const { key } = await this.hub.linearBoard.project(input);
     await this.refresh(key);
     const context = await this.context(input);
-    if (context.hold) throw appError(409, upkeep.HOLD[context.hold]);
-    if (!context.on) throw appError(409, upkeep.HOLD['linear-off']);
+    upkeep.requireReady(context);
     const listing = await items.list(this, input, context.entry);
     const now = new Date(this.hub.now()).toISOString();
     const job = { id: crypto.randomUUID(), workspace_id: context.identity.workspace.id, person: context.identity.person,

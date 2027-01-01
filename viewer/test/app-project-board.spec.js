@@ -425,3 +425,20 @@ test.describe('lane visibility', () => {
     await loadedReload(page); await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked(); await expect(page.getByLabel('Show Someday in threads list')).toBeChecked();
   });
 });
+
+test.describe('Projects Needs you card kinds', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('Needs you labels linear_create as Create in Linear', async ({ page }) => {
+    await page.route('**/api/features', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.needs.push({ kind: 'linear_create', title: 'Add Ops label', thread_id: thread.id, card_id: 'lc-test-1' });
+      await route.fulfill({ response, json: body });
+    });
+    await signIn(page, ctx);
+    await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fboard`);
+    const card = page.locator('#needs .need[data-kind="linear_create"]');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.eyebrow')).toContainText('Create in Linear');
+  });
+});

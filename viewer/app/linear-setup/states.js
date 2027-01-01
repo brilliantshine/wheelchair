@@ -2,7 +2,7 @@
 
 const { appError } = require('../state');
 const { prepare, requireJob, CHANGED } = require('./edits');
-const { HOLD, SCOPE_CHANGED, scopeChanged, queue } = require('./upkeep');
+const { SCOPE_CHANGED, scopeChanged, queue, requireReady } = require('./upkeep');
 const labels = require('./labels');
 const notice = require('./notice');
 const runner = require('./runner');
@@ -12,7 +12,7 @@ function ready(ctx, job, input) {
   requireJob(job, input.id);
   if (job.rev !== input.rev) throw appError(409, CHANGED);
   if (scopeChanged(job, ctx)) throw appError(409, SCOPE_CHANGED);
-  if (ctx.hold || !ctx.on) throw appError(409, HOLD[ctx.hold || 'linear-off']);
+  requireReady(ctx);
 }
 async function approve(owner, input) {
   const { key } = await owner.hub.linearBoard.project(input);
