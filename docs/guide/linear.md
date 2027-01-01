@@ -120,4 +120,4 @@ Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items
 
 Ask the project lead in chat. It posts a **Create in Linear?** card showing the exact items to create (up to 20 per card). The card can contain a new team and labels or states that belong to it; on the card, `#1` means the first item listed. Only you can press **Create** or **Don't create**—the assistant and project lead are refused. Once approved, the hub creates items one at a time and reports each result (`Created`, `Already there` or `Not created`) back to the project lead.
 
-Source: `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/linear-setup/creations.js:155-185`, `viewer/app/project-lead-actions.js:641`, `viewer/app/threads.js:1482`, `protocol/app/cards-lead.md:559-589`
+Source: `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/linear-setup/creations.js:156-185`, `viewer/app/project-lead-actions.js:641`, `viewer/app/threads.js:1482`, `protocol/app/cards-lead.md:559-589`

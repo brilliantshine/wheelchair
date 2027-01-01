@@ -404,6 +404,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | Removing a project and adding it again, or renewing a sign-in Linear itself ended, within one ten-second tick does not pause a running setup | Two unlikely steps within ten seconds, and the setup only goes on as approved | build |
 | Switching Linear off and on while one setup lookup is still being answered can let that one approved create go out, or its refusal show, before Resume | Two presses inside a fraction of a second; at most one approved issue, never a second | verification-6 |
 | If the reply to a create is lost and Linear then refuses the lookup that would find it, the item is shown as refused although it may exist | Needs a lost reply and a permission change together; asking again finds it, and no second one is made | verification-8 |
+| A creation request with an empty (`null`) entry fails with a general error instead of "Invalid Linear creation item." | The project lead does not write such a request; nothing is posted or created either way | verification-10 |
 
 ## Check Once Built
 
@@ -734,3 +735,5 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T30, `linear-resource-writes.test.js`: the link sentence is checked for both the invalid and the not-allowed kind.
 - 2026-12-31 — Choice: sub-lead, `runner-state.js`: a merge, drop or leave row whose issue Linear refuses to open reads "Linear would not open the issue for {item}."
 - 2026-12-31 — Verification attempt 9 on 5946cad2d: GPT and Gemini both FAIL with one and the same gap, a settings browser test whose fixture relied on the endless retry that round eight removed. The sub-lead fixed the fixture (`REMEDIATION-9.md`). From now on the browser specs run after every change to the hub side too.
+- 2026-12-31 — Verification attempt 10 on 2e15e1e0f: GPT FAIL with four gaps, Gemini PASS. The sub-lead fixed three small ones (`REMEDIATION-10.md`) and recorded the fourth as a rare path.
+- 2026-12-31 — Choice: sub-lead, merge rows: the destination links to the idea's thread and opens in a new tab, so an open editor keeps its text.
