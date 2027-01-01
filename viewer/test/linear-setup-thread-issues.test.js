@@ -23,21 +23,35 @@ async function thread(ctx, id, extra = {}) {
 const create = id => ({ item: id, action: 'create', team: 'team-a', title: 'Reviewed title', description: 'Reviewed description' });
 async function entry(ctx) { return ctx.hub.linearBoard.store.get(await setup.key(ctx)); }
 
+async function moveWorkspace(ctx, from, to) {
+  const { Readable } = require('node:stream');
+  const request = Readable.from([Buffer.from(JSON.stringify({ project: { machine: 'hub', path: '/project' }, from, workspace_id: to, waiting: 100 }))]);
+  request.method = 'PUT'; request.headers = { origin: setup.ORIGIN };
+  let status;
+  await require('../app/linear/routes').handle(ctx.hub, request, {}, new URL(setup.ORIGIN), ['settings', 'linear', 'project'], (_, code) => { status = code; });
+  assert.equal(status, 200);
+}
+
 for (const origin of ['automatic', 'setup']) {
   test(`workspace change releases the ${origin} create's run`, async t => {
     const ctx = await ready(t);
     await thread(ctx, 'work');
     await updates.postIssue(ctx, 'work', { title: 'Public title', summary: 'Public summary' });
-    const linear = ctx.hub.linear.items.get('workspace');
-    const add = linear.writes.add.bind(linear.writes);
+    const board = ctx.hub.linearBoard, handle = board.handle.bind(board);
     let rejected;
-    linear.writes.add = async (key, request) => {
-      if (request.op === 'createIssue' && !rejected) {
-        rejected = request.id;
-        if (origin === 'setup') await ctx.hub.linearUpdates.tick();
-        throw Object.assign(new Error('workspace changed'), { kind: 'workspace-changed' });
-      }
-      return add(key, request);
+    board.handle = async (...args) => {
+      const linear = await handle(...args);
+      if (!linear) return null;
+      const add = linear.writes.add;
+      linear.writes.add = async request => {
+        if (request.op === 'createIssue' && !rejected) {
+          rejected = request.id;
+          if (origin === 'setup') await ctx.hub.linearUpdates.tick();
+          await moveWorkspace(ctx, 'workspace', null);
+        }
+        return add(request);
+      };
+      return linear;
     };
     if (origin === 'automatic') await ctx.hub.linearUpdates.tick();
     else {
@@ -51,8 +65,12 @@ for (const origin of ['automatic', 'setup']) {
     assert.equal(saved.updates.runs.work[1].issue_id, null);
     assert.equal(saved.updates.runs.work[1].create_refused, false);
     assert.equal(saved.problems[rejected], undefined);
-    linear.writes.add = add;
-    await setup.until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await entry(ctx)).links.work); });
+    board.handle = handle;
+    await moveWorkspace(ctx, null, 'workspace');
+    await passUntil(ctx, async () => {
+      const link = (await entry(ctx)).links.work;
+      return Boolean(link && ctx.fake.data.issues.some(issue => issue.id === link.issue_id));
+    });
   });
 }
 
@@ -175,6 +193,7 @@ for (const first of ['automatic', 'setup']) {
     assert.equal((await entry(ctx)).links.work.issue_id, id);
     assert.equal(Object.values((await entry(ctx)).links).filter(link => link.issue_id === id).length, 1);
     assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+    assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.id, id);
   });
 }
 
@@ -276,14 +295,20 @@ test('workspace change releases an unstarted part reservation', async t => {
     items: [{ id: 'part', title: 'Private title', scope: 'Private scope', needs: [] }] } });
   await updates.postIssue(ctx, 'package', { summary: 'Package summary', parts: [{ item: 'part', title: 'Public part', description: 'Public description' }] });
   await setup.boardRoute(ctx, 'POST', 'link', { ...setup.project, thread: 'package', issue: 'first' });
-  const writes = ctx.hub.linear.items.get('workspace').writes, add = writes.add.bind(writes);
+  const board = ctx.hub.linearBoard, handle = board.handle.bind(board);
   let rejected;
-  writes.add = async (key, request) => {
-    if (request.op === 'createIssue' && !rejected) {
-      rejected = request.id;
-      throw Object.assign(new Error('workspace changed'), { kind: 'workspace-changed' });
-    }
-    return add(key, request);
+  board.handle = async (...args) => {
+    const linear = await handle(...args);
+    if (!linear) return null;
+    const add = linear.writes.add;
+    linear.writes.add = async request => {
+      if (request.op === 'createIssue' && !rejected) {
+        rejected = request.id;
+        await moveWorkspace(ctx, 'workspace', null);
+      }
+      return add(request);
+    };
+    return linear;
   };
   await ctx.hub.linearUpdates.tick();
   assert.ok(rejected);
@@ -291,7 +316,8 @@ test('workspace change releases an unstarted part reservation', async t => {
   assert.equal(saved.updates.parts.package.part.issue_id, null);
   assert.equal(saved.updates.parts.package.part.create_refused, false);
   assert.equal(saved.problems[rejected], undefined);
-  writes.add = add;
+  board.handle = handle;
+  await moveWorkspace(ctx, null, 'workspace');
   await passUntil(ctx, async () => {
     saved = await entry(ctx);
     return Boolean(saved.updates.parts.package.part.issue_id && ctx.fake.data.issues.some(value => value.id === saved.updates.parts.package.part.issue_id));
@@ -299,4 +325,29 @@ test('workspace change releases an unstarted part reservation', async t => {
   assert.notEqual(saved.updates.parts.package.part.issue_id, rejected);
 });
 
-
+test('a later issue card replaces a stopped setup refusal without a second issue on resume', async t => {
+  const ctx = await ready(t); await thread(ctx, 'work'); await thread(ctx, 'other');
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await setup.propose(ctx, [create('work'), { item: 'other', action: 'leave' }]);
+  const stopped = await setup.drive(ctx, current => current.state === 'stopped');
+  const refused = stopped.rows.find(row => row.item === 'work').issue_id;
+  await setup.until(async () => !(await entry(ctx)).links.work && Boolean((await entry(ctx)).problems[refused]));
+  await updates.postIssue(ctx, 'work', { title: 'Lead title', summary: 'Lead summary' });
+  await passUntil(ctx, async () => {
+    const link = (await entry(ctx)).links.work;
+    return Boolean(link && ctx.fake.data.issues.some(issue => issue.id === link.issue_id));
+  });
+  const linked = (await entry(ctx)).links.work.issue_id;
+  assert.notEqual(linked, refused);
+  assert.equal((await entry(ctx)).problems[refused], undefined);
+  await assert.rejects(setup.boardRoute(ctx, 'POST', 'retry', { ...setup.project, issue: refused, field: 'create' }), { status: 404 });
+  await ctx.hub.linearSetup.resume({ ...setup.project, id: stopped.id, rev: stopped.rev });
+  const finished = await setup.drive(ctx, current => current.state === 'finished');
+  assert.equal(finished.rows.find(row => row.item === 'work').result.status, 'done');
+  assert.match(finished.rows.find(row => row.item === 'work').result.text, /^Already has /);
+  assert.equal(finished.rows.find(row => row.item === 'other').result.text, 'Kept.');
+  assert.equal((await entry(ctx)).links.work.issue_id, linked);
+  assert.equal(ctx.fake.data.issues.filter(issue => issue.id === linked).length, 1);
+  assert.equal(ctx.fake.data.issues.some(issue => issue.id === refused), false);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+});
