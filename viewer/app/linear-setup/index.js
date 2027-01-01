@@ -16,6 +16,7 @@ class LinearSetup {
     this.counts = new Map();
     this.countRunning = new Map();
     this.upkeepQueue = new Map();
+    this.creations = require('./creations').bind(this);
   }
 
   async context(input) {
