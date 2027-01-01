@@ -60,7 +60,7 @@
         const line = el('div'); line.append(link(item.issue)); content.push(line);
       }
       if (item.action !== 'merge' && (item.reason || (editable && !editing && ['link', 'create'].includes(item.action)))) {
-        const line = el('div', item.reason || '', 'linear-setup-muted');
+        const line = el('div', item.reason || '', `linear-setup-muted${item.issue ? ' linear-setup-joined' : ''}`);
         if (editable && !editing && ['link', 'create'].includes(item.action)) {
           if (item.reason) line.append(document.createTextNode(' '));
           line.append(api.button(item.action === 'link' ? 'Change issue' : 'Edit issue', () => openEditor(item, item.action, editing), 'linear-setup-inline-btn'));
@@ -72,9 +72,9 @@
         const into = el('div', `Into: ${target?.title || 'This item'}`, 'linear-setup-muted');
         if (editable && !editing) into.append(document.createTextNode(' · '), api.button('Change item', () => openEditor(item, 'merge', editing), 'linear-setup-inline-btn'));
         content.push(into);
-        if (item.reason) content.push(el('div', item.reason, 'linear-setup-muted'));
+        if (item.reason) content.push(el('div', item.reason, 'linear-setup-muted linear-setup-joined'));
       }
-      if (['merge', 'drop'].includes(item.action)) content.push(el('div', 'This idea will leave the board permanently.', 'linear-setup-warning'));
+      if (['merge', 'drop'].includes(item.action)) content.push(el('div', 'This idea will leave the board permanently.', `linear-setup-warning${item.action === 'merge' ? ' linear-setup-joined' : ''}`));
       if (item.action === 'drop' && item.attachments) content.push(el('div', 'Its attachments will be deleted.', 'linear-setup-warning'));
       if (item.locked) content.push(el('div', 'Being sent to Linear.', 'linear-setup-muted'));
       if (item.result?.text) content.push(el('div', item.result.text, item.result.status === 'refused' ? 'linear-setup-warning' : 'linear-setup-muted'));

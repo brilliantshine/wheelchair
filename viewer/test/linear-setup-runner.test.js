@@ -5,6 +5,24 @@ const assert = require('node:assert/strict');
 const boards = require('../app/boards');
 const { setup, idea, project, job, propose, drive } = require('./helpers/linear-setup');
 
+test('following a single-team project creates a workspace label', async t => {
+  const ctx = await setup(t); await idea(ctx, 'project-item');
+  const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Project label' });
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'project-item', group: group.id }] });
+  ctx.fake.data.projects.push({ id: 'one-team-project', name: 'One team', teamIds: ['team-a'] });
+  const settings = await require('./helpers/linear-setup').boardRoute(ctx, 'GET', 'settings');
+  await require('./helpers/linear-setup').boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'project', id: 'one-team-project' } });
+  await propose(ctx, [{ item: 'project-item', action: 'create', team: 'team-a', title: 'Project issue', description: 'Details' }]);
+  const finished = await drive(ctx, current => current.state === 'finished');
+  const label = finished.labels.find(row => row.category === group.id);
+  assert.equal(label.team_id, null);
+  assert.equal(ctx.fake.data.labels.find(row => row.id === label.id).team, null);
+  assert.equal(ctx.fake.requests('CreateLabel')[0].body.variables.input.teamId, undefined);
+  const issue = ctx.fake.requests('CreateIssue')[0].body.variables.input;
+  assert.deepEqual(issue.labelIds, [label.id]);
+  assert.equal(issue.projectId, 'one-team-project');
+});
+
 test('created issue uses reviewed text, agent line and the newly created label', async t => {
   const ctx = await setup(t); await idea(ctx, 'created');
   const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Fresh category' });

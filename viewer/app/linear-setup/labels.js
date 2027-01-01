@@ -13,7 +13,7 @@ function derive(job, board, entry, category) {
     const teams = entry.teams.filter(team => rows.some(row => row.team_id === team.id));
     const missing = missingLabels([group], entry.labels, teams)[0];
     if (!missing.missing_label_in.length) continue;
-    const team_id = entry.teams.length === 1 ? entry.teams[0].id : null;
+    const team_id = entry.follow?.kind === 'team' ? entry.follow.id : null;
     const previous = job.labels.find(row => row.category === group.id && row.team_id === team_id && row.name === group.name);
     const row = { category: group.id, name: group.name, team_id, wanted: previous?.wanted ?? true,
       id: previous?.id ?? null, attempt: previous?.attempt ?? 0, result: previous?.result ?? null };
