@@ -5,6 +5,8 @@ const { appError } = require('../state');
 const { requireJob } = require('./edits');
 const leads = require('../project-lead');
 const restart = require('../live-restart');
+const { mayHaveBeenSent } = require('../sessions');
+const quiet = require('../quiet');
 const { scopeChanged } = require('./upkeep');
 const notice = require('./notice');
 
@@ -20,7 +22,20 @@ function isLeadReady(lead) {
 }
 
 function hasPendingRestart(wake) {
-  return Boolean(wake?.restart && !wake.restart.failed && wake.problem?.kind !== 'restart-failed');
+  return Boolean(wake?.restart);
+}
+
+function resetCycle(wake, cycle = crypto.randomUUID()) {
+  Object.assign(wake, {
+    cycle,
+    sent_at: null,
+    ready_at: null,
+    saved_at: null,
+    attempts: 0,
+    problem: null,
+  });
+  delete wake.restart;
+  delete wake.off_problem;
 }
 
 function clockStart(wake) {
@@ -45,14 +60,36 @@ function keepCycleReceipts(receipts, job, receiptKey, value) {
   return next;
 }
 
-function queuedEntry(thread, lead) {
-  if (lead) return (lead.queue || thread.queues?.[lead.name] || []).find(entry => entry.linear_setup) || null;
-  const oldLeads = (thread.sessions || []).filter(item => item.role === 'lead' && !item.live);
-  for (let i = oldLeads.length - 1; i >= 0; i--) {
-    const found = (oldLeads[i].queue || thread.queues?.[oldLeads[i].name] || []).find(entry => entry.linear_setup);
-    if (found) return found;
+// Caller holds the thread lock. Leave entries that may already have been sent alone.
+async function removeUndelivered(hub, thread) {
+  let changed = false;
+  for (const session of thread.sessions || []) {
+    if (session.role !== 'lead') continue;
+    const raw = (Array.isArray(session.queue) && session.queue.length)
+      ? session.queue
+      : (Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name] : []);
+    if (!raw.length) continue;
+    const kept = [];
+    let headRemoved = null;
+    for (let i = 0; i < raw.length; i++) {
+      const entry = raw[i];
+      if (entry?.linear_setup && !mayHaveBeenSent(entry)) {
+        if (i === 0) headRemoved = entry;
+        changed = true;
+        continue;
+      }
+      kept.push(entry);
+    }
+    if (kept.length !== raw.length) {
+      if (headRemoved) quiet.headLeft(thread, session, headRemoved, hub);
+      session.queue = kept;
+      thread.queues ||= {};
+      if (kept.length || session.live) thread.queues[session.name] = kept;
+      else delete thread.queues[session.name];
+    }
   }
-  return null;
+  if (changed) await hub.save(thread);
+  return changed;
 }
 
 async function record(owner, key, job, receipt) {
@@ -62,7 +99,6 @@ async function record(owner, key, job, receipt) {
     draft.wake.sent_at ||= receipt.at;
     if (receipt.ready_at && !draft.wake.ready_at) draft.wake.ready_at = receipt.ready_at;
     draft.wake.attempts = receipt.attempt;
-    delete draft.wake.from_restart;
   });
 }
 
@@ -82,12 +118,12 @@ async function send(owner, key, job, thread, attempt) {
     await record(owner, key, job, { ...receipt, ready_at: isLeadReady(lead) ? receipt.at : null });
     return null;
   }
+  if (attempt === 1) await removeUndelivered(hub, thread);
   const at = new Date(hub.now()).toISOString();
   let lead = [...thread.sessions].reverse().find(item => item.role === 'lead' && item.live);
-  const existing = attempt === 1 && job.wake.from_restart ? queuedEntry(thread, lead) : null;
   if (!lead) {
     let enqueued = false;
-    const options = existing ? undefined : {
+    const options = {
       linearSetup: true,
       deliver: false,
       onEnqueued: (_entry, targetThread = thread) => {
@@ -97,33 +133,14 @@ async function send(owner, key, job, thread, attempt) {
     };
     let started;
     try {
-      started = await leads.startLead(hub, thread, existing ? null : MESSAGE, options);
+      started = await leads.startLead(hub, thread, MESSAGE, options);
     } catch (error) {
       return startErrorReason(error);
     }
     if (!started) return null;
     lead = started.lead;
     if (isTerminal(lead)) return lead.error || 'Lead could not be started.';
-    if (enqueued) {
-      await record(owner, key, job, { at, attempt, ready_at: isLeadReady(lead) ? at : null });
-      return null;
-    }
-    thread = await hub.thread(thread.id);
-    const adopted = attempt === 1 && job.wake.from_restart ? queuedEntry(thread, lead) : null;
-    if (adopted) {
-      const adoptedAt = adopted.at || at;
-      thread._linear_setup_wakes = keepCycleReceipts(thread._linear_setup_wakes, job, receiptKey, { at: adoptedAt, attempt });
-      await hub.save(thread);
-      if (isLeadReady(lead) && lead.turn_ended !== false) await hub.deliver(thread, lead.name);
-      await record(owner, key, job, { at: adoptedAt, attempt, ready_at: isLeadReady(lead) ? at : null });
-      return null;
-    }
-  } else if (existing) {
-    const adoptedAt = existing.at || at;
-    thread._linear_setup_wakes = keepCycleReceipts(thread._linear_setup_wakes, job, receiptKey, { at: adoptedAt, attempt });
-    await hub.save(thread);
-    if (isLeadReady(lead) && lead.turn_ended !== false) await hub.deliver(thread, lead.name);
-    await record(owner, key, job, { at: adoptedAt, attempt, ready_at: isLeadReady(lead) ? at : null });
+    if (enqueued) await record(owner, key, job, { at, attempt, ready_at: isLeadReady(lead) ? at : null });
     return null;
   }
   await hub.enqueue(thread, lead.name, MESSAGE, 'app', false, {
@@ -145,13 +162,13 @@ async function projectLeads(owner, key, job, on) {
       draft.wake.off_problem = draft.wake.problem;
       draft.wake.problem = 'project-leads-off'; changed = true;
     } else if (on && draft.wake.problem === 'project-leads-off') {
-      if (draft.wake.restart && !draft.wake.restart.failed && draft.wake.off_problem?.kind !== 'restart-failed') {
+      if (draft.wake.restart && draft.wake.off_problem?.kind !== 'restart-failed') {
         draft.wake.problem = 'restarting';
+        delete draft.wake.off_problem;
       } else {
-        Object.assign(draft.wake, { cycle: crypto.randomUUID(), sent_at: null, ready_at: null, saved_at: null, attempts: 0, problem: null });
-        delete draft.wake.restart;
+        resetCycle(draft.wake);
       }
-      delete draft.wake.off_problem; changed = true;
+      changed = true;
     } else return Store.NO_CHANGE;
   });
   if (changed) await notice.changed(owner, key);
@@ -174,7 +191,7 @@ async function failed(owner, key, job, reason) {
     if (!draft || draft.id !== job.id || draft.state !== 'comparing') return Store.NO_CHANGE;
     if (job.wake.restart) {
       if (draft.wake.restart?.id !== job.wake.restart.id) return Store.NO_CHANGE;
-      draft.wake.restart.failed = true;
+      delete draft.wake.restart;
     } else if (draft.wake.cycle !== job.wake.cycle || draft.wake.restart) {
       return Store.NO_CHANGE;
     }
@@ -192,6 +209,11 @@ function replacementAfter(thread, previous) {
 async function restartLead(owner, key, job, thread) {
   const attempt = job.wake.restart;
   if (attempt.expected) {
+    await owner.hub.withThread(thread.id, async () => {
+      const current = await owner.hub.thread(thread.id);
+      if (restart.isPending(current) || restart.findAttempt(current, attempt.id)) return;
+      await removeUndelivered(owner.hub, current);
+    });
     let result;
     try { result = await restart.startOrReplay(owner.hub, thread.id, { expected_lead: attempt.expected, attempt_id: attempt.id }); }
     catch (error) { await failed(owner, key, job, startErrorReason(error)); return; }
@@ -210,7 +232,10 @@ async function restartLead(owner, key, job, thread) {
           const current = await owner.hub.thread(thread.id);
           if (restart.isPending(current)) return;
           await leads.guard(owner.hub, current);
-          if (!replacementAfter(current, attempt.previous)) await leads.startLead(owner.hub, current);
+          if (!replacementAfter(current, attempt.previous)) {
+            await removeUndelivered(owner.hub, current);
+            await leads.startLead(owner.hub, current);
+          }
         });
       } catch (error) { await failed(owner, key, job, startErrorReason(error)); return; }
       thread = await owner.hub.thread(thread.id);
@@ -223,8 +248,8 @@ async function restartLead(owner, key, job, thread) {
   let changed = false;
   await owner.store.change(key, draft => {
     if (!draft || draft.id !== job.id || draft.state !== 'comparing' || draft.wake.restart?.id !== attempt.id) return Store.NO_CHANGE;
-    Object.assign(draft.wake, { cycle: attempt.id, sent_at: null, ready_at: null, saved_at: null, attempts: 0, problem: null, from_restart: true });
-    delete draft.wake.restart; changed = true;
+    resetCycle(draft.wake, attempt.id);
+    changed = true;
   });
   if (changed) { await notice.changed(owner, key); await run(owner, key); }
 }
@@ -257,6 +282,12 @@ async function run(owner, key) {
       await recordReady(owner, key, job, new Date(owner.hub.now()).toISOString());
       job = await owner.store.get(key);
       if (!job || job.state !== 'comparing') return;
+    } else if (!liveLead) {
+      const latestLead = [...current.sessions].reverse().find(item => item.role === 'lead');
+      if (isTerminal(latestLead)) {
+        await failed(owner, key, job, latestLead.error || 'Lead could not be started.');
+        return;
+      }
     }
   }
   const since = clockStart(job.wake);
@@ -331,4 +362,4 @@ async function ask(owner, input) {
   background(owner, key);
   return { ok: true };
 }
-module.exports = { started, tick, ask };
+module.exports = { started, tick, ask, resetCycle };

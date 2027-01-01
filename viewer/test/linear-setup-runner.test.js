@@ -767,3 +767,30 @@ test('9: merge source archived by user before append is skipped without copying 
   assert.equal((await ctx.hub.thread('target')).context, 'Target stays clean');
   assert.deepEqual((await ctx.hub.thread('target')).merged_from || [], []);
 });
+
+for (const [label, change] of [
+  ['published', { _proposal: { parent: 'missing', proposal: 'pending' } }],
+  ['frozen', { handed_off: true }],
+]) {
+  test(`attempt 2 #8: merge whose append landed settles Merged after target becomes ${label}`, async t => {
+    const machine = await require('./helpers/app-machine').startMachine(); t.after(() => machine.stop());
+    const ctx = await setup(t, { machine });
+    await idea(ctx, 'source', { context: 'Distinct landed text' });
+    await idea(ctx, 'target', { context: 'Target base' });
+    const append = require('../app/stub-append'), original = append.append;
+    let arrive; const entered = new Promise(resolve => { arrive = resolve; });
+    append.append = async (...args) => { append.append = original; await original(...args); arrive(); throw new Error('interrupted after append'); };
+    t.after(() => { append.append = original; });
+    await propose(ctx, [proposal('target', 'leave'), { item: 'source', action: 'merge', into: 'target' }]);
+    await deadline(entered);
+    assert.equal((await job(ctx)).rows.find(row => row.item === 'source').step, 'starting');
+    const target = await ctx.hub.thread('target');
+    await ctx.hub.save({ ...target, ...change });
+    await require('./helpers/linear-setup').restart(t, ctx);
+    const finished = await drive(ctx, current => current.state === 'finished');
+    const result = finished.rows.find(row => row.item === 'source').result;
+    assert.deepEqual([result.status, result.text], ['done', 'Merged.']);
+    assert.equal((await ctx.hub.thread('source')).archived, true);
+    assert.equal((await ctx.hub.thread('target')).context.split('Distinct landed text').length - 1, 1);
+  });
+}

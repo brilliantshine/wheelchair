@@ -1,6 +1,6 @@
 'use strict';
 // Add, take back and restore waiting messages
-module.exports = { enqueue, takeBack, isTakeBackableUserEntry, restoreUnresolvedEntriesToOriginals, migrateSettledEndedLeadQueues, refreshRestartContextEntry };
+module.exports = { enqueue, takeBack, mayHaveBeenSent, isTakeBackableUserEntry, restoreUnresolvedEntriesToOriginals, migrateSettledEndedLeadQueues, refreshRestartContextEntry };
 const leadInput = require('../lead-input.js');
 const { session } = require('./session-lookup');
 const { REFUSAL_RECOVERY_SOURCE, EMPTY_TURN_RECOVERY_SOURCE, dropUnpinnedRefusalFollowUps, isUnresolvedPinnedEntry } = require('./follow-up-prompts');
@@ -148,6 +148,14 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   return target;
 }
 
+function mayHaveBeenSent(entry) {
+  return Boolean(
+    entry?.submit_id
+    && !refusedBeforeTypingWrite(entry)
+    && !(leadInput.isPermanentNoEffect(entry._lead_input) || entry._lead_input?.state === 'unsent'),
+  );
+}
+
 function isTakeBackableUserEntry(entry, thread) {
   return Boolean(
     entry
@@ -190,33 +198,30 @@ async function takeBack(hub, thread, { id, at, ack }) {
     const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item, thread) && (msgId ? item.id === msgId : item.at === msgAt));
     if (index < 0) continue;
     const candidate = lead.queue[index];
-    if (candidate.submit_id && !refusedBeforeTypingWrite(candidate)) {
+    if (mayHaveBeenSent(candidate)) {
       const canFinalizeEnrolled = candidate._lead_input?.protocol === 'enrolled' || lead._lead_input_enrollment?.state === 'committed';
-      const alreadyFinal = leadInput.isPermanentNoEffect(candidate._lead_input) || candidate._lead_input?.state === 'unsent';
-      if (!alreadyFinal) {
-        if (!canFinalizeEnrolled) throw appError(409, 'this message may already have been sent to the lead');
-        let finalized;
-        try {
-          finalized = await leadInput.finalizeReceipt(hub, thread, lead, candidate.submit_id, candidate._lead_input || {});
-        } catch {
-          throw appError(409, 'this message may already have been sent to the lead');
-        }
-        const disp = finalized?.disposition;
-        if (disp === 'accepted') {
-          await leadInput.settleAcceptedEntry(hub, thread, lead, candidate, {
-            submitted: candidate._lead_input?.text ?? candidate.text,
-            deliveredStyleVersion: candidate._lead_input?.style_version,
-            turnId: finalized.turn_id || null,
-            turnState: finalized.turn_state || null,
-            transcriptRecord: finalized.transcript_record || null,
-          });
-          await hub.save(thread);
-          if (thread.project_lead && msgId) return { disposition: 'delivered' };
-          throw appError(409, 'this message may already have been sent to the lead');
-        }
-        if (!['unsent', 'no_effect', 'absent'].includes(disp)) {
-          throw appError(409, 'this message may already have been sent to the lead');
-        }
+      if (!canFinalizeEnrolled) throw appError(409, 'this message may already have been sent to the lead');
+      let finalized;
+      try {
+        finalized = await leadInput.finalizeReceipt(hub, thread, lead, candidate.submit_id, candidate._lead_input || {});
+      } catch {
+        throw appError(409, 'this message may already have been sent to the lead');
+      }
+      const disp = finalized?.disposition;
+      if (disp === 'accepted') {
+        await leadInput.settleAcceptedEntry(hub, thread, lead, candidate, {
+          submitted: candidate._lead_input?.text ?? candidate.text,
+          deliveredStyleVersion: candidate._lead_input?.style_version,
+          turnId: finalized.turn_id || null,
+          turnState: finalized.turn_state || null,
+          transcriptRecord: finalized.transcript_record || null,
+        });
+        await hub.save(thread);
+        if (thread.project_lead && msgId) return { disposition: 'delivered' };
+        throw appError(409, 'this message may already have been sent to the lead');
+      }
+      if (!['unsent', 'no_effect', 'absent'].includes(disp)) {
+        throw appError(409, 'this message may already have been sent to the lead');
       }
     }
     const [removed] = lead.queue.splice(index, 1);

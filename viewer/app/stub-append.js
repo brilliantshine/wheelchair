@@ -26,10 +26,10 @@ async function appendLocked(hub, target, input) {
 async function append(hub, stubId, input) {
   return hub.withThread(stubId, async () => {
     const target = await hub.thread(stubId);
+    if (alreadyMerged(target, input.source)) return { appended: false };
     await require('./follow-up-children.js').assertPublished(hub, target);
     require('./handoff.js').refuseFrozen(hub, target);
     if (target.package_of) throw appError(409, 'package parts are managed by the coordinator');
-    if (alreadyMerged(target, input.source)) return { appended: false };
     const threads = require('./threads.js');
     if (!threads.isUnopenedStub(hub, target)) throw appError(409, 'this thread is not an unopened stub');
     if (containsCredential(input.title || '') || containsCredential(input.text || '')) {
