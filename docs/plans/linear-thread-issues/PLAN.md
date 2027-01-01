@@ -137,7 +137,7 @@ Records live in the board's own file so that a run and its link are saved in one
                                  summary, blocked, status: {comment_id, body}, told: {ready: [pr urls], blocked, merged},
                                  unlinked, create_refused, reminded: {issue, parts_rev}, finished, finish_refused } } },
   parts: { <coordinator>: { <item id>: { issue_id, text, linear, tried, hands_off, create_refused, cancelled, suffix } } },
-  outbox: [ { key, owner, slot, issue_id, request, handed, moment } ]   // owner: {thread, round} or {coordinator, item}; moment: which key moment a comment is for }
+  outbox: [ { key, owner, slot, issue_id, request, handed, moment, prs } ]   // owner: {thread, round} or {coordinator, item}; moment: which key moment a comment is for; prs: the pull requests a ready comment names }
 ```
 
 ### 4. The switch
