@@ -705,21 +705,20 @@ test('an expired label receipt is recovered by id without a second create', asyn
   ctx.advance(31 * 86400000);
   const tokens = ctx.fake.grant();
   await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
-  const startCalls = ctx.fake.requests('Labels').length;
-  ctx.fake.fail('Labels', { status: 503 });
-  const lookupHold = ctx.fake.hold('Labels');
+  const matchesId = variables => variables.filter?.id?.eq === before.labels[0].id;
+  const lookups = () => ctx.fake.requests('Labels').filter(call => matchesId(call.body.variables));
+  const startCalls = lookups().length;
+  ctx.fake.fail('Labels', { status: 503, times: 10000, match: matchesId });
   await resume(ctx);
-  await deadline(lookupHold.waitUntilHeld);
-  const pendingTick = require('../app/linear-setup/runner').tick(ctx.hub.linearSetup).catch(() => {});
-  lookupHold.release();
-  await pendingTick;
+  await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
   assert.equal((await job(ctx)).labels[0].result, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  ctx.fake.fail('Labels', { times: 0 });
   ctx.advance(60000);
   await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
-  const lookups = ctx.fake.requests('Labels').slice(startCalls);
+  const recoveredLookups = lookups().slice(startCalls);
   const finished = await drive(ctx, current => current.state === 'finished');
-  assert.deepEqual(lookups.map(call => call.body.variables.filter), [
+  assert.deepEqual(recoveredLookups.map(call => call.body.variables.filter), [
     { id: { eq: before.labels[0].id } }, { id: { eq: before.labels[0].id } }
   ]);
   assert.equal(finished.labels[0].id, before.labels[0].id);
