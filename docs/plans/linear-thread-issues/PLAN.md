@@ -435,7 +435,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T6 | Runs, the lead's text and creating issues (Spec 1, 5, 9) `tricky` | `linear-updates/index.js`, `card.js`, hub wiring | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates | done |
 | T7 | Status comment, key moments, rewording and Done (Spec 5, 6) `tricky` | `linear-updates/index.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-13 | linear-updates | done |
 | T8 | Packages and their sub-issues, with Check Once Built 1 (Spec 8) `tricky` | `linear-updates/parts.js`, `index.js`, `packages.js` | Standard, effort xhigh (gpt-6.1-terra) | wc-2ab380abd9d0-worker-14 | linear-updates-parts, app-packages | done |
-| T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard | | code checks, pick-tests | pending |
+| T9 | User guide, routers, test map and moved source references | `docs/guide/`, `viewer/AGENTS.md`, `test-map.json` | Standard, effort high (gemini-helium) | wc-2ab380abd9d0-worker-15 | code checks, pick-tests | in_progress |
 | T10 | Later rounds, imports, noticing the plan, and reminders (Spec 5, 6) `tricky` | `linear-updates/`, `views.js` | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-11 | linear-updates, app-rounds | done |
 | T11 | Correct three Linear tests this build left stale or unsteady | `linear-client.test.js`, `linear-board-sync.test.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-10 | all linear tests | done |
 
@@ -506,3 +506,5 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T8, parts.js: text the member already has wins over the part's; a member that already has another issue keeps it
 - 2026-12-31 — Choice: T8, parts.js: a removed part keeps its text, used again if the item comes back
 - 2026-12-31 — Choice: T8, card.js: a coordinator's edit to a started part goes to the thread that holds it
+- 2026-12-31 — T8's merged code: 708 pass, 1 fail (every Linear and package test, with rounds, sessions and cards). The failure, "Linear sign-in stays out of server outputs and machine requests" in `linear-privacy.test.js`, is a race in the test that main already has: under the same load main fails it in 10 of 24 runs and this branch in 8 of 24, with the same error (`Cannot read properties of undefined (reading 'startsWith')`).
+- 2026-12-31 — T8's review found that a finished package is never skipped by the background pass. T9 fixes it first.
