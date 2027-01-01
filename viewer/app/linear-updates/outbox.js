@@ -7,7 +7,7 @@ function recordOf(entry, owner) {
   return owner.thread ? runOf(entry, owner.thread, owner.round) : partOf(entry, owner.coordinator, owner.item);
 }
 
-function reserve(entry, owner, slot, issueId, request, moment) {
+function reserve(entry, owner, slot, issueId, request, moment, prs = []) {
   if (!entry.issues[issueId] || entry.changes[issueId]?.sending?.request.op === 'createIssue') return null;
   const rows = entry.updates.outbox;
   const existing = rows.find(row => row.issue_id === issueId && row.slot === slot &&
@@ -16,11 +16,11 @@ function reserve(entry, owner, slot, issueId, request, moment) {
   if (existing) {
     if (!['status', 'moment'].includes(slot) || existing.handed !== false) return null;
     existing.request = request;
-    if (slot === 'moment') existing.moment = moment;
+    if (slot === 'moment') { existing.moment = moment; existing.prs = prs; }
     return existing;
   }
   const row = { key: `updates:${randomUUID()}`, owner, slot, issue_id: issueId, request, handed: false };
-  if (slot === 'moment') row.moment = moment;
+  if (slot === 'moment') { row.moment = moment; row.prs = prs; }
   rows.push(row);
   return row;
 }
@@ -55,6 +55,11 @@ async function handOver(updates, item, row) {
     if (current.handed === true) return Store.NO_CHANGE;
     newlyHanded = current.handed === false;
     current.handed = true;
+    const record = recordOf(draft, current.owner);
+    if (newlyHanded && record?.issue_id === current.issue_id && current.slot === 'moment') {
+      if (current.moment === 'ready') record.told.ready.push(...(current.prs || []).filter(url => !record.told.ready.includes(url)));
+      else if (['blocked', 'merged'].includes(current.moment)) record.told[current.moment] = true;
+    }
   });
   if (!request) return;
   try {
@@ -70,6 +75,11 @@ async function handOver(updates, item, row) {
       const current = draft.updates.outbox.find(value => value.key === row.key);
       if (!current) return Store.NO_CHANGE;
       current.handed = false;
+      const record = recordOf(draft, current.owner);
+      if (record?.issue_id === current.issue_id && current.slot === 'moment') {
+        if (current.moment === 'ready') record.told.ready = record.told.ready.filter(url => !(current.prs || []).includes(url));
+        else if (['blocked', 'merged'].includes(current.moment)) record.told[current.moment] = false;
+      }
     });
     else if (!['signed-out', 'ended', 'linear-error'].includes(error.kind)) throw error;
   }

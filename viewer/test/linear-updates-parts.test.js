@@ -9,6 +9,7 @@ const outbox = require('../app/linear-updates/outbox');
 
 test('a handed status survives restart ahead of a newer status', async t => {
   const { ctx, owner, item } = await enabled(t, { outageWorkspace: true });
+  ctx.hub.linearUpdates.soon = () => {};
   await liveThread(ctx, 'handed-restart');
   const writes = [...ctx.hub.linear.items.values()][0].writes;
   writes.kick = () => {};
@@ -49,6 +50,7 @@ test('a handed status survives restart ahead of a newer status', async t => {
   ctx.hub = restarted;
   t.after(() => restarted.close());
   await restarted.init();
+  restarted.linearUpdates.soon = () => {};
   await until(async () => { restarted.linear.tick(); await restarted.linearUpdates.tick(); return !(await restarted.linearBoard.store.get(item.key)).updates.outbox.length; });
   const run = (await restarted.linearBoard.store.get(item.key)).updates.runs['handed-restart'][1];
   assert.equal(run.status.body, 'Old status');
@@ -56,7 +58,8 @@ test('a handed status survives restart ahead of a newer status', async t => {
     outbox.reserve(draft, row.owner, 'status', 'first',
       { op: 'updateComment', input: { comment_id: run.status.comment_id, body: 'New status' } });
   });
-  await until(async () => { restarted.linear.tick(); await restarted.linearUpdates.tick();
+  await outbox.handOver(restarted.linearUpdates, item, (await restarted.linearBoard.store.get(item.key)).updates.outbox[0]);
+  await until(async () => { restarted.linear.tick();
     return (await restarted.linearBoard.store.get(item.key)).updates.runs['handed-restart'][1].status.body === 'New status'; });
   assert.equal(ctx.fake.requests('CreateComment').length, 1);
   assert.equal(ctx.fake.requests('UpdateComment').length, 1);
@@ -154,7 +157,7 @@ test('offline, signed out, and conflicts do not mark a finish refused', async t 
 });
 
 test('package status counts merged parts and Finished precedes archive', () => {
-  const { runStep } = require('../app/linear-updates');
+  const { runStep } = require('../app/linear-updates/steps');
   const coordinator = { id: 'coordinator', cards: [], package: { rev: 1, confirmed_rev: 1,
     items: [{ id: 'a', needs: [], merged_url: 'https://example.invalid/pr', thread: 'away' }, { id: 'b', needs: [] }] } };
   const state = runStep(coordinator, 1, null, {}, new Map());

@@ -721,7 +721,11 @@ test('new issue settings are saved with the board and choose a team', async ({ p
   fake.fail('Viewer', { times: 0 });
   await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
   await page.reload(); await expect(toggle).toHaveAttribute('aria-checked', 'true'); await expect(team).toHaveValue('two');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(toggle).toBeVisible(); await expect(team).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize(viewport);
   await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(team).toHaveCount(0);
   await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click(); await expect(toggle).toHaveCount(0);

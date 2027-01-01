@@ -51,11 +51,21 @@ test('descriptions and suffixes use only available fields', () => {
 });
 
 test('run step uses the current stage and the frozen earlier round', () => {
-  const { runStep } = require('../app/linear-updates');
+  const { runStep } = require('../app/linear-updates/steps');
   const thread = { id: 't', sessions: [], cards: [], round: { n: 2, work: 'fix' },
     rounds: [{ n: 1, prs: [{ pr_url: 'https://example.invalid/pr/1' }] }] };
   assert.deepEqual(runStep(thread, 1, null, {}), { step: 'Merged', prs: ['https://example.invalid/pr/1'] });
   assert.deepEqual(runStep(thread, 2, null, {}), { step: 'Building', prs: [] });
   assert.equal(runStep(thread, 2, null, { blocked: 'Waiting' }).step, 'Blocked');
   assert.equal(runStep(thread, 0, null, {}), null);
+});
+
+
+test('run step resolves current pull requests and package state from its inputs', () => {
+  const { runStep } = require('../app/linear-updates/steps');
+  const pr = 'https://github.com/o/r/pull/1';
+  const thread = { id: 't', sessions: [], cards: [{ id: 'done', kind: 'done', pr_url: pr, at: '2026-01-01T00:00:01Z' }] };
+  assert.deepEqual(runStep(thread, 1, null, {}), { step: 'Pull request ready', prs: [pr] });
+  const pkg = { id: 'p', sessions: [], cards: [], package: { rev: 1, confirmed_rev: 1, items: [{ id: 'a', needs: [] }] } };
+  assert.deepEqual(runStep(pkg, 1, null, {}), { step: 'Building', prs: [], parts: { merged: 0, total: 1 } });
 });

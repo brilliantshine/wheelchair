@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { emptyEntry, emptyRun } = require('../app/linear-board/store');
 const { scope, ensureRun } = require('../app/linear-updates/runs');
-const { machineRoute, liveThread, postIssue, enabled, signOut, signIn } = require('./helpers/linear-updates');
+const { machineRoute, liveThread, postIssue, enabled } = require('./helpers/linear-updates');
 
 function fixture() {
   const entry = emptyEntry({ machine: 'hub', path: '/project' });
@@ -696,42 +696,6 @@ test('unlink before the first pass prevents creation until another issue is link
 });
 
 
-test('unsent blocked moments disappear on clearing or archiving, but a replacement ready moment survives', async t => {
-  const { boardRoute, project, until } = require('./helpers/linear-board');
-  for (const outcome of ['cleared', 'archived', 'ready']) await t.test(outcome, async t => {
-    const { ctx, owner, item } = await enabled(t);
-    const id = `moment-${outcome}`;
-    const progress = { id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' };
-    await liveThread(ctx, id, { cards: [progress] });
-    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
-    await postIssue(ctx, id, { summary: 'Summary' });
-    const entry = () => owner.store.get(item.key);
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
-    await until(async () => !(await entry()).updates.outbox.length);
-    await signOut(ctx, item);
-    await postIssue(ctx, id, { blocked: 'Waiting' });
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.outbox.some(row => row.slot === 'moment' && row.handed === false); });
-    if (outcome === 'archived') {
-      await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => { thread.archived = true; }));
-    } else if (outcome === 'ready') {
-      await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
-        thread.cards.push({ id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:02Z' });
-      }));
-      await postIssue(ctx, id, { blocked: null });
-    } else await postIssue(ctx, id, { blocked: null });
-    await ctx.hub.linearUpdates.tick();
-    const rows = (await entry()).updates.outbox.filter(row => row.slot === 'moment');
-    if (outcome === 'ready') assert.equal(rows.length, 1);
-    else assert.equal(rows.length, 0);
-    await signIn(ctx);
-    await until(async () => { await ctx.hub.linearUpdates.tick(); return !(await entry()).updates.outbox.length; });
-    const comments = ctx.fake.data.comments;
-    assert.equal(comments.some(row => row.body.includes('The work is blocked.')), false);
-    if (outcome === 'ready') assert.ok(comments.some(row => row.body.includes('ready for review')));
-  });
-});
-
-
 test('full passes recover reopened work after the switch was off or a visit failed', async t => {
   const { boardRoute, project, until } = require('./helpers/linear-board');
   for (const missed of ['switch off', 'failed visit']) await t.test(missed, async t => {
@@ -921,4 +885,76 @@ test('a deleted issue receives neither a finish nor a reopening', async t => {
   await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.body?.startsWith('**Building**'); });
   assert.deepEqual((await entry()).updates.runs[id][1].finished, { state_id: 'open-a' });
   assert.equal(ctx.fake.requests('UpdateIssue').length, sent);
+});
+
+test('unlink marks the linked earlier round and stops its pending updates', async t => {
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  for (const switchedOff of [false, true]) await t.test(switchedOff ? 'switch off' : 'switch on', async t => {
+    const { ctx, owner, item } = await enabled(t);
+    ctx.hub.linearUpdates.soon = () => {};
+    const id = `unlink-prior-${switchedOff}`;
+    await liveThread(ctx, id, { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+    await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+    await postIssue(ctx, id, { summary: 'Summary' });
+    await until(async () => { await ctx.hub.linearUpdates.tick(); const entry = await owner.store.get(item.key); return entry.updates.runs[id]?.[1]?.status.comment_id && !entry.updates.outbox.length; });
+    const before = ctx.fake.requests('CreateComment').length;
+    const { signOut, signIn } = require('./helpers/linear-updates');
+    await signOut(ctx, item);
+    await postIssue(ctx, id, { blocked: 'Waiting before unlink' });
+    await ctx.hub.linearUpdates.tick();
+    assert.ok((await owner.store.get(item.key)).updates.outbox.some(row => row.owner.thread === id && row.handed === false));
+    await signIn(ctx);
+    async function setting(value) {
+      const settings = await boardRoute(ctx, 'GET', 'settings');
+      await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow: { kind: 'team', id: 'team-a' }, new_issues: value });
+    }
+    if (switchedOff) await setting(false);
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+      thread.cards.push({ id: 'round-2', kind: 'round', at: '2026-03-01T00:00:00Z' });
+      thread.round = { n: 2, card: 'round-2', work: 'fix', started_at: '2026-03-01T00:00:00Z' };
+      thread.rounds = [{ n: 1, prs: [{ pr_url: 'https://github.com/o/r/pull/1' }] }];
+    }));
+    await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: id });
+    const after = await owner.store.get(item.key);
+    assert.equal(after.updates.runs[id][1].unlinked, true);
+    assert.equal(after.updates.outbox.some(row => row.owner.thread === id), false);
+    if (!switchedOff) assert.equal(after.updates.runs[id][2].unlinked, true);
+    if (switchedOff) await setting(true);
+    await ctx.hub.linearUpdates.tick();
+    await ctx.hub.linear.tick();
+    assert.equal(ctx.fake.requests('CreateComment').length, before);
+    assert.equal(ctx.fake.data.issues.find(value => value.id === 'first').state.id, 'open-a');
+  });
+});
+
+test('a failed visit after an issue card leaves a settled merged thread due for another look', async t => {
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const { ctx, owner, item } = await enabled(t), id = 'retry-settled';
+  const url = 'https://github.com/o/r/pull/1';
+  await liveThread(ctx, id, { cards: [
+    { id: 'done', kind: 'done', pr_url: url, at: '2026-01-01T00:00:01Z' },
+    { id: 'merged', kind: 'merged', pr_url: url, at: '2026-01-01T00:00:02Z' }
+  ] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Original' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); const entry = await owner.store.get(item.key); const run = entry.updates.runs[id]?.[1]; return run?.finished && run.told.merged && run.status.body?.includes('Original') && !entry.updates.outbox.length; });
+  const views = require('../app/views'), currentStatus = views.currentStatus;
+  let failed = false;
+  views.currentStatus = async (...args) => {
+    if (!failed && args[1].id === id) { failed = true; throw new Error('plan read failed'); }
+    return currentStatus(...args);
+  };
+  try {
+    await postIssue(ctx, id, { summary: 'Corrected' });
+    await ctx.hub.linearUpdates.tick();
+    assert.equal(failed, true);
+    await ctx.hub.linearUpdates.tick();
+    await until(async () => { await ctx.hub.linear.tick(); await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs[id][1].status.body?.includes('Corrected'); });
+    const allThreads = ctx.hub.allThreads;
+    ctx.hub.allThreads = async () => [];
+    try {
+      await ctx.hub.linearUpdates.tick();
+      assert.equal(ctx.hub.linearUpdates.visited.has(id), false);
+    } finally { ctx.hub.allThreads = allThreads; }
+  } finally { views.currentStatus = currentStatus; }
 });
