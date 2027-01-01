@@ -33,7 +33,7 @@ function runStep(thread, round, planStatus, run, members = new Map()) {
     prs: [], parts: states.length ? { merged: states.filter(item => item.state === 'merged').length, total: states.length } : undefined };
   }
   const status = require('../status');
-  const stage = packages.memberStage(thread, planStatus).key;
+  const stage = thread.package_of ? packages.memberStage(thread, planStatus).key : status.resolveThreadStatus(thread, planStatus).key;
   const boundary = status.doneBoundary(thread);
   const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
   return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };

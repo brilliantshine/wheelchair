@@ -908,3 +908,19 @@ test('reopening cancels a waiting finish or reverses one already sending', async
     assert.match((await entry()).updates.runs[id][1].status.body, /^\*\*Building\*\*/);
   });
 });
+
+test('ordinary completed post-verification keeps the done stage', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const cards = [
+    { id: 'done', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', head: 'abc', at: '2026-01-01T00:00:01Z' },
+    { id: 'verify', kind: 'post_verify', state: 'finished', head: 'def', at: '2026-01-01T00:00:02Z' }
+  ];
+  await liveThread(ctx, 'ordinary-stage', { cards });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'ordinary-stage', issue: 'first' });
+  await postIssue(ctx, 'ordinary-stage', { summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.comment_id; });
+  assert.match((await owner.store.get(item.key)).updates.runs['ordinary-stage'][1].status.body, /^\*\*Pull request ready\*\*/);
+  const member = { ...(await ctx.hub.threadSnapshot('ordinary-stage')), package_of: 'coordinator' };
+  assert.equal(require('../app/linear-updates').runStep(member, 1, null, {}).step, 'Building');
+});
