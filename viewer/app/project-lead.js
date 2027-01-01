@@ -439,7 +439,11 @@ async function startLead(hub, current, prompt = null, options = { autoGroup: tru
       : await require('./threads.js').restartLead(hub, current.id, undefined, { silent: true });
     if (prompt) {
       const updated = await hub.thread(current.id);
-      await hub.enqueue(updated, lead.name, prompt, 'app', false, { ...options, deliver: lead.status !== 'waiting' });
+      await hub.enqueue(updated, lead.name, prompt, 'app', false, {
+        ...options,
+        deliver: lead.status !== 'waiting',
+        onEnqueued: options.onEnqueued && (entry => options.onEnqueued(entry, updated)),
+      });
     }
   }
   await recordStart(hub, current.id, null);
