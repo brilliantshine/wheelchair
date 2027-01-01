@@ -167,7 +167,7 @@ class LinearUpdates {
     const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(error => { if (error.status === 404) return null; throw error; }) : null;
     if (coordinator) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
-    const priorPending = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.finished && !run.unlinked);
+    const priorPending = earlierPending(initial, snapshot);
     if (snapshot.archived && !priorPending && !archivedRun?.issue_id && !initial.links[snapshot.id]) return;
     const views = require('../views');
     snapshot = await views.noticePlan(hub, snapshot);

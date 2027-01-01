@@ -866,3 +866,32 @@ test('link and automatic creation save the current round on their links', async 
   assert.equal(link.round, 2);
   assert.equal(link.issue_id, (await owner.store.get(item.key)).updates.runs['round-create'][2].issue_id);
 });
+
+
+test('an archived round still reconciles an earlier finished issue with comments owed', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  const id = 'archived-earlier';
+  await liveThread(ctx, id, { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: id, issue: 'first' });
+  await postIssue(ctx, id, { summary: 'Summary' });
+  const entry = () => owner.store.get(item.key);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await entry()).updates.runs[id][1].status.comment_id; });
+  const soon = ctx.hub.linearUpdates.soon;
+  ctx.hub.linearUpdates.soon = () => {};
+  try {
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => {
+      thread.rounds = [{ n: 1, prs: [{ pr_url: 'https://github.com/o/r/pull/1' }] }];
+      thread.round = { n: 2, started_at: '2026-02-01T00:00:00Z' };
+    }));
+    await postIssue(ctx, id, { summary: 'Next round' });
+    await owner.store.change(item.key, draft => { draft.updates.runs[id][1].finished = { state_id: 'done-a' }; });
+    await ctx.hub.withThread(id, () => ctx.hub.updateThread(id, thread => { thread.archived = true; }));
+    await until(async () => {
+      await ctx.hub.linearUpdates.tick();
+      const state = await entry(), run = state.updates.runs[id][1];
+      return run.status.body?.startsWith('**Merged**') && run.told.merged && !state.updates.outbox.length;
+    });
+    assert.ok(ctx.fake.data.comments.some(comment => comment.body.includes('was merged')));
+  } finally { ctx.hub.linearUpdates.soon = soon; }
+});
