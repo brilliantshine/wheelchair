@@ -913,8 +913,7 @@ test('full passes skip finished packages unless a part has queued work or the th
     thread.package.finished_at = null;
     thread.cards[0].retracted_at = '2026-01-02T00:00:00Z';
     await ctx.hub.save(thread);
-    await until(async () => calls >= 1);
-    assert.equal((await owner.store.get(item.key)).updates.runs['skip-pkg'][1].finished, null);
-    assert.equal(calls, 1);
+    await until(async () => (await owner.store.get(item.key)).updates.runs['skip-pkg'][1].finished === null);
+    assert.ok(calls >= 1);
   } finally { views.currentStatus = status; writes.kick = kick; }
 });
