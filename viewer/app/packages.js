@@ -677,6 +677,8 @@ async function dispatch(hub, input) {
         },
       });
     }
+    try { await hub.linearUpdates?.partStarted(coordinator.id, item.id, member.id); }
+    catch { console.error('Linear updates: part handover failed'); }
     await hub.withThread(member.id, async () => {
       member = await hub.thread(member.id);
       if (member.archived) throw appError(409, 'this thread is archived');

@@ -28,19 +28,29 @@ async function handOver(updates, item, row) {
   if (!entry?.updates?.since || !await board.on(item, entry) || !entry.updates.outbox.some(value => value.key === row.key)) return;
   const linear = await board.handle(item);
   if (!linear) return;
+  let request, newlyHanded = false;
+  await board.store.change(item.key, (draft, exists) => {
+    const current = exists && draft.updates?.outbox.find(value => value.key === row.key);
+    if (!current) return Store.NO_CHANGE;
+    request = structuredClone(current);
+    if (current.handed === true) return Store.NO_CHANGE;
+    newlyHanded = current.handed === false;
+    current.handed = true;
+  });
+  if (!request) return;
   try {
-    await linear.writes.add({ key: row.key, issueId: row.issue_id, ...row.request,
+    await linear.writes.add({ key: request.key, issueId: request.issue_id, ...request.request,
       owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
-    await board.store.change(item.key, (draft, exists) => {
-      const current = exists && draft.updates?.outbox.find(value => value.key === row.key);
-      if (!current || current.handed === true) return Store.NO_CHANGE;
-      current.handed = true;
-    });
   } catch (error) {
     if (error.kind === 'workspace-changed') await board.store.change(item.key, draft => {
       const index = draft.updates.outbox.findIndex(value => value.key === row.key);
       if (index < 0) return Store.NO_CHANGE;
       draft.updates.outbox.splice(index, 1);
+    });
+    else if (['signed-out', 'ended'].includes(error.kind) && newlyHanded) await board.store.change(item.key, draft => {
+      const current = draft.updates.outbox.find(value => value.key === row.key);
+      if (!current) return Store.NO_CHANGE;
+      current.handed = false;
     });
     else if (!['signed-out', 'ended', 'linear-error'].includes(error.kind)) throw error;
   }
@@ -61,7 +71,7 @@ async function settle(updates, result) {
     const [row] = draft.updates.outbox.splice(index, 1);
     const record = recordOf(draft, row.owner);
     if (record?.issue_id === row.issue_id) updates.recordResult(record, row, result);
-    thread = row.owner.thread;
+    thread = row.owner.thread || row.owner.coordinator;
   });
   if (thread) updates.soon(thread);
 }

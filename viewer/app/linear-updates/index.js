@@ -16,14 +16,24 @@ function needs(entry, thread, run) {
   return result;
 }
 
-function runStep(thread, round, planStatus, run) {
+function runStep(thread, round, planStatus, run, members = new Map()) {
   const steps = require('./steps');
   if (round < rounds.number(thread)) {
     const saved = (thread.rounds || []).find(value => value.n === round);
     return saved ? { step: 'Merged', prs: (saved.prs || []).map(pr => pr.pr_url).filter(Boolean) } : null;
   }
+  const packages = require('../packages');
+  if (thread.package) {
+    const pkg = thread.package, closed = packages.hasClosing(thread);
+    const closing = (thread.cards || []).find(card => card.kind === 'package_done' && !card.retracted_at && !card.replaced &&
+      (card.finished_at ? card.finished_at === pkg.finished_at : !thread._package_reconcile?.require_closing_finished_at && card.at >= pkg.finished_at));
+    const states = packages.itemStates(thread, members);
+    return { step: steps.packageStep({ finished: closed, abandoned: closed && closing?.abandoned, stopped: pkg.stopped_at,
+      archived: thread.archived, blocked: run?.blocked, confirmed: Boolean(pkg.rev && pkg.rev === pkg.confirmed_rev) }),
+    prs: [], parts: { merged: states.filter(item => item.state === 'merged').length, total: states.length } };
+  }
   const status = require('../status');
-  const stage = require('../packages').memberStage(thread, planStatus).key;
+  const stage = packages.memberStage(thread, planStatus).key;
   const boundary = status.doneBoundary(thread);
   const prs = boundary?.prs?.map(pr => pr.pr_url).filter(Boolean) || (boundary?.pr_url ? [boundary.pr_url] : []);
   return { step: steps.stepOf({ stage, archived: thread.archived, blocked: run?.blocked }), prs };
@@ -51,7 +61,7 @@ class LinearUpdates {
     const id = run?.unlinked && !link ? null : ((link?.round || 1) === rounds.number(thread) && link?.issue_id) || run?.issue_id;
     const saved = id && require('../linear-board/changes').savedIssue(entry, id)?.record;
     return { issue: id ? { identifier: saved?.identifier || null, url: saved?.url || null, made_here: Boolean(run?.made_here) } : null,
-      needs: needs(entry, thread, run), parts_missing: [], blocked: run?.blocked || null };
+      needs: needs(entry, thread, run), parts_missing: this.partsMissing(entry, thread, run), blocked: run?.blocked || null };
   }
 
   threadChanged(thread, previous) {
@@ -136,14 +146,16 @@ class LinearUpdates {
     return Boolean(link && (link.round || 1) < rounds.number(thread));
   }
 
-  due(thread, entry, run) {
+  due(thread, entry, run, coordinator = null) {
     return !run?.issue_id && !entry.links[thread.id] && !run?.unlinked && !run?.create_refused &&
       !rounds.imported(thread) && !thread.archived && run?.text.title && run?.summary &&
-      !this.waitForPackage(thread, entry) && !this.waitForEarlierLink(thread, entry);
+      !this.packageParent(thread, entry, coordinator).waiting && !this.waitForEarlierLink(thread, entry);
   }
 
   async visit(snapshot, item, boards) {
     const hub = this.hub, owner = hub.linearBoard;
+    const coordinator = snapshot.package_of && snapshot.package_item ? await hub.threadSnapshot(snapshot.package_of).catch(error => { if (error.status === 404) return null; throw error; }) : null;
+    if (coordinator) await this.partStarted(snapshot.package_of, snapshot.package_item, snapshot.id);
     const initial = await owner.store.get(item.key);
     if (scope(initial, snapshot) !== 'saved') return;
     const archivedRun = runOf(initial, snapshot.id, rounds.number(snapshot));
@@ -157,12 +169,14 @@ class LinearUpdates {
     const matching = (link?.round || 1) === rounds.number(snapshot) ? link?.issue_id : null;
     const reminderDue = this.reminderDue(snapshot, initial, existing, planStatus);
     const earlier = Object.entries(initial.updates.runs[snapshot.id] || {}).some(([n, run]) => Number(n) < rounds.number(snapshot) && run.issue_id && !run.unlinked);
-    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !earlier && !this.due(snapshot, initial, existing) && !reminderDue) return;
+    if (existing && (existing.issue_id || null) === (matching || null) && !existing.issue_id && !earlier && !this.due(snapshot, initial, existing, coordinator) && !reminderDue) return;
     let local = null;
-    if (this.due(snapshot, initial, existing) && owner.newIssueTeam(initial)) {
+    if (this.due(snapshot, initial, existing, coordinator) && owner.newIssueTeam(initial)) {
       if (!boards.has(item.key)) boards.set(item.key, require('../boards').getLocalBoard(hub, { machine: item.machine, project: item.path }));
       local = await boards.get(item.key);
     }
+    const members = new Map(await Promise.all((snapshot.package?.items || []).filter(part => part.thread).map(async part =>
+      [part.thread, await hub.threadSnapshot(part.thread).catch(error => { if (error.status === 404) return null; throw error; })])));
     let created;
     const finishes = new Set();
     await hub.withThread(snapshot.id, async () => {
@@ -171,19 +185,29 @@ class LinearUpdates {
         if (scope(draft, thread) !== 'saved') return Store.NO_CHANGE;
         const before = JSON.stringify(draft.updates);
         const run = ensureRun(draft, thread);
-        if (local && this.due(thread, draft, run)) {
+        for (const part of thread.package?.items || []) {
+          const member = part.thread && members.get(part.thread);
+          if (member?.package_of === thread.id && member.package_item === part.id) require('./parts').moveStarted(draft, thread.id, part.id, member);
+        }
+        if (local && this.due(thread, draft, run, coordinator)) {
           const team = owner.newIssueTeam(draft);
           if (team && local.items.some(row => row.id === thread.id)) {
             created = require('../linear-board/actions').reserveCreate(owner, draft, local, {
               target: { thread: thread.id, round: rounds.number(thread) }, team_id: team,
+              parent_id: this.packageParent(thread, draft, coordinator).id,
               title: run.text.title, description: require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix })
             });
             run.issue_id = created;
             run.made_here = true;
           }
         }
+        for (const id of require('./parts').cancelRemoved(draft, thread)) finishes.add(id);
+        for (const id of require('./parts').reserveParts(owner, draft, thread, run)) finishes.add(id);
         this.reword(draft, thread, run);
-        this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes);
+        for (const [part, record] of Object.entries(draft.updates.parts[thread.id] || {})) {
+          if (!record.cancelled) this.rewordRecord(draft, { coordinator: thread.id, item: part }, record);
+        }
+        this.updateRun(draft, thread, run, rounds.number(thread), planStatus, finishes, members);
         for (const [n, prior] of Object.entries(draft.updates.runs[thread.id] || {})) {
           if (Number(n) >= rounds.number(thread)) continue;
           this.updateRun(draft, thread, prior, Number(n), planStatus, finishes);
@@ -193,14 +217,14 @@ class LinearUpdates {
       await this.remind(thread, item, planStatus);
     });
     const current = await owner.store.get(item.key);
-    for (const row of current.updates.outbox.filter(row => row.owner.thread === snapshot.id)) await this.handOver(item, row);
+    for (const row of current.updates.outbox.filter(row => (row.owner.thread === snapshot.id || row.owner.coordinator === snapshot.id))) await this.handOver(item, row);
     if (created) finishes.add(created);
     for (const id of finishes) await require('../linear-board/changes').handOver(owner, item, id);
   }
 
-  updateRun(draft, thread, run, round, planStatus, finishes) {
+  updateRun(draft, thread, run, round, planStatus, finishes, members) {
     if (!run.issue_id || run.unlinked) return;
-    const state = runStep(thread, round, planStatus, run);
+    const state = runStep(thread, round, planStatus, run, members);
     if (!state?.step) return;
     const body = require('./steps').statusBody({ ...state, summary: run.summary, blocked: run.blocked });
     this.keyMoments(draft, thread, run, state, round);
@@ -209,11 +233,19 @@ class LinearUpdates {
       { op: run.status.comment_id ? 'updateComment' : 'createComment', input: { ...(run.status.comment_id ? { comment_id: run.status.comment_id } : {}), body } });
   }
 
+  partsMissing(entry, thread, run) {
+    const stopped = thread.package && runStep(thread, rounds.number(thread), null, run).step === 'Stopped';
+    return require('./parts').missing(entry, thread, run, stopped);
+  }
+
   reminderDue(thread, entry, run, planStatus) {
-    if (run?.reminded.issue) return false;
     const lead = require('../lead-recipient').currentLiveLead(thread);
     const { step } = runStep(thread, rounds.number(thread), planStatus, run);
-    return Boolean(lead && step && needs(entry, thread, run).length);
+    if (!lead || !step) return false;
+    const issue = !run?.reminded.issue && needs(entry, thread, run).length;
+    const pkg = thread.package;
+    const parts = pkg?.rev && pkg.rev === pkg.confirmed_rev && run?.reminded.parts_rev !== pkg.rev && this.partsMissing(entry, thread, run).length;
+    return Boolean(issue || parts);
   }
 
   async remind(thread, item, planStatus) {
@@ -224,13 +256,24 @@ class LinearUpdates {
     const lead = require('../lead-recipient').currentLiveLead(thread);
     if (!lead) return;
     const fields = needs(entry, thread, run);
-    await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
-    await store.change(item.key, draft => {
-      const current = runOf(draft, thread.id, round);
-      if (!current || current.reminded.issue) return Store.NO_CHANGE;
-      current.reminded.issue = true;
-    });
-    if (lead) await hub.deliver(thread, lead.name);
+    if (!run.reminded.issue && fields.length) {
+      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with: ${fields.join(', ')}.`, 'app', false, { deliver: false });
+      await store.change(item.key, draft => {
+        const current = runOf(draft, thread.id, round);
+        if (!current || current.reminded.issue) return Store.NO_CHANGE;
+        current.reminded.issue = true;
+      });
+    }
+    const pkg = thread.package, missing = this.partsMissing(entry, thread, run);
+    if (pkg?.rev && pkg.rev === pkg.confirmed_rev && run.reminded.parts_rev !== pkg.rev && missing.length) {
+      await hub.enqueue(thread, lead.name, `[wc:from app] Please send an issue card with titles and descriptions for parts: ${missing.join(', ')}.`, 'app', false, { deliver: false });
+      await store.change(item.key, draft => {
+        const current = runOf(draft, thread.id, round);
+        if (!current || current.reminded.parts_rev === pkg.rev) return Store.NO_CHANGE;
+        current.reminded.parts_rev = pkg.rev;
+      });
+    }
+    await hub.deliver(thread, lead.name);
   }
 
   async clearBlocked(thread) {
@@ -251,7 +294,7 @@ class LinearUpdates {
     const changes = require('../linear-board/changes');
     const state = draft.states.find(value => value.id === issue.state_id);
     const finished = ['completed', 'canceled'].includes(state?.type);
-    if (step === 'Merged') {
+    if (step === 'Merged' || step === 'Finished') {
       if (run.finished) return false;
       if (finished) { run.finished = { state_id: issue.state_id }; return false; }
       if (run.finish_refused || draft.problems[run.issue_id]?.some(problem => problem.field === 'finish')) return false;
@@ -276,7 +319,11 @@ class LinearUpdates {
 
   reword(draft, thread, run) {
     if (!run.made_here || !run.issue_id || run.unlinked) return;
-    const owner = { thread: thread.id, round: rounds.number(thread) };
+    this.rewordRecord(draft, { thread: thread.id, round: rounds.number(thread) }, run);
+  }
+
+  rewordRecord(draft, owner, run) {
+    if (!run.issue_id) return;
     for (const field of ['title', 'description']) {
       const value = field === 'title' ? run.text.title : require('./steps').describe({ description: run.text.description, summary: run.summary, suffix: run.suffix });
       if (!value || run.hands_off.includes(field) || value === run.tried[field] || !Object.hasOwn(run.linear, field)) continue;
@@ -316,7 +363,33 @@ class LinearUpdates {
     else if (row.request.op === 'updateComment' && ['not-found', 'not-allowed'].includes(result.kind)) record.status.comment_id = null;
   }
 
-  waitForPackage() { return false; }
+  async partStarted(coordinatorId, itemId, threadId) {
+    const coordinator = await this.hub.threadSnapshot(coordinatorId);
+    if (!coordinator.package?.items.some(item => item.id === itemId && item.thread === threadId)) return;
+    const member = await this.hub.threadSnapshot(threadId);
+    if (member.package_of !== coordinatorId || member.package_item !== itemId) return;
+    const key = await entryKey(this.hub, coordinator);
+    if (!key) return;
+    let moved = false;
+    await this.hub.linearBoard.store.change(key, draft => {
+      moved = require('./parts').moveStarted(draft, coordinatorId, itemId, member);
+      if (!moved) return Store.NO_CHANGE;
+    });
+    if (moved) this.soon(threadId);
+  }
+
+  packageParent(thread, entry, coordinator) {
+    if (!coordinator?.package?.items.some(part => part.id === thread.package_item && part.thread === thread.id)) return { id: null, waiting: false };
+    const round = rounds.number(coordinator);
+    const run = runOf(entry, coordinator.id, round);
+    const link = entry.links[coordinator.id];
+    if (run?.unlinked && !link) return { id: null, waiting: false };
+    const id = (link?.round || 1) === round && link?.issue_id || run?.issue_id;
+    if (id && entry.changes[id]?.sending?.request.op === 'createIssue') return { id: null, waiting: true };
+    if (id && entry.issues[id]) return { id, waiting: false };
+    const eligible = scope(entry, coordinator) === 'saved' && this.due(coordinator, entry, run);
+    return { id: null, waiting: Boolean(eligible) };
+  }
 
   async close() {
     this.closed = true;

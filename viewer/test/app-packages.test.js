@@ -6,7 +6,6 @@ const { Hub } = require('../app/hub.js');
 const { api, card, event, sharedSetup, thread } = require('./helpers/app.js');
 const { finishedRound } = require('./helpers/finished-round.js');
 const { setup, close } = sharedSetup();
-
 test('roadmap states follow merged prerequisites and archived members', () => {
   const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A scope', needs: [], thread: 'one' }, { id: 'b', title: 'B', scope: 'B scope', needs: ['a'], thread: null }] } };
   const members = new Map([['one', { archived: true }]]);
@@ -19,7 +18,6 @@ test('roadmap states follow merged prerequisites and archived members', () => {
   });
   assert.deepEqual(itemStates(coordinator, members).map(i => [i.state, i.waiting_on]), [['merged', null], ['not_started', null]]);
 });
-
 test('package offer converts the thread and refuses building', async () => {
   const ctx = await setup();
   try {
@@ -1878,3 +1876,5 @@ test('R22 an away member and a concurrent in-flight reconcile never count an unr
     assert.ok((await h.thread(coord.id)).package.finished_at);
   } finally { await close(ctx); }
 });
+
+require('./helpers/package-linear')({ test, assert, setup, close, Hub, coordinator, part });
