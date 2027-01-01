@@ -61,7 +61,7 @@ function teamKey(teams, id) { return teams.find(team => team.id === id)?.key || 
 function rowView(row, teams) {
   return { item: row.item, title: row.title, kind: row.kind, category: row.category_name, lane: row.lane,
     text: row.text, allowed: row.allowed, proposal: row.action && { action: row.action, reason: row.reason,
-      issue: row.issue && { identifier: row.issue.identifier, title: row.issue.title, url: row.issue.url },
+      issue: row.issue && { identifier: row.issue.identifier, title: row.issue.title },
       team: teamKey(teams, row.team_id), title: row.title_new, description: row.description, into: row.into } };
 }
 async function setupView(hub, source, input) {
@@ -82,7 +82,7 @@ async function itemView(hub, source, input) {
   const targetIndex = linked.findIndex(target => target.item === input.after);
   const page = targetIndex < 0 ? await hub.linearSetup.items({ ...scope, after: input.after, missing_only: input.missing_only }) : { items: [], next: null };
   const values = page.items.map(row => rowView(row, view.teams));
-  if (!page.next && !input.missing_only) {
+  if (!page.next) {
     const start = targetIndex < 0 ? 0 : targetIndex + 1;
     const targets = linked.slice(start, start + 25 - values.length);
     values.push(...targets.map(target => ({ item: target.item, title: target.title, merge_target: true })));
