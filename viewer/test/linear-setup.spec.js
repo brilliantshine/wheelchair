@@ -305,7 +305,7 @@ test('pause, edit a stopped row, real runner finish, View details across polls a
   await open(page); await expect(page.getByText('Setup stopped', { exact: true })).toBeVisible();
   await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-radius', '8px');
   await expect(page.locator('.linear-setup-stopped')).toHaveCSS('background-color', 'color(srgb 0.183765 0.152863 0.0927059)');
-  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+  await expect(page.locator('.linear-setup-stopped')).toHaveCSS('border-top-color', 'color(srgb 0.44 0.363333 0.208235)');
   await capture(page, 'stopped-desktop', 1280, 900); await capture(page, 'stopped-phone', 390, 1200);
   await page.getByRole('button', { name: 'Show all 7' }).click();
   await expect(page.getByText('Labels to create in Linear')).toBeVisible();

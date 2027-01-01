@@ -1,4 +1,4 @@
-.card-linear_create, .wc-asst-card.wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid color-mix(in srgb, var(--warn-line) 85%, var(--ink-2)); border-radius: 12px; padding: 16px; }
+.card-linear_create, .wc-asst-card.wc-asst-card-linear_create { background: var(--panel); border: 1.5px solid color-mix(in srgb, color-mix(in srgb, var(--warn) 90%, var(--accent)) 50%, var(--bg)); border-radius: 12px; padding: 16px; }
 .card-linear_create.is-answered, .card-linear_create.is-retracted, .wc-asst-card.wc-asst-card-linear_create.is-answered, .wc-asst-card.wc-asst-card-linear_create.is-retracted { border-color: var(--line-2); }
 .card-linear_create .lc-eyebrow, .wc-asst-card-linear_create .lc-eyebrow { color: color-mix(in srgb, var(--warn) 65%, CanvasText); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; display: block; }
 .card-linear_create.is-answered .lc-eyebrow, .card-linear_create.is-retracted .lc-eyebrow, .wc-asst-card-linear_create.is-answered .lc-eyebrow, .wc-asst-card-linear_create.is-retracted .lc-eyebrow { color: color-mix(in srgb, var(--dim) 70%, var(--ink-2)); }

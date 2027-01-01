@@ -116,7 +116,7 @@ test.describe('Create in Linear card and setup notice', () => {
     await expect(waiting).toContainText('Approval needed');
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
-    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.44 0.363333 0.208235)');
     await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
     await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
     await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
@@ -199,7 +199,7 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
-    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.44 0.363333 0.208235)');
     await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
     await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
     await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
@@ -250,7 +250,7 @@ test.describe('Create in Linear card and setup notice', () => {
 
     await expect(waiting.locator('h3')).toHaveText('Create in Linear?');
     await expect(waiting.locator('h3')).toHaveCSS('font-weight', '700');
-    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.422549 0.36549 0.244118)');
+    await expect(waiting).toHaveCSS('border-top-color', 'color(srgb 0.44 0.363333 0.208235)');
     await expect(waiting.locator('.lc-eyebrow')).toHaveCSS('color', 'color(srgb 0.903137 0.768039 0.515686)');
     await expect(waiting.locator('.lc-list b').first()).toHaveCSS('font-weight', '700');
     await expect(waiting.locator('.lc-list')).toHaveCSS('border-top-color', 'color(srgb 0.208627 0.228235 0.263529)');
