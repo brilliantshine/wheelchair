@@ -46,7 +46,7 @@ async function refreshOnce(owner, key) {
     const oldReason = draft.reason;
     if (different && draft.state !== 'finished') {
       draft.state = 'stopped'; draft.reason = SCOPE_CHANGED;
-    } else if (context.hold && draft.state === 'running') {
+    } else if (context.hold && ['running', 'paused'].includes(draft.state)) {
       draft.state = 'paused';
       draft.reason = HOLD[context.hold];
     }

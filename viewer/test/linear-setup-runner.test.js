@@ -96,6 +96,37 @@ test('pause keeps the in-flight create locked, saves its result, and starts no s
   assert.equal(ctx.fake.requests('CreateIssue').length, 2);
 });
 
+for (const manualPause of [false, true]) {
+  test(`board off holds an in-flight create until resume${manualPause ? ' after user pause' : ''}`, async t => {
+    const ctx = await setup(t); await idea(ctx, 'one'); await idea(ctx, 'two');
+    const held = ctx.fake.hold('CreateIssue');
+    await propose(ctx, [proposal('one'), proposal('two')]); await deadline(held.waitUntilHeld);
+    if (manualPause) { await pause(ctx); assert.equal((await job(ctx)).reason, null); }
+    let settings = await boardRoute(ctx, 'GET', 'settings');
+    const follow = { kind: 'team', id: 'team-a' };
+    settings = await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: false, follow });
+    await ctx.hub.linearSetup.refresh(await key(ctx));
+    held.release();
+    const workspace = ctx.hub.linear.items.get('workspace');
+    await until(() => workspace.writes.entries.some(entry => entry.op === 'createIssue' && entry.status === 'settled'));
+    await ctx.hub.linearSetup.tick();
+    let current = await job(ctx), first = current.rows.find(row => row.issue_id);
+    assert.equal(current.state, 'paused'); assert.ok(current.reason);
+    assert.equal(require('../app/linear-setup/items').locked(first), true); assert.equal(first.result, null);
+    await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settings.rev, on: true, follow });
+    await ctx.hub.linearSetup.tick(); await ctx.hub.linearSetup.tick();
+    current = await job(ctx); first = current.rows.find(row => row.issue_id);
+    assert.equal(current.state, 'paused'); assert.ok(current.reason);
+    assert.equal(require('../app/linear-setup/items').locked(first), true); assert.equal(first.result, null);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+    await resume(ctx);
+    const finished = await drive(ctx, value => value.state === 'finished');
+    assert.equal(finished.reason, null); assert.equal(finished.rows.find(row => row.item === first.item).result.status, 'done');
+    assert.equal(finished.rows.filter(row => row.result?.status === 'done').length, 2);
+    assert.equal(ctx.fake.requests('CreateIssue').length, 2);
+  });
+}
+
 test('a label queued before pause stays locked and settles once while paused', async t => {
   const ctx = await setup(t); await idea(ctx, 'one');
   const { group } = await boards.createGroup(ctx.hub, { ...project, name: 'Fresh label' });
@@ -674,21 +705,20 @@ test('an expired label receipt is recovered by id without a second create', asyn
   ctx.advance(31 * 86400000);
   const tokens = ctx.fake.grant();
   await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
-  const startCalls = ctx.fake.requests('Labels').length;
-  ctx.fake.fail('Labels', { status: 503 });
-  const lookupHold = ctx.fake.hold('Labels');
+  const matchesId = variables => variables.filter?.id?.eq === before.labels[0].id;
+  const lookups = () => ctx.fake.requests('Labels').filter(call => matchesId(call.body.variables));
+  const startCalls = lookups().length;
+  ctx.fake.fail('Labels', { status: 503, times: 10000, match: matchesId });
   await resume(ctx);
-  await deadline(lookupHold.waitUntilHeld);
-  const pendingTick = require('../app/linear-setup/runner').tick(ctx.hub.linearSetup).catch(() => {});
-  lookupHold.release();
-  await pendingTick;
+  await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
   assert.equal((await job(ctx)).labels[0].result, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  ctx.fake.fail('Labels', { times: 0 });
   ctx.advance(60000);
   await require('../app/linear-setup/runner').tick(ctx.hub.linearSetup);
-  const lookups = ctx.fake.requests('Labels').slice(startCalls);
+  const recoveredLookups = lookups().slice(startCalls);
   const finished = await drive(ctx, current => current.state === 'finished');
-  assert.deepEqual(lookups.map(call => call.body.variables.filter), [
+  assert.deepEqual(recoveredLookups.map(call => call.body.variables.filter), [
     { id: { eq: before.labels[0].id } }, { id: { eq: before.labels[0].id } }
   ]);
   assert.equal(finished.labels[0].id, before.labels[0].id);

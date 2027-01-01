@@ -234,8 +234,11 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     if (owner) { if (!owner.calls.has(op)) owner.calls.set(op, []); owner.calls.get(op).push(call); if (op === 'refresh') { if (!owner.calls.has('token')) owner.calls.set('token', []); owner.calls.get('token').push(call); } }
     for (const hold of [holds.get(op), owner?.holds.get(op)]) if (hold) { hold.arrive(); await hold.promise; }
     if (owner?.offline) { answer(503, {}); return; }
-    const failure = owner?.failures.get(op)?.times > 0 ? owner.failures.get(op) : failures.get(op);
-    if (failure && failure.times-- > 0) {
+    const matches = failure => failure?.times > 0 && (!failure.match || failure.match(payload.variables || {}));
+    const localFailure = owner?.failures.get(op), globalFailure = failures.get(op);
+    const failure = matches(localFailure) ? localFailure : matches(globalFailure) ? globalFailure : null;
+    if (failure) {
+      failure.times--;
       const body = failure.body || { errors: [{ extensions: { code: failure.code } }] };
       answer(failure.status || 200, body, failure.headers || {}); return;
     }

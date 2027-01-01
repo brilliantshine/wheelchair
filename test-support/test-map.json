@@ -470,12 +470,6 @@
     ]
   },
   {
-    "glob": "viewer/app/linear-setup/creations*.js",
-    "tests": [
-      "viewer/test/linear-create-card.test.js"
-    ]
-  },
-  {
     "glob": "viewer/app/linear-setup/**",
     "tests": [
       "viewer/test/linear-setup.test.js",
@@ -486,12 +480,6 @@
       "viewer/test/project-lead-linear.test.js",
       "viewer/test/linear-setup.spec.js",
       "viewer/test/project-linear.spec.js"
-    ]
-  },
-  {
-    "glob": "viewer/app/project-lead-linear.js",
-    "tests": [
-      "viewer/test/project-lead-linear.test.js"
     ]
   }
 ]

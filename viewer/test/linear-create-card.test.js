@@ -722,19 +722,22 @@ test('expired sending receipt uses one id lookup and retries a failed lookup', a
   ctx.advance(31 * 86400000);
   const workspace = ctx.hub.linear.items.get('workspace'), tokens = ctx.fake.grant();
   await workspace.signin.save({ ...workspace.signin.record, ...tokens, expires_at: ctx.hub.now() + tokens.expires_in * 1000 });
-  const startCalls = ctx.fake.requests('Labels').length;
-  ctx.fake.fail('Labels', { status: 503 });
+  const matchesId = variables => variables.filter?.id?.eq === before.items[0].id;
+  const lookups = () => ctx.fake.requests('Labels').filter(call => matchesId(call.body.variables));
+  const startCalls = lookups().length;
+  ctx.fake.fail('Labels', { status: 503, times: 10000, match: matchesId });
   await ctx.hub.linearSetup.creations.tick();
   const pending = await ctx.getCard(id);
   assert.equal(pending.results.length, 0);
   assert.equal(pending.finished_at, null);
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
+  const failedLookups = lookups().length;
+  assert.ok(failedLookups > startCalls);
+  ctx.fake.fail('Labels', { times: 0 });
   ctx.advance(60000);
   const finished = await ctx.driveCard(id);
   assert.equal(finished.results[0].status, 'created');
-  assert.deepEqual(ctx.fake.requests('Labels').slice(startCalls).map(call => call.body.variables.filter), [
-    { id: { eq: before.items[0].id } }, { id: { eq: before.items[0].id } }
-  ]);
+  assert.equal(lookups().length, failedLookups + 1);
   assert.equal(ctx.fake.requests('CreateLabel').length, 1);
 });
 

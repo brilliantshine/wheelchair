@@ -45,6 +45,16 @@ test('workspace isolation, controls and OAuth identities', async t => {
   assert.ok(fake.allRequests().some(call => call.op === 'Viewer' && call.workspace === b.id && call.token === pb.access_token));
 });
 
+test('matched failures leave other requests alone and remain available', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const token = fake.grant().access_token;
+  const send = id => fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ operationName: 'Labels', query: 'query Labels { issueLabels { nodes { id } } }', variables: { filter: { id: { eq: id } } } }) });
+  fake.fail('Labels', { status: 503, match: variables => variables.filter?.id?.eq === 'target' });
+  assert.equal((await send('other')).status, 200);
+  assert.equal((await send('target')).status, 503);
+  assert.equal((await send('target')).status, 200);
+});
+
 test('change documents control ordering, size and archived inclusion', async t => {
   const fake = await startFakeLinear(); t.after(() => fake.close());
   fake.data.issues.push({ id: 'old', updatedAt: '2026-01-01' }, { id: 'archived', updatedAt: '2026-01-03', archivedAt: '2026-01-04' }, { id: 'new', updatedAt: '2026-01-02' });

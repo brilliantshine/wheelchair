@@ -120,7 +120,7 @@
       row._sig = sig;
       row.replaceChildren();
       if (!data) return;
-      const copy = node('div'); copy.append(node('strong', 'Move board to Linear'), node('p', text, 'hint'));
+      const copy = node('div'); copy.append(node('strong', 'Move board to Linear'), node('p', text));
       const err = errorNode('start'); if (err) copy.append(err);
       const action = hasJob
         ? button('Open setup', () => { location.hash = 'linear-setup'; }, 'primary')
