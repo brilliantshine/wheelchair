@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 4
+    lane: GPT top tier (FAIL, three gaps)
+    checks: standard (GPT and Gemini)
+  - round: 4
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -152,7 +158,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S6 lead can retract an unanswered card, not an answered one | this run | `viewer/app/card.js:484, 491` | `viewer/test/linear-create-card.test.js` "12. lead can retract an unanswered card but not an answered one" |
 | S6 assistant press refused, 403 "that needs you" | this run | `viewer/app/threads.js:1482`, `viewer/app/cards.js:18` | `viewer/test/linear-create-card.test.js` "11. assistant and project lead presses are 403 that needs you" |
 | S6 project lead press refused, 403 "that needs you" | this run | `viewer/app/project-lead-actions.js:641` | `viewer/test/linear-create-card.test.js` "11. assistant and project lead presses are 403 that needs you" |
-| S6 kind added to the card-kind lists (card, cards, compact, status, quiet, project-lead, thread-work) | this run | `viewer/app/card.js:21`, `viewer/app/cards.js:18`, `viewer/app/compact.js:10`, `machine/lib/service/status.js:12`, `viewer/app/quiet.js:422`, `machine/lib/project-lead.js:405`, `viewer/app/thread-work.js:70, 100` | `viewer/test/linear-create-card.test.js` "kind lists and linear_setup queue exclusions" |
+| S6 kind added to the card-kind lists (card, cards, compact, status, quiet, project-lead, thread-work) | this run | `viewer/app/card.js:21`, `viewer/app/cards.js:18`, `viewer/app/compact.js:10`, `machine/lib/service/status.js:12`, `viewer/app/quiet.js:422`, `viewer/app/project-lead.js:405`, `viewer/app/thread-work.js:70, 100` | `viewer/test/linear-create-card.test.js` "kind lists and linear_setup queue exclusions" |
 | S6 kind added to page lists (thread/chat, layout, card-actions, cards, voice, assistant-popup) | this run | `viewer/pages/thread/chat.js`, `viewer/pages/thread/layout.js`, `viewer/pages/thread/card-actions.js`, `viewer/pages/thread/cards.js`, `viewer/pages/voice.js`, `viewer/pages/assistant-popup.js` | `viewer/test/linear-create-card.spec.js` (thread and pop-up tests) |
 | S6 new pages/linear-create-card.js draws the card in thread and popup | this run | `viewer/pages/linear-create-card.js` | `viewer/test/linear-create-card.spec.js` "thread renders waiting and partly done cards at phone width, disables on press, and escapes text"; "popup renders the same create cards and notice card, disables on press, and dismisses notice" |
 | S6 setup approve, resume, pause and label are not on the machine, CLI or native tools | this run | `viewer/app/wc.js:192, 213` (allowlist has only the read and create-ask operations); `viewer/app/linear-setup/routes.js:8-34` (browser only) | `machine/test/native-project-lead-linear.test.js` lists the six tools that exist; `viewer/test/wc-cli.test.js` lists the six commands. None approves, resumes, pauses or changes labels |
@@ -182,7 +188,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S9 creation card request and results through creations.js | this run | `viewer/app/linear-setup/creations.js`, `viewer/app/linear-setup/creations-run.js` | `viewer/test/linear-create-card.test.js` "3. press create saves once with no network call, runs sequentially, saves each before next, and sends summary" |
 | S9 waking the lead in linear-setup/wake.js | this run | `viewer/app/linear-setup/wake.js:336, 359` | `viewer/test/linear-setup-wake.test.js` "a saved setup queues one hidden message for the live lead" |
 | S9 appending idea text in stub-append.js | this run | `viewer/app/stub-append.js:10-16, 48` | `viewer/test/linear-setup-runner.test.js` "merge is appended once when the hub restarts before archive" |
-| S9 frozen files did not grow | this run | `viewer/app/threads.js`, `viewer/app/viewer/app/cards.js`, `viewer/app/viewer/app/routes.js`, `viewer/app/viewer/app/project-follow-delivery.js`, `viewer/app/viewer/pages/projects.js`, `viewer/app/machine/lib/native/tools.js`, `viewer/app/machine/test/native-runner.test.js`, `viewer/app/viewer/test/app-project-lead-parity.test.js` | `node test-support/code-checks.js`; `git diff --numstat a88a57a5b` |
+| S9 frozen files did not grow | this run | `viewer/app/threads.js`, `viewer/app/cards.js`, `viewer/app/routes.js`, `viewer/app/project-follow-delivery.js`, `viewer/pages/projects.js`, `machine/lib/native/tools.js`, `machine/test/native-runner.test.js`, `viewer/test/app-project-lead-parity.test.js` | `node test-support/code-checks.js`; `git diff --numstat a88a57a5b` |
 | S10 no closing or editing of existing Linear issues | this run | no such operation: `viewer/app/linear/writes.js`, `viewer/app/linear-setup/` contain no archive or edit of an issue | absence, by search |
 | S10 no undo | this run | no such route: `viewer/app/linear-setup/routes.js` | absence, by search |
 | S10 no creating teams, states or projects from the setup page | this run | `viewer/app/linear-setup/routes.js:20-21, 31` (no such method); `viewer/pages/linear-setup-proposal.js:189` (labels only) | absence, by search; unknown routes are refused |
@@ -220,9 +226,9 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | S13 T1 linear/ resource service | this run | `viewer/app/linear/resources.js`, `viewer/app/linear/writes.js`, `viewer/app/linear/refusals.js` | `viewer/test/linear-resource-writes.test.js` "resource creates preserve supplied ids, convert records and add no attribution" |
 | S13 T2 reserve step, create options, addLabel, onTurnedOn | this run | `viewer/app/linear-board/actions.js:217`, `viewer/app/linear-board/index.js:221-223`, `viewer/app/hub.js:84` | `viewer/test/linear-board-on.test.js` "turned-on hook runs after the settings route saves, only for off-to-on saves"; `viewer/test/linear-board-create.test.js` "internal create carries its id and key, agent line, and settles the reserved link" |
 | S13 T3 store, items, runner, routes, idea append | this run | `viewer/app/linear-setup/store.js:10`, `viewer/app/linear-setup/items.js:16`, `machine/lib/native/runner.js:9`, `machine/lib/service/routes.js:8`, `viewer/app/stub-append.js:10`, `viewer/app/cards.js:733` | `viewer/test/linear-setup.test.js` "start lists unlinked local items and counts linked items without reading Linear" |
-| S13 T4 S5 wake, project-lead files, wc.js, machine | this run | `viewer/app/linear-setup/wake.js`, `viewer/app/viewer/app/project-lead-linear.js`, `viewer/app/viewer/app/wc.js`, `viewer/app/machine/lib/native/special.js` | `viewer/test/project-lead-linear.test.js`; `viewer/test/linear-setup-wake.test.js` |
-| S13 T5 S6 creations, threads, card, card lists, card pages, popup | this run | `viewer/app/linear-setup/creations.js`, `viewer/app/viewer/app/threads.js:1485`, `viewer/app/viewer/app/card.js:461`, `viewer/app/viewer/pages/linear-create-card.js` | `viewer/test/linear-create-card.test.js` "kind lists and linear_setup queue exclusions" |
-| S13 T6 S7 setup page, project-linear, projects | this run | `viewer/pages/linear-setup.js`, `viewer/app/viewer/pages/linear-setup-proposal.js`, `viewer/app/viewer/pages/project-linear.js`, `viewer/app/viewer/pages/projects.js` | `viewer/test/linear-setup.spec.js`; `viewer/test/project-linear.spec.js` |
+| S13 T4 S5 wake, project-lead files, wc.js, machine | this run | `viewer/app/linear-setup/wake.js`, `viewer/app/project-lead-linear.js`, `viewer/app/wc.js`, `machine/lib/native/special.js` | `viewer/test/project-lead-linear.test.js`; `viewer/test/linear-setup-wake.test.js` |
+| S13 T5 S6 creations, threads, card, card lists, card pages, popup | this run | `viewer/app/linear-setup/creations.js`, `viewer/app/threads.js:1485`, `viewer/app/card.js:461`, `viewer/pages/linear-create-card.js` | `viewer/test/linear-create-card.test.js` "kind lists and linear_setup queue exclusions" |
+| S13 T6 S7 setup page, project-linear, projects | this run | `viewer/pages/linear-setup.js`, `viewer/pages/linear-setup-proposal.js`, `viewer/pages/project-linear.js`, `viewer/pages/projects.js` | `viewer/test/linear-setup.spec.js`; `viewer/test/project-linear.spec.js` |
 | S13 T7 S8 docs and test map | this run | see S8 rows | see S8 rows |
 | S8 "Linear setup" section in the project lead's rules; hidden-message, action, card, follow-turn and "never press" lists | this run | `protocol/app/project-lead.md:102, 115, 157, 175-180, 186-213, 267-281` | `viewer/test/protocol-rules.test.js`; read against the code |
 | S8 card kinds table and card rules | this run | `protocol/app/cards.md:73`, `protocol/app/cards-lead.md:559-606` | `viewer/test/protocol-rules.test.js` |
@@ -314,7 +320,7 @@ Attempt 1 checked b6ade96e7. GPT found eight gaps; Gemini passed. The sub-lead's
 | Finished page counted kept ideas as removed | `viewer/pages/linear-setup-progress.js:5-7, 121-140` | `viewer/test/linear-setup.spec.js` "finished counts exclude items that already had issues" |
 | Guide left out reading issue descriptions | `docs/guide/linear.md:105` | read against `viewer/app/project-lead-linear.js`; `Source:` check 1732 checked, 0 bad |
 | Edit issue above an open editor | `viewer/pages/linear-setup-proposal.js:61-73` | `viewer/test/linear-setup.spec.js` "open editor and search preserve focus and caret across polls, setOpen and row conflict" |
-| Progress spacing | `viewer/pages/linear-setup.css:17, 50` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
+| Progress spacing | `viewer/pages/linear-setup.css:19, 52` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
 | Stopped page order | `viewer/pages/linear-setup-progress.js:88` | `viewer/test/linear-setup.spec.js` "stopped and paused progress explains resume after the bar" |
 | Settings row place | `viewer/pages/project-linear-board.js:140` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
 | Settings panel test | `viewer/pages/projects.html:180` | `viewer/test/background-settings-surfaces.spec.js:197`, unchanged |
@@ -339,7 +345,7 @@ Attempt 2 checked 1342f7f0f. GPT found five gaps; Gemini passed. The sub-lead th
 | A Leave row that gained an issue was counted twice. Every count now comes from one function that gives each row one outcome | `viewer/pages/linear-setup-progress.js:5` | `viewer/test/linear-setup.spec.js` "finished outcomes partition done actions, existing issues and skipped rows" (the numbers add up to the rows) |
 | Lookup by id written in two more places | `viewer/app/linear/resources.js:48`, used by `viewer/app/linear-setup/runner-labels.js` and `creations-run.js` | `viewer/test/linear-resource-writes.test.js` "findById reads each resource and distinguishes missing from failed requests"; `linear-setup-runner.test.js` "an expired label receipt is recovered by id without a second create"; `linear-create-card.test.js` "expired sending receipt uses one id lookup and retries a failed lookup" |
 | Change issue above the reason | `viewer/pages/linear-setup-proposal.js:62-74` | `viewer/test/linear-setup.spec.js` "row edit buttons follow their explanation on the same line and hide in editors" |
-| Small desktop buttons | `viewer/pages/linear-setup.css:63-68` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
+| Small desktop buttons | `viewer/pages/linear-setup.css:65-70` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
 | No divider under Needs attention | `viewer/pages/linear-setup-progress.js:112-123` | `viewer/test/linear-setup.spec.js` "stopped attention group divides each refused item from its heading" |
 
 The finished page also gained a line with the number of skipped items, when there are any, so its numbers add up.
@@ -360,8 +366,8 @@ Attempt 3 checked be52dd974. GPT confirmed every fix from Remediation 2 with rea
 
 | Gap | Fixed at | Validated by |
 |---|---|---|
-| The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:6-8`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
-| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:34`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
+| The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:8-10`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
+| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:36`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
 | Smaller spacing differences | `viewer/pages/linear-setup.css` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
 
 On the merged fixes:
@@ -371,4 +377,30 @@ node test-support/code-checks.js
 code checks: passed
 linear-setup, project-linear, background-settings-surfaces, linear-create-card browser specs: 95 passed
 Source: check: 1732 checked, 0 bad
+```
+
+### Remediation 4
+
+Attempt 4 checked e8bc3cd01. GPT found three gaps; Gemini passed and saw one new test fail once. The sub-lead reproduced that failure in 16 of 20 runs with every CPU busy and added it to the task. The list and brief are in `REMEDIATION-4.md`, the causes in the fix commits and `reports/T25.md`.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| Turning the board off and on again settled a waiting create before Resume. The reason for the pause is now saved on a job the user had already paused too, and a paused job with a reason waits for Resume | `viewer/app/linear-setup/runner.js:22`, `viewer/app/linear-setup/upkeep.js:49-51` | `viewer/test/linear-setup-runner.test.js` "board off holds an in-flight create until resume", and the same "after user pause" |
+| Setup entry text smaller than the mockup | `viewer/pages/linear-setup.css:3-6`, `viewer/pages/linear-setup.js:123` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" (sizes measured at both widths) |
+| Test map repeated links the picker infers | `test-support/test-map.json`, two entries removed | picker output before and after, in `reports/T25.md`. The `viewer/app/linear/**` entry stays: the picker cannot infer that suite for `reads.js`, `index.js`, `client.js` or `refusals.js`. The create card page entry stays: browser specs are not inferred by name |
+| Recovery tests failed at random under load | `viewer/test/helpers/linear.js:237` (a failure can name the request it is for) | both recovery tests, 20 of 20 runs with every CPU busy; `viewer/test/linear-fake.test.js` "matched failures leave other requests alone and remain available" |
+
+After Linear is turned back on, the pause reason stays on the page until Resume is pressed.
+
+The sub-lead also corrected wrong file paths in the coverage table above (S6, S9 and S13 rows); no code was involved.
+
+On the merged fixes:
+
+```
+node test-support/code-checks.js
+code checks: passed
+nine linear and project lead node files: # tests 210  # pass 210  # fail 0
+node --test test-support/test/pick-tests.test.js: # pass 32  # fail 0
+linear-setup, project-linear, background-settings-surfaces, linear-create-card browser specs: 95 passed
+recovery tests with every CPU busy: runs 20 failed 0
 ```
