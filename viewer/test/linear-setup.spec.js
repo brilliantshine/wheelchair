@@ -786,7 +786,11 @@ test('phone approval padding and editor to select spacing', async ({ page }) => 
   const padding = await card.evaluate((node) => { const a = node.getBoundingClientRect(), b = node.querySelector('button.primary').getBoundingClientRect(); return a.bottom - b.bottom; });
   expect(padding).toBeCloseTo(15, 0);
   const row = page.locator('.linear-setup-row[data-item="idea-1"]');
+  const gap = () => row.evaluate(node => node.querySelector(':scope > select').getBoundingClientRect().top - node.querySelector('.linear-setup-row-copy').lastElementChild.getBoundingClientRect().bottom);
+  expect(await gap()).toBeCloseTo(10, 0);
   await row.getByRole('button', { name: 'Edit issue' }).click();
-  const editor = await row.locator('.linear-setup-editor').boundingBox(), select = await row.locator('select').last().boundingBox();
-  expect(select.y - editor.y - editor.height).toBeCloseTo(10, 0);
+  await expect(row.locator('.linear-setup-editor')).toBeVisible();
+  expect(await gap()).toBeCloseTo(10, 0);
+  await page.setViewportSize({ width: 1280, height: 2200 });
+  expect(await row.evaluate(node => node.getBoundingClientRect().bottom - node.querySelector('.linear-setup-editor').getBoundingClientRect().bottom)).toBeLessThan(16);
 });
