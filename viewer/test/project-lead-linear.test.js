@@ -265,6 +265,7 @@ test('all six Linear actions respect actual project lead turn scopes', async t =
   const ctx = await setup(t); await idea(ctx, 'one');
   await thread(ctx, 'delegated-thread', { title: 'Work', sessions: [{ name: 'work-lead', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub' }] });
   await start(ctx); const call = await lead(ctx);
+  await ctx.hub.linearSetup.tick();
   await call('delegate', { thread: 'delegated-thread', target_finish: 'pr_built' });
   ctx.hub.linearSetup.creations = { ask: async () => ({ id: 'card' }) };
   const write = () => call('linear-setup-save', { rows: [{ item: 'one', action: 'leave', reason: 'Keep' }] });

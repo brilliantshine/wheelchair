@@ -449,6 +449,7 @@ test('comparing wake failure notice closes when the wake problem clears', async 
   const { thread, start, edit } = require('./helpers/linear-setup');
   const ctx = await setup(t); await thread(ctx, 'project-lead', { project_lead: true });
   await idea(ctx, 'pending'); await start(ctx);
+  await ctx.hub.linearSetup.tick();
   await edit(ctx, draft => { draft.wake.problem = 'stopped'; });
   const notice = require('../app/linear-setup/notice');
   await notice.changed(ctx.hub.linearSetup, await key(ctx));
