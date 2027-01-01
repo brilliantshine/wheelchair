@@ -177,6 +177,9 @@ test('proposal actions use team keys and identifiers, preserve user edits and ca
   const settingsResult = await boardRoute(ctx, 'GET', 'settings');
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: settingsResult.rev, on: true, follow: { kind: 'team', id: 'team-b' } });
   state = await call('linear-setup'); assert.equal(state.state, 'stopped'); assert.match(state.reason, /follows something else/);
+  const changed = await boardRoute(ctx, 'GET', 'settings');
+  await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: changed.rev, on: false, follow: null });
+  await assert.rejects(call('linear-setup-save', { rows: [rows[0]] }), { status: 409, message: 'This setup has already started.' });
 });
 
 test('linked ideas appear only as merge targets and issues show their linked item', async t => {
@@ -244,7 +247,9 @@ test('setup labels and every proposal shape hide all fake Linear ids', async t =
   const saved = await call('linear-setup-save', { rows }); assert(saved.rows.every(row => row.saved));
   const summary = await call('linear-setup'); assert.equal(summary.state, 'ready');
   assert.equal(summary.labels[0].name, 'Urgent'); assert.equal(summary.labels[0].team, 'ABC');
-  const outputs = [comparing, saved, summary, await call('linear-items'), await call('linear-issues')];
+  ctx.hub.linearSetup.creations = { ask: async () => ({ id: 'new-card' }) };
+  const outputs = [comparing, saved, summary, await call('linear-items'), await call('linear-issues'),
+    await call('linear-create-ask', { why: 'Needed', items: [{ resource: 'team', name: 'New team' }] })];
   for (const kind of ['teams', 'projects', 'labels', 'states']) outputs.push(await call('linear-lists', { kind }));
   const ids = new Set(['workspace', 'person']);
   for (const values of Object.values(ctx.fake.data)) if (Array.isArray(values)) for (const value of values) if (value?.id) ids.add(value.id);

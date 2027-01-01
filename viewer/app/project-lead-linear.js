@@ -19,9 +19,10 @@ async function save(hub, source, input) {
   if (Object.keys(input).some(key => !['calling_session', 'action', 'follow_update_submit_id', 'rows'].includes(key))) throw appError(400, 'Unknown input field.');
   if (!Array.isArray(input.rows) || input.rows.length < 1 || input.rows.length > 50) throw appError(400, 'Choose 1–50 rows.');
   const scope = { machine: source.machine, project: source.project };
-  const { item, entry, linear } = await hub.linearBoard.scoped(scope);
+  const item = await hub.linearBoard.project(scope);
   const job = await hub.linearSetup.store.get(item.key);
   if (!job || !['comparing', 'ready'].includes(job.state) || job.approved_at) throw appError(409, 'This setup has already started.');
+  const { entry, linear } = await hub.linearBoard.scoped(scope);
   let issues, lookupError;
   try { issues = await resolveIssues(linear, entry, input.rows); }
   catch (error) { if (!error.kind && !error.status) throw error; lookupError = error; }
