@@ -414,7 +414,6 @@ test('ready and settings captures use the real page', async ({ page }) => {
   await seed(job => { visual(job); if (process.env.T7_CAPTURE) { job.approved_at = '2026-01-01T00:00:00.000Z'; job.labels = [{ category: group.id, name: 'Shipping', team_id: 'team-a', wanted: true, result: null }]; } }); await page.setViewportSize({ width: 1280, height: 2200 }); await open(page);
   await page.locator('.linear-setup-row').filter({ hasText: 'idea-1' }).getByRole('button', { name: 'Edit issue' }).click();
   await capture(page, 'proposal-desktop', 1280, 2200);
-
   await page.getByRole('link', { name: '← Linear settings' }).click();
   await expect(page.locator('.linear-setup-entry')).toContainText('Review the proposed changes for 8 board items.');
   await capture(page, 'settings-phone', 390, 1100, '.linear-setup-entry');
