@@ -16,7 +16,7 @@
     ['done', 'Done'],
     ['merged', 'Merged'],
   ];
-  const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved', reach: 'Cross-project', permit: 'Pull request', command: 'Run command', sudo: 'Run as root', merged: 'Merged' };
+  const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved', reach: 'Cross-project', permit: 'Pull request', command: 'Run command', sudo: 'Run as root', linear_create: 'Create in Linear', merged: 'Merged' };
   const PREVIEW_LIMIT = { done: 3, merged: 3 };
   const previewLimit = (key) => PREVIEW_LIMIT[key] || 4;
   const DISCOVERY_EVERY = 60000;

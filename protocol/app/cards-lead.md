@@ -556,6 +556,36 @@ What reaches you, once per card:
 - `[card <id>] picked: don't allow`: nothing changed. Offer the replacement pull request in a `question` card.
 - `[card <id>] allow failed: <reason>`: another thread claimed the branch before the press (reasons as 7 and 8 above); nothing is recorded. Offer the replacement pull request in a `question` card.
 
+### `linear_create`
+
+Asks the user to approve creating 1–20 Linear resources (labels, teams, workflow states or
+projects) for the project lead's project. Only the hub posts this card, from the project
+lead's `linear-create-ask` action; no agent may post it directly.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `why` | string | yes | Why the resources are needed (1–300 characters) |
+| `workspace` | string | yes | The Linear workspace name |
+| `team` | string | no | The followed team name, when the board follows a team |
+| `items` | array | yes | 1–20 items to create; each has a reserved UUID and validated fields (`resource`, `name`, optional `team`, `team_ref`, `team_name`, `team_id`, `team_ids`, `type`, `key`, `color`) |
+
+The hub also records `results`, `approved`, `sending` and `finished_at` on the card as the
+user answers and each item settles. An item's `team` is a team key or `#n` counting from 1
+(`#1` is the first item on the card), naming an earlier team item on the same card; anything
+else is refused with 422. Only the user may press **Create** or **Don't create**; the
+assistant and project lead are refused with 403 "that needs you". The project lead may
+retract an unanswered card.
+
+Once approved, the hub sends one item at a time using the approved workspace and person.
+Each item shows Created, Already there or Not created with its reason. When the card
+finishes, the hub sends `[card <id>] Linear: <summary>` listing each item and its outcome.
+Declining sends `[card <id>] picked: don't create`.
+
+When a Linear setup is ready, stopped or waiting after the project lead stopped comparing,
+the hub also posts one system `needs` card (`reason: 'linear_setup'`) in the project lead's
+thread with an **Open setup** link. It can be dismissed and closes itself when the job
+leaves that state or a new setup starts.
+
 ## The kinds never shown
 
 ### `retract`
@@ -573,7 +603,7 @@ Only a lead may retract, and any lead of the thread may retract an earlier lead'
 The hub checks these refusals in order (422):
 
 1. `no such card in this thread`: missing, in another thread, or replaced.
-2. Only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted.
+2. Only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, linear_create, progress or post_verify card can be retracted.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
    command cards are checked by state instead, and a settled (`finished` or `skipped`)

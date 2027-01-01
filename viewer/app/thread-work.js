@@ -67,6 +67,8 @@ const isMaybeActive = (t) => Boolean(!t.archived && (sessionsOf(t).some((s) => s
 const isProjectLeadStop = (t) => Boolean(t.project_lead && t.stop_pending);
 const hasPendingQuota = (t) => Boolean(t.pending_quota?.length);
 const hasLiveSession = (t) => sessionsOf(t).some((s) => s.live);
+const isPendingLinearCreate = (c) => Boolean(c && c.kind === 'linear_create' && c.approved && !c.finished_at && !c.retracted_at && !c.replaced);
+const hasPendingLinearCreate = (t) => Boolean(t.project_lead && !t.archived && !t.handed_off && (t.cards || []).some(isPendingLinearCreate));
 
 const WORK_PREDICATES = {
   aside_pump: needsAsidePump,
@@ -95,6 +97,7 @@ const WORK_PREDICATES = {
   pending_quota: hasPendingQuota,
   next_round: (t) => require('./round-start.js').due(t),
   round_start: (thread) => require('./round-start.js').pending(thread),
+  linear_create: hasPendingLinearCreate,
 };
 
 // A predicate that throws counts the thread in: a bucket may only be too wide.
@@ -268,4 +271,6 @@ module.exports = {
   needsLiveRestart,
   needsPostVerifyCancel,
   isNonArchived,
+  isPendingLinearCreate,
+  hasPendingLinearCreate,
 };

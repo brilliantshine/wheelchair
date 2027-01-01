@@ -7,7 +7,7 @@ let ctx, fake;
 const project = '/tmp/harbor';
 test.beforeEach(async ({ page }) => {
   fake = await startFakeLinear();
-  ctx = await setup({ env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  ctx = await setup({ allowReset: true, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
   await thread(ctx, { project });
   await signIn(page, ctx);
 });
@@ -476,6 +476,31 @@ test('board starts off and saves a followed team', async ({ page }) => {
 test('board project shows each team and saves a lane', async ({ page }) => {
   boardFixtures(); await connectBoard(page); await followBoard(page, 'Project: Voyage');
   await expect(page.locator('.linear-board-team')).toHaveText(['Orchard', 'Lagoon']);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 1100 });
+    const hint = page.getByText('Lane moves on items with an issue appear in Linear for your teammates.');
+    const entry = page.locator('.linear-setup-entry');
+    const heading = entry.locator('strong'), description = entry.locator('p'), button = entry.getByRole('button');
+    await expect(entry).toHaveCSS('border-top-color', 'rgb(58, 63, 72)');
+    await expect(heading).toHaveCSS('color', 'rgb(230, 232, 236)');
+    await expect(button).toHaveCSS('border-radius', '7px');
+    await expect(button).toHaveCSS('font-weight', '650');
+    await expect(heading).toHaveCSS('font-size', '15px');
+    await expect(description).toHaveCSS('font-size', '14px');
+    await expect(button).toHaveCSS('font-size', '14px');
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(42);
+    if (width === 390) {
+      const paragraph = await description.boundingBox(), action = await button.boundingBox();
+      expect(action.y - (paragraph.y + paragraph.height)).toBe(8);
+      if (process.env.T25_CAPTURE) { await entry.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.T25_CAPTURE + '/settings-phone.png' }); }
+    }
+    const teamHint = page.getByText('Choose states for each team.');
+    const mapping = page.locator('.linear-board-mapping').first();
+    expect((await hint.boundingBox()).y).toBeLessThan((await entry.boundingBox()).y);
+    expect((await entry.boundingBox()).y).toBeLessThan((await teamHint.boundingBox()).y);
+    expect((await teamHint.boundingBox()).y).toBeLessThan((await mapping.boundingBox()).y);
+  }
+  if (process.env.T5_CAPTURE) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: process.env.T5_CAPTURE + '/multiple-desktop.png' }); }
   const active = page.locator('.linear-board-mapping').first().getByLabel('Active');
   for (const [index, team] of ['one', 'two'].entries()) {
     const mapping = page.locator('.linear-board-mapping').nth(index);
@@ -520,11 +545,22 @@ test('board off and on retains choice and lane', async ({ page }) => {
 });
 
 test('board retains saved choices when Linear is offline', async ({ page }) => {
-  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const w = fake.workspace({ name: 'Example Workspace', clientId: 'offline-client' });
+  w.data.teams.push({ id: 'one', name: 'Orchard', key: 'ORC' }, { id: 'two', name: 'Lagoon', key: 'LAG' });
+  w.data.projects.push({ id: 'both', name: 'Voyage', teamIds: ['one', 'two'] });
+  for (const team of ['one', 'two']) for (const [id, name, type] of [['doing', 'Doing', 'started'], ['todo', 'Todo', 'unstarted'], ['backlog', 'Backlog', 'backlog'], ['review', 'Review', 'started']]) {
+    w.data.states.push({ id: `${team}-${id}`, name, type, position: id === 'review' ? 4 : 1, team: { id: team } });
+  }
+  fake.approveIn(w); await open(page);
+  await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
+  await page.getByLabel('Client ID').fill('offline-client');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toBeVisible();
+  await followBoard(page, 'Team: Orchard');
   const issueSwitch = page.getByRole('switch', { name: 'Give new threads an issue' });
   await issueSwitch.click(); await expect(issueSwitch).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByLabel('New issues go to')).toHaveCount(0);
-  fake.fail('Viewer', { status: 503, times: 100 });
+  w.outage(true);
   await page.evaluate(async () => { const data = await (await fetch('/wheelchair/api/settings/linear/project?machine=hub&path=%2Ftmp%2Fharbor')).json(); await fetch('/wheelchair/api/settings/linear/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workspace_id: data.workspace.id }) }); });
   await expect.poll(async () => page.evaluate(async () => (await (await fetch('/wheelchair/api/linear-board/settings?machine=hub&project=%2Ftmp%2Fharbor')).json()).state), { intervals: [50] }).toBe('offline');
   await page.reload(); await expect(page.getByText('Linear is unreachable. You can turn this off, but other changes have to wait.')).toBeVisible();
@@ -553,6 +589,7 @@ test('board can be enabled and mapped with keyboard', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Team: Orchard' })).toBeVisible();
   await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
   const active = page.getByLabel('Active'); await expect(active).toBeVisible();
+  await page.keyboard.press('Tab'); await expect(page.locator('.linear-setup-entry').getByRole('button')).toBeFocused();
   await page.keyboard.press('Tab'); await expect(active).toBeFocused();
   await page.keyboard.press('End'); await page.keyboard.press('Enter');
   await expect(active).toHaveValue('one-review'); await expect(active).toBeFocused();
@@ -729,4 +766,71 @@ test('new issue settings are saved with the board and choose a team', async ({ p
   await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(team).toHaveCount(0);
   await page.getByRole('switch', { name: 'Show Linear issues on the board' }).click(); await expect(toggle).toHaveCount(0);
+});
+
+test('board settings opens setup and returns to Linear settings', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/settings#you`);
+  await expect.poll(() => page.evaluate(() => window.wcBackground.current().metadata !== null)).toBe(true);
+  await page.getByLabel('Choose background image').setInputFiles({ name: 'quadrants.png', mimeType: 'image/png', buffer: await require('node:fs/promises').readFile(require('node:path').join(__dirname, 'fixtures/background-browser/quadrants.png')) });
+  await page.getByLabel('Visibility').fill('100');
+  await page.locator('.background-editor').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.wcBackground.current().available)).toBe(true);
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const entry = page.locator('.linear-setup-entry');
+  await expect(entry).toContainText('Project leads are off. Turn them on in Settings.');
+  await entry.getByRole('button', { name: 'Open setup' }).click();
+  await expect(page).toHaveURL(/#linear-setup$/);
+  await expect(page.locator('#linear-setup')).toContainText('Move board to Linear');
+  await expect(page.locator('.background-layer img')).toHaveCount(1);
+  expect(await page.locator('#linear-setup').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  await page.getByRole('link', { name: '← Linear settings' }).click();
+  await expect(page).toHaveURL(/#linear$/);
+  await expect(entry).toBeVisible();
+});
+
+test('setup entry follows every saved state and starts a missing setup', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { Store } = require('../app/linear-setup/store');
+  const helpers = require('./helpers/linear-setup');
+  boardFixtures(); await connectBoard(page); await followBoard(page, 'Team: Orchard');
+  const enabled = await page.evaluate(async () => (await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) })).status);
+  expect(enabled).toBe(200);
+  const root = ctx.state, active = path.join(root, 'setup-active'), parking = path.join(root, 'setup-parking');
+  const names = await fs.readdir(root); await fs.mkdir(active); await fs.mkdir(parking);
+  await ctx.server.reset({ stateDir: parking });
+  for (const name of names) await fs.cp(path.join(root, name), path.join(active, name), { recursive: true });
+  const store = new Store({ stateDir: active, state: { queued: (_file, fn) => fn() } });
+  const key = Object.keys((await store.load()).projects)[0];
+  const initial = structuredClone(await store.get(key));
+  const helper = { hub: { linearBoard: { project: async () => ({ key }) }, linearSetup: { store } } };
+  async function setJob(change) {
+    await page.goto(`${ctx.server.url}/whoami`);
+    await ctx.server.reset({ stateDir: parking }); store.data = null;
+    await helpers.edit(helper, () => { const job = structuredClone(initial); return { job: change(job) }; });
+    await ctx.server.reset({ stateDir: active }); await open(page);
+  }
+  await setJob(() => null);
+  const entry = page.locator('.linear-setup-entry');
+  await expect(entry).toContainText('Compare this board with Linear and choose what to move.');
+  await entry.getByRole('button', { name: 'Start setup' }).click(); await expect(page).toHaveURL(/#linear-setup$/);
+  await page.getByRole('link', { name: '← Linear settings' }).click(); await expect(page).toHaveURL(/#linear$/);
+  for (const [state, text] of [['comparing', 'Comparing: 0 of 1.'], ['ready', 'Review the proposed changes for 1 board item.'], ['running', 'Moving: 0 of 1.'], ['paused', 'Setup paused.'], ['stopped', 'Setup stopped.'], ['finished', 'Board moved to Linear.']]) {
+    // The runner keeps a running job waiting, rather than finishing it, while Linear does not answer.
+    fake.fail('Issues', { status: 503, times: state === 'running' ? 1000 : 0 });
+    await setJob(job => {
+      job.state = state; job.approved_at = ['running', 'paused', 'stopped', 'finished'].includes(state) ? '2026-01-01T00:00:00.000Z' : null;
+      for (const row of job.rows) {
+        row.action = state === 'comparing' ? null : state === 'running' ? 'create' : 'leave';
+        if (state === 'running') Object.assign(row, { team_id: 'one', title_new: row.title, description: 'Desc', issue_id: '11111111-1111-4111-8111-111111111111', attempt: 1 });
+        row.result = null;
+      }
+      return job;
+    });
+    await expect(entry).toContainText(text);
+    await expect(entry.getByRole('button', { name: 'Open setup' })).toHaveClass(/primary/);
+  }
+  await setJob(job => { job.state = 'comparing'; job.wake.problem = 'stopped'; return job; });
+  await expect(entry).toContainText('Your project lead stopped before finishing.');
+  await setJob(job => { job.state = 'comparing'; job.wake.problem = { kind: 'restart-failed', reason: 'Lead could not restart.' }; return job; });
+  await expect(entry).toContainText('Your project lead stopped before finishing.');
 });

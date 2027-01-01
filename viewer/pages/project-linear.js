@@ -4,13 +4,14 @@
   let hashScrolled = false;
   function mount(host, project, projectName) {
     const boardHost = document.createElement('div');
-    const board = window.ProjectLinearBoard.mount(boardHost, project);
+    const setup = window.LinearSetup.mount(document.getElementById('linear-setup'), project);
+    const board = window.ProjectLinearBoard.mount(boardHost, project, setup);
     let data = null, alive = true, open = false, clock = null, seq = 0, busy = false, mode = '', draft = '', error = '', shownFrom = null, shownWaiting = 0, shownWorkspace = null, focusKey = null;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
     const button = (text, fn, cls, key = text) => { const n = el('button', text, cls); n.type = 'button'; n.disabled = busy; n.dataset.key = key; n.onclick = fn; return n; };
     const add = (parent, ...children) => parent.append(...children.filter(Boolean));
     async function refresh() {
-      board.refresh();
+      board.refresh(); setup.refresh();
       const current = ++seq;
       try {
         const next = await request('/project?' + new URLSearchParams(project));
@@ -23,7 +24,7 @@
     function check() { if (!alive || !open || document.visibilityState !== 'visible') return; if (!data) { if (error) refresh(); return; } if (data.workspace) request('/check', 'POST', { workspace_id: data.workspace.id }).then(() => board.refresh()).catch(() => {}); }
     function setOpen(value) {
       const opening = value && !open;
-      open = value;
+      open = value; setup.setOpen(value);
       if (opening) board.refresh(true);
       if (open && !clock) clock = timer(check);
       if (!open && clock) { clock.stop(); clock = null; }
@@ -98,7 +99,7 @@
     const pageShown = event => { if (event.persisted) { busy = false; focusKey = null; draw(); } };
     document.addEventListener('focusin', focusChanged); window.addEventListener('pageshow', pageShown);
     refresh().then(() => { if (open) check(); });
-    return { refresh, setOpen, destroy() { board.destroy(); alive = false; ++seq; if (clock) clock.stop(); document.removeEventListener('focusin', focusChanged); window.removeEventListener('pageshow', pageShown); host.replaceChildren(); } };
+    return { refresh, setOpen, destroy() { board.destroy(); setup.destroy(); alive = false; ++seq; if (clock) clock.stop(); document.removeEventListener('focusin', focusChanged); window.removeEventListener('pageshow', pageShown); host.replaceChildren(); } };
   }
   window.ProjectLinear = { mount };
 })();

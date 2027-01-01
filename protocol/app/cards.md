@@ -71,6 +71,7 @@ Rules for every card:
 | `private_secret` | yes | lead | no |
 | `reach` | yes | lead | no |
 | `permit` | yes | lead | no |
+| `linear_create` | yes | hub | no |
 | `lesson` | yes | lead, sub-lead, worker, mapper | no |
 | `issue` | never | lead | no |
 | `title` | never | lead | no |

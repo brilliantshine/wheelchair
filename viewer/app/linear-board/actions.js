@@ -12,11 +12,19 @@ function writeLink(draft, thread, issueId, round) {
   draft.links[thread] = { issue_id: issueId, round };
 }
 
-async function link(owner, input) {
+async function link(owner, input, options = {}) {
   const item = await owner.project(input);
   const entry = await owner.store.get(item.key);
   if (!await owner.on(item, entry)) throw appError(409, 'Linear board is off');
   const linear = await owner.handle(item);
+  const checkOwner = () => {
+    if (!options.owner) return;
+    const identity = linear.identity();
+    if (identity?.workspace.id !== options.owner.workspace_id || identity?.person.id !== options.owner.person_id) {
+      throw Object.assign(appError(409, 'Linear workspace changed'), { kind: 'workspace-changed' });
+    }
+  };
+  checkOwner();
   const record = await linear.issue(input.issue);
   if (!match.isInScope(record, entry.follow)) throw appError(422, 'Issue is outside the followed set');
   const board = await boards.getLocalBoard(owner.hub, input);
@@ -28,6 +36,7 @@ async function link(owner, input) {
   owner.sync.touch(item.key, record.id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    checkOwner();
     if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
     if (unstartedPart(draft, record.id)) throw appError(409, "The package's coordinator starts this part.");
     for (const [id, link] of Object.entries(draft.links)) {
@@ -224,36 +233,44 @@ function clearCreateFailure(entry, thread) {
   }
 }
 
-async function create(owner, input) {
+// Opens the saved-board change for callers that are not already in one; `reserveCreate` holds the rules.
+async function reserveIssue(owner, item, thread, fields, options = {}) {
+  const { rev, ...request } = fields, { issue_id: id = crypto.randomUUID(), ...rest } = options;
+  const round = rounds.number(await owner.hub.threadSnapshot(thread));
+  owner.sync.touch(item.key, id);
+  await owner.store.change(item.key, async (draft, exists) => {
+    if (!exists || draft.rev !== rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
+    const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
+    reserveCreate(owner, draft, board, { ...request, by_user: true, ...rest, issue_id: id, target: { thread, round } });
+  });
+  return id;
+}
+module.exports.reserveIssue = reserveIssue;
+
+async function create(owner, input, options = {}) {
   const { item, entry } = await owner.scoped(input);
   const board = await boards.getLocalBoard(owner.hub, input);
-  const target = board.items.find(row => row.id === input.thread);
-  if (!target) throw appError(404, 'Thread not found on this board');
+  if (!board.items.some(row => row.id === input.thread)) throw appError(404, 'Thread not found on this board');
   const team = input.team_id || (entry.teams.length === 1 ? entry.teams[0].id : null);
   if (!team || !entry.teams.some(row => row.id === team)) throw appError(400, 'Choose a team');
-  let id;
-  const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
-  await owner.store.change(item.key, async (draft, exists) => {
-    if (!exists || draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
-    const currentBoard = await boards.getLocalBoard(owner.hub, input);
-    id = reserveCreate(owner, draft, currentBoard, { target: { thread: input.thread, round },
-      team_id: team, title: input.title, description: input.description, by_user: true });
-    owner.sync.touch(item.key, id);
-  });
+  const id = await reserveIssue(owner, item, input.thread,
+    { rev: entry.rev, team_id: team, title: input.title, description: input.description },
+    { issue_id: options.issue_id, write_key: options.write_key, by_user: !options.agent, owner: options.owner });
   await require('./changes').handOver(owner, item, id);
   return { ok: true };
 }
 module.exports.create = create;
 
 function reserveCreate(owner, draft, board, options) {
-  const { target, team_id: team, title, description, parent_id, by_user } = options;
+  const { target, team_id: team, title, description, parent_id, by_user,
+    issue_id: id = crypto.randomUUID(), write_key: key = `board:${crypto.randomUUID()}`, owner: approvedOwner } = options;
+  if (typeof key !== 'string' || !key.startsWith('board:')) throw appError(400, 'Invalid board write key');
   const part = target.coordinator !== undefined;
   const current = part ? null : board.items.find(row => row.id === target.thread);
   if (!part && !current) throw appError(404, 'Thread not found on this board');
   const record = part && partOf(draft, target.coordinator, target.item);
   if (part && (!record || record.issue_id) || !part && draft.links[target.thread])
     throw appError(409, 'This item already has an issue.');
-  const id = crypto.randomUUID();
   const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
   const state = match.stateForLane(part ? 'backlog' : current.lane, lanes);
   const group = !part && board.groups.find(row => row.id === current.group);
@@ -269,7 +286,7 @@ function reserveCreate(owner, draft, board, options) {
     writeLink(draft, target.thread, id, target.round);
   }
   const info = { ...(part ? { coordinator: target.coordinator, item: target.item } : { thread: target.thread }), id, title, description, team_id: team };
-  draft.changes[id] = { sending: { key: `board:${crypto.randomUUID()}`,
+  draft.changes[id] = { sending: { key, ...(approvedOwner ? { owner: approvedOwner } : {}),
     wishes: { create: info }, expect: {}, request: { op: 'createIssue', input: fields, ...(by_user ? { by_user: true } : {}) }, place: null }, waiting: null, settled: {} };
   return id;
 }
@@ -383,7 +400,7 @@ async function checkOpen(owner, id, linearInput) {
   const saved = issue && savedIssue(entry, issue)?.record;
   if (!saved) return { click: true, skip: true };
   // An issue still being created cannot be read; taking it on waits until it exists.
-  if (entry.changes[issue]?.sending?.wishes.create) {
+  if (owner.sendingCreate(entry, id)) {
     return { click: true, item, revision: entry.rev, issue,
       seen: linearInput?.seen || { assignee_id: saved.assignee_id, state_id: saved.state_id, label_ids: saved.label_ids } };
   }

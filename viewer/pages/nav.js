@@ -376,7 +376,7 @@
       if (window.WCPopup) { window.WCPopup.update(offered); return; }
       if (!offered.lead && !offered.assistant) return;
       if (!popupCss) {
-        for (const name of ['assistant-popup.css', 'voice.css']) {
+        for (const name of ['assistant-popup.css', 'voice.css', 'linear-create-card.css']) {
           const href = '/wheelchair/assets/pages/' + name;
           if (document.querySelector('link[href="' + href + '"]')) continue;
           const css = el('link'); css.rel = 'stylesheet'; css.href = href; document.head.appendChild(css);
@@ -396,6 +396,7 @@
         document.head.appendChild(css);
         await load('/wheelchair/assets/pages/image-popup.js');
       }
+      if (!window.WCLinearCreateCard && !document.querySelector('script[src="/wheelchair/assets/pages/linear-create-card.js"]')) await load('/wheelchair/assets/pages/linear-create-card.js');
       await load('/wheelchair/assets/pages/assistant-popup.js');
     } catch (e) { /* retry on the next check */ }
     finally {

@@ -88,6 +88,12 @@ const profiles = {
     'live-restart': ['Request a live restart of a running thread lead.',
       { thread: string, expected_lead: string, attempt_id: string }, ['thread']],
     'retry-delivery': ['Retry stalled message delivery on a thread.', { thread: string, token: string }, ['thread']],
+    'linear-setup': ['Read the Linear setup state, counts, rev, labels and reason.', {}, []],
+    'linear-items': ['Read setup items and merge targets (25 a page). Pass next back as after (row:<item> or target:<item>; target: starts merge targets).', { after: string, missing_only: bool }, []],
+    'linear-issues': ['Read issues in the followed Linear scope (50 a page). proposed_for marks an issue already suggested for another row.', { query: string, identifiers: ids, include_finished: bool, after: string }, []],
+    'linear-lists': ['List Linear teams, projects, labels or workflow states (names, team keys, types). Pass next back as after.', { kind: { type: 'string', enum: ['teams', 'projects', 'labels', 'states'] }, after: string }, ['kind']],
+    'linear-setup-save': ['Save 1-50 setup proposals for the user to review (comparing or ready only; user-edited rows are refused). create needs team (a team key), title (1-200) and description (1-4000); link needs issue (an identifier, not an internal id); merge needs into (another item id).', { rows: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', additionalProperties: false, properties: { item: string, action: string, reason: string, issue: string, team: string, title: string, description: string, into: string }, required: ['item', 'action', 'reason'] } } }, ['rows']],
+    'linear-create-ask': ['Ask the user to approve creating 1-20 Linear resources (label, team, state or project). state needs team and type (backlog, unstarted, started, completed, canceled); project needs team; label may have team; key is for team only; color is #rrggbb and optional for labels and states (default #6b7280). Extra fields are refused. An item team is a team key or #n counting from 1 (#1 is the first item on the card), naming an earlier team on the same card; anything else is refused with 422, and a team item cannot name a team.', { why: string, items: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', additionalProperties: false, properties: { resource: string, name: string, team: string, type: string, key: string, color: string }, required: ['resource', 'name'] } } }, ['why', 'items']],
     schedules: ['List active schedules, revisions, handoffs and hub time zone.', {}, []],
     'schedule-create': ['Create a schedule agreed with the user.', {
       schedule: { type: 'object', additionalProperties: false, properties: schedule, required: ['title', 'instruction', 'time'] },
@@ -104,7 +110,7 @@ const profiles = {
 };
 
 const reads = new Set(['threads', 'thread', 'projects', 'settings', 'board', 'attachments', 'handoffs', 'memory',
-  'follows', 'follow-history', 'delegations', 'schedules']);
+  'follows', 'follow-history', 'delegations', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists']);
 
 function entries(mode) {
   if (!Object.hasOwn(profiles, mode)) return [];

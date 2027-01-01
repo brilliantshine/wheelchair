@@ -20,9 +20,11 @@ function postIssue(ctx, id, fields) {
 }
 
 async function enabled(t, options) {
-  const { linkedSetup, project } = require('./linear-board');
+  const { linkedSetup, project, until } = require('./linear-board');
   const ctx = await linkedSetup(t, options), owner = ctx.hub.linearBoard, item = await owner.project(project);
   await owner.store.change(item.key, draft => { draft.updates.since = '2025-01-01T00:00:00Z'; });
+  // A board read still under way would put back the values a test is about to change.
+  await until(() => !owner.sync.running.size);
   return { ctx, owner, item };
 }
 

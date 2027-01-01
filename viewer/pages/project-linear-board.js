@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  function mount(host, project) {
+  function mount(host, project, setup) {
     const query = new URLSearchParams({ machine: project.machine, project: project.path });
     const base = '/wheelchair/api/linear-board/';
     const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
@@ -64,6 +64,8 @@
           } catch (reloadError) { message = reloadError.message; }
         } else message = error.message;
       } finally {
+        // Saving can start a setup, so its row is read again before this redraws.
+        await setup.refresh({ force: true });
         busy = false;
         if (picker) { pickerMessage = message; message = ''; }
         if (!picker && dialog.open) dialog.close();
@@ -137,7 +139,8 @@
         const label = node('div', 'Follow', 'linear-board-follow');
         const change = node('button', `${data.followed.kind === 'team' ? 'Team' : 'Project'}: ${data.followed.name}`);
         change.type = 'button'; change.dataset.boardKey = 'follow'; change.disabled = busy || data.state !== 'ok'; change.onclick = choose;
-        label.append(change); box.append(label, node('p', `Lane moves on items with an issue appear in Linear for your teammates.${data.teams.length > 1 ? ' Choose states for each team.' : ''}`, 'hint'));
+        label.append(change); box.append(label, node('p', 'Lane moves on items with an issue appear in Linear for your teammates.', 'hint'), setup.row, node('hr'));
+        if (data.teams.length > 1) box.append(node('p', 'Choose states for each team.', 'hint'));
         for (const team of data.teams) {
           if (data.teams.length > 1) box.append(node('strong', team.name, 'linear-board-team'));
           const grid = node('div', null, 'linear-board-mapping');
@@ -161,6 +164,7 @@
           box.append(grid);
         }
       }
+      if (data.on && !data.followed) box.append(setup.row);
       if (data.on) {
         const row = node('div', null, 'linear-board-switch');
         const toggle = node('button', data.new_issues ? '● On' : '○ Off');

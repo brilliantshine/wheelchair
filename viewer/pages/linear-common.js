@@ -1,14 +1,17 @@
 'use strict';
 (() => {
-  const base = '/wheelchair/api/settings/linear';
-  async function request(path = '', method = 'GET', body) {
+  const apiBase = '/wheelchair/api';
+  const base = apiBase + '/settings/linear';
+  async function requestUrl(url, method = 'GET', body) {
     let response;
-    try { response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
+    try { response = await fetch(url, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
     catch { throw new Error('Could not reach the hub.'); }
     const result = await response.json().catch(() => null);
     if (!response.ok || !result) { const error = new Error(result?.detail || 'Could not complete the request.'); error.status = response.status; error.body = result; throw error; }
     return result;
   }
+  const request = (path = '', method = 'GET', body) => requestUrl(base + path, method, body);
+  const apiRequest = (path = '', method = 'GET', body) => requestUrl(apiBase + path, method, body);
   const conflictMessage = error => Number.isSafeInteger(error.body?.waiting) || error.message === 'Sign-in has not ended' ? 'This changed while you were looking. Check it and confirm again.' : error.message;
   const count = n => `${n} ${n === 1 ? 'post is' : 'posts are'} still waiting`;
   const changeNotice = (name, n) => `${count(n)} to go to ${name}. If you change workspace, ${n === 1 ? "it won't" : "they won't"} be sent.`;
@@ -28,5 +31,5 @@
   }
   const state = w => ({ connected: '● Connected', trouble: '● Linear is unreachable', ended: '● Sign-in ended', 'signing-out': 'Signing out…' })[w.state] || w.state;
   function timer(check) { check(); return window.wcPoller(() => { if (document.visibilityState === 'visible') check(); }, 60000); }
-  window.wcLinearCommon = { request, conflictMessage, count, changeNotice, signoutNotice, notice, state, timer };
+  window.wcLinearCommon = { request, apiRequest, conflictMessage, count, changeNotice, signoutNotice, notice, state, timer };
 })();

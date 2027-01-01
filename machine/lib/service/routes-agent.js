@@ -298,7 +298,7 @@ class RoutesAgentMethods {
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
-          if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
+          if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists'].includes(input?.action)) {
             throw refusal(403, 'project lead cannot perform state-changing actions during a follow-update turn');
           }
           if (fence.mode === 'delegated') {

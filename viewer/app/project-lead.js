@@ -402,7 +402,7 @@ async function recover(hub, threadId) {
 }
 
 function hasPendingUserDecision(thread) {
-  return (thread.cards || []).some((c) => !c.system && ['question', 'needs'].includes(c.kind) && !c.answered && !c.retracted_at && !c.replaced) || Object.values(thread.queues || {}).some((q) => Array.isArray(q) && q.some((entry) => entry.source === 'card'));
+  return (thread.cards || []).some((c) => !c.system && c.reason !== 'linear_setup' && ['question', 'needs', 'linear_create'].includes(c.kind) && !c.answered && !c.retracted_at && !c.replaced) || Object.values(thread.queues || {}).some((q) => Array.isArray(q) && q.some((entry) => entry.source === 'card'));
 }
 
 function scheduleAutoGroup(hub, stubThread) {
@@ -421,7 +421,7 @@ async function whenIdle(hub) {
 
 // Caller holds the project lead thread lock. The session machinery persists launch
 // identity before dispatch, so a later scheduler pass can observe an in-flight start.
-async function startLead(hub, current, prompt = null) {
+async function startLead(hub, current, prompt = null, options = { autoGroup: true }) {
   if (require('./live-restart.js').isPending(current)) return;
   const sessions = require('./sessions.js');
   let lead = [...current.sessions].reverse().find(item => item.role === 'lead');
@@ -429,7 +429,7 @@ async function startLead(hub, current, prompt = null) {
   if (first) {
     lead = { name: sessions.newSessionName(current, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
     current.sessions.push(lead);
-    if (prompt) await hub.enqueue(current, lead.name, prompt, 'app', false, { autoGroup: true });
+    if (prompt) await hub.enqueue(current, lead.name, prompt, 'app', false, options);
     const started = await sessions.startSession(hub, current, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
     if (prompt && started.status !== 'waiting') await hub.deliver(current, started.name);
     lead = started;
@@ -439,7 +439,11 @@ async function startLead(hub, current, prompt = null) {
       : await require('./threads.js').restartLead(hub, current.id, undefined, { silent: true });
     if (prompt) {
       const updated = await hub.thread(current.id);
-      await hub.enqueue(updated, lead.name, prompt, 'app', false, { autoGroup: true, deliver: lead.status !== 'waiting' });
+      await hub.enqueue(updated, lead.name, prompt, 'app', false, {
+        ...options,
+        deliver: lead.status !== 'waiting',
+        onEnqueued: options.onEnqueued && (entry => options.onEnqueued(entry, updated)),
+      });
     }
   }
   await recordStart(hub, current.id, null);

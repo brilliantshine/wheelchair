@@ -82,6 +82,9 @@ class Hub {
     this.linearBoardInterval = linearBoardInterval;
     this.linearBoard = new (require('./linear-board').LinearBoard)(this);
     this.linearUpdates = new (require('./linear-updates').LinearUpdates)(this);
+    this.linearSetup = new (require('./linear-setup').LinearSetup)(this);
+    this.linearBoard.onTurnedOn(input => this.linearSetup.turnedOn(input));
+    this.linearBoard.onTurnedOff(async input => this.linearSetup.refresh((await this.linearBoard.project(input)).key));
     this.linearTickInterval = linearTickInterval ?? Number(process.env.WHEELCHAIR_LINEAR_TICK_MS ?? 10000);
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();
@@ -209,7 +212,7 @@ class Hub {
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.linearUpdatesTimer = setInterval(() => this.linearUpdates.tick(), 30_000);
-    this.linearTimer = setInterval(() => { if (this.closed) return; launch('linearPromise', () => { this.linear.tick(); return this.linearBoard.sync.tick(); }); }, this.linearTickInterval);
+    this.linearTimer = setInterval(() => { if (this.closed) return; launch('linearPromise', () => { this.linear.tick(); return Promise.all([this.linearBoard.sync.tick(), this.linearSetup.tick()]); }); }, this.linearTickInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
@@ -217,7 +220,7 @@ class Hub {
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
-    launch('linearPromise', () => { this.linear.tick(); return this.linearBoard.sync.tick(); });
+    launch('linearPromise', () => { this.linear.tick(); return Promise.all([this.linearBoard.sync.tick(), this.linearSetup.tick()]); });
     // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
     if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
     sweepRounds();
@@ -249,6 +252,7 @@ class Hub {
     }
     await this.linearUpdates.close();
     await this.linear.close();
+    await this.linearSetup.close();
     await Promise.all([...this.linearBoard.sync.running.values()].map(work => work.promise));
     if (this.linearPromise) await this.linearPromise;
     for (const timer of this.reconcileTimers) clearTimeout(timer);

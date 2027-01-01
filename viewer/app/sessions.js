@@ -8,7 +8,7 @@ const { deliver } = require('./sessions/deliver');
 const { deliverInitialization } = require('./sessions/deliver-enrolled');
 const { retryOrdinaryHead, retryRosterReadiness, retryHeadIdentity } = require('./sessions/manual-retry');
 const { wakeOrdinary, isFollowUpdateDispatching, releaseTransferred } = require('./sessions/delivery-wakes');
-const { enqueue, takeBack, isTakeBackableUserEntry, restoreUnresolvedEntriesToOriginals, migrateSettledEndedLeadQueues, refreshRestartContextEntry } = require('./sessions/queue');
+const { enqueue, takeBack, mayHaveBeenSent, isTakeBackableUserEntry, restoreUnresolvedEntriesToOriginals, migrateSettledEndedLeadQueues, refreshRestartContextEntry } = require('./sessions/queue');
 const { event } = require('./sessions/event');
 const { cancelPostVerifySessions, needsPostVerifyCancel, notifyEnded, stopManagedSession, exactStopped, confirmOriginalStopped } = require('./sessions/stop');
 const { needsQueueRetry, retryQueues } = require('./sessions/queue-retries');
@@ -69,6 +69,7 @@ module.exports = {
   notifyEnded,
   sendNow, requestSendNow,
   takeBack,
+  mayHaveBeenSent,
   isTakeBackableUserEntry,
   releaseLimits,
   settleExpiredLimit,

@@ -168,11 +168,13 @@ async function handOver(owner, item, id) {
   if (!linear) return;
   try {
     await linear.writes.add({ key: sending.key, ...(sending.request.op === 'createIssue' ? { id } : { issueId: id }), ...sending.request,
-      owner: { workspace_id: entry.read_workspace, person_id: entry.read_person } });
+      owner: sending.owner || { workspace_id: entry.read_workspace, person_id: entry.read_person } });
   } catch (error) {
     if (error.kind === 'workspace-changed') {
       await owner.store.change(item.key, draft => {
         if (draft.changes[id]?.sending?.key !== sending.key) return Store.NO_CHANGE;
+        const thread = sending.wishes.create?.thread;
+        if (thread && draft.links[thread]?.issue_id === id) delete draft.links[thread];
         delete draft.changes[id];
         delete draft.problems[id];
       });

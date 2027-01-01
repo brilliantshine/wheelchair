@@ -646,11 +646,11 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const queued = Object.values(thread.queues || {}).flat();
         const tracked = thread.follow_through || [];
         const chat = tracked.some(record => record.kind === 'chat') || sent.some(item => {
-          if (item.source !== 'user' || item.restart_context || item.auto_group) return false;
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.linear_setup) return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.queue_id);
           return !record || record.kind === 'chat';
         }) || queued.some(item => {
-          if (item.source !== 'user' || item.restart_context || item.auto_group || item.follow?.kind === 'first') return false;
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.linear_setup || item.follow?.kind === 'first') return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
           return !record || record.kind === 'chat';
         });
@@ -675,8 +675,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         if (!peers.candidateStub(hub, target)) throw appError(422, 'that stub is archived, handed off or finished');
         if (target.package_of || (target.sessions || []).length) throw appError(422, 'that stub has started; post your own stub');
         const label = checked.card.duplicate ? 'Also came up in' : 'Added from';
-        target.context += `\n\n${label} "${peers.threadName(thread)}" (${new Date().toISOString().slice(0, 10)}): ${checked.card.summary}`;
-        await hub.save(target);
+        await require('./stub-append.js').appendLocked(hub, target, { title: peers.threadName(thread), date: new Date().toISOString().slice(0, 10), text: checked.card.summary, label });
         Object.assign(checked.card, { thread_id: target.id, target_title: peers.threadName(target) });
       });
     }

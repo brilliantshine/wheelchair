@@ -7,7 +7,7 @@ const { deliveredAt } = require('./chat-sent.js');
 const { view, selectionFor, isMockupCard } = require('./gallery.js');
 const mockups = require('./chat-mockups.js');
 const { splitAttached } = require('../pages/attachment-body.js');
-const KINDS = new Set(['round', 'next_round', 'offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+const KINDS = new Set(['round', 'next_round', 'offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'linear_create', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
 function decodeCursor(value) {
@@ -204,7 +204,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   }
   const pageRows = rows.slice(start, end);
   const newestDone = cards.findLast((c) => c.kind === 'done' && !c.retracted_at);
-  const active = cards.filter((c) => (KINDS.has(c.kind) && !c.answered && !c.retracted_at && (['offer', 'question', 'approval', 'needs', 'reach', 'permit', 'command', 'sudo', 'private_secret', 'post_verify'].includes(c.kind))) || ['artifact', 'diagram', 'image', 'file', 'check'].includes(c.kind) || c === newestDone);
+  const active = cards.filter((c) => (KINDS.has(c.kind) && !c.answered && !c.retracted_at && (['offer', 'question', 'approval', 'needs', 'reach', 'permit', 'linear_create', 'command', 'sudo', 'private_secret', 'post_verify'].includes(c.kind))) || ['artifact', 'diagram', 'image', 'file', 'check'].includes(c.kind) || c === newestDone);
   const shown = cards.concat(importedApprovals);
   const byId = new Map(shown.map((c) => [c.id, c]));
   const pinned = result.pinned.map((c) => c.id).filter((id) => byId.has(id));
