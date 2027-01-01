@@ -557,7 +557,7 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 | T25 | Fourth verification fixes: pause while Linear is off, settings entry text, test map, a flaky test | `linear-setup/runner.js`, `upkeep.js`, `viewer/pages/linear-setup.js`, `.css`, `test-map.json`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-35 | `linear-setup-runner.test.js`, `linear-create-card.test.js`, `project-linear.spec.js` | done |
 | T26 | Fifth verification fixes: switching Linear off pauses the setup at once | `linear-board/index.js`, `linear/index.js`, `projects.js`, `signin.js`, `hub.js`, `linear-setup/index.js`, `upkeep.js`, test files | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-36 | `linear-setup-runner.test.js`, `linear-board-on.test.js` | done |
 | T27 | Fifth verification fixes: field and surface colours match the mockups | `viewer/pages/linear-setup.css`, `linear-create-card.css`, their specs | Standard (gpt-6.1-terra) | wc-2b3878b37f0c-worker-37 | `linear-setup.spec.js`, `linear-create-card.spec.js` | done |
-| T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | in_progress |
+| T28 | Sixth verification fix: divider and row text shades on the setup page | `viewer/pages/linear-setup.css`, `linear-setup.spec.js` | Light (gpt, gpt-6-luna) | wc-2b3878b37f0c-worker-38 | `linear-setup.spec.js` | done |
 
 ## Log
 
@@ -715,3 +715,5 @@ T4 makes both `project-lead*.js` edits that S6 needs. T5 edits `cards.js` only a
 - 2026-12-31 — Choice: T27, `linear-create-card.spec.js`: the popup cards are checked for the same colours, because its stylesheet loads later.
 - 2026-12-31 — Choice: T27, measuring: the proposal table uses the eight-item sample, and the moving page the 60-item one.
 - 2026-12-31 — Verification attempt 6 on c343fe7a9: GPT FAIL with two gaps, Gemini PASS. The round-five fixes hold. The divider goes to remediation (`REMEDIATION-6.md`, T28). The pause crossed by a lookup already under way is a rare path, recorded in Accepted Risks; it has a different cause from the two earlier pause gaps.
+- 2026-12-31 — T28 accepted (band: scout). Its new check for two dividers failed outside screenshot mode; the sub-lead gave the test the same sample data in both modes and reran the four browser specs (95 passed).
+- 2026-12-31 — Choice: T28, `linear-setup.spec.js` (seen in the diff; its report says none): the finished page test expects exactly two dividers.

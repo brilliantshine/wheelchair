@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: Gemini top tier (PASS)
     checks: standard (GPT and Gemini)
+  - round: 6
+    lane: GPT top tier (FAIL, two gaps; one judged a rare path)
+    checks: standard (GPT and Gemini)
+  - round: 6
+    lane: Gemini top tier (PASS)
+    checks: standard (GPT and Gemini)
 ---
 
 # Completion Report — Let the project lead set up Linear and move the board over
@@ -308,6 +314,7 @@ The three failures: `protocol-rules.test.js` lacked the new card kind (fixed in 
 
 ## Known gaps / residual risks
 
+- One rare path from verification is in Accepted Risks (round verification-6): switching Linear off and on while one setup lookup is still being answered can let that one approved create go out before Resume.
 - The Accepted Risks table in PLAN.md.
 - Setup settles about one created issue every ten seconds, so 250 issues take roughly 40 minutes. The page shows progress and the guide says so.
 - The setup's session names reach Collin's own signed-in browser in the page data; agents never see them.
@@ -326,7 +333,7 @@ Attempt 1 checked b6ade96e7. GPT found eight gaps; Gemini passed. The sub-lead's
 | Finished page counted kept ideas as removed | `viewer/pages/linear-setup-progress.js:5-7, 121-140` | `viewer/test/linear-setup.spec.js` "finished counts exclude items that already had issues" |
 | Guide left out reading issue descriptions | `docs/guide/linear.md:105` | read against `viewer/app/project-lead-linear.js`; `Source:` check 1732 checked, 0 bad |
 | Edit issue above an open editor | `viewer/pages/linear-setup-proposal.js:61-73` | `viewer/test/linear-setup.spec.js` "open editor and search preserve focus and caret across polls, setOpen and row conflict" |
-| Progress spacing | `viewer/pages/linear-setup.css:33, 69` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
+| Progress spacing | `viewer/pages/linear-setup.css:34, 70` | screenshots at the mockup sizes; on the 390 by 900 moving screen all text is visible |
 | Stopped page order | `viewer/pages/linear-setup-progress.js:88` | `viewer/test/linear-setup.spec.js` "stopped and paused progress explains resume after the bar" |
 | Settings row place | `viewer/pages/project-linear-board.js:140` | `viewer/test/project-linear.spec.js` "board project shows each team and saves a lane" |
 | Settings panel test | `viewer/pages/projects.html:180` | `viewer/test/background-settings-surfaces.spec.js:197`, unchanged |
@@ -351,7 +358,7 @@ Attempt 2 checked 1342f7f0f. GPT found five gaps; Gemini passed. The sub-lead th
 | A Leave row that gained an issue was counted twice. Every count now comes from one function that gives each row one outcome | `viewer/pages/linear-setup-progress.js:5` | `viewer/test/linear-setup.spec.js` "finished outcomes partition done actions, existing issues and skipped rows" (the numbers add up to the rows) |
 | Lookup by id written in two more places | `viewer/app/linear/resources.js:48`, used by `viewer/app/linear-setup/runner-labels.js` and `creations-run.js` | `viewer/test/linear-resource-writes.test.js` "findById reads each resource and distinguishes missing from failed requests"; `linear-setup-runner.test.js` "an expired label receipt is recovered by id without a second create"; `linear-create-card.test.js` "expired sending receipt uses one id lookup and retries a failed lookup" |
 | Change issue above the reason | `viewer/pages/linear-setup-proposal.js:62-74` | `viewer/test/linear-setup.spec.js` "row edit buttons follow their explanation on the same line and hide in editors" |
-| Small desktop buttons | `viewer/pages/linear-setup.css:77-83` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
+| Small desktop buttons | `viewer/pages/linear-setup.css:78-84` | `viewer/test/linear-setup.spec.js` "desktop setup controls use full height while inline controls remain compact" |
 | No divider under Needs attention | `viewer/pages/linear-setup-progress.js:112-123` | `viewer/test/linear-setup.spec.js` "stopped attention group divides each refused item from its heading" |
 
 The finished page also gained a line with the number of skipped items, when there are any, so its numbers add up.
@@ -373,7 +380,7 @@ Attempt 3 checked be52dd974. GPT confirmed every fix from Remediation 2 with rea
 | Gap | Fixed at | Validated by |
 |---|---|---|
 | The moving page's last card was clipped on a phone | `viewer/pages/linear-setup.css:19-22`, phone card padding in the 600px block | `viewer/test/linear-setup.spec.js` "moving phone card fits with the full mockup counts" (60 items; the card ends at 882px of 900) |
-| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:48`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
+| Wide action filter, no search symbol | `viewer/pages/linear-setup.css:49`, `viewer/pages/linear-setup-proposal.js:236` | `viewer/test/linear-setup.spec.js` "proposal filter sizes to its choice and search fills its row" |
 | Smaller spacing differences | `viewer/pages/linear-setup.css` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
 
 On the merged fixes:
@@ -432,4 +439,23 @@ code checks: passed
 every linear*.test.js and project-lead-linear.test.js: # tests 688  # pass 688  # fail 0
 linear-setup, linear-create-card, project-linear, background-settings-surfaces browser specs: 95 passed
 pause, leave and sign-out tests with every CPU busy (T26's run): 20 runs, 0 failures
+```
+
+### Remediation 6
+
+Attempt 6 checked c343fe7a9. GPT confirmed both fixes from Remediation 5 and found two gaps; Gemini passed. One gap was judged a rare path (Accepted Risks, verification-6). The list and brief are in `REMEDIATION-6.md`, the cause in the fix commit and `reports/T28.md`.
+
+| Gap | Fixed at | Validated by |
+|---|---|---|
+| The divider on the moving and finished pages was fainter than the mockups | `viewer/pages/linear-setup.css:75` | `viewer/test/linear-setup.spec.js` "pause, edit a stopped row, real runner finish, View details across polls and scope-changed Start again" |
+| Small text inside rows darker than the mockups (found by the sub-lead) | `viewer/pages/linear-setup.css:30` | `viewer/test/linear-setup.spec.js` "phone approval padding and editor to select spacing" |
+
+T28's report says 82 browser tests passed, but its check for two dividers relied on sample labels that existed only in screenshot mode, so it failed on the merged build. The sub-lead gave both modes the same sample data.
+
+On the merged fixes:
+
+```
+node test-support/code-checks.js
+code checks: passed
+linear-setup, linear-create-card, project-linear, background-settings-surfaces browser specs: 95 passed
 ```
