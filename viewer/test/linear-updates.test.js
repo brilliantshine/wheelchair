@@ -555,3 +555,122 @@ test('an archived thread without an issue does not look for a plan', async t => 
   assert.equal(calls, 0);
 });
 
+
+test('an existing issue and status comment survive conversion to a package', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'becomes-package', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'becomes-package', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['becomes-package'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run())?.status.comment_id); });
+  const original = await run();
+  const thread = await ctx.hub.thread('becomes-package');
+  thread.package = { rev: 1, confirmed_rev: 1, items: [{ id: 'a', needs: [] }] };
+  await ctx.hub.save(thread);
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).status.body.startsWith('**Building**'); });
+  assert.equal((await run()).issue_id, original.issue_id);
+  assert.equal((await run()).status.comment_id, original.status.comment_id);
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  assert.equal(ctx.fake.data.comments.filter(c => c.issueId === original.issue_id).length, 1);
+});
+
+test('parts wait for the package issue create to settle', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until, deadline } = require('./helpers/linear-board');
+  await liveThread(ctx, 'held-package', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', needs: [] }, { id: 'b', needs: [] }] } });
+  const held = ctx.fake.hold('CreateIssue');
+  t.after(() => held.release());
+  await postIssue(ctx, 'held-package', { title: 'Package', summary: 'Summary', parts: [
+    { item: 'a', title: 'A', description: 'Details A' }, { item: 'b', title: 'B', description: 'Details B' }] });
+  await deadline(held.waitUntilHeld);
+  await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+  const parts = (await owner.store.get(item.key)).updates.parts['held-package'] || {};
+  assert.ok(!parts.a?.issue_id && !parts.b?.issue_id);
+  held.release();
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 3; });
+  await until(async () => { const p = (await owner.store.get(item.key)).updates.parts['held-package']; return p?.a?.issue_id && p?.b?.issue_id; });
+});
+
+test('a directly created member falls back from a refused parent and stays linked', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { boardRoute, project, until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'direct-parent', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', needs: [], thread: 'direct-member' }] } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'direct-parent', issue: 'first' });
+  await liveThread(ctx, 'direct-member', { package_of: 'direct-parent', package_item: 'a' });
+  ctx.fake.fail('CreateIssue', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'direct-member', { title: 'Member', description: 'Details', summary: 'Summary' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return ctx.fake.requests('CreateIssue').length === 2; });
+  const link = (await owner.store.get(item.key)).links['direct-member'];
+  await until(() => ctx.fake.data.issues.some(issue => issue.id === link.issue_id));
+  const issue = ctx.fake.data.issues.find(value => value.id === link.issue_id);
+  assert.equal(ctx.fake.requests('CreateIssue')[0].body.variables.input.parentId, 'first');
+  assert.equal(issue.parent, undefined);
+  assert.match(issue.description, /Part of https:\/\/example.invalid\/first(?:\n\nWritten by an agent in Wheelchair\.)?$/);
+  assert.equal((await owner.store.get(item.key)).links['direct-member'].issue_id, issue.id);
+});
+
+test('an archived thread with saved issue text creates no issue', async t => {
+  const { ctx } = await enabled(t);
+  await liveThread(ctx, 'archived-text', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  ctx.hub.linearUpdates.soon = () => {};
+  await postIssue(ctx, 'archived-text', { title: 'Public', summary: 'Summary' });
+  const thread = await ctx.hub.thread('archived-text');
+  thread.archived = true;
+  await ctx.hub.save(thread);
+  for (let i = 0; i < 3; i++) await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateIssue').length, 0);
+});
+
+test('a refused title is not retried until the title changes', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'refused-title', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'refused-title', { title: 'Original', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['refused-title'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run())?.status.comment_id); });
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'refused-title', { title: 'Refused' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).tried.title === 'Refused'; });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  for (let i = 0; i < 3; i++) await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  await postIssue(ctx, 'refused-title', { title: 'Different' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).tried.title === 'Different'; });
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 2);
+});
+
+test('session list omits missing parts when a package is unlinked or stopped', async t => {
+  const { ctx } = await enabled(t);
+  const { boardRoute, project } = require('./helpers/linear-board');
+  await liveThread(ctx, 'missing-stopped', { package: { rev: 1, confirmed_rev: 1,
+    items: [{ id: 'a', needs: [] }] } });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'missing-stopped', issue: 'first' });
+  const list = async () => (await machineRoute(ctx, 'session', { action: 'list', calling_session: 'missing-stopped-lead' })).body.linear.parts_missing;
+  assert.deepEqual(await list(), ['a']);
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'missing-stopped' });
+  assert.deepEqual(await list(), []);
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'missing-stopped', issue: 'first' });
+  assert.deepEqual(await list(), ['a']);
+  const thread = await ctx.hub.thread('missing-stopped');
+  thread.package.stopped_at = '2026-02-01T00:00:00Z';
+  await ctx.hub.save(thread);
+  assert.deepEqual(await list(), []);
+});
+
+test('a refused key moment is not sent again on later passes', async t => {
+  const { ctx, owner, item } = await enabled(t);
+  const { until } = require('./helpers/linear-board');
+  await liveThread(ctx, 'refused-moment', { cards: [{ id: 'progress', kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-01-01T00:00:01Z' }] });
+  await postIssue(ctx, 'refused-moment', { title: 'Public', summary: 'Summary' });
+  const run = async () => (await owner.store.get(item.key)).updates.runs['refused-moment'][1];
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return Boolean((await run())?.status.comment_id); });
+  ctx.fake.fail('CreateComment', { code: 'FORBIDDEN' });
+  await postIssue(ctx, 'refused-moment', { blocked: 'Waiting' });
+  await until(async () => { await ctx.hub.linearUpdates.tick(); return (await run()).told.blocked; });
+  await until(() => ctx.fake.requests('CreateComment').length === 2);
+  for (let i = 0; i < 3; i++) await ctx.hub.linearUpdates.tick();
+  assert.equal(ctx.fake.requests('CreateComment').length, 2);
+});
