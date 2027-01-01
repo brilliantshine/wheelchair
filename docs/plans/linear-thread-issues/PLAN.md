@@ -276,6 +276,10 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | A crash between queuing a lead's reminder and saving its mark can send that one reminder twice | Needs a crash inside a very short window; the lead sees one extra message, and a reminder is never lost | build |
 | An issue reserved while Linear is unreachable or signed out is still created if the switch is turned off before Linear returns | Needs an outage and the switch turned off during it; the card already shows the issue as waiting, and it holds only text written for teammates | build |
 | A later round of a package member whose sub-issue Linear refuses loses its "Follows" line at the next rewording, keeping "Part of" | Needs a later round, a refused parent and a rewording; only one line of text is lost | build |
+| A blocker cleared and the sign-in restored before the next pass posts Blocked, then corrects it | An accepted card starts a pass at once, so both must happen within a fraction of a second; it corrects itself | verification-2 |
+| A lost reply to the first status comment, then signing out and back in, can leave two identical status comments | Needs a lost reply and a sign-out together; a teammate sees one repeated comment | verification-2 |
+| Work merged and reopened while signed out, then handed off, can still be moved to Done after signing in again | Needs an outage, a reopening and a hand-off in that order; one click undoes it | verification-2 |
+| A title changed while the first create is on its way, which Linear then refuses, is not tried until the next change | Needs a refused create and an edit in the same moment; the board shows the refusal with Try again | verification-2 |
 
 ## Check Once Built
 
@@ -444,6 +448,7 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 | T13 | Package status while the roadmap is edited or empty, and tests the Spec names but nothing covers `tricky` | `linear-updates/index.js`, `linear-updates*.test.js` | Standard (gpt-6.1-terra) | wc-2ab380abd9d0-worker-18 | linear-updates, app-packages | done |
 | T14 | Fix the six code gaps from verification attempt 1 (`REMEDIATION-1.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, `packages.js`, their tests | Standard, effort high (gpt-6.1-terra) | wc-2ab380abd9d0-worker-19 | linear-updates, linear-board, app-packages | done |
 | T15 | Two unsteady tests, and a waiting comment whose thread is gone | `linear-privacy.test.js`, `linear-updates-parts.test.js`, `linear-updates/outbox.js` | Light (gpt-6-luna) | wc-2ab380abd9d0-worker-20 | all linear tests | done |
+| T16 | Fix the seven gaps from verification attempt 2 (`REMEDIATION-2.md`) `tricky` | `linear-updates/`, `linear-board/actions.js`, `changes.js`, their tests | Standard, effort high | | all linear tests, app-packages | pending |
 
 ## Log
 - Settled (D28): review decision after round 3 (three unclean rounds): check-in `needs` card 88684562-4e8d-89e0-0b2d-8116e72d4203, keep going or talk about it.
@@ -542,3 +547,4 @@ Update `viewer/AGENTS.md` for the new directory, and `test-support/test-map.json
 - 2026-12-31 — Choice: T15, linear-updates-parts.test.js: the last check is that the pass ran at least once, since a saved change can rightly start another
 - 2026-12-31 — All 15 tasks are done. Three combined runs on the final code: 718 pass, 0 fail each. Verification attempt 2 starts with a GPT and a Gemini verifier.
 - 2026-12-31 — Verification attempt 2: the second verifier, on the Gemini provider, hit a usage limit before checking anything and gave no verdict. At the lead's choice a Claude verifier takes its place on the same commit and brief, with a closer look at T9. The service had recorded the limit message as a report and would not refill that slot, so the Claude verifier runs in its own one-slot round (103eda32). This is still attempt 2 and uses up no fix attempt.
+- 2026-12-31 — Verification attempt 2 on 6b4aa9b66: GPT verifier FAIL with eleven gaps, Claude verifier FAIL with three, one in both. Seven go to T16, four are rare paths (Accepted Risks), and two are not gaps (`REMEDIATION-2.md` says why).
