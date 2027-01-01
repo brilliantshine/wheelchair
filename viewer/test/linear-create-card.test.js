@@ -7,7 +7,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { makeTemp } = require('../../test-support/run-dir');
-const { setup, thread, appRoute, deadline, until, restart, ORIGIN } = require('./helpers/linear-setup');
+const { setup, idea, thread, appRoute, deadline, until, restart, ORIGIN } = require('./helpers/linear-setup');
 const { Readable } = require('node:stream');
 const settings = require('../app/settings');
 const { dispatch: leadDispatch } = require('../app/project-lead-actions');
@@ -527,29 +527,66 @@ test('threads, thread, and thread-overview strip internal Linear ids and setup f
 });
 
 test('stopped lead while card sends still finishes and delivers summary once to next started lead', async t => {
-  const ctx = await setupLead(t);
-  const posted = await ctx.ask('Add label', [{ resource: 'label', name: 'Urgent' }]);
+  const machine = await require('./helpers/app-machine').startMachine();
+  t.after(() => machine.stop());
+  const ctx = await setup(t, { machine });
+  await idea(ctx, 'seed-project');
+  await appRoute(ctx, 'PUT', 'settings/preferences', { project_leads: 'on' });
+  const ensured = await appRoute(ctx, 'POST', 'project-leads', { machine: 'hub', path: '/project' });
+  assert.equal(ensured.status, 200);
+  const leadId = ensured.body.thread;
+  const started = await appRoute(ctx, 'POST', `threads/${leadId}/messages`, { text: 'Start project lead' });
+  assert.equal(started.status, 202);
+  const oldLead = (await ctx.hub.thread(leadId)).sessions.find(s => s.role === 'lead' && s.live);
+  assert.ok(oldLead);
+
+  const posted = await leadDispatch(ctx.hub, {
+    calling_session: oldLead.name,
+    action: 'linear-create-ask',
+    why: 'Add label',
+    items: [{ resource: 'label', name: 'Urgent' }],
+  }, 'hub');
   const hold = ctx.fake.hold('CreateLabel');
-  assert.equal((await ctx.press(posted.id, 'create')).status, 202);
+  assert.equal((await appRoute(ctx, 'POST', `threads/${leadId}/cards/${posted.id}/press`, { action: 'picked', value: 'create' })).status, 202);
   await ctx.hub.linearSetup.creations.tick();
-  await Promise.race([hold.waitUntilHeld, new Promise((_, reject) => setTimeout(() => reject(new Error('CreateLabel not held')), 2000))]);
-  const saved = await ctx.hub.thread(ctx.leadId);
-  saved.sessions[0].live = false;
-  saved.sessions[0].ready = false;
-  saved.sessions[0].status = 'stopped';
-  await ctx.hub.save(saved);
+  await deadline(hold.waitUntilHeld, 'CreateLabel held');
+
+  const dying = machine.sessions.get(oldLead.name);
+  dying.status = 'stopped';
+  dying.running = false;
+  await require('../app/sessions').pollDead(ctx.hub);
+  assert.equal((await ctx.hub.thread(leadId)).sessions.some(s => s.role === 'lead' && s.live), false);
+
   hold.release();
-  const card = await ctx.driveCard(posted.id);
-  assert.equal(card.results[0].status, 'created');
-  const stoppedQueue = (await ctx.hub.thread(ctx.leadId)).queues?.['wc-pl-lead'] || (await ctx.hub.thread(ctx.leadId)).sessions[0].queue;
-  const summaries = stoppedQueue.filter(entry => entry.source === 'card' && entry.text.includes(`[card ${posted.id}] Linear: 1 created`));
-  assert.equal(summaries.length, 1);
-  const restarted = await ctx.hub.thread(ctx.leadId);
-  const replacement = { name: 'wc-pl-lead-2', role: 'lead', live: true, ready: true, status: 'ready', turn_ended: true, machine: 'hub', queue: [] };
-  restarted.sessions.push(replacement);
-  require('../app/threads').migrateEndedLeadQueues(ctx.hub, restarted, replacement, null, { contextEntry: false });
-  const carried = replacement.queue.filter(entry => entry.source === 'card' && entry.text.includes(`[card ${posted.id}] Linear: 1 created`));
-  assert.equal(carried.length, 1);
+  await until(async () => {
+    ctx.hub.linear.tick();
+    await ctx.hub.linearSetup.creations.tick();
+    const card = (await ctx.hub.thread(leadId)).cards.find(item => item.id === posted.id);
+    return Boolean(card?.finished_at);
+  });
+  const finished = (await ctx.hub.thread(leadId)).cards.find(item => item.id === posted.id);
+  assert.equal(finished.results[0].status, 'created');
+
+  const summaryHeader = `[card ${posted.id}] Linear: 1 created`;
+  const summarySubmits = session => machine.calls.filter(call =>
+    call.path.endsWith('/submit')
+    && (!session || call.path === `/v1/sessions/${encodeURIComponent(session)}/submit` || call.path === `/v1/lead-input/${encodeURIComponent(session)}/submit`)
+    && call.body?.text?.includes(summaryHeader));
+  assert.equal(summarySubmits().length, 0);
+
+  const restarted = await appRoute(ctx, 'POST', `threads/${leadId}/restart`, {});
+  assert.equal(restarted.status, 201);
+  const nextLead = (await ctx.hub.thread(leadId)).sessions.find(s => s.role === 'lead' && s.live);
+  assert.ok(nextLead && nextLead.name !== oldLead.name);
+
+  await require('../app/sessions').event(ctx.hub, { thread_id: leadId, session: nextLead.name, type: 'turn-ended' });
+  await until(() => summarySubmits(nextLead.name).length === 1);
+  assert.equal(summarySubmits().length, 1);
+
+  await ctx.hub.linearSetup.creations.tick();
+  await require('../app/sessions').event(ctx.hub, { thread_id: leadId, session: nextLead.name, type: 'turn-ended' });
+  assert.equal(summarySubmits().length, 1);
+  assert.equal(summarySubmits(nextLead.name).length, 1);
 });
 
 test('failing card on one project lead does not stop another project lead card', async t => {
@@ -568,25 +605,30 @@ test('failing card on one project lead does not stop another project lead card',
   const logged = [];
   console.error = (...args) => logged.push(args.join(' '));
   t.after(() => { console.error = origError; });
-  assert.equal((await ctx.press(first.id, 'create')).status, 202);
-  assert.equal((await appRoute(ctx, 'POST', `threads/${secondLead.id}/cards/${second.id}/press`, { action: 'picked', value: 'create' })).status, 202);
+  // Save /removed-project before either Create is pressed so setImmediate's kick cannot finish
+  // the first card before the project changes. Unapproved presses still resolve the original
+  // project context so approval succeeds; once approved, runner ticks throw.
   const origContext = ctx.hub.linearSetup.context.bind(ctx.hub.linearSetup);
   ctx.hub.linearSetup.context = async scope => {
-    if (scope.project === '/removed-project') throw new Error('unknown project /removed-project');
+    if (scope.project === '/removed-project') {
+      const firstCard = (await ctx.hub.thread(ctx.leadId)).cards.find(card => card.id === first.id);
+      if (firstCard?.approved) throw new Error('unknown project /removed-project');
+      return origContext({ machine: 'hub', project: '/project' });
+    }
     return origContext(scope);
   };
   const firstThread = await ctx.hub.thread(ctx.leadId);
   firstThread.project = '/removed-project';
   await ctx.hub.save(firstThread);
-  const end = Date.now() + 5000;
+  assert.equal((await ctx.press(first.id, 'create')).status, 202);
+  assert.equal((await appRoute(ctx, 'POST', `threads/${secondLead.id}/cards/${second.id}/press`, { action: 'picked', value: 'create' })).status, 202);
   let otherCard;
-  while (Date.now() < end) {
+  await until(async () => {
     ctx.hub.linear.tick();
     await ctx.hub.linearSetup.creations.tick();
     otherCard = (await ctx.hub.thread(secondLead.id)).cards.find(card => card.id === second.id);
-    if (otherCard.finished_at && logged.some(line => line.startsWith('linear creation card:'))) break;
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
+    return Boolean(otherCard.finished_at && logged.some(line => line.startsWith('linear creation card:')));
+  });
   assert.ok(otherCard?.finished_at);
   assert.equal(otherCard.results[0].status, 'created');
   assert.ok(logged.some(line => line.startsWith('linear creation card:')));
@@ -637,7 +679,7 @@ test('linear_create work index tracks approved cards, clears on finish, and surv
   assert.equal((await ctx.press(posted.id, 'create')).status, 202);
   assert.equal(ctx.hub.threadWork.has('linear_create', ctx.leadId), true);
   await ctx.hub.linearSetup.creations.tick();
-  await Promise.race([hold.waitUntilHeld, new Promise((_, reject) => setTimeout(() => reject(new Error('CreateLabel not held')), 2000))]);
+  await deadline(hold.waitUntilHeld, 'CreateLabel held');
   const holdTeam = ctx.fake.hold('CreateTeam');
   await restart(t, ctx, hold);
   const ids = await ctx.hub.threadWork.candidateIds(ctx.hub, 'linear_create');

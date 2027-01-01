@@ -4,7 +4,6 @@ const { allPages } = require('../linear-board');
 const { table, findExisting } = require('../linear/resources');
 const { sentence } = require('../linear/refusals');
 const { snapshotsFor, isPendingLinearCreate } = require('../thread-work');
-const { currentLiveLead } = require('../lead-recipient');
 
 const states = new WeakMap();
 
@@ -75,6 +74,11 @@ function workspaceRefusal(mayExist, at) {
   };
 }
 
+async function findById(linear, resource, id) {
+  const spec = table[resource];
+  return (await allPages(after => linear[spec.list]({ after }))).find(row => row.id === id);
+}
+
 async function addBoardLabel(owner, thread, record) {
   if (!record) return;
   const scope = { machine: thread.machine, project: thread.project };
@@ -97,7 +101,7 @@ async function finishLocked(owner, threadId, cardId, mutate) {
     card.finished_at = nowIso(owner);
     const followRecovery = require('../project-follow-recovery');
     const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-    const lead = followRecovery.heldQueueTarget(thread) || currentLiveLead(thread);
+    const lead = followRecovery.heldQueueTarget(thread);
     if (lead) {
       await hub.enqueue(thread, lead.name, summaryText(card), 'card', false, { save: false, deliver: false });
       if (!recoveryHold && lead.live) deliverTo = lead.name;
@@ -182,8 +186,7 @@ async function stepCard(owner, threadId, cardId) {
   if (receipt && receipt.status === 'settled') {
     if (receipt.ok) {
       if (item.resource === 'label') {
-        const record = receipt.record
-          || (await allPages(after => context.linear.labels({ after }))).find(row => row.id === item.id);
+        const record = receipt.record || await findById(context.linear, item.resource, item.id);
         await addBoardLabel(owner, thread, record);
       }
       await saveItemResult(owner, threadId, cardId, index, {
@@ -205,7 +208,7 @@ async function stepCard(owner, threadId, cardId) {
   }
   const spec = table[item.resource];
   if (card.sending === index) {
-    const existingById = (await allPages(after => context.linear[spec.list]({ after }))).find(row => row.id === item.id);
+    const existingById = await findById(context.linear, item.resource, item.id);
     if (existingById) {
       if (item.resource === 'label') await addBoardLabel(owner, thread, existingById);
       await saveItemResult(owner, threadId, cardId, index, {
