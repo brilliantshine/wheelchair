@@ -121,7 +121,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ### Round 1 — 2027-01-01
 
-**Lanes:** intent and mechanics, providers pending.
+**Lanes:** intent (Claude Opus), mechanics (Gemini 4 Neon). Cross-family: yes.
 
 **Input:** `51dfd392305c18a311b2f14b44bb71f514ee9a52`. **State:** reserved.
 
