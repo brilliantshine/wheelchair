@@ -1,5 +1,7 @@
 'use strict';
+const { isDeepStrictEqual } = require('node:util');
 const { LinearError, testBaseUrl } = require('./client');
+const { UPLOAD_WINDOW, uploadBinding } = require('./upload-plans');
 
 const LIMIT = 10 * 1024 * 1024;
 const CONTENT_TYPE = 'application/json';
@@ -73,28 +75,75 @@ async function download(client, check, { assetUrl }) {
   if (!check()) throw new LinearError('workspace-changed', { sent: false });
   return bytes;
 }
-async function upload(client, check, { issueId, assigneeId, bytes, filename = 'wheelchair-handoff.json', assetUrl, onAsset }) {
+function signingInstructions(file, size) {
+  const signed = fileUrl(file?.uploadUrl, true);
+  try {
+    if (signed) return { signed, headers: uploadHeaders(file, size) };
+  } catch { /* Return a service error without exposing signing instructions. */ }
+  throw new LinearError('linear-error', { sent: false });
+}
+async function put(client, check, body, plan, plans) {
+  const { assetUrl } = plan;
+  const { signed, headers } = signingInstructions(plan.file, body.length);
+  const assignment = guardAssignee(plan.binding.issueId, plan.binding.assigneeId);
+  const beforeSend = async query => {
+    await assignment(query);
+    if (client.now() >= plan.expiresAt) throw new LinearError('upload-pending', { sent: false });
+  };
+  await client.putAsset(destination(client, signed), headers, body, { check, beforeSend });
+  await plans?.remove(assetUrl).catch(() => {});
+  if (!check()) throw new LinearError('workspace-changed', { sent: true });
+  return { assetUrl };
+}
+async function resumeUpload(client, check, assetUrl, body, binding, plans) {
+  if (!fileUrl(assetUrl)) throw new LinearError('invalid', { sent: false });
+  // An unreadable plan cannot authorize another PUT. The asset can still be checked.
+  const plan = await plans?.read(assetUrl).catch(() => null);
+  if (plan && (plan.assetUrl !== assetUrl || !isDeepStrictEqual(plan.binding, binding))) {
+    throw new LinearError('conflict', { sent: false });
+  }
+  let saved;
+  try { saved = await download(client, check, { assetUrl }); }
+  catch (error) {
+    if (error.kind !== 'not-found') throw error;
+    if (Number.isFinite(plan?.expiresAt)) {
+      if (client.now() < plan.expiresAt) return put(client, check, body, plan, plans);
+      await plans.remove(assetUrl).catch(() => {});
+    }
+    if (!check()) throw new LinearError('workspace-changed', { sent: false });
+    throw new LinearError('upload-pending', { sent: false });
+  }
+  if (!body.equals(saved)) throw new LinearError('conflict', { sent: false });
+  await plans?.remove(assetUrl).catch(() => {});
+  if (!check()) throw new LinearError('workspace-changed', { sent: false });
+  return { assetUrl };
+}
+async function upload(client, check, input, plans, scope) {
+  const { issueId, assigneeId, bytes, filename = 'wheelchair-handoff.json', assetUrl, onAsset } = input;
   if (!idValue(issueId) || !idValue(assigneeId) || !Buffer.isBuffer(bytes) || !bytes.length || bytes.length > LIMIT
     || typeof filename !== 'string' || !/^[\w.-]{1,128}\.json$/i.test(filename) || onAsset !== undefined && typeof onAsset !== 'function') throw new LinearError('invalid', { sent: false });
   const body = Buffer.from(bytes);
-  if (assetUrl !== undefined) {
-    const saved = await download(client, check, { assetUrl });
-    if (!body.equals(saved)) throw new LinearError('conflict', { sent: false });
-    return { assetUrl };
-  }
-  const beforeSend = guardAssignee(issueId, assigneeId);
+  const binding = uploadBinding(input, body, scope);
+  if (assetUrl !== undefined) return resumeUpload(client, check, assetUrl, body, binding, plans);
+  const assignment = guardAssignee(issueId, assigneeId);
+  let expiresAt;
+  const beforeSend = async query => {
+    await assignment(query);
+    // Linear gives a minute from URL generation. Start the clock before negotiation is sent.
+    expiresAt = client.now() + UPLOAD_WINDOW;
+  };
   const data = await client.query('FileUpload', UPLOAD, { filename, size: body.length, type: CONTENT_TYPE }, { check, beforeSend });
   const file = data.fileUpload?.success === true && data.fileUpload.uploadFile;
-  const signed = fileUrl(file?.uploadUrl, true), asset = fileUrl(file?.assetUrl);
-  let headers;
-  try { if (signed && asset) headers = uploadHeaders(file, body.length); }
+  const asset = fileUrl(file?.assetUrl);
+  if (!asset) throw new LinearError('linear-error', { sent: false });
+  signingInstructions(file, body.length);
+  const plan = { assetUrl: asset.href, expiresAt, binding, file: { uploadUrl: file.uploadUrl, size: file.size, contentType: file.contentType, headers: file.headers } };
+  if (!check()) throw new LinearError('workspace-changed', { sent: false });
+  try { if (client.now() < expiresAt) await plans?.save(plan); }
   catch { throw new LinearError('linear-error', { sent: false }); }
-  if (!headers) throw new LinearError('linear-error', { sent: false });
   if (!check()) throw new LinearError('workspace-changed', { sent: false });
   // Persist the stable storage identity before the first request that can send bytes.
   await onAsset?.(asset.href);
-  await client.putAsset(destination(client, signed), headers, body, { check, beforeSend });
-  if (!check()) throw new LinearError('workspace-changed', { sent: true });
-  return { assetUrl: asset.href };
+  return put(client, check, body, plan, plans);
 }
 module.exports = { download, upload, fileUrl, guardAssignee, idValue, LIMIT };
