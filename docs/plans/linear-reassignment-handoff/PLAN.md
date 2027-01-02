@@ -218,9 +218,13 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-6 | Show handed-off status on the desktop return row | Recipient return UI and desktop browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-27 | done |
 | R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-28 | done |
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
-| R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | wc-d185cb4c581c-worker-29 | in_progress |
+| R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | wc-d185cb4c581c-worker-29 | done |
 
 ## Log
+
+- 2027-01-01 — R2-1 accepted (band: scout) at `0e0315e2d69032b3bfa75bc9231606a7ee08ca8a`. Re-ran both loader cases and six sender/recovery cases on the merge, all passing. Refreshed eight affected thread guide references. The exact traced machine service and succession checks also passed in isolation. The full run remains open pending recheck.
+- 2027-01-01 — Choice: R2-1, placement: register Linear handoff before its first listed thread consumer and keep the established module order and loader assertions. Reuse the existing Chromium and tagged Firefox sender regressions.
+
 
 - 2027-01-01 — Independent Full verification pass 2 passed at `4fbd37e49108129214be8ad37de414025979bea2`. The subsequent full repository run found a deterministic thread popup loader regression and runtime failures in the broader machine service and succession fixtures. The mockup split timeout reproduced on the comparison revision. See `REMEDIATION-2.md` for the exact suite output and retry commands.
 
