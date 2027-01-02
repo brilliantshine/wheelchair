@@ -5,6 +5,7 @@ import { renderHead } from './head.js';
 import { archiveAsk, exportAsk, setArchiveAsk, setExportAsk } from './archive.js';
 import { setPanel } from './files.js';
 import { render, poll } from './refresh.js';
+import { reopenLinearHandoff } from './linear-handoff.js';
 
 export let groupSaving = false;
 export let groupSeq = 0;
@@ -169,4 +170,11 @@ export function startHeadMenu() {
     if (e.composedPath().some((n) => n.id === 'head-menu' || n.id === 'head-menu-toggle')) return;
     setMenuOpen(false);
   });
+}
+
+export function linearHandoffMenuAction() {
+  return headControl(button('Reopen Linear handoff', 'small menu-sep', () => {
+    setMenuOpen(false);
+    reopenLinearHandoff();
+  }), 'linear-handoff');
 }

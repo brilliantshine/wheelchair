@@ -26,7 +26,13 @@ import { pinsFolded, openMerged, renderPinned, refreshPackageInfo } from './pins
 import { gallerySignature, updateGallery } from './gallery.js';
 import { updateOverlay } from './mockup-overlay.js';
 
+import { linearHandoffFrozen, refreshLinearHandoff } from './linear-handoff.js';
+
 const POLL_MS = 2000;
+
+function pollLinearHandoff() {
+  if (data && !special(thread())) void refreshLinearHandoff(() => render({ keepPlace: true, skipChat: true }), () => poll(true));
+}
 
 export function refreshLocalDisplays() {
   if (!data) return;
@@ -196,6 +202,7 @@ async function refreshReview() {
   } finally { reviewing = false; }
 }
 export async function poll(force = false) {
+  pollLinearHandoff();
   if (pollInFlight) {
     if (!force) return false;
     await pollInFlight;
@@ -309,7 +316,8 @@ async function fetchChat() {
     showError('');
     clearCoveredCommandRefreshes(refreshAtStart);
     for (const c of data.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
-    const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
+    pollLinearHandoff();
+    const key = !linearHandoffFrozen(out.thread) && out.thread.handed_off && JSON.stringify(out.thread.handed_off);
     if (key && key !== handoffKey) {
       try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); setHandoffState(state); setHandoffKey(key); } catch (e) { setHandoffState({ state: 'inspect-failed', at: out.thread.handed_off.at }); setHandoffKey(key); }
     } else if (!key) { setHandoffState(null); setHandoffKey(null); }
