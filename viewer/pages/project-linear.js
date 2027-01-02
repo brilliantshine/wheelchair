@@ -51,6 +51,20 @@
       add(box, label, input);
       const actions = el('div', null, 'linear-actions'); add(actions, button('Sign in', signin, 'primary'), button('Cancel', () => { mode = ''; draft = data.setup?.client_id || ''; error = ''; focusKey = shownWorkspace ? 'Change workspace' : data.choices.length ? 'Sign in to another workspace' : 'Sign in to a workspace'; draw(); })); add(box, actions, el('p', 'Sign in opens Linear in your browser and brings you back here.', 'hint'));
     }
+    function routingNotice(row) {
+      const descriptions = {
+        'competing-links': 'is linked in several projects. Keep one current link so its lead can receive comments.',
+        'competing-scopes': 'is covered by several projects. Link it in one project or choose a narrower Linear scope to route mentions.'
+      };
+      if (!Object.hasOwn(descriptions, row.kind)) return null;
+      const link = el('a', row.identifier);
+      link.href = row.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const message = el('p', null, 'linear-notice linear-routing-notice');
+      message.append(link, document.createTextNode(' ' + descriptions[row.kind]));
+      return message;
+    }
     function draw() {
       if (!alive || !host.isConnected) return;
       if (data && !mode) { shownFrom = data.workspace?.id || null; shownWaiting = data.waiting || 0; shownWorkspace = data.workspace || null; }
@@ -59,6 +73,7 @@
       if (!data) add(box, el('p', error || 'Loading Linear settings…'));
       else {
         const note = notice(data.notice, true) || notice(w?.notice); if (note) add(box, el('p', note, 'linear-notice'));
+        for (const row of data.routing_notices || []) add(box, routingNotice(row));
         if (mode === 'form') form(box);
         else if (!w && !data.choices.length) {
           add(box, el('h2', 'Sign in to Linear'), el('p', 'Agent posts appear from your Linear account, with a short line saying an agent wrote them.'), el('p', 'Register Wheelchair with your Linear workspace once, then sign in.', 'hint'));

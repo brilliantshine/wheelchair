@@ -73,7 +73,9 @@ class Linear {
     const all = await this.workspaces(), choices = all.filter(w => w.state !== 'signing-out');
     const remembered = [...this.items.values()].filter(w => !w.signedIn() && w.registration.record).map(w => ({ name: w.registration.record.workspace_name || w.id, client_id: w.registration.record.client_id }));
     const old = await rememberedFromBefore(this.hub); if (old) remembered.push({ name: 'From before the update', client_id: old.client_id });
-    return { workspace: all.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup ? { client_id: this.projects.entries[item.key].setup.client_id } : null, notice: noticeView(this.attempts.projectNotice(item.key)), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
+    const routingNotices = this.hub.linearComments?.notices(item.key) || [];
+    const routing_notices = routingNotices.map(({ kind, identifier, url }) => ({ kind, identifier, url }));
+    return { routing_notices, workspace: all.find(w => w.id === id) || null, waiting: workspace?.writes.waiting(item.key) || 0, choices, setup: this.projects.entries[item.key]?.setup ? { client_id: this.projects.entries[item.key].setup.client_id } : null, notice: noticeView(this.attempts.projectNotice(item.key)), remembered, registration_url: this.registration.link(), addresses: this.registration.addresses };
   }
   async snapshot() { return JSON.stringify({ workspaces: await this.workspaces(), projects: this.projects.entries, unreadable: this.projects.unreadable, notices: this.attempts.noticesSnapshot() }); }
   changed() {
