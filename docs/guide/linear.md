@@ -4,43 +4,43 @@
 
 Open **Projects**, select the project, and open its **Settings** tab. Under **Linear**, choose **Sign in to a workspace**, or **Sign in to another workspace** if one is already signed in here. In **Set up Linear**, switch to the right workspace in Linear, open **Open the prefilled Linear app form ↗**, and save it. Copy the client ID into **Client ID**, choose **Sign in**, and finish in Linear. Only a workspace admin can register the app; ask one for the client ID if needed.
 
-Source: `viewer/pages/projects.html:117-122`, `viewer/pages/project-linear.js:44-52`, `viewer/pages/project-linear.js:63-65`, `viewer/pages/project-linear.js:72`
+Source: `viewer/pages/projects.html:117-122`, `viewer/pages/project-linear.js:44-52`, `viewer/pages/project-linear.js:78-80`, `viewer/pages/project-linear.js:87`
 
 ### Can projects share a sign-in or use different workspaces?
 
 Yes. Under **Choose a workspace**, press **Choose** beside a workspace already signed in. Projects using it share that person's sign-in. To use a different workspace, choose **Sign in to another workspace** and complete its setup. Different projects can use different workspaces.
 
-Source: `viewer/pages/project-linear.js:40-42`, `viewer/pages/project-linear.js:66-72`, `viewer/pages/project-linear.js:74`, `viewer/app/linear/projects.js:69-72`
+Source: `viewer/pages/project-linear.js:40-42`, `viewer/pages/project-linear.js:81-87`, `viewer/pages/project-linear.js:89`, `viewer/app/linear/projects.js:69-72`
 
 ### How do I change or stop using a workspace?
 
 In the project's **Linear workspace** section, choose **Change workspace** or **Stop using Linear here**, then follow the confirmation. The page tells you how many posts are waiting. Changing or stopping drops that project's unfinished posts; a post already being sent may still reach Linear. Other projects keep their connection, and the person stays signed in.
 
-Source: `viewer/pages/project-linear.js:66-75`, `viewer/pages/project-linear.js:86`, `viewer/app/linear/projects.js:69-72`, `viewer/app/linear/writes.js:147-151`
+Source: `viewer/pages/project-linear.js:81-90`, `viewer/pages/project-linear.js:101`, `viewer/app/linear/projects.js:69-72`, `viewer/app/linear/writes.js:183-187`
 
 ### What if a sign-in ends or the return address changes?
 
 Choose **Reconnect** in the project's settings or under **Settings → Linear**. If needed, the page asks for a client ID. If another person signs in to a workspace already signed in here, Wheelchair refuses the new sign-in and tells you to sign out of that workspace first. If reconnecting returns to another workspace, the notice names both. If **Linear is unreachable**, Wheelchair keeps trying. For a changed return address, add the shown address in Linear, then choose **I added it** under **Settings → Linear**.
 
-Source: `viewer/pages/project-linear.js:80-85`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:27-28`, `viewer/app/linear/attempts.js:120-127`
+Source: `viewer/pages/project-linear.js:95-100`, `viewer/pages/linear-settings.js:33-42`, `viewer/pages/linear-common.js:27-28`, `viewer/app/linear/attempts.js:120-127`
 
 ### What happens when I sign out?
 
 In main **Settings → Linear**, **Signed-in workspaces** lists each workspace and its projects. Choose **Sign out** for one workspace and confirm. The confirmation names projects that will lose their connection, including disconnected projects, and shows waiting posts. Signing out drops unfinished posts; a post already being sent may still reach Linear. If Linear could not be told to revoke access, Wheelchair says how to remove it in Linear's settings.
 
-Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:102-132`, `viewer/app/linear/writes.js:147-151`
+Source: `viewer/pages/linear-settings.js:25-26`, `viewer/pages/linear-settings.js:29-31`, `viewer/pages/linear-settings.js:40-41`, `viewer/pages/linear-settings.js:50`, `viewer/app/linear/signin.js:102-132`, `viewer/app/linear/writes.js:183-187`
 
 ### What happened to my sign-in from before the update?
 
 An earlier readable sign-in moves to the workspace list, but no project is connected to it automatically. Choose it in a project's settings. Posts that had not gone out yet were dropped by the update. An unused earlier client ID is offered as **From before the update** when setting up a workspace.
 
-Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:42`, `viewer/app/linear/index.js:26-33`, `viewer/app/linear/index.js:72-77`, `viewer/pages/project-linear.js:48`
+Source: `viewer/app/linear/upgrade.js:43-63`, `viewer/pages/project-linear.js:42`, `viewer/app/linear/index.js:53-60`, `viewer/app/linear/index.js:72-77`, `viewer/pages/project-linear.js:48`
 
 ### What stays on this computer?
 
 Wheelchair keeps each workspace's registration, sign-in and posts, and the projects' workspace choices in its local state. Settled post receipts are kept for 30 days. An agent that can read your files directly could open the saved sign-in. See [how to report a problem](threads.md#how-do-i-report-a-problem) for what problem reports filter and how to review one.
 
-Source: `viewer/app/linear/workspace.js:18-22`, `viewer/app/linear/workspace.js:33-34`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:12`, `viewer/app/linear/signin.js:25`
+Source: `viewer/app/linear/workspace.js:19-26`, `viewer/app/linear/workspace.js:37-38`, `viewer/app/linear/projects.js:8-10`, `viewer/app/linear/writes.js:27`, `viewer/app/linear/signin.js:25`
 
 ### How do I show Linear issues on a board?
 
@@ -86,7 +86,7 @@ Source: `viewer/pages/board-linear.js:86-117`, `viewer/pages/board-linear.js:177
 
 After Linear confirms that an issue linked to your thread is assigned to a teammate, open the thread to see the handoff offer. This works whether you assigned the issue in Wheelchair or in Linear. While the thread is busy, the offer shows what it is waiting for. You can review it when the idea is confirmed and mapping is complete, when the plan is approved before building, when the work is complete and its pull request is still open, or when a package coordinator is quiet and on its branch. A build already underway needs to finish building and checking. See [when a thread can be exported](handoffs.md#when-can-i-export-a-thread) for other holds.
 
-Source: `viewer/app/linear-board/sync.js:22-44`, `viewer/app/handoff.js:376-407`, `viewer/app/linear-handoffs.js:230-237`, `viewer/pages/thread/linear-handoff.js:145-160`
+Source: `viewer/app/linear-board/sync.js:22-44`, `viewer/app/handoff.js:379-410`, `viewer/app/linear-handoffs.js:230-237`, `viewer/pages/thread/linear-handoff.js:145-160`
 
 Choose **Review & share…** to see the assignee, workspace, issue and filename. Read the chat history in the preview or choose **Inspect full file**. Anyone who can view the issue can find the attachment. Any member of that Linear workspace who gets the file link can open it. Choose **Approve & attach to** the issue to share that exact file. A changed destination or export needs a fresh review. Use **Not now** to hide the offer and **Reopen Linear handoff** in the thread menu when you are ready. **Take it back** reassigns the issue to you.
 
@@ -132,6 +132,16 @@ The project lead can see the issue number, title, link, owner, status and whethe
 
 Source: `viewer/app/project-lead-linear.js:226-272`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:221-244`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:550-585`
 
+### Who receives Linear comments?
+
+New comments on a currently linked issue can reach its thread lead. A Linear mention of the person signed in to that workspace goes to its project lead when project leads are on. If project leads are off and the issue has a current link, its thread lead can receive the mention. If you deliberately stopped the project lead, its Linear Inbox mention stays available until you resume the lead.
+
+The lead can answer on the Linear issue or ask you in Wheelchair. Replies carry the usual Wheelchair agent attribution. Wheelchair can post one reply to each source comment.
+
+If several projects have equal claims, the comment stays in Linear. In the affected project’s **Settings** tab under **Linear**, the notice links to the issue and explains whether to keep one current link or narrow the overlapping scope.
+
+Source: `viewer/app/linear-comments/index.js:647-669`, `viewer/app/linear-comments/index.js:716-761`, `viewer/app/linear-comments/actions.js:349-488`, `viewer/pages/project-linear.js:54-76`, `protocol/app/lead.md:226-236`
+
 ### What does Give new threads an issue do?
 
 In the project's **Settings** tab under **Linear**, when **Show Linear issues on the board** is on, turn on **Give new threads an issue** (off by default). If you follow more than one team, choose one under **New issues go to**; otherwise the first followed team is used. If your chosen team stops being followed, Wheelchair falls back to the first followed team.
@@ -140,7 +150,7 @@ Threads that are already running when you turn the switch on are left alone. Tur
 
 Once work begins on an unlinked thread, the lead writes the title, description and summary without asking you first, and Wheelchair creates the issue with the line "Written by an agent in Wheelchair." If a thread already has an issue (started from one, linked, or created by hand), Wheelchair uses that issue and never edits its title or description. For issues it created, later rewordings leave any field a person edited in Linear alone. Leads are instructed to write for teammates and never include private chat, stub or package summaries, roadmap titles or scope, reviewer findings, agent names, or local paths; text that matches a credential is refused before saving.
 
-Source: `viewer/pages/project-linear-board.js:168-184`, `viewer/app/linear-board/store.js:16-17`, `viewer/app/linear-board/index.js:291`, `viewer/app/linear-board/index.js:277-280`, `viewer/app/linear-board/index.js:320-323`, `viewer/app/linear-updates/runs.js:8-16`, `viewer/app/linear-updates/runs.js:29-36`, `viewer/app/linear-updates/index.js:10`, `viewer/app/linear-updates/index.js:157-161`, `viewer/app/linear-updates/index.js:203-213`, `viewer/app/linear-updates/card.js:9-16`, `viewer/app/linear-updates/card.js:34-61`, `viewer/app/linear-updates/index.js:359-372`, `viewer/app/linear-updates/index.js:394-401`, `viewer/app/linear/writes.js:8-10`, `viewer/app/linear/writes.js:182-187`, `protocol/app/lead.md:213-220`, `protocol/app/coordinator.md:16-19`
+Source: `viewer/pages/project-linear-board.js:168-184`, `viewer/app/linear-board/store.js:16-17`, `viewer/app/linear-board/index.js:291`, `viewer/app/linear-board/index.js:277-280`, `viewer/app/linear-board/index.js:320-323`, `viewer/app/linear-updates/runs.js:8-16`, `viewer/app/linear-updates/runs.js:29-36`, `viewer/app/linear-updates/index.js:10`, `viewer/app/linear-updates/index.js:157-161`, `viewer/app/linear-updates/index.js:203-213`, `viewer/app/linear-updates/card.js:9-16`, `viewer/app/linear-updates/card.js:34-61`, `viewer/app/linear-updates/index.js:359-372`, `viewer/app/linear-updates/index.js:394-401`, `viewer/app/linear/writes.js:8-10`, `viewer/app/linear/writes.js:238-243`, `protocol/app/lead.md:213-220`, `protocol/app/coordinator.md:16-19`
 
 ### How are automatic issues updated for rounds, packages and outages?
 
@@ -164,7 +174,7 @@ You can edit any row's action, text or target before approving. Only unopened sa
 
 After approval, the hub works through the list alone—labels, then creates and links in board order, then merges, then drops—settling about one created issue every ten seconds. You can **Pause** and **Resume** at any time; an item already being sent finishes or settles before stopping. If Linear is off or signed out, setup cannot approve or resume until you fix it ("Turn Linear on for this project first." or "Sign in to Linear again first."). If Linear refuses a write, setup stops and shows the reason so you can adjust the row and resume. On Linear's free plan (250 active issues and 2 teams), the page warns before approval when planned creates would pass 250 active issues.
 
-Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:17-20`, `viewer/app/linear-setup/runner.js:10-19`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:89`, `protocol/app/project-lead.md:186-217`
+Source: `viewer/app/linear-setup/routes.js:1-39`, `viewer/app/linear-setup/items.js:17-20`, `viewer/app/linear-setup/runner.js:10-19`, `viewer/app/linear-setup/notice.js:3-11`, `viewer/app/hub.js:97`, `protocol/app/project-lead.md:186-232`
 
 ### How do I ask the project lead to create labels, teams, states or projects in Linear?
 

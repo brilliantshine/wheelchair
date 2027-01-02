@@ -4,6 +4,11 @@ const fs = require('node:fs/promises');
 const { atomicWrite, readJson } = require('../state');
 const settings = require('../settings');
 
+const CHECK_INTERVAL_MS = 60000;
+const OVERLAP_MS = 120000;
+const INITIAL_RETRY_MS = 10000;
+const MAX_RETRY_MS = 300000;
+const nextRetryDelay = previous => Math.min(previous ? previous.delay * 2 : INITIAL_RETRY_MS, MAX_RETRY_MS);
 const empty = () => ({ version: 1, positions: null, seen: { issue: [], comment: [] }, watchers: [], changes: {} });
 const string = value => typeof value === 'string' && value.length > 0;
 const time = value => string(value) && Number.isFinite(Date.parse(value));
@@ -21,12 +26,20 @@ function valid(data, projects) {
   const ids = new Set(), names = new Set();
   return data.watchers.every(w => {
     if (!object(w) || !string(w.id) || !string(w.project) || !projects.parts(w.project) || !string(w.name) || typeof w.reset !== 'boolean' || !Array.isArray(w.waiting) || !w.waiting.every(k => string(k) && Object.hasOwn(data.changes, k)) || new Set(w.waiting).size !== w.waiting.length || ids.has(w.id) || names.has(JSON.stringify([w.project, w.name]))) return false;
+    if (w.comments_since !== undefined && !time(w.comments_since)) return false;
+    if (w.comments_caught_up !== undefined && (w.comments_caught_up !== true || !w.comments_since)) return false;
     ids.add(w.id); names.add(JSON.stringify([w.project, w.name])); return true;
   });
 }
+function isAfterCommentBaseline(watcher, change) {
+  return !watcher.comments_since || change.kind !== 'comment' ||
+    Date.parse(change.record.updated_at) >= Date.parse(watcher.comments_since);
+}
+
 class Changes {
-  constructor(hub, { file, workspaceId, projects, registrations, closing }) {
+  constructor(hub, { file, workspaceId, projects, registrations, closing, checkGapMs = CHECK_INTERVAL_MS }) {
     Object.assign(this, { hub, file, workspaceId, projects, registrations, closing });
+    this.checkGapMs = Number.isFinite(checkGapMs) && checkGapMs > 0 ? checkGapMs : CHECK_INTERVAL_MS;
     this.data = empty(); this.queue = Promise.resolve(); this.generation = 0; this.left = new Set(); this.closed = false; this.handled = new Map(); this.running = new Map(); this.retries = new Map(); this.cursors = new Map(); this.flushQueued = false;
   }
   attach(signin, reads) { this.signin = signin; this.reads = reads; }
@@ -94,10 +107,26 @@ class Changes {
   async join(value) {
     return this.exclusive(async () => {
       const watchers = this.data.watchers.slice();
+      let changed = false;
       for (const registration of this.registrations.values()) {
-        if (!registration.forgotten && this.here(registration, value) && !watchers.some(w => w.project === registration.project && w.name === registration.name)) watchers.push({ id: crypto.randomUUID(), project: registration.project, name: registration.name, reset: true, waiting: [] });
+        if (registration.forgotten || !this.here(registration, value)) continue;
+        const index = watchers.findIndex(w => w.project === registration.project && w.name === registration.name);
+        const existing = watchers[index];
+        if (existing && (!registration.baselineComments || existing.comments_since)) continue;
+        const watcher = existing
+          ? { ...existing }
+          : { id: crypto.randomUUID(), project: registration.project, name: registration.name, reset: true, waiting: [] };
+        if (registration.baselineComments) {
+          // The shared cursor intentionally overlaps its initial position. Bound this watcher's
+          // comment delivery to its own activation, even when another watcher already has a cursor.
+          watcher.comments_since = new Date(this.hub.now()).toISOString();
+          watcher.waiting = watcher.waiting.filter(key => isAfterCommentBaseline(watcher, this.data.changes[key]));
+        }
+        if (existing) watchers[index] = watcher;
+        else watchers.push(watcher);
+        changed = true;
       }
-      if (watchers.length !== this.data.watchers.length) await this.save({ ...this.data, watchers });
+      if (changed) await this.save({ ...this.data, watchers });
     });
   }
   registration(w) { return this.registrations.get(JSON.stringify([w.project, w.name])); }
@@ -140,7 +169,7 @@ class Changes {
         if (!current()) return;
         const newer = change && this.data.watchers.find(item => item.id === w.id)?.waiting.some(k => k !== key && this.data.changes[k]?.kind === change.kind && this.data.changes[k]?.record.id === change.record.id && Date.parse(this.data.changes[k].record.updated_at) > Date.parse(change.record.updated_at));
         if (newer) this.handledKey(w.id, key);
-        else { const retryKey = `${w.id}:${key}`, previous = this.retries.get(retryKey), delay = Math.min(previous ? previous.delay * 2 : 10000, 300000); this.retries.set(retryKey, { delay, at: this.hub.now() + delay }); }
+        else { const retryKey = `${w.id}:${key}`, delay = nextRetryDelay(this.retries.get(retryKey)); this.retries.set(retryKey, { delay, at: this.hub.now() + delay }); }
       }).finally(() => { if (this.running.get(w.id)?.call === call) this.running.delete(w.id); this.deliver(value); });
     }
   }
@@ -167,8 +196,25 @@ class Changes {
   }
   async collect(kind, generation) {
     const position = this.data.positions[kind];
-    const since = position === null ? null : new Date(Date.parse(position) - 120000).toISOString();
-    const items = await this.page(kind, { since }, generation);
+    const since = position === null ? null : new Date(Date.parse(position) - OVERLAP_MS).toISOString();
+    let readSince = since;
+    const catchingUp = new Set();
+    if (kind === 'comment') {
+      for (const watcher of this.data.watchers) {
+        if (!watcher.comments_since || watcher.comments_caught_up || this.left.has(watcher.id)) continue;
+        catchingUp.add(watcher.id);
+        if (readSince && Date.parse(watcher.comments_since) < Date.parse(readSince)) readSince = watcher.comments_since;
+      }
+    }
+    let items;
+    try {
+      items = await this.page(kind, { since: readSince }, generation);
+    } catch (error) {
+      if (readSince === since) throw error;
+      // The ordinary feed can still advance if only the wider startup read failed.
+      catchingUp.clear();
+      items = await this.page(kind, { since }, generation);
+    }
     if (!items) return;
     const newest = new Map();
     for (const record of items) {
@@ -180,14 +226,14 @@ class Changes {
       const previous = this.data.positions[kind], seen = new Set(this.data.seen[kind]);
       let latest = previous;
       for (const record of items) if (!latest || Date.parse(record.updated_at) > Date.parse(latest)) latest = record.updated_at;
-      const cutoff = latest ? Date.parse(latest) - 120000 : -Infinity;
+      const cutoff = latest ? Date.parse(latest) - OVERLAP_MS : -Infinity;
       const seenTime = key => Date.parse(key.slice(key.indexOf(':', key.indexOf(':') + 1) + 1));
       const nextSeen = new Set([...seen].filter(key => seenTime(key) >= cutoff));
       const changes = { ...this.data.changes }, additions = [];
       for (const record of newest.values()) {
         const key = changeKey(kind, record);
         if (Date.parse(record.updated_at) >= cutoff) nextSeen.add(key);
-        if (seen.has(key) || kind === 'comment' && !record.issue_id) continue;
+        if ((seen.has(key) && !catchingUp.size) || (kind === 'comment' && !record.issue_id)) continue;
         changes[key] = { kind, record }; additions.push(key);
       }
       additions.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));
@@ -198,9 +244,20 @@ class Changes {
           const old = changes[key], replacement = additionsByItem.get(`${old.kind}:${old.record.id}`);
           return !replacement || key === running || Date.parse(old.record.updated_at) >= Date.parse(changes[replacement].record.updated_at);
         });
-        const merged = [...waiting, ...additions];
+        const caughtUp = catchingUp.has(w.id);
+        const stillCatchingUp = kind === 'comment' && w.comments_since && !w.comments_caught_up && !caughtUp;
+        const queued = new Set(waiting);
+        const eligible = stillCatchingUp ? [] : additions.filter(key => {
+          const change = changes[key];
+          if (queued.has(key) || !isAfterCommentBaseline(w, change)) return false;
+          // A normal poll during a catch-up failure may already have seen these rows.
+          return caughtUp || (!seen.has(key) && (!since || Date.parse(change.record.updated_at) >= Date.parse(since)));
+        });
+        const merged = [...waiting, ...eligible];
         merged.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));
-        return { ...w, waiting: merged };
+        // A failed page or save leaves the first collection pending across restart. Only the
+        // watchers included in this read consume the wider window.
+        return { ...w, ...(caughtUp ? { comments_caught_up: true } : {}), waiting: merged };
       });
       await this.save({ ...this.data, positions: { ...this.data.positions, [kind]: latest }, seen: { ...this.data.seen, [kind]: [...nextSeen] }, watchers, changes });
     });
@@ -224,11 +281,11 @@ class Changes {
       this.deliver(value);
       if (!this.signin.working() || !this.data.watchers.length) return;
       const now = this.hub.now();
-      if (this.lastCheck === undefined || now - this.lastCheck >= 60000) { this.lastCheck = now; await this.check(); }
+      if (this.lastCheck === undefined || now - this.lastCheck >= this.checkGapMs) { this.lastCheck = now; await this.check(); }
       this.deliver(value);
     })().catch(() => {}).finally(() => { if (this.ticking === work) this.ticking = null; });
     this.ticking = work;
   }
   async close() { this.closed = true; if (this.ticking) await this.ticking; await this.queue; }
 }
-module.exports = { Changes };
+module.exports = { Changes, CHECK_INTERVAL_MS, OVERLAP_MS, INITIAL_RETRY_MS, MAX_RETRY_MS, nextRetryDelay };

@@ -2463,7 +2463,7 @@ test('native command profiles register the role’s exact Wheelchair and own too
   const sublead = 'image lesson screen win recovery_read recovery_settle ' + common + ' session_list message';
   const comparison = sublead + ' comparison_status intake_comparisons publish_comparisons result worker_start verification_open verifier_start verifier_replace verification_reconcile verification_settle verification_report verification_omit session_stop build_progress';
   const integrator = comparison + ' worker_report worker_merge worker_cleanup';
-  const lead = 'file image leads reach disposition publish_mockups agree_mockups recover_mockups restore_mockups restore_baseline command sudo private_secret permit card git board package private_tool screen win session_stop recovery_read recovery_settle session_history session_list message session_start approval question ' + common;
+  const lead = 'file image leads reach disposition publish_mockups agree_mockups recover_mockups restore_mockups restore_baseline command sudo private_secret permit card git board package linear_comment private_tool screen win session_stop recovery_read recovery_settle session_history session_list message session_start approval question ' + common;
   const planning = lead + ' planning_start planning_read planning_close planning_supersede';
   const cases = [
     ['sub-lead', 'build-integrator', integrator],

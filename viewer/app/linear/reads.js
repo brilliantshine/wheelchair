@@ -5,12 +5,15 @@ const { table, byOperation } = require('./resources');
 const PAGE = 'pageInfo { hasNextPage endCursor }';
 const ISSUE = `id identifier url title description priority parent { id } team { id } project { id } assignee { id } creator { id } state { id } labels(first: 20) { nodes { id } ${PAGE} } createdAt updatedAt archivedAt trashed`;
 const COMMENT = 'id issueId parentId user { id name } body createdAt updatedAt';
+const NOTIFICATION = 'id type category user { id } createdAt updatedAt readAt archivedAt ... on IssueNotification { commentId issueId }';
 const DOCUMENTS = {
   Viewer: 'query Viewer { viewer { id name } organization { id name urlKey } }',
   Issues: `query Issues($filter: IssueFilter, $after: String, $archived: Boolean) { issues(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${ISSUE} } ${PAGE} } }`,
   Comments: `query Comments($filter: CommentFilter, $after: String, $archived: Boolean) { comments(first: 50, after: $after, filter: $filter, includeArchived: $archived) { nodes { ${COMMENT} } ${PAGE} } }`,
+  CommentIds: `query CommentIds($filter: CommentFilter, $after: String) { comments(first: 50, after: $after, filter: $filter, includeArchived: true) { nodes { id } ${PAGE} } }`,
   ChangedIssues: `query ChangedIssues($first: Int!, $after: String, $filter: IssueFilter) { issues(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${ISSUE} } ${PAGE} } }`,
   ChangedComments: `query ChangedComments($first: Int!, $after: String, $filter: CommentFilter) { comments(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${COMMENT} } ${PAGE} } }`,
+  MentionNotifications: `query MentionNotifications($first: Int!, $after: String, $filter: NotificationFilter) { notifications(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${NOTIFICATION} } ${PAGE} } }`,
   IssueLabels: `query IssueLabels($id: String!, $after: String) { issue(id: $id) { labels(first: 20, after: $after) { nodes { id } ${PAGE} } } }`,
   People: `query People($after: String) { users(first: 50, after: $after) { nodes { id name } ${PAGE} } }`,
   TeamPeople: `query TeamPeople($id: String!, $after: String, $first: Int!) { team(id: $id) { members(first: $first, after: $after) { nodes { id name } ${PAGE} } } }`,
@@ -61,7 +64,7 @@ function issueFilter(filter = {}) {
 function required(value) { if (value == null) throw new LinearError('linear-error', { sent: true }); return value; }
 function validId(id) { if (typeof id !== 'string' || !id) throw new LinearError('invalid'); }
 function connection(value) {
-  if (!value || !Array.isArray(value.nodes) || value.nodes.some(row => !row || typeof row !== 'object') || !value.pageInfo || typeof value.pageInfo.hasNextPage !== 'boolean' || (value.pageInfo.hasNextPage && typeof value.pageInfo.endCursor !== 'string')) throw new LinearError('linear-error', { sent: true });
+  if (!value || !Array.isArray(value.nodes) || value.nodes.some(row => !row || typeof row !== 'object') || !value.pageInfo || typeof value.pageInfo.hasNextPage !== 'boolean' || (value.pageInfo.hasNextPage && (typeof value.pageInfo.endCursor !== 'string' || !value.pageInfo.endCursor.trim()))) throw new LinearError('linear-error', { sent: true });
   return value;
 }
 function next(value) { const page = connection(value).pageInfo; return page.hasNextPage ? page.endCursor : null; }
@@ -70,7 +73,7 @@ class LinearReads {
   async send(name, variables, options) {
     const spec = Object.values(table).find(row => row.name === name || row.listName === name);
     const data = required(await this.client.query(name, DOCUMENTS[name] || (name === spec?.name ? spec.document : spec?.listDocument), variables, options));
-    const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], ChangedIssues: ['issues'], ChangedComments: ['comments'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
+    const roots = { Viewer: ['viewer', 'organization'], Issues: ['issues'], Comments: ['comments'], CommentIds: ['comments'], ChangedIssues: ['issues'], ChangedComments: ['comments'], MentionNotifications: ['notifications'], IssueLabels: ['issue'], People: ['users'], Teams: ['teams'], Projects: ['projects'], Labels: ['issueLabels'], WorkflowStates: ['workflowStates'], CreateIssue: ['issueCreate'], UpdateIssue: ['issueUpdate'], CreateComment: ['commentCreate'], UpdateComment: ['commentUpdate'] };
     for (const root of roots[name] || []) required(data[root]);
     return data;
   }
@@ -93,6 +96,21 @@ class LinearReads {
     return { id: row.id, identifier: row.identifier, url: row.url, title: row.title, description: row.description, priority: row.priority, parent_id: row.parent?.id || null, team_id: row.team?.id || null, project_id: row.project?.id || null, assignee_id: row.assignee?.id || null, creator_id: row.creator?.id || null, state_id: row.state?.id || null, label_ids: ids, created_at: row.createdAt, updated_at: row.updatedAt, archived_at: row.archivedAt, trashed: row.trashed === true, agent_written: this.isAgentWritten(row.description) };
   }
   commentRecord(row) { required(row); return { id: row.id, issue_id: row.issueId, parent_id: row.parentId, author: row.user ? { id: row.user.id, name: row.user.name } : null, body: row.body, created_at: row.createdAt, updated_at: row.updatedAt, agent_written: this.isAgentWritten(row.body) }; }
+  notificationRecord(row) {
+    required(row);
+    return {
+      id: row.id,
+      type: row.type ?? null,
+      category: row.category ?? null,
+      comment_id: row.commentId ?? null,
+      issue_id: row.issueId ?? null,
+      person_id: row.user?.id ?? null,
+      created_at: row.createdAt ?? null,
+      updated_at: row.updatedAt ?? null,
+      read_at: row.readAt ?? null,
+      archived_at: row.archivedAt ?? null
+    };
+  }
   async issues({ filter = {}, after = null, archived = false } = {}) {
     if (archived && !Array.isArray(filter.ids)) throw new LinearError('invalid');
     const data = await this.send('Issues', { filter: issueFilter(filter), after, archived });
@@ -105,6 +123,39 @@ class LinearReads {
   async changedComments({ since = null, after = null, first = 50 } = {}) {
     const data = await this.send('ChangedComments', { first, after, ...(since === null ? {} : { filter: { updatedAt: { gte: since } } }) });
     return { items: connection(data.comments).nodes.map(row => this.commentRecord(row)), next: next(data.comments) };
+  }
+  async mentionNotifications({ since = null, after = null, first = 50 } = {}) {
+    const filter = { type: { eq: 'issueCommentMention' }, ...(since === null ? {} : { updatedAt: { gte: since } }) };
+    const data = await this.send('MentionNotifications', { first, after, filter });
+    return { items: connection(data.notifications).nodes.map(row => this.notificationRecord(row)), next: next(data.notifications) };
+  }
+  async commentIds(ids) {
+    if (!Array.isArray(ids)) throw new LinearError('invalid');
+    for (const id of ids) validId(id);
+    const wanted = [...new Set(ids)];
+    if (!wanted.length) return [];
+    const wantedSet = new Set(wanted);
+    const present = new Set();
+    for (let offset = 0; offset < wanted.length; offset += 50) {
+      const chunk = wanted.slice(offset, offset + 50);
+      const seenCursors = new Set();
+      let after = null;
+      do {
+        const data = await this.send('CommentIds', { filter: { id: { in: chunk } }, after });
+        const page = connection(data.comments);
+        for (const row of page.nodes) {
+          if (typeof row.id !== 'string' || !row.id) throw new LinearError('linear-error', { sent: true });
+          if (wantedSet.has(row.id)) present.add(row.id);
+        }
+        const cursor = next(page);
+        if (cursor !== null) {
+          if (seenCursors.has(cursor)) throw new LinearError('linear-error', { sent: true });
+          seenCursors.add(cursor);
+        }
+        after = cursor;
+      } while (after !== null);
+    }
+    return [...present];
   }
   async issue(id) {
     validId(id);

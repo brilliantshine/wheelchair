@@ -291,11 +291,21 @@ class RoutesAgentMethods {
   }
   async routeAgentRelays(context) {
     const { request, response, url } = context;
-      if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board'].includes(url.pathname)) {
+      if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board', '/v1/agent/linear-comment'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);
         if (url.pathname === '/v1/agent/project-lead') delete input.follow_update_submit_id;
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
+        if (url.pathname === '/v1/agent/linear-comment') {
+          if (agent.role !== 'lead' || agent.assistant) throw Object.assign(new Error('only a live thread or project lead may do that'), { status: 403 });
+          if (agent.project_lead && input?.action !== 'read') {
+            const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
+            if (fence.mode === 'read-only' || fence.mode === 'delegated') {
+              throw refusal(403, 'project lead cannot perform Linear comment mutations during a follow-update turn');
+            }
+          }
+          delete input.follow_update_submit_id;
+        }
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
           if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists'].includes(input?.action)) {
@@ -310,7 +320,7 @@ class RoutesAgentMethods {
         }
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
-        const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package', '/v1/agent/board': 'board' }[url.pathname];
+        const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package', '/v1/agent/board': 'board', '/v1/agent/linear-comment': 'linear-comment' }[url.pathname];
         if (url.pathname === '/v1/agent/project-lead' && input.action === 'memory-correct') {
           delete input._memory_turn;
           const current = this.sessions[agent.name];
@@ -357,7 +367,7 @@ class RoutesAgentMethods {
         try { relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...relayedInput, calling_session: agent.name }, 120000); }
         catch { return send(response, 503, { error: 'hub unavailable' }); }
         if (relay.status >= 502 && relay.status <= 504) return send(response, 503, { error: 'hub unavailable' });
-        response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
+        response.writeHead(['/v1/agent/board', '/v1/agent/linear-comment'].includes(url.pathname) ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
         return response.end(relay.body);
       }
     return NOT_HANDLED;

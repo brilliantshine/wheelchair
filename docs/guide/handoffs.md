@@ -6,7 +6,7 @@ A handoff lets you pick up a thread on another machine or account using a file a
 
 You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved and before you start building, or when work is done and its pull request is still open. A package coordinator can be exported whenever it is quiet and on its branch, even without plan documents. A thread in a package can be handed off on its own. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, a Run a command card is waiting, starting or running, a file is uploading, a live lead restart or exact-session cleanup is still pending, or a receipt-linked delivery, buffered draft, or turn completion is still unsettled (which can keep export waiting even with a stopped lead and an empty queue). Handoff import advance also waits for the restart to settle. Start, move or leave an open saved list, and remove or start a saved next round, before export. Earlier rounds travel as chat history; their merged plans stay in the repository.
 
-Source: `protocol/app/lead.md:76-78`, `viewer/app/handoff.js:337-352`, `viewer/app/handoff.js:376-383`, `viewer/app/handoff.js:387-407`, `viewer/app/handoff.js:610-621`, `viewer/app/handoff-ops.js:41-59`, `viewer/app/lead-input.js:290-304`
+Source: `protocol/app/lead.md:76-78`, `viewer/app/handoff.js:339-355`, `viewer/app/handoff.js:379-386`, `viewer/app/handoff.js:390-410`, `viewer/app/handoff.js:613-624`, `viewer/app/handoff-ops.js:41-59`, `viewer/app/lead-input.js:290-304`
 
 ### What travels in a handoff?
 
@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:181`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:142`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:464-490`, `viewer/app/handoff.js:162-166`, `viewer/app/handoff-ops.js:178-187`, `viewer/app/handoff-ops.js:305`, `viewer/app/chat.js:775`, `viewer/app/handoff-ops.js:195-196`, `viewer/pages/thread/head.js:243-246`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:427-435`, `viewer/app/handoff-ops.js:488`, `viewer/app/handoff.js:901`
+Source: `viewer/app/handoff.js:183`, `viewer/app/handoff.js:192`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:144`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:467-493`, `viewer/app/handoff.js:164-168`, `viewer/app/handoff-ops.js:178-187`, `viewer/app/handoff-ops.js:305`, `viewer/app/chat.js:775`, `viewer/app/handoff-ops.js:195-196`, `viewer/pages/thread/head.js:243-246`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:430-438`, `viewer/app/handoff-ops.js:488`, `viewer/app/handoff.js:904`
 
 ### How do I import a handoff?
 
@@ -50,7 +50,7 @@ file again or press **Undo hand-off** to continue. If you archived the original,
 waits for earlier stops and any cleanup that shares the checkout or other resources
 needed to reopen it.
 
-Source: `viewer/app/handoff.js:217-221`, `viewer/app/handoff.js:902`, `viewer/app/handoff-ops.js:154-156`, `viewer/pages/thread/head.js:240`, `viewer/app/handoff-ops.js:502-526`
+Source: `viewer/app/handoff.js:219-223`, `viewer/app/handoff.js:905`, `viewer/app/handoff-ops.js:154-156`, `viewer/pages/thread/head.js:240`, `viewer/app/handoff-ops.js:502-526`
 
 For a Linear handoff, **Undo hand-off** is available once the source is frozen and the branch can still be taken back. Undo resumes the original thread and makes the old attachment unavailable for pickup while Wheelchair removes it from the issue. You can review a fresh handoff if the issue is still assigned to a teammate. After pickup, the new holder can [send a newer handoff back to your original thread](linear.md#how-do-i-pick-up-a-linear-handoff). A downloaded copy stays with whoever saved it. Workspace members who already have the link may still be able to open it after removal.
 

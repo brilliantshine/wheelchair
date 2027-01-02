@@ -778,13 +778,15 @@ test('tick unwatches on off and refreshes after an hour', async t => {
   await sync.tick();
   await until(() => !sync.running.size);
   assert(ctx.fake.requests('Issues').length > before);
+  await ctx.hub.linearComments.syncWatchers();
   const unwatch = ctx.hub.linear.unwatch;
-  let calls = 0;
-  ctx.hub.linear.unwatch = async input => { calls++; return unwatch.call(ctx.hub.linear, input); };
+  const watchersRemoved = [];
+  ctx.hub.linear.unwatch = async input => { watchersRemoved.push(input.name); return unwatch.call(ctx.hub.linear, input); };
   t.after(() => { ctx.hub.linear.unwatch = unwatch; });
   await boardRoute(ctx, 'PUT', 'settings', { ...project, rev: 1, on: false, follow: { kind: 'team', id: 'team-a' } });
-  assert.equal(calls, 1);
+  assert.deepEqual(watchersRemoved.sort(), ['board', 'comments']);
   assert.equal(sync.watched.has(item.key), false);
+  assert.equal(ctx.hub.linearComments.watchedProjects.has(item.key), false);
 });
 
 test('the first full read after settings applies changed state and labels as baseline', async t => {

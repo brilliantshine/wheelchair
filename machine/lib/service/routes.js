@@ -38,7 +38,7 @@ class RoutesMethods {
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project-lead helper can't do that");
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project lead can't do that");
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment', '/v1/agent/linear-comment'].includes(url.pathname)) throw refusal(403, "a project lead can't do that");
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) {
           if (request.method === 'POST' && url.pathname === '/v1/agent/git') context.planningGitInput = await bodyOf(request);
           if (context.planningGitInput?.operation !== 'authorize-coordinator-shell') throw refusal(403, "a planning drafter can't do that");

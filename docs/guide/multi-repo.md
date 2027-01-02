@@ -18,7 +18,7 @@ Source: `viewer/pages/new.html:71`, `viewer/pages/multi-repo-sheet.js:58`, `view
 
 It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its starting branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:1344-1350`, `protocol/app/lead.md:1344`, `machine/lib/multi-repo.js:56-68`
+Source: `protocol/app/lead.md:1356-1362`, `protocol/app/lead.md:1356`, `machine/lib/multi-repo.js:56-68`
 
 ### Which branch does each repository start from?
 
@@ -32,4 +32,4 @@ Source: `viewer/pages/new.js:109-125`, `viewer/app/threads.js:97-122`, `viewer/p
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:613`, `viewer/app/handoff.js:212`, `viewer/pages/project-tools.js:158`
+Source: `viewer/app/handoff.js:616`, `viewer/app/handoff.js:214`, `viewer/pages/project-tools.js:158`

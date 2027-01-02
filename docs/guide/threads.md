@@ -65,7 +65,7 @@ A branch you pick for that thread itself always wins. Without one:
 - An independent follow-up uses the project's setting when you open it.
 - A part of a package uses the coordinating thread's branch.
 
-Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:517`, `protocol/app/lead.md:1167-1169`
+Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:517`, `protocol/app/lead.md:1179-1181`
 
 ### Can I move a running thread to another branch?
 
@@ -163,7 +163,7 @@ To restore backed-up files at your computer, use the shown ref in place of `<ref
 
 Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
 
-Source: `viewer/pages/thread/page.js:80`, `viewer/pages/thread/files.js:24`, `viewer/pages/thread/files.js:38`, `viewer/pages/thread/files.js:54`, `viewer/pages/thread/files.js:135`, `viewer/pages/thread/files.js:136`, `viewer/pages/thread/files.js:137`, `viewer/pages/thread/files.js:139`, `viewer/pages/thread/files.js:140`, `viewer/pages/thread/files.js:146`, `viewer/pages/thread/files.js:147`, `viewer/pages/thread/files.js:151`, `viewer/pages/thread/files.js:160`, `viewer/pages/thread/files.js:166`, `viewer/pages/thread/files.js:167`, `viewer/pages/thread/files.js:169`, `viewer/pages/thread/files.js:174`, `viewer/app/routes.js:1411`, `viewer/app/routes.js:1435`, `machine/lib/try.js:373`, `machine/lib/try.js:379`, `machine/lib/try.js:389`, `machine/lib/try.js:407`, `machine/lib/try.js:409`, `machine/lib/try.js:431`, `machine/lib/try.js:453`, `machine/lib/try.js:481`, `machine/lib/try.js:487`, `machine/lib/try.js:560`, `machine/lib/try.js:570`, `machine/lib/try.js:574`, `machine/lib/try.js:549`, `machine/lib/try.js:571`, `machine/lib/try.js:629`, `machine/lib/try.js:632`, `machine/lib/try.js:652`, `machine/lib/try.js:256`
+Source: `viewer/pages/thread/page.js:80`, `viewer/pages/thread/files.js:24`, `viewer/pages/thread/files.js:38`, `viewer/pages/thread/files.js:54`, `viewer/pages/thread/files.js:135`, `viewer/pages/thread/files.js:136`, `viewer/pages/thread/files.js:137`, `viewer/pages/thread/files.js:139`, `viewer/pages/thread/files.js:140`, `viewer/pages/thread/files.js:146`, `viewer/pages/thread/files.js:147`, `viewer/pages/thread/files.js:151`, `viewer/pages/thread/files.js:160`, `viewer/pages/thread/files.js:166`, `viewer/pages/thread/files.js:167`, `viewer/pages/thread/files.js:169`, `viewer/pages/thread/files.js:174`, `viewer/app/routes.js:1408`, `viewer/app/routes.js:1432`, `machine/lib/try.js:373`, `machine/lib/try.js:379`, `machine/lib/try.js:389`, `machine/lib/try.js:407`, `machine/lib/try.js:409`, `machine/lib/try.js:431`, `machine/lib/try.js:453`, `machine/lib/try.js:481`, `machine/lib/try.js:487`, `machine/lib/try.js:560`, `machine/lib/try.js:570`, `machine/lib/try.js:574`, `machine/lib/try.js:549`, `machine/lib/try.js:571`, `machine/lib/try.js:629`, `machine/lib/try.js:632`, `machine/lib/try.js:652`, `machine/lib/try.js:256`
 
 ### What does Send now do?
 
@@ -173,7 +173,7 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread/head-menu.js:26-32`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:65-77`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:35-48`, `machine/lib/lead-input.js:388-400`
+Source: `viewer/pages/thread/head-menu.js:26-32`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:86-98`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:35-48`, `machine/lib/lead-input.js:388-400`
 
 ### What does the queue delivery status mean?
 
@@ -231,21 +231,21 @@ Source: `viewer/pages/md.js:191`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:376`, `protocol/app/lead.md:399-402`
+Source: `protocol/app/lead.md:388`, `protocol/app/lead.md:411-414`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:376-379`, `protocol/app/lead.md:418-430`, `protocol/app/lead.md:1338-1341`
+Source: `protocol/app/lead.md:388-391`, `protocol/app/lead.md:430-442`, `protocol/app/lead.md:1350-1353`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:505`, `protocol/app/lead.md:520`, `protocol/app/lead.md:530`, `protocol/app/lead.md:733`, `protocol/app/lead.md:972-978`, `protocol/app/lead.md:985`, `protocol/app/lead.md:1009`, `protocol/app/lead.md:1060`
+Source: `protocol/app/lead.md:517`, `protocol/app/lead.md:532`, `protocol/app/lead.md:542`, `protocol/app/lead.md:745`, `protocol/app/lead.md:984-990`, `protocol/app/lead.md:997`, `protocol/app/lead.md:1021`, `protocol/app/lead.md:1072`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:421-441`
+Source: `protocol/app/lead.md:433-453`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -253,7 +253,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:561-566`, `protocol/app/lead.md:594-595`, `protocol/app/lead.md:597-604`, `protocol/app/lead.md:621-636`, `protocol/app/lead.md:961-962`, `protocol/app/lead.md:1012-1013`, `protocol/app/lead.md:1781-1788`
+Source: `protocol/app/lead.md:573-578`, `protocol/app/lead.md:606-607`, `protocol/app/lead.md:609-616`, `protocol/app/lead.md:633-648`, `protocol/app/lead.md:973-974`, `protocol/app/lead.md:1024-1025`, `protocol/app/lead.md:1793-1800`
 
 ### How do I find my way around the app?
 
@@ -311,7 +311,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:520`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1999-2003`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:522-526`, `protocol/app/lead.md:542-553`, `protocol/app/lead.md:964-967`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1060-1061`, `protocol/app/lead.md:348`, `protocol/app/sub-lead.md:312-316`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:532`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:2011-2015`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:534-538`, `protocol/app/lead.md:554-565`, `protocol/app/lead.md:976-979`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1072-1073`, `protocol/app/lead.md:360`, `protocol/app/sub-lead.md:312-316`
 
 ### How do I open a plan document from chat?
 
@@ -347,7 +347,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:80-84`, `viewer/app/routes.js:1861`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
+Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:80-84`, `viewer/app/routes.js:1858`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
 
 ### Can I keep going in the same thread after a merge?
 

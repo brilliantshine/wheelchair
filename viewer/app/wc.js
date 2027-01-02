@@ -186,6 +186,28 @@ function baseRequest(operation, tail) {
   throw new Error(usage);
 }
 
+function linearCommentRequest(operation, tail) {
+  const usage = 'usage: wc.js linear-comment <read|decline|handoff|reply> --ref <ref> [--body-file <path>]';
+  if (!['read', 'decline', 'handoff', 'reply'].includes(operation)) throw new Error(usage);
+  const body = { action: operation };
+  for (let i = 0; i < tail.length; i++) {
+    const flag = tail[i];
+    if (flag === '--ref') {
+      const value = tail[++i];
+      if (!value || value.startsWith('--') || body.ref !== undefined) throw new Error(usage);
+      body.ref = value;
+    } else if (flag === '--body-file' && operation === 'reply') {
+      const file = tail[++i];
+      if (!file || file.startsWith('--') || body.body !== undefined) throw new Error(usage);
+      body.body = fs.readFileSync(file, 'utf8');
+    } else {
+      throw new Error(usage);
+    }
+  }
+  if (!body.ref || (operation === 'reply' && body.body === undefined)) throw new Error(usage);
+  return { path: '/linear-comment', body };
+}
+
 function linearRequest(operation, tail) {
   const allowed = { 'linear-setup': {}, 'linear-items': { after: 'after', 'missing-only': 'missing_only' },
     'linear-issues': { after: 'after', query: 'query', identifier: 'identifiers', 'include-finished': 'include_finished' },
@@ -503,6 +525,7 @@ async function main(argv) {
     ? gitRequest(operation, tail)
     : group === 'round' ? roundRequest(operation, tail)
     : group === 'board' ? (operation === 'groups' ? { path: '/board', body: { action: 'groups' } } : operation === 'place' && tail[0]?.trim() ? { path: '/board', body: { action: 'place', group: tail[0] } } : (() => { throw new Error('usage: wc.js board groups|place <group>'); })())
+    : group === 'linear-comment' ? linearCommentRequest(operation, tail)
     : group === 'package' ? packageRequest(operation, tail)
     : (group === 'assistant' || group === 'project-lead')
       ? assistantRequest(operation, tail, group === 'project-lead')
@@ -513,10 +536,10 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|linear-setup|linear-items|linear-issues|linear-lists|linear-setup-save|linear-create-ask|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|switch-base|create-branch|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
+  if (!input) throw new Error('usage: wc.js tool|git|linear-comment|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|linear-setup|linear-items|linear-issues|linear-lists|linear-setup-save|linear-create-ask|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|switch-base|create-branch|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists'] : [])].includes(operation)))
+  const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (group === 'linear-comment' && operation === 'read') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules', 'linear-setup', 'linear-items', 'linear-issues', 'linear-lists'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, (group === 'session' && operation === 'start') || group === 'round')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
@@ -565,4 +588,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { flags, gitRequest, sessionRequest, screenRequest, winRequest, assistantRequest };
+module.exports = { flags, gitRequest, sessionRequest, screenRequest, winRequest, assistantRequest, linearCommentRequest };

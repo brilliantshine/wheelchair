@@ -1,13 +1,14 @@
 'use strict';
-const { test, expect } = require('@playwright/test');
+const { test: base, expect } = require('@playwright/test');
+const test = base.extend({ linearEnv: [{}, { option: true }] });
 const { setup, close, thread } = require('./helpers/app');
 const { signIn } = require('./helpers/app-threads-world');
 const { startFakeLinear } = require('./helpers/linear');
 let ctx, fake;
 const project = '/tmp/harbor';
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, linearEnv }) => {
   fake = await startFakeLinear();
-  ctx = await setup({ allowReset: true, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  ctx = await setup({ allowReset: true, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0', ...linearEnv } });
   await thread(ctx, { project });
   await signIn(page, ctx);
 });
@@ -453,10 +454,10 @@ function boardFixtures() {
     fake.data.states.push({ id: `${team}-${id}`, name, type, position: id === 'review' ? 4 : 1, team: { id: team } });
   }
 }
-async function connectBoard(page) {
+async function connectBoard(page, clientId = 'invented-client') {
   await open(page);
   await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
-  await page.getByLabel('Client ID').fill('invented-client');
+  await page.getByLabel('Client ID').fill(clientId);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toBeVisible();
 }
@@ -833,4 +834,87 @@ test('setup entry follows every saved state and starts a missing setup', async (
   await expect(entry).toContainText('Your project lead stopped before finishing.');
   await setJob(job => { job.state = 'comparing'; job.wake.problem = { kind: 'restart-failed', reason: 'Lead could not restart.' }; return job; });
   await expect(entry).toContainText('Your project lead stopped before finishing.');
+});
+
+
+test.describe('routing notices from the Linear workspace feed', () => {
+  test.use({ linearEnv: { WHEELCHAIR_LINEAR_TICK_MS: '100', WHEELCHAIR_LINEAR_CHANGES_GAP_MS: '100' } });
+  test('shows a verified mention with competing scopes and clears it when one stops following', async ({ page }) => {
+    const other = '/tmp/sandbar';
+    const account = fake.workspace({ name: 'Orchard Workspace', clientId: 'orchard-client' });
+    fake.approveIn(account);
+    boardFixtures();
+    for (const name of ['teams', 'projects', 'states']) account.data[name].push(...fake.data[name]);
+    await thread(ctx, { project: other });
+    await connectBoard(page, account.clientId);
+    await followBoard(page, 'Team: Orchard');
+    await open(page, other);
+    await page.locator('#project-linear').getByRole('button', { name: 'Choose' }).click();
+    await followBoard(page, 'Team: Orchard');
+    const preference = await page.evaluate(async () => (await fetch('/wheelchair/api/settings/preferences', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' })
+    })).status);
+    expect(preference).toBe(200);
+
+    await open(page);
+    await page.clock.install();
+    const view = () => page.evaluate(async path => {
+      const query = new URLSearchParams({ machine: 'hub', path });
+      const response = await fetch('/wheelchair/api/settings/linear/project?' + query);
+      if (!response.ok) throw new Error(`Project Settings returned ${response.status}`);
+      return response.json();
+    }, project);
+    expect((await view()).routing_notices).toEqual([]);
+    await expect.poll(() => account.requests('ChangedComments').length, { intervals: [50] }).toBeGreaterThan(1);
+    await expect.poll(() => account.requests('MentionNotifications').length, { intervals: [50] }).toBeGreaterThan(1);
+
+    const commentBody = '@Orchard staff, this text stays in Linear.';
+    const url = 'https://linear.app/orchard/issue/ORC-17';
+    const now = new Date().toISOString();
+    account.data.issues.push({
+      id: 'routing-issue', identifier: 'ORC-17', number: 17, url, title: 'Review Orchard work',
+      description: '', team: { id: 'one' }, state: { id: 'one-todo' }, labelIds: [], createdAt: now, updatedAt: now
+    });
+    account.data.comments.push({
+      id: 'routing-comment', issueId: 'routing-issue', body: commentBody,
+      user: { id: 'teammate', name: 'Teammate' }, createdAt: now, updatedAt: now
+    });
+    account.data.notifications.push({
+      id: 'routing-mention', type: 'issueCommentMention', category: 'mentions',
+      commentId: 'routing-comment', issueId: 'routing-issue', user: account.person, createdAt: now, updatedAt: now
+    });
+
+    const notice = { kind: 'competing-scopes', identifier: 'ORC-17', url };
+    await expect.poll(async () => (await view()).routing_notices, { intervals: [50] }).toEqual([notice]);
+    expect(JSON.stringify(await view())).not.toContain(commentBody);
+    await page.clock.runFor(5100);
+    const section = page.locator('#project-linear');
+    const banner = section.locator('.linear-routing-notice');
+    await expect(banner).toContainText('covered by several projects');
+    await expect(banner.getByRole('link', { name: 'ORC-17' })).toHaveAttribute('href', url);
+    await expect(section.locator('.linear-status')).toContainText('Connected');
+    await expect(page.getByText(commentBody, { exact: true })).toHaveCount(0);
+
+    const revision = () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/revision')).json()).linear);
+    const before = await revision();
+    const stopped = await page.evaluate(async project => {
+      const url = '/wheelchair/api/linear-board/settings';
+      const machine = 'hub';
+      const current = await fetch(url + '?' + new URLSearchParams({ machine, project }));
+      if (!current.ok) return current.status;
+      const { rev } = await current.json();
+      const body = { machine, project, rev, on: false, follow: { kind: 'team', id: 'one' } };
+      return (await fetch(url, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+      })).status;
+    }, other);
+    expect(stopped).toBe(200);
+    await expect.poll(async () => (await view()).routing_notices, { intervals: [50] }).toEqual([]);
+    await expect.poll(revision, { intervals: [50] }).not.toBe(before);
+    await expect.poll(async () => {
+      await page.clock.runFor(5000);
+      return banner.count();
+    }, { intervals: [50] }).toBe(0);
+    await expect(section.locator('.linear-status')).toContainText('Connected');
+  });
 });

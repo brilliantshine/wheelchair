@@ -125,7 +125,9 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   const since = thread.imported?.at;
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
+  const { isLinearCommentEntry } = require('./linear-comment-delivery.js');
   for (const sent of thread.sent || []) {
+    if (isLinearCommentEntry(sent)) continue;
     if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread), ...(sent.source === 'user' && (sent.queue_id || sent.submit_id) ? { id: sent.queue_id || sent.submit_id } : {}) });
   }
   for (const card of thread.cards || []) {
@@ -340,8 +342,9 @@ function quietReason(hub, thread) {
   if (rounds.currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
   const sessions = [...(thread.sessions || []).filter(s => s.role === 'lead'), ...rounds.currentSessions(thread)];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
+  const { isLinearCommentEntry } = require('./linear-comment-delivery.js');
   if (sessions.some((s) => (s.role === 'lead' && s.live && s.turn_ended !== true)
-    || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))
+    || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !isLinearCommentEntry(entry) && !require('./peer-log.js').heldEntry(s, entry))))
     || require('./follow-through.js').busy(thread)) return 'The lead is busy';
   if (rounds.currentCards(thread).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
   if (rounds.currentCards(thread).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';

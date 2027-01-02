@@ -9,6 +9,21 @@ const AGENT_LINE = 'Written by an agent in Wheelchair.';
 function isAgentWritten(text) { return typeof text === 'string' && (text.trimEnd() === AGENT_LINE || text.trimEnd().endsWith(`\n\n${AGENT_LINE}`)); }
 function withAgentLine(text) { return isAgentWritten(text) ? text : `${text || ''}${text ? '\n\n' : ''}${AGENT_LINE}`; }
 const sameOwner = (a, b) => Boolean(a && b && a.person_id === b.person_id && a.workspace_id === b.workspace_id);
+const sameGuard = (a, b) => Boolean(a && b && a.claim_id === b.claim_id && a.source_id === b.source_id && a.revision === b.revision);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function validGuard(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value).sort();
+  return keys.length === 3 && keys[0] === 'claim_id' && keys[1] === 'revision' && keys[2] === 'source_id' &&
+    typeof value.claim_id === 'string' && value.claim_id.length > 0 &&
+    typeof value.source_id === 'string' && value.source_id.length > 0 &&
+    typeof value.revision === 'string' && value.revision.length > 0;
+}
+function commentPayloadHash(issueId, input) {
+  const body = withAgentLine(input.body);
+  const parent_id = input.parent_id ?? null;
+  return crypto.createHash('sha256').update(JSON.stringify({ issueId, body, parent_id })).digest('hex');
+}
 const DAY = 86400000, KEEP = 30 * DAY;
 const FIRST_RETRY = 5000, MAX_RETRY = 300000;
 const fields = {
@@ -16,9 +31,12 @@ const fields = {
   updateIssue: ['title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'add_label_ids', 'remove_label_ids', 'priority'],
   createComment: ['body', 'parent_id'], updateComment: ['comment_id', 'body']
 };
-function validate(request) {
-  const { op, issueId, input, expect, owner, by_user } = request;
-  if (request.id !== undefined && ((op !== 'createIssue' && !byOperation(op)) || typeof request.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.id))) throw new LinearError('invalid');
+function validate(request, { guardedComment = false } = {}) {
+  const { op, issueId, input, expect, owner, by_user, guard: commentGuard } = request;
+  if (guardedComment && (op !== 'createComment' || typeof request.id !== 'string' || !UUID_RE.test(request.id) || !validGuard(commentGuard))) throw new LinearError('invalid');
+  if (commentGuard !== undefined && (!guardedComment || op !== 'createComment' || !validGuard(commentGuard))) throw new LinearError('invalid');
+  const idAllowed = op === 'createIssue' || byOperation(op) || (guardedComment && op === 'createComment');
+  if (request.id !== undefined && (!idAllowed || typeof request.id !== 'string' || !UUID_RE.test(request.id))) throw new LinearError('invalid');
   const id = value => typeof value === 'string' && value.length > 0;
   const ids = value => Array.isArray(value) && value.every(id);
   if (owner !== undefined && (!owner || typeof owner !== 'object' || Array.isArray(owner) || Object.keys(owner).sort().join() !== 'person_id,workspace_id' || !id(owner.person_id) || !id(owner.workspace_id))) throw new LinearError('invalid');
@@ -92,8 +110,9 @@ function attachmentIntent({ op, issueId, input }) {
   return crypto.createHash('sha256').update(json).digest('hex');
 }
 function settledEntry(entry, ok, value, settledAt) {
-  const { key, id, op, owner, project, may_exist, intent } = entry;
-  return { key, id: intent && ok ? value.id ?? id : id, op, owner, project, ...(intent ? { intent } : {}), ...(may_exist ? { may_exist: true } : {}), status: 'settled', settledAt, ok, ...(ok ? { record: value } : typeof value === 'object' ? value : { kind: value }) };
+  const { key, id, op, owner, project, may_exist, guard: commentGuard, issueId, payload_hash, intent } = entry;
+  const guardMeta = commentGuard ? { guard: commentGuard, ...(issueId ? { issueId } : {}), ...(payload_hash ? { payload_hash } : {}) } : {};
+  return { key, id: intent && ok ? value.id ?? id : id, op, owner, project, ...guardMeta, ...(intent ? { intent } : {}), ...(may_exist ? { may_exist: true } : {}), status: 'settled', settledAt, ok, ...(ok ? { record: value } : typeof value === 'object' ? value : { kind: value }) };
 }
 function deliveredEntry(entry) {
   if (entry.intent) return { ...entry, delivered: true };
@@ -109,19 +128,34 @@ class Writes {
   // An entry's own lookup does not prove that another operation is working.
   lookupSuccesses = new WeakMap();
   needsCompaction = false;
-  constructor(hub, { file, workspaceId, projects, handlers }) { this.hub = hub; this.file = file; this.workspaceId = workspaceId; this.projects = projects; this.handlers = handlers; this.entries = []; this.unreadable = false; this.queue = Promise.resolve(); this.sending = null; this.kickRequested = false; this.closed = false; this.delivering = new Set(); this.holdUntil = 0; this.holdBackoff = FIRST_RETRY; this.limitedUntil = 0; }
+  constructor(hub, { file, workspaceId, projects, handlers }) { this.hub = hub; this.file = file; this.workspaceId = workspaceId; this.projects = projects; this.handlers = handlers; this.entries = []; this.outgoingComments = new Set(); this.commentGuard = null; this.unreadable = false; this.queue = Promise.resolve(); this.sending = null; this.kickRequested = false; this.closed = false; this.delivering = new Set(); this.holdUntil = 0; this.holdBackoff = FIRST_RETRY; this.limitedUntil = 0; }
   attach(signin, reads, client, changed) { this.signin = signin; this.reads = reads; this.client = client; this.changed = changed; }
+  setCommentGuard(handler) {
+    if (handler !== null && typeof handler !== 'function') throw new LinearError('invalid');
+    this.commentGuard = handler;
+    if (handler && !this.closed) this.kick();
+  }
+  hasOutgoingComment(id) { return typeof id === 'string' && id.length > 0 && this.outgoingComments.has(id); }
   async init() {
     try {
       const data = await readJson(this.file, null);
-      if (data !== null && (!data || data.version !== 1 || !Array.isArray(data.entries) || data.entries.some(e => !e || typeof e.key !== 'string' || typeof e.id !== 'string' || typeof e.op !== 'string' || typeof e.project !== 'string' || !e.project || !e.owner || typeof e.owner.workspace_id !== 'string' || typeof e.owner.person_id !== 'string' || !['waiting', 'sending', 'uncertain', 'settled'].includes(e.status)))) throw new Error();
+      const validEntry = e => e && typeof e.key === 'string' && typeof e.id === 'string' && typeof e.op === 'string' && typeof e.project === 'string' && e.project && e.owner && typeof e.owner.workspace_id === 'string' && typeof e.owner.person_id === 'string' && ['waiting', 'sending', 'uncertain', 'settled'].includes(e.status) && (e.guard === undefined || (e.op === 'createComment' && validGuard(e.guard)));
+      if (data !== null && (!data || data.version !== 1 || !Array.isArray(data.entries) || data.entries.some(e => !validEntry(e)) || (data.outgoingComments !== undefined && (!Array.isArray(data.outgoingComments) || data.outgoingComments.some(id => typeof id !== 'string' || !id))))) throw new Error();
       this.entries = data?.entries || [];
+      this.outgoingComments = new Set(data?.outgoingComments || []);
+      let seededOutgoing = false;
+      for (const entry of this.entries) {
+        if (entry.op === 'createComment' && !this.outgoingComments.has(entry.id)) {
+          this.outgoingComments.add(entry.id);
+          seededOutgoing = true;
+        }
+      }
       this.holdUntil = data?.holdUntil || 0;
       this.holdBackoff = data?.holdBackoff || FIRST_RETRY;
       this.limitedUntil = data?.limitedUntil || 0;
       this.client.restorePause(this.limitedUntil);
       for (const entry of this.entries) if (entry.status === 'sending') entry.status = 'uncertain';
-      this.needsCompaction = this.entries.some(e => e.status === 'settled' && (Object.hasOwn(e, 'input') || e.delivered && !e.intent && Object.hasOwn(e, 'record')));
+      this.needsCompaction = seededOutgoing || this.entries.some(e => e.status === 'settled' && (Object.hasOwn(e, 'input') || e.delivered && !e.intent && Object.hasOwn(e, 'record')));
       if (this.needsCompaction) {
         this.entries = this.entries.map(e => {
           if (e.status !== 'settled') return e;
@@ -135,13 +169,15 @@ class Writes {
   waiting(project) { return this.entries.filter(e => e.status !== 'settled' && (!project || e.project === project)).length; }
   belongsTo(owner) { return this.entries.every(e => e.status === 'settled' || sameOwner(e.owner, owner)); }
   async idle(ms) { if (this.sending) await Promise.race([this.sending.catch(() => {}), new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); })]); }
-  async save(entries = this.entries, holdUntil = this.holdUntil, holdBackoff = this.holdBackoff, limitedUntil = this.limitedUntil) {
-    await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify({ version: 1, entries, holdUntil, holdBackoff, limitedUntil }, null, 2)}\n`));
+  async save(entries = this.entries, holdUntil = this.holdUntil, holdBackoff = this.holdBackoff, limitedUntil = this.limitedUntil, outgoingComments = this.outgoingComments) {
+    const savedOutgoing = [...outgoingComments].sort();
+    await this.hub.state.queued(this.file, () => atomicWrite(this.file, `${JSON.stringify({ version: 1, entries, holdUntil, holdBackoff, limitedUntil, outgoingComments: savedOutgoing }, null, 2)}\n`));
     this.entries = entries; this.holdUntil = holdUntil; this.holdBackoff = holdBackoff; this.limitedUntil = limitedUntil;
+    this.outgoingComments = outgoingComments instanceof Set ? outgoingComments : new Set(outgoingComments);
     this.needsCompaction = false;
   }
   async clearWaiting() {
-    if (this.unreadable) { await this.hub.state.queued(this.file, () => require('node:fs/promises').unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; })); this.unreadable = false; return; }
+    if (this.unreadable) { await this.hub.state.queued(this.file, () => require('node:fs/promises').unlink(this.file).catch(e => { if (e.code !== 'ENOENT') throw e; })); this.outgoingComments = new Set(); this.unreadable = false; return; }
     await this.drop(() => true);
   }
   async drop(match) {
@@ -162,31 +198,52 @@ class Writes {
       throw new LinearError('linear-error', { sent: false });
     }
   }
-  async admit(project, request) {
+  async addGuardedComment(project, request) {
+    try {
+      if (!request || typeof request !== 'object' || Array.isArray(request) || typeof request.key !== 'string' || !request.key.trim()) throw new LinearError('invalid');
+      return await this.exclusive(() => this.admit(project, request, { guardedComment: true }));
+    } catch (error) {
+      if (error instanceof LinearError) throw error;
+      throw new LinearError('linear-error', { sent: false });
+    }
+  }
+  async admit(project, request, { guardedComment = false } = {}) {
     if (!this.projects.uses(project, this.workspaceId)) throw new LinearError('workspace-changed');
     if (this.closed || this.signin.record?.signing_out) throw new LinearError('signed-out');
     if (this.signin.storageUnreadable()) throw new LinearError('ended');
     const owner = this.signin.owner(); if (!owner) throw new LinearError('signed-out');
     const isAttachment = attachments.isAttachment(request.op);
-    if (isAttachment || ['expect', 'owner', 'by_user', 'id'].some(key => Object.hasOwn(request, key))) validate(request);
+    if (isAttachment || guardedComment || ['expect', 'owner', 'by_user', 'id', 'guard'].some(key => Object.hasOwn(request, key))) validate(request, { guardedComment });
     if (request.owner && !sameOwner(request.owner, owner)) throw new LinearError('workspace-changed');
     const now = this.hub.now();
     const entries = this.entries.filter(e => e.status !== 'settled' || now - e.settledAt < KEEP);
     const existing = entries.find(e => e.key === request.key && e.project === project && sameOwner(e.owner, owner));
     const intent = isAttachment ? attachmentIntent(request) : undefined;
     if (existing) {
-      if (isAttachment && intent !== existing.intent || existing.intent && !isAttachment) throw new LinearError('conflict', { sent: false });
+      if ((isAttachment && intent !== existing.intent) || (existing.intent && !isAttachment)) throw new LinearError('conflict', { sent: false });
+      if (guardedComment || existing.guard) {
+        if (!guardedComment || !existing.guard || existing.op !== 'createComment') throw new LinearError('invalid');
+        const existingHash = existing.payload_hash || (existing.input ? commentPayloadHash(existing.issueId, existing.input) : null);
+        if (existing.id !== request.id || existing.issueId !== request.issueId || !sameGuard(existing.guard, request.guard) || !existingHash || existingHash !== commentPayloadHash(request.issueId, request.input)) {
+          throw new LinearError('invalid');
+        }
+      }
       return { key: existing.key, id: existing.id };
     }
-    validate(request);
+    validate(request, { guardedComment });
+    if (guardedComment) {
+      const conflict = entries.find(e => e.key !== request.key && e.project === project && sameOwner(e.owner, owner) && (e.id === request.id || (e.guard && e.guard.claim_id === request.guard.claim_id)));
+      if (conflict) throw new LinearError('invalid');
+    }
     const create = request.op.startsWith('create');
     const id = isAttachment ? request.input.attachment_id || crypto.randomUUID() : create ? request.id || crypto.randomUUID() : request.op === 'updateIssue' ? request.issueId : request.input.comment_id;
     const resource = byOperation(request.op);
     const input = resource ? validateResource(resource.resource, request.input) : structuredClone(request.input);
     if (!request.by_user && input.description?.trim()) input.description = withAgentLine(input.description);
     if (input.body) input.body = withAgentLine(input.body);
-    const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, ...(intent ? { intent } : {}), ...(request.expect === undefined ? {} : { expect: structuredClone(request.expect) }), status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
-    try { await this.save([...entries, entry]); }
+    const entry = { key: request.key, id, op: request.op, issueId: request.op === 'createIssue' ? id : request.issueId, input, owner, project, ...(intent ? { intent } : {}), ...(request.expect === undefined ? {} : { expect: structuredClone(request.expect) }), ...(guardedComment ? { guard: structuredClone(request.guard), payload_hash: commentPayloadHash(request.issueId, input) } : {}), status: 'waiting', retryAt: 0, backoff: FIRST_RETRY };
+    const nextOutgoing = request.op === 'createComment' && !this.outgoingComments.has(id) ? new Set([...this.outgoingComments, id]) : this.outgoingComments;
+    try { await this.save([...entries, entry], this.holdUntil, this.holdBackoff, this.limitedUntil, nextOutgoing); }
     catch { throw new LinearError('linear-error', { sent: false }); }
     await this.changed(); this.kick();
     return { key: entry.key, id };
@@ -264,6 +321,7 @@ class Writes {
       const orderId = byOperation(e.op) ? e.id : e.issueId;
       if (blocked.has(orderId)) continue;
       blocked.add(orderId);
+      if (e.guard && typeof this.commentGuard !== 'function') continue;
       if (!ready && !parents.some(p => p.status !== 'settled') && (e.retryAt || 0) <= this.hub.now()) ready = e;
     }
     return ready;
@@ -309,21 +367,44 @@ class Writes {
       e = await this.afterLookup(e, { updatedAt: record.updated_at }, otherAt);
       if (!e) return;
     }
+    let fence = null;
+    if (e.guard) {
+      if (typeof this.commentGuard !== 'function') return;
+      try { fence = await this.commentGuard(structuredClone(e)); }
+      catch (error) { return this.failedGuard(e, error); }
+      if (typeof fence !== 'function') return this.failedGuard(e, new LinearError('linear-error', { sent: false }));
+    }
+    const fenceOk = () => {
+      if (!fence) return true;
+      try { return fence() === true; } catch { return false; }
+    };
     e = await this.exclusive(async () => {
-      if (this.closed || !this.signin.working() || !sameOwner(e.owner, this.signin.owner())) return null;
+      if (this.closed || !this.signin.working() || !sameOwner(e.owner, this.signin.owner()) || !this.entries.includes(e)) return null;
+      if (e.guard && !fenceOk()) return this.replace(e, { ...e, status: 'waiting', retryAt: this.hub.now() + (e.backoff || FIRST_RETRY), backoff: Math.min((e.backoff || FIRST_RETRY) * 2, MAX_RETRY) });
       return this.replace(e, { ...e, status: 'sending' });
     });
-    if (!e || this.closed || !this.signin.working() || !sameOwner(e.owner, this.signin.owner())) return;
+    if (!e || e.status !== 'sending' || this.closed || !this.signin.working() || !sameOwner(e.owner, this.signin.owner())) return;
 
     const input = { ...e.input };
     delete input.comment_id;
     if (e.op === 'createIssue' || byOperation(e.op)) input.id = e.id;
     if (e.op === 'createComment') { input.id = e.id; input.issue_id = e.issueId; }
     let record;
-    const check = () => this.entries.includes(e) && e.status === 'sending' && this.projects.readable() && this.projects.uses(e.project, this.workspaceId);
-    try { record = e.op.startsWith('create') ? await (byOperation(e.op) ? this.reads.write(e.op, null, input, { check }) : this.reads[e.op](input, { check })) : await this.reads[e.op](e.id, input, { check, noResendAfterRenewal: Boolean(e.expect), alreadyRenewed: Boolean(e.renewed) }); }
+    const check = () => this.entries.includes(e) && e.status === 'sending' && this.projects.readable() && this.projects.uses(e.project, this.workspaceId) && (!e.guard || (this.signin.working() && sameOwner(e.owner, this.signin.owner()) && fenceOk()));
+    const options = { check, ...(e.expect || e.guard ? { noResendAfterRenewal: true, alreadyRenewed: Boolean(e.renewed) } : {}) };
+    try { record = e.op.startsWith('create') ? await (byOperation(e.op) ? this.reads.write(e.op, null, input, options) : this.reads[e.op](input, options)) : await this.reads[e.op](e.id, input, options); }
     catch (error) { return this.failedSend(e, error); }
     return this.finish(e, true, record);
+  }
+  async failedGuard(e, error) {
+    if (error instanceof LinearError) {
+      const kind = error.kind || 'linear-error';
+      if (isRefusal(kind)) return this.finish(e, false, kind);
+      if (kind === 'workspace-changed') return error.sent === false ? this.update(e, { status: 'waiting', retryAt: 0 }) : this.finish(e, false, 'workspace-changed');
+      if (['ended', 'signed-out'].includes(kind)) return;
+      return this.retry(e, error, 'waiting');
+    }
+    return this.retry(e, new LinearError('linear-error', { sent: false }), 'waiting');
   }
   attachmentFence(e) {
     return !this.closed && this.entries.includes(e) && this.projects.uses(e.project, this.workspaceId)
@@ -383,7 +464,7 @@ class Writes {
   }
   async failedSend(e, error) {
     const kind = error?.kind || 'linear-error';
-    if (error?.renewed && e.expect) return this.update(e, { status: 'waiting', retryAt: 0, renewed: true });
+    if (error?.renewed && (e.expect || e.guard)) return this.update(e, { status: 'waiting', retryAt: 0, renewed: true });
     if (e.renewed && wasAnswered(error) && !error?.unauthorized) {
       e = await this.update(e, { renewed: false });
       if (!e) return;
