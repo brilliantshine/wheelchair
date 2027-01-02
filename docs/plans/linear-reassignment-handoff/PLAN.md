@@ -142,6 +142,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 | Risk | Why accepted | Round |
 |---|---|---|
+| After repeated transfers to the same person on one issue, a separate hub with no matching receipt journal may have too many unresolved attachments to verify. | This requires more than four historical transfers and switching to a hub without their recipient records. Keep the candidate cap and require trusted local settlement for exclusion. The integrated fixture covers six consecutive transfers with the existing hub and workspace. | verification-1 |
 
 ## Check Once Built
 
@@ -219,6 +220,8 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
 
 ## Log
+
+- 2027-01-01 — The integrated Chromium and tagged Firefox verification command passed all 97 browser tests. Ready for Full verification pass 2 with the prior verified revision as picker base.
 
 - 2027-01-01 — R1-2 accepted (band: bigger-scout) at `0b5bc39eb`, with real offline-board coverage in `5f978a60d`. R1-3 accepted (band: scout) at `c19e85829`. R1-4, R1-5 and R1-6 accepted (band: scout) at `c787eba9a`, `39bfbcbc3` and `58362a43f`. Their overlap was resolved in merge `991fe29ba`, with both phone regressions and exact return size in the desktop regression. R1-7 accepted (band: scout) at `c900a9141`, preserving completed replay outside ranking in merge `f2c2d05b4`. Worker comparisons and no-evidence dispositions were checkpointed.
 - 2027-01-01 — Integrated remediation `5f978a60d` passed code checks and all 588 focused local Node tests. The guide's final citation remap verified 31 anchors and 92 source ranges on 13 changed references.
