@@ -179,7 +179,7 @@ class Notifications {
     if (this.activePersonId !== personId || this.data.person_id !== personId) {
       return { cycle: 0, ready: false, due: this.isDue() };
     }
-    if (!this.hasActiveProject(this.activeSettings())) {
+    if (!this.getHandler() || !this.hasActiveProject(this.activeSettings())) {
       return { cycle: this.cycle, ready: false, due: false };
     }
     return { cycle: this.cycle, ready: this.ready && !this.inFlight, due: this.isDue() };

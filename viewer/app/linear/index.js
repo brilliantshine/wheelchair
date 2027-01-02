@@ -41,7 +41,7 @@ class Linear {
 
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
-    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve(); this.mentionHandler = null;
+    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve(); this.mentionHandler = null; this.mentionWatcher = null;
     this.unwatchSettings = watchSettings(hub.state, value => { for (const workspace of this.items.values()) workspace.notifications.onSettings(value); });
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
@@ -63,7 +63,7 @@ class Linear {
     const existing = this.items.get(id); if (existing) return existing;
     if (this.creating.has(id)) return this.creating.get(id);
     const creating = (async () => {
-      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed, () => this.mentionHandler);
+      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed, () => this.mentionHandlerFor(id));
       await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
       await workspace.init(); workspace.signin.onSignout = () => { workspace.notifications.clear().catch(() => {}); this.attempts.signedOut(id); };
       this.items.set(id, workspace);
@@ -152,9 +152,16 @@ class Linear {
     this.registrations.delete(key);
     for (const workspace of this.items.values()) await workspace.changes.unwatch(item.key, name);
   }
-  onCommentMentions(handler) {
-    if (typeof handler !== 'function') throw new LinearError('invalid');
+  mentionHandlerFor(workspaceId) {
+    if (this.mentionWatcher && ![...this.registrations.values()].some(registration =>
+      registration.name === this.mentionWatcher && !registration.forgotten && this.projects.uses(registration.project, workspaceId)
+    )) return null;
+    return this.mentionHandler;
+  }
+  onCommentMentions(handler, { watcher = null } = {}) {
+    if (typeof handler !== 'function' || (watcher !== null && (typeof watcher !== 'string' || !watcher))) throw new LinearError('invalid');
     this.mentionHandler = handler;
+    this.mentionWatcher = watcher;
     return () => { if (this.mentionHandler === handler) this.mentionHandler = null; };
   }
   onWorkspaceLost(handler) { this.workspaceLostHandlers.add(handler); return () => this.workspaceLostHandlers.delete(handler); }
