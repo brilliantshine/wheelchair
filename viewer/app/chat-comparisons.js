@@ -13,7 +13,7 @@ const publicCard = (card) => {
   if (out.file && (out.file.includes('/') || out.file.includes('\\'))) delete out.file;
   return out;
 };
-const PRIVATE_KEYS = new Set(['_project_lead_memory', 'comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', '_comparison_build', '_comparison_results', '_comparison_group', '_comparison_plan', '_report_lookup_work', '_report_recovery', '_archive_operation', '_archive_incarnation', '_archived_queue', '_handoff_exports', '_handoff_export_revision', '_handed_off_export']);
+const PRIVATE_KEYS = new Set(['_project_lead_memory', 'comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', '_comparison_build', '_comparison_results', '_comparison_group', '_comparison_plan', '_report_lookup_work', '_report_recovery', '_archive_operation', '_archive_incarnation', '_archived_queue', '_handoff_exports', '_handoff_export_revision', '_handed_off_export', '_linear_handoff_pickup', 'linear_pickup']);
 for (const field of ['_placement', '_previous_lead', '_helper_recovery', '_helper_recovery_draft', '_stall', '_stall_log', '_idle_check_at', '_idle_nudged']) PRIVATE_KEYS.add(field);
 function publicRecord(record) {
   const seen = new WeakMap();
@@ -63,13 +63,21 @@ function rows(thread, cards = thread.cards || []) {
 function groupedIds(thread) {
   return new Set((thread.comparison_groups || []).flatMap((group) => (group.entries || []).map((entry) => typeof entry.built?.card === 'string' ? entry.built.card : entry.built?.card?.id).filter(Boolean)));
 }
+function stripPrivateFields(snapshot) {
+  for (const key of PRIVATE_KEYS) delete snapshot[key];
+  if (snapshot.handoff_op?.linear_pickup) {
+    const { linear_pickup, claim_sha, ...operation } = snapshot.handoff_op;
+    snapshot.handoff_op = operation;
+  }
+}
+
 function publicSnapshot(thread) {
   const grouped = groupedIds(thread);
   const reports = new Set((thread._comparison_results || []).map(result => result.id));
   const snapshot = { ...thread };
-  for (const key of PRIVATE_KEYS) delete snapshot[key];
+  stripPrivateFields(snapshot);
   if (Array.isArray(snapshot.cards)) snapshot.cards = snapshot.cards.filter(card => card.kind !== 'result' || (!reports.has(card.id) && !card._comparison_private_report)).map(card => grouped.has(card.id) ? publicCard(card) : publicRecord(card));
   if (snapshot.pinned) snapshot.pinned = Object.fromEntries(Object.entries(snapshot.pinned).map(([key, card]) => [key, grouped.has(card?.id) ? publicCard(card) : publicRecord(card)]));
   return snapshot;
 }
-module.exports = { rows, groupedIds, publicCard, publicRecord, publicSnapshot, PRIVATE_KEYS };
+module.exports = { rows, groupedIds, publicCard, publicRecord, publicSnapshot, stripPrivateFields, PRIVATE_KEYS };

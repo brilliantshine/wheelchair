@@ -1369,7 +1369,7 @@ async function listThreads(hub, lean = true, options = {}) {
       if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), ...(Array.isArray(thread.taken_back) ? { taken_back: require('./follow-through-publication.js').publicEntries(thread.taken_back, thread) } : {}), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
-      for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
+      require('./chat-comparisons.js').stripPrivateFields(summary);
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const facts = thread[POLLING_FACTS];
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
