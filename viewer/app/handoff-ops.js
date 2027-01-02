@@ -138,6 +138,7 @@ async function claim(hub, thread, reimport, prechecked = false) {
   // Recheck the exact reopen before a new local claim or a retried Linear push.
   if (!prechecked && op.reopen_archive && (!op.claim_sha || op.linear_pickup)) await reopenCheck(hub, thread, op.reopen_archive);
   if (!op.claim_sha) {
+    if (op.linear_pickup) await verifyLinearPickup(hub, thread, op);
     let message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
     if (op.linear_pickup && (op.kind === 'create' || op.kind === 'advance')) {
       message += `\n\nWheelchair-Linear-Pickup: ${op.linear_pickup.digest}`;
