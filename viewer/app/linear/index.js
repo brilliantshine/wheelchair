@@ -136,13 +136,17 @@ class Linear {
     handle.activeIssueCount = max => { check(); return workspace.reads.activeIssueCount(max); };
     return handle;
   }
-  async watch({ machine, project, name }, handler) {
+  async watch({ machine, project, name, baselineComments = false }, handler) {
     if (typeof name !== 'string' || !name || typeof handler !== 'function') throw new LinearError('invalid');
     const item = await this.projects.key({ machine, path: project });
     const key = JSON.stringify([item.key, name]);
     const existing = this.registrations.get(key);
-    if (existing) existing.handler = handler;
-    else this.registrations.set(key, { project: item.key, name, handler, forgotten: false });
+    if (existing) {
+      existing.handler = handler;
+      existing.baselineComments = baselineComments === true;
+    } else {
+      this.registrations.set(key, { project: item.key, name, handler, forgotten: false, baselineComments: baselineComments === true });
+    }
   }
   async unwatch({ machine, project, name }) {
     if (typeof name !== 'string' || !name) throw new LinearError('invalid');

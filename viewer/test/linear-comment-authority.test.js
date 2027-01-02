@@ -297,3 +297,44 @@ test('handoff and lost response leave exactly one posted reply after restart and
   assert.equal(restarted.linearComments.store.data.workspaces.workspace.comments.source.posted_id, id);
   assert.deepEqual(ctx.fake.requests('CreateComment').map(call => call.body.variables.input.id), [id]);
 });
+
+test('comment activation skips overlapped history and retains its boundary after restart', async t => {
+  const ctx = await setupComments(t);
+  await connectWorkspace(ctx);
+  const oldTime = ctx.iso(-86400000);
+  seedFakeIssue(ctx.fake, { updatedAt: oldTime });
+  seedFakeComment(ctx.fake, { id: 'historical', createdAt: oldTime, updatedAt: oldTime });
+  const thread = makeThread({ id: 'baseline-owner', ready: false });
+  await ctx.hub.save(thread);
+  await seedBoardProject(ctx.hub, { links: { [thread.id]: { issue_id: 'issue-1', round: 1 } } });
+
+  const ws = ctx.hub.linear.items.get('workspace');
+  const commentWatcher = changes => changes.data.watchers.find(w => w.name === 'comments');
+  await ctx.hub.linearComments.syncWatchers();
+  await ws.changes.join(await settings.load(ctx.hub));
+  const boundary = commentWatcher(ws.changes).comments_since;
+  assert.equal(boundary, ctx.iso());
+  await pollChanges(ctx, ws);
+  assert.equal(ws.changes.data.positions.comment, oldTime);
+  await pollNotifications(ctx, ws);
+  await ctx.hub.close();
+
+  const at = ctx.iso();
+  seedFakeComment(ctx.fake, { id: 'fresh', createdAt: at, updatedAt: at });
+  ctx.advance(60000);
+  const hub = await startHubOn(t, ctx.dir, ctx.fake, ctx.now);
+  const restarted = hub.linear.items.get('workspace');
+  const resumed = { ...ctx, hub };
+  await restarted.changes.join(await settings.load(hub));
+  assert.equal(commentWatcher(restarted.changes).comments_since, boundary);
+  await pollChanges(resumed, restarted);
+  await until(() => Boolean(hub.linearComments.store.data.workspaces.workspace?.comments.fresh));
+  await pollNotifications(resumed, restarted);
+  await pollNotifications(resumed, restarted);
+  await until(async () => {
+    await hub.linearComments.tick();
+    return Boolean(commentRef(hub, 'workspace', 'fresh'));
+  });
+  assert.equal(hub.linearComments.store.data.workspaces.workspace.comments.historical, undefined);
+  assert.equal(commentRef(hub, 'workspace', 'historical'), null);
+});

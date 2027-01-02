@@ -131,7 +131,7 @@ class LinearComments {
       wanted.add(key);
       if (!this.watchedProjects.has(key)) {
         try {
-          await this.hub.linear.watch({ machine: item.machine, project: item.path, name: WATCHER_NAME }, event => this.onWatcherEvent(event));
+          await this.hub.linear.watch({ machine: item.machine, project: item.path, name: WATCHER_NAME, baselineComments: true }, event => this.onWatcherEvent(event));
           this.watchedProjects.add(key);
         } catch { /* Retry on next tick. */ }
       }

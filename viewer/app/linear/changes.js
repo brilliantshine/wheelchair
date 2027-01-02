@@ -26,9 +26,15 @@ function valid(data, projects) {
   const ids = new Set(), names = new Set();
   return data.watchers.every(w => {
     if (!object(w) || !string(w.id) || !string(w.project) || !projects.parts(w.project) || !string(w.name) || typeof w.reset !== 'boolean' || !Array.isArray(w.waiting) || !w.waiting.every(k => string(k) && Object.hasOwn(data.changes, k)) || new Set(w.waiting).size !== w.waiting.length || ids.has(w.id) || names.has(JSON.stringify([w.project, w.name]))) return false;
+    if (w.comments_since !== undefined && !time(w.comments_since)) return false;
     ids.add(w.id); names.add(JSON.stringify([w.project, w.name])); return true;
   });
 }
+function isAfterCommentBaseline(watcher, change) {
+  return !watcher.comments_since || change.kind !== 'comment' ||
+    Date.parse(change.record.updated_at) >= Date.parse(watcher.comments_since);
+}
+
 class Changes {
   constructor(hub, { file, workspaceId, projects, registrations, closing, checkGapMs = CHECK_INTERVAL_MS }) {
     Object.assign(this, { hub, file, workspaceId, projects, registrations, closing });
@@ -100,10 +106,26 @@ class Changes {
   async join(value) {
     return this.exclusive(async () => {
       const watchers = this.data.watchers.slice();
+      let changed = false;
       for (const registration of this.registrations.values()) {
-        if (!registration.forgotten && this.here(registration, value) && !watchers.some(w => w.project === registration.project && w.name === registration.name)) watchers.push({ id: crypto.randomUUID(), project: registration.project, name: registration.name, reset: true, waiting: [] });
+        if (registration.forgotten || !this.here(registration, value)) continue;
+        const index = watchers.findIndex(w => w.project === registration.project && w.name === registration.name);
+        const existing = watchers[index];
+        if (existing && (!registration.baselineComments || existing.comments_since)) continue;
+        const watcher = existing
+          ? { ...existing }
+          : { id: crypto.randomUUID(), project: registration.project, name: registration.name, reset: true, waiting: [] };
+        if (registration.baselineComments) {
+          // The shared cursor intentionally overlaps its initial position. Bound this watcher's
+          // comment delivery to its own activation, even when another watcher already has a cursor.
+          watcher.comments_since = new Date(this.hub.now()).toISOString();
+          watcher.waiting = watcher.waiting.filter(key => isAfterCommentBaseline(watcher, this.data.changes[key]));
+        }
+        if (existing) watchers[index] = watcher;
+        else watchers.push(watcher);
+        changed = true;
       }
-      if (watchers.length !== this.data.watchers.length) await this.save({ ...this.data, watchers });
+      if (changed) await this.save({ ...this.data, watchers });
     });
   }
   registration(w) { return this.registrations.get(JSON.stringify([w.project, w.name])); }
@@ -204,7 +226,8 @@ class Changes {
           const old = changes[key], replacement = additionsByItem.get(`${old.kind}:${old.record.id}`);
           return !replacement || key === running || Date.parse(old.record.updated_at) >= Date.parse(changes[replacement].record.updated_at);
         });
-        const merged = [...waiting, ...additions];
+        const eligible = additions.filter(key => isAfterCommentBaseline(w, changes[key]));
+        const merged = [...waiting, ...eligible];
         merged.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));
         return { ...w, waiting: merged };
       });
