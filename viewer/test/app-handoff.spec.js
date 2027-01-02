@@ -1,11 +1,17 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
+const { api } = require('./helpers/app');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
+const senderPath = '**/api/linear-board/handoff*';
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
-test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.beforeEach(async ({ page }) => {
+  await ctx.reset();
+  await signIn(page, ctx);
+  await page.route(senderPath, route => route.fulfill({ json: { state: 'none' } }));
+});
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
 
@@ -269,7 +275,7 @@ test('an import drops pending bubbles even without a transcript, and old text do
   await expect(page.locator('#chat .bubble.human.pending')).toContainText('same words');
 });
 
-test('slugless coordinator exports through the Export button', async ({ page }) => {
+test('native export and undo recovery work while Linear status is held or unavailable', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   await ctx.patch(made.id, t => { t.slug = null; t.package = { created_at: '2026-01-01T00:00:00Z', rev: 0, confirmed_rev: null, items: [], finished_at: null }; t.sessions.forEach(s => { s.turn_ended = true; s.queue = []; }); });
   const status = { branch: `wc/${made.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', dirty: false };
@@ -282,6 +288,63 @@ test('slugless coordinator exports through the Export button', async ({ page }) 
   const downloaded = await download; const content = JSON.parse(await require('node:fs/promises').readFile(await downloaded.path(), 'utf8'));
   expect(content.stage).toBe('package'); expect(content.thread.slug).toBeNull();
   expect(ctx.machine.calls.find(c => c.path === '/v1/handoff' && c.body.action === 'status').body).not.toHaveProperty('slug');
+
+  ctx.machine.handoffReplies.inspect = { remote_tip: status.head, repository: status.repository, worktree_exists: false };
+  ctx.machine.handoffReplies.known = { checked_out: [] };
+  ctx.machine.handoffReplies['claim-commit'] = { result: 'failed', error: 'The fixture could not prepare the undo claim.' };
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(senderPath, async route => {
+    await held;
+    await route.fulfill({ status: 503 });
+  });
+  const requested = page.waitForRequest(senderPath);
+  try {
+    await page.reload();
+    await requested;
+    await expect(page.locator('#handoff')).toContainText('Handed off');
+    const again = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download the file again' }).click();
+    expect((await again).suggestedFilename()).toBe(downloaded.suggestedFilename());
+    await expect(page.getByRole('button', { name: 'Undo hand-off' })).toBeVisible();
+  } finally {
+    release();
+  }
+  await page.getByRole('button', { name: 'Undo hand-off' }).click();
+  await expect(page.locator('#error')).toContainText('The fixture could not prepare the undo claim.');
+  const failed = page.waitForResponse(response => response.url().includes('/api/linear-board/handoff?') && response.status() === 503);
+  await page.reload();
+  await failed;
+  const recovery = page.locator('#handoff-retry');
+  await expect(recovery).toContainText("The undo didn't finish.");
+  const retry = page.waitForResponse('**/api/threads/*/retry-handoff');
+  await recovery.getByRole('button', { name: 'Retry', exact: true }).click();
+  expect((await retry).status()).toBe(409);
+  await expect(page.locator('#error')).toContainText('The fixture could not prepare the undo claim.');
+  page.once('dialog', dialog => dialog.accept());
+  await recovery.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(recovery).toBeHidden();
+  await expect(page.locator('#handoff')).toContainText('Handed off');
+});
+
+test('Linear-frozen export waits for a receipt despite Git movement and a failed Linear status read', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, t => {
+    t.handed_off = { kind: 'linear', head: 'a'.repeat(40), at: '2027-01-01T17:34:00Z', stage: 'approved' };
+  });
+  ctx.machine.handoffReplies.inspect = { remote_tip: 'b'.repeat(40), picked_up_at: '2027-01-01T17:42:00Z' };
+  await page.route(senderPath, route => route.fulfill({ status: 503 }));
+  const failed = page.waitForResponse(response => response.url().includes('/api/linear-board/handoff?') && response.status() === 503);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await failed;
+
+  const git = await api(ctx, `/threads/${made.id}/handoff`);
+  expect(git.body).toMatchObject({ state: 'moved' });
+  await expect(page.locator('#handoff')).toBeHidden();
+  await expect(page.getByText('Picked up elsewhere')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Pickup confirmation pending' })).toBeVisible();
+  await expect(page.locator('#linear-handoff-footer')).toContainText('paused while Wheelchair checks for pickup');
+  await expect(page.locator('#composer')).toBeHidden();
 });
 
 const recoverySha = 'b'.repeat(40);
@@ -393,3 +456,194 @@ for (const [name, unchanged] of [['unchanged', true], ['new', false]]) {
     await expect(page.frameLocator('#picture iframe').locator('#old-picture')).toHaveText('Old picture');
   });
 }
+
+const senderTitle = 'Retry failed invoice webhooks';
+const senderDestination = {
+  issue: { identifier: 'HB-418', title: senderTitle, url: 'https://linear.example/harbor/issue/HB-418' },
+  workspace: { name: 'Harbor Engineering' }, assignee: { name: 'Priya Nair' },
+};
+const senderFilename = 'handoff-hb-418-retry-webhooks.json';
+const senderHistory = [
+  { who: 'user', at: '2027-01-01T16:52:00Z', text: 'Use exponential backoff capped at 30 minutes and keep the idempotency key stable across retries.' },
+  { who: 'lead', at: '2027-01-01T17:18:00Z', text: 'Updated the queue schema and wired retry scheduling into webhook-worker.js. All 12 tests pass.' },
+  { who: 'user', at: '2027-01-01T17:26:00Z', text: 'Leave dead-letter alerts out of this round so we can ship the retry loop first.' },
+];
+const senderExport = {
+  format: 'wheelchair-handoff', thread: { title: senderTitle, slug: 'retry-webhooks' },
+  branch: 'wc/retry-webhooks', head: '9d41e2f', stage: 'approved',
+  history: [...senderHistory, { who: 'lead', text: 'Fourth synthetic history entry.' }],
+  lessons: [{ role: 'lead', text: 'Synthetic lesson visible in the exact JSON.' }],
+};
+
+function senderPreview(preview_id) {
+  return {
+    preview_id, history: senderExport.history, bytes: Buffer.byteLength(JSON.stringify(senderExport)), export: senderExport,
+  };
+}
+
+async function captureSender(page, state) {
+  if (process.env.WC_SENDER_CAPTURE_DIR) {
+    await page.screenshot({ path: require('node:path').join(process.env.WC_SENDER_CAPTURE_DIR, state + '.png') });
+  }
+}
+
+test('Linear sender reviews a specific file and sees pickup after sharing', async ({ page }) => {
+  const shared_at = '2027-01-01T17:34:00Z';
+  const picked_up_at = '2027-01-01T17:42:00Z';
+  const id = await ctx.make({ cli: 'claude', title: senderTitle, project: '/tmp/harbor-billing' }).then(thread => thread.id);
+  await ctx.timedTranscript(id, senderHistory.slice(0, 2).map(({ who, text, at }) => [who === 'user' ? 'human' : 'assistant', text, at]));
+  await ctx.post(id, { kind: 'progress', stage: 'build', done: 2, total: 4, machines: ['build-box'], choice_waiting: false });
+  let state = 'busy';
+  const posts = [];
+  await page.route(isChatPoll, async route => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    const handedOff = ['shared', 'picked_up'].includes(state);
+    Object.assign(json.thread, {
+      title: senderTitle, slug: 'retry-webhooks', branch: senderExport.branch, round_number: 1,
+      status: { key: 'building', label: 'Building' }, export: { ok: state === 'ready' },
+      handed_off: handedOff ? { kind: 'linear', head: '9d41e2f', at: shared_at, stage: 'approved' } : null,
+    });
+    if (handedOff) {
+      json.pinned = [];
+      json.cards = json.cards.filter(card => card.kind !== 'progress');
+    }
+    await fulfillChatJson(route, response, json);
+  });
+  const status = () => ({
+    ...senderDestination, state,
+    ...(state === 'busy' && { reason: 'Building and checking must finish before sharing is possible, and the pull request must still be open.' }),
+    ...(state === 'shared' && { can_undo: true, shared_at, filename: senderFilename }),
+    ...(state === 'picked_up' && { shared_at, picked_up_at }),
+  });
+  await page.route(senderPath, async route => {
+    if (route.request().method() === 'GET') {
+      expect(new URL(route.request().url()).searchParams.get('thread')).toBe(id);
+      return route.fulfill({ json: status() });
+    }
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    if (body.action === 'preview') return route.fulfill({ json: {
+      ...senderPreview('synthetic-preview-id'), ...senderDestination, filename: senderFilename,
+    } });
+    expect(body).toEqual({ thread: id, action: 'approve', preview_id: 'synthetic-preview-id' });
+    state = 'shared';
+    return route.fulfill({ json: status() });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  const card = page.locator('#linear-handoff');
+  const review = page.getByRole('button', { name: 'Review & share…' });
+  await expect(card).toContainText('Building and checking must finish');
+  await expect(review).toBeDisabled();
+  await captureSender(page, 'offer-busy');
+  state = 'ready';
+  await expect(review).toBeEnabled({ timeout: 10000 });
+  await review.click();
+  const dialog = page.getByRole('dialog', { name: 'Attach handoff to HB-418' });
+  await expect(dialog).toContainText('Workspace-wide link');
+  await expect(dialog).toContainText('Harbor Engineering');
+  await expect(dialog).toContainText('Priya Nair');
+  await expect(dialog).toContainText('wc/retry-webhooks @ 9d41e2f');
+  expect(posts).toEqual([{ thread: id, action: 'preview' }]);
+  await captureSender(page, 'review-approval');
+  await dialog.getByRole('button', { name: 'Inspect full file' }).click();
+  await expect(dialog.locator('pre')).toBeFocused();
+  expect(JSON.parse(await dialog.locator('pre').textContent())).toEqual(senderExport);
+  await dialog.getByText('Read all 4 entries').click();
+  await expect(dialog).toContainText('Fourth synthetic history entry.');
+  const previewDownload = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download JSON' }).click();
+  const previewFile = await previewDownload;
+  expect(previewFile.suggestedFilename()).toBe(senderFilename);
+  expect(await require('node:fs/promises').readFile(await previewFile.path(), 'utf8')).toBe(JSON.stringify(senderExport));
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(review).toBeFocused();
+  expect(posts).toHaveLength(1);
+  await review.click();
+  await dialog.getByRole('button', { name: 'Approve & attach to HB-418' }).click();
+  await expect(card).toContainText('Attached · Waiting for pickup');
+  await expect(card).toContainText(senderFilename);
+  await expect(page.locator('#handoff')).toBeHidden();
+  await expect(card.getByRole('button', { name: 'Undo hand-off' })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'View in Linear' })).toHaveAttribute('href', senderDestination.issue.url);
+  await expect(card.getByRole('link', { name: 'Download file' })).toBeVisible();
+  await expect(card).toContainText('Anyone who already has the file link');
+  await expect(page.locator('#composer')).toBeHidden();
+  await captureSender(page, 'shared');
+  state = 'picked_up';
+  await expect(card).toContainText('Priya Nair picked up this handoff', { timeout: 10000 });
+  await expect(card.getByRole('button', { name: 'Undo hand-off' })).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Open HB-418 in Linear' })).toBeVisible();
+  await expect(page.locator('#linear-handoff-footer')).toContainText('Read-only');
+  await captureSender(page, 'picked-up');
+  expect(posts).toEqual([{ thread: id, action: 'preview' }, { thread: id, action: 'preview' },
+    { thread: id, action: 'approve', preview_id: 'synthetic-preview-id' }]);
+});
+
+test('Linear sender can dismiss, reopen, and take back an offer', async ({ page }) => {
+  const id = await thread(page);
+  let state = 'busy';
+  const transitions = { dismiss: 'dismissed', reopen: 'busy', take_back: 'none' };
+  const posts = [];
+  await page.route(senderPath, route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      state = transitions[body.action];
+    }
+    return route.fulfill({ json: { ...senderDestination, state, reason: 'The lead is still working.' } });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  const card = page.locator('#linear-handoff');
+  await card.getByRole('button', { name: 'Not now' }).click();
+  await expect(card).toBeHidden();
+  await expect(page.locator('#head-menu-toggle')).toBeFocused();
+  await page.locator('#head-menu-toggle').click();
+  await page.getByRole('button', { name: 'Reopen Linear handoff' }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'Take it back' }).click();
+  await expect(card).toBeHidden();
+  expect(posts).toEqual(['dismiss', 'reopen', 'take_back'].map(action => ({ thread: id, action })));
+});
+
+test('Linear sender can only approve the destination and file bound to the preview', async ({ page }) => {
+  const id = await thread(page);
+  const bound = {
+    issue: { identifier: 'HB-419', title: 'Reconcile delivery attempts', url: 'https://linear.example/platform/issue/HB-419' },
+    workspace: { name: 'Platform Engineering' }, assignee: { name: 'Morgan Chen' },
+    filename: 'Bound-export_HB-419.json',
+  };
+  const posts = [];
+  let status = { ...senderDestination, state: 'ready' };
+  await page.route(senderPath, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: status });
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    if (posts.length === 1) return route.fulfill({ json: senderPreview('incomplete-preview') });
+    if (body.action === 'preview') return route.fulfill({ json: { ...senderPreview('bound-preview'), ...bound } });
+    status = { ...bound, state: 'shared' };
+    return route.fulfill({ json: status });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  const card = page.locator('#linear-handoff');
+  await expect(card).toContainText('Share this thread with Priya Nair?');
+  await card.getByRole('button', { name: 'Review & share…' }).click();
+  await expect(card.getByRole('alert')).toContainText('missing its destination');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Approve & attach/ })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Retry review' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Attach handoff to HB-419' });
+  await expect(dialog).toContainText(bound.workspace.name);
+  await expect(dialog).toContainText(bound.assignee.name);
+  await expect(dialog.getByRole('link', { name: 'HB-419 · Reconcile delivery attempts' })).toHaveAttribute('href', bound.issue.url);
+  await expect(dialog).not.toContainText(senderDestination.assignee.name);
+  await expect(dialog).toContainText(bound.filename);
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download JSON' }).click();
+  expect((await download).suggestedFilename()).toBe(bound.filename);
+  await dialog.getByRole('button', { name: 'Approve & attach to HB-419' }).click();
+  await expect(card).toContainText(bound.filename);
+  expect(posts).toEqual([{ thread: id, action: 'preview' }, { thread: id, action: 'preview' },
+    { thread: id, action: 'approve', preview_id: 'bound-preview' }]);
+});

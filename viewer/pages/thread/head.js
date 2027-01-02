@@ -3,7 +3,7 @@ import { PROVIDER_LABEL, API, id, T, $, errorEl, headEl, el, button, icon, ICON,
 import { data, sigs, thread, special, isMulti, projectName, titleOf, slug, leads, frozen, canSendNow, activeTurn, leadSession } from './thread-data.js';
 import { openSearch } from './navigation.js';
 import { showError } from './layout.js';
-import { groupSaving, groupError, verifySaving, verifyError, menuOpen, stoppingTurn, stopError, pointerDownInHead, stopTurn, verificationControl, setGroup, focusHead, groupFocused, setMenuOpen, flushHead, closeMenuSoon, headControl, menuToggle, setHeadDirty } from './head-menu.js';
+import { groupSaving, groupError, verifySaving, verifyError, menuOpen, stoppingTurn, stopError, pointerDownInHead, stopTurn, verificationControl, setGroup, focusHead, groupFocused, setMenuOpen, flushHead, closeMenuSoon, headControl, menuToggle, setHeadDirty, linearHandoffMenuAction } from './head-menu.js';
 import { archiveAsk, exportAsk, archiveSending, archiveFocusHead, archiveStatusNode, archiveBusy, archiveWarningsNode, ARCHIVE_NOTE, doArchive, setExportAsk, setArchiveAsk, setArchiveFocusHead } from './archive.js';
 import { followsLoadedThread, followWrap, scheduleWrap, schedules, loadFollows, captureFollowFocus, restoreFollowFocus, renderFollowControls, setFollowsLoadedThread } from './follows.js';
 import { filesToggle } from './files.js';
@@ -12,6 +12,7 @@ import { roundName } from './cards-progress.js';
 import { packageSummaries, packageSummariesLoaded } from './pins.js';
 import { galleryShortcut } from './gallery.js';
 import { poll } from './refresh.js';
+import { linearHandoffLabel, linearHandoffDismissed, linearHandoffFrozen, renderLinearHandoff } from './linear-handoff.js';
 
 let handoffState = null;
 export function setHandoffState(value) { return handoffState = value; }
@@ -20,6 +21,14 @@ export function setHandoffKey(value) { return handoffKey = value; }
 
 export const TRY_MULTI = 'Try is not supported for multi-repo threads yet';
 const EXPORT_MULTI = 'Handoff is not supported for multi-repo threads yet';
+
+function statusBadge(t) {
+  const label = linearHandoffLabel();
+  if (label) return el('span', 'badge status-badge ' + (label === 'Picked up' ? 'good' : 'accent'), label);
+  if (special(t) || t.package || t.status?.label == null) return null;
+  const tone = t.status.needs_you ? 'warn' : ['done', 'merged'].includes(t.status.key) ? 'good' : 'accent';
+  return el('span', 'badge status-badge ' + tone, t.status.label);
+}
 
 export function renderHead() {
   const t = thread();
@@ -46,10 +55,8 @@ export function renderHead() {
   titleLine.appendChild(heading);
   const subLine = compact ? el('div', 'thread-sub-line') : null;
   const chipLine = subLine || titleLine;
-  if (!special(t) && !t.package && t.status?.label != null) {
-    const tone = t.status.needs_you ? 'warn' : ['done', 'merged'].includes(t.status.key) ? 'good' : 'accent';
-    chipLine.appendChild(el('span', 'badge status-badge ' + tone, t.status.label));
-  }
+  const status = statusBadge(t);
+  if (status) chipLine.appendChild(status);
   if (t.lead_name && !special(t)) {
     const newest = leads().reduce((a, b) => !a || (b.created_at || '') > (a.created_at || '') ? b : a, null);
     const chip = el(newest && newest.live ? 'a' : 'span', 'lead-chip', t.lead_name);
@@ -182,6 +189,7 @@ export function renderHead() {
       if (exportButton.disabled && why) wrap.appendChild(el('div', 'export-menu-reason menu-only', why));
     }
     line.appendChild(wrap);
+    if (linearHandoffDismissed()) line.appendChild(linearHandoffMenuAction());
     line.appendChild(headControl(button('Report a problem', 'small', () => window.wcProblemReport.open({ thread: id, send: body => post(API + '/reports', body), opener: () => menuOpen ? headEl.querySelector('[data-head-focus=report]') : $('head-menu-toggle') })), 'report'));
   }
   const spoken = !t.archived && !t.project_lead_retired && window.WCVoice && window.WCVoice.makeSpokenSwitch();
@@ -250,7 +258,8 @@ export function renderHandoff() {
   if (!warning) { warning = el('section', 'card amber'); warning.id = 'gallery-warning'; banner.after(warning); }
   warning.hidden = !data.gallery_warning;
   warning.textContent = data.gallery_warning?.text || '';
-  banner.hidden = !t.handed_off || !handoffState || handoffState.state === 'undo-unfinished' || !!t.handoff_op;
+  const linearFrozen = renderLinearHandoff();
+  banner.hidden = linearHandoffFrozen(t) || !t.handed_off || !handoffState || handoffState.state === 'undo-unfinished' || !!t.handoff_op;
   banner.textContent = '';
   if (!banner.hidden) {
     const state = handoffState.state;
@@ -258,10 +267,10 @@ export function renderHandoff() {
     const message = state === 'moved' ? 'Picked up elsewhere on ' + date(handoffState.picked_up_at) + '. Import a newer file to continue here.' : state === 'own-cancelled' ? 'An earlier cancelled import or undo is still being taken back; try again in a few minutes' : 'Handed off ' + date(handoffState.at) + '. Import a newer file to continue here, or undo.';
     banner.appendChild(el('p', '', message));
     if (state !== 'moved') banner.appendChild(button('Undo hand-off', 'small', () => handoffAction('undo-handoff')));
+    banner.appendChild(button('Download the file again', 'small', async () => { try { await download(T + '/handoff-file'); } catch (e) { showError(e.message); } }));
   }
-  if (t.handed_off && (!handoffState || handoffState.state !== 'undo-unfinished') && !t.handoff_op) banner.appendChild(button('Download the file again', 'small', async () => { try { await download(T + '/handoff-file'); } catch (e) { showError(e.message); } }));
   retry.hidden = !t.handoff_op; retry.textContent = '';
-  if (t.handoff_op) {
+  if (!retry.hidden) {
     const op = t.handoff_op;
     retry.appendChild(el('p', '', op.kind === 'undo' ? "The undo didn't finish." : "The import didn't finish."));
     if (op.last_error) retry.appendChild(el('p', '', op.last_error));
@@ -269,7 +278,7 @@ export function renderHandoff() {
     if (op.can_cancel) retry.appendChild(button('Cancel', 'small', () => { if (window.confirm('Cancel this handoff?')) handoffAction('cancel-handoff'); }));
     if (t.handed_off) retry.appendChild(button('Download the file again', 'small', async () => { try { await download(T + '/handoff-file'); } catch (e) { showError(e.message); } }));
   }
-  composerEl.hidden = !!t.handoff_op;
+  composerEl.hidden = !!t.handoff_op || linearFrozen;
   const before = $('before-handoff'); before.hidden = !t.imported;
   const history = $('handoff-history'); history.textContent = '';
   if (t.imported) for (const entry of t.imported.history || []) history.appendChild(el('p', '', [entry.at, entry.who === 'user' ? 'You' : entry.who, entry.text].filter(Boolean).join(' · ')));
@@ -277,5 +286,5 @@ export function renderHandoff() {
 
 export function headSignature() {
   const t = thread();
-  return JSON.stringify([t.status, t.round, t.round_number, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery), (t.multi_repo ? t.multi_repo.repos : [t]).map((r) => [r.default_branch, r.repository_default])]);
+  return JSON.stringify([t.status, linearHandoffLabel(), linearHandoffDismissed(), t.round, t.round_number, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery), (t.multi_repo ? t.multi_repo.repos : [t]).map((r) => [r.default_branch, r.repository_default])]);
 }
