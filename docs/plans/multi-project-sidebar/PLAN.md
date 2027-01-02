@@ -94,10 +94,20 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 | Intent | minor | Sticky scope on narrow screens is unclear | upheld | Pin only the project index within the list. |
 | Intent | minor | An unopened ready stub has no section | upheld | Make Other the fallback section. |
 | Intent | minor | Browser coverage repeats viewports and tests pure rules | upheld | Move pure rules to Node and reserve the viewport pair for layout. |
-
 | Mechanics | minor | Default sort named inconsistently | upheld | Use the same fix as the intent finding. |
 | Mechanics | minor | Index attention count display is ambiguous | upheld | Show Needs you before active count, as in the mockups. |
 | Mechanics | minor | Existing package tests assume full expansion | upheld | Update summary and disclosure assertions. |
+
+### Round 2 · 2027-01-01
+
+**Lanes:** Intent and mechanics, separate families preferred.
+
+**Input:** `0b6615c938043222b3c232f73620d33aa931f06a`. **State:** reserved.
+
+**Changed since Round 1:** Project order and sort labels across views, index highlight and narrow sticky behavior, project count display, hidden package classification and validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
