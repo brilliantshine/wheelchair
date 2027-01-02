@@ -1185,12 +1185,8 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     const result = await hub.event(body, () => hub.client.authenticatedMachine(request));
     return send(response, result.duplicate ? 200 : 202, result);
   }
-  if (bits[1] === 'command-outcome' && request.method === 'POST') {
-    return send(response, 200, await require('./cards.js').commandOutcome(hub, body));
-  }
-  if (bits[1] === 'sudo-outcome' && request.method === 'POST') {
-    return send(response, 200, await require('./cards.js').sudoOutcome(hub, body));
-  }
+  if (bits[1] === 'command-outcome' && request.method === 'POST') return send(response, 200, await require('./cards.js').commandOutcome(hub, body));
+  if (bits[1] === 'sudo-outcome' && request.method === 'POST') return send(response, 200, await require('./cards.js').sudoOutcome(hub, body));
   if (bits[1] === 'assistant' && request.method === 'POST') {
     try { return send(response, 200, body.action === 'consult' ? await require('./consultation.js').consult(hub, body, await hub.client.authenticatedMachine(request)) : await require('./assistant-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
@@ -1235,6 +1231,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
         { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list, base: body.base }));
     } catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
+  if (bits[1] === 'linear-comment' && request.method === 'POST') return require('./linear-comment-delivery.js').handleRoute(hub, request, response, body, send, errorBody, threadsModule);
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
       if (!['groups', 'place'].includes(body.action)) throw appError(400, 'unsupported board action');

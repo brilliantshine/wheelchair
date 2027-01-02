@@ -21,8 +21,7 @@ const { isCompacting } = require('./delivery-gates');
 
 function publishSubmission(thread, target, entry, record, text, show) {
   // Project leads and special/package leads do not participate in ordinary follow-through. Their automatic continuations still need a trailer.
-  if (helperRecovery.privateEntry(entry)
-      || (thread.project_lead && ((entry.source === 'app' && entry.text === 'Continue.') || entry.source === REFUSAL_RECOVERY_SOURCE || entry.source === EMPTY_TURN_RECOVERY_SOURCE))
+  if (helperRecovery.privateEntry(entry) || entry.source === 'linear-comment' || (thread.project_lead && ((entry.source === 'app' && entry.text === 'Continue.') || entry.source === REFUSAL_RECOVERY_SOURCE || entry.source === EMPTY_TURN_RECOVERY_SOURCE))
       || ((thread.assistant || thread.package) && entry.source === EMPTY_TURN_RECOVERY_SOURCE)) {
     return require('../follow-through-publication.js').appendTrailer(thread, text, { show, ref: entry.submit_id });
   }
@@ -35,6 +34,28 @@ async function enrolledAccountLimit(hub, target) {
   const readings = await usage.readings(hub);
   const limit = readings[target.account]?.limited_until;
   return limit && Date.parse(limit) > (hub.now?.() ?? Date.now()) ? limit : null;
+}
+
+async function loadEnrolledStyleTrailer(hub, target, next, initializing, isFollowUpdate, submitted) {
+  let deliveredStyleVersion = next._lead_input?.style_version;
+  if (!initializing && !isFollowUpdate && next.source !== 'linear-comment' && !next._lead_input && target.role === 'lead' && target.live) {
+    const settings = await settingsStore.load(hub);
+    if ((target.style_version ?? 0) < settings.style_version) {
+      submitted += `\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`;
+      deliveredStyleVersion = settings.style_version;
+    }
+  }
+  return { submitted, deliveredStyleVersion };
+}
+
+async function dispatchEnrolledAttempt(hub, thread, target, next, route, body, fresh) {
+  const lcd = require('../linear-comment-delivery.js');
+  const send = () => lcd.runFreshDispatch(hub, thread, target, next, fresh, () => hub.call(thread.machine, route, 'POST', body, 10_000));
+  if (!thread.project_lead) return send();
+  return settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+    await projectLead.checkCurrent(hub, thread);
+    return send();
+  });
 }
 
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null, report = false } = {}) {
@@ -81,16 +102,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       && (!sendNowMode || !leadInput.canRepeatMidTurn(next, thread, target, status?.turn_id))) return false;
 
   const isFollowUpdate = next.source === 'follow_update';
-  let submitted = next._lead_input?.text ?? require('../project-lead-attachments.js').deliveryText(next.text, next.attachments);
-  let deliveredStyleVersion = next._lead_input?.style_version;
-  if (!initializing && !isFollowUpdate && !next._lead_input && target.role === 'lead' && target.live) {
-    const settings = await settingsStore.load(hub);
-    const version = target.style_version ?? 0;
-    if (version < settings.style_version) {
-      submitted += `\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`;
-      deliveredStyleVersion = settings.style_version;
-    }
-  }
+  if (!await require('../linear-comment-delivery.js').gateDelivery(hub, thread, target, next)) return false;
+  const linearCommentFresh = next.source === 'linear-comment' && !next._lead_input && !next.submit_id;
+  const baseText = next._lead_input?.text ?? require('../project-lead-attachments.js').deliveryText(next.text, next.attachments);
+  const { submitted: styledText, deliveredStyleVersion } = await loadEnrolledStyleTrailer(hub, target, next, initializing, isFollowUpdate, baseText);
+  let submitted = styledText;
 
   const now = new Date().toISOString();
   const safeTypingRefusal = (!next._lead_input && !next.submit_id) || next._lead_input?.typing_refusal === true;
@@ -119,7 +135,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       followUpdateDelegated = Boolean(reserved.follow_update_delegated);
       delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
       scheduleRunId = reserved.schedule_run_id;
-    } else if (!report) {
+    } else if (next.source === 'linear-comment') { submitted = publishSubmission(thread, target, next, null, submitted, 'private', next.submit_id ||= crypto.randomUUID()); } else if (!report) {
       next.submit_id ||= crypto.randomUUID();
       const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
       const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
@@ -138,7 +154,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       intent: submitIntent,
       ...(isFollowUpdate
         ? (followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets, ...(scheduleRunId ? { schedule_run_id: scheduleRunId } : {}) } : {})
-        : { follow_show: followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
+        : { follow_show: next.source === 'linear-comment' ? 'private' : followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -211,6 +227,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       threadId: thread.id,
       machine: thread.machine,
       projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
+      ...(linearCommentFresh ? { linearCommentFresh: true } : {}),
       name: target.name,
       route,
       body,
@@ -243,12 +260,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       if (!dispatch.promise) return false;
       res = await dispatch.promise;
       if (await archive.closedNow(hub, thread.id)) return false;
-    } else if (thread.project_lead) {
-      res = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-        await projectLead.checkCurrent(hub, thread);
-        return hub.call(thread.machine, route, 'POST', body, 10_000);
-      });
-    } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
+    } else {
+      const checked = await dispatchEnrolledAttempt(hub, thread, target, next, route, body, linearCommentFresh);
+      if (!checked.ok) return require('../linear-comment-delivery.js').settleUnsentFresh(hub, thread, target, next, checked.verdict);
+      res = checked.value;
+    }
   } catch (error) {
     if (initializing && await require('../archive-confirmed.js').closedNow(hub, thread.id)) return false;
     return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, safeTypingRefusal, error });
@@ -344,7 +360,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       isRestartContext: Boolean(next.restart_context),
     });
     if (!joined) {
-      if (res.turn_state !== 'ended' && quiet.watched(target) && !helperRecovery.privateEntry(next)) target.owes_reply = true;
+      if (res.turn_state !== 'ended' && quiet.watched(target) && !helperRecovery.privateEntry(next) && next.source !== 'linear-comment') target.owes_reply = true;
       delete target.awaiting_answer;
       delete target.quiet_check_at;
       if (res.turn_state === 'ended' && !target.active_completion_hold) {

@@ -106,7 +106,7 @@ function transcriptEvidence(cli, raw, { ref, thread, sessionName } = {}) {
 }
 
 function internalEntry(entry) {
-  return Boolean(require('./helper-recovery.js').privateEntry(entry) || entry?.source === 'follow-through' || entry?.source === 'follow_update' || entry?.source === 'native_refusal' || entry?.source === 'native_empty_turn' || isPlanningNotice(entry)
+  return Boolean(require('./helper-recovery.js').privateEntry(entry) || entry?.source === 'follow-through' || entry?.source === 'follow_update' || entry?.source === 'linear-comment' || entry?.source === 'native_refusal' || entry?.source === 'native_empty_turn' || isPlanningNotice(entry)
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 

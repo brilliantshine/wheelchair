@@ -25,6 +25,31 @@ const quiet = require('../quiet.js');
 const { performLegacySubmit, applyLegacyResult } = require('./deliver-legacy');
 
 
+async function loadStyleTrailer(hub, target, next, savedPayload, submitted) {
+  if (savedPayload || ['consultation', 'follow_update', 'linear-comment'].includes(next.source) || target.role !== 'lead' || !target.live) {
+    return { submitted, deliveredStyleVersion: savedPayload ? savedPayload.style_version : undefined };
+  }
+  const settings = await settingsStore.load(hub);
+  if ((target.style_version ?? 0) >= settings.style_version) return { submitted, deliveredStyleVersion: undefined };
+  return {
+    submitted: `${submitted}\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`,
+    deliveredStyleVersion: settings.style_version,
+  };
+}
+
+async function dispatchLegacyAttempt(hub, thread, target, next, request, fresh) {
+  const lcd = require('../linear-comment-delivery.js');
+  const send = async () => {
+    const checked = await lcd.runFreshDispatch(hub, thread, target, next, fresh, () => performLegacySubmit(hub, request));
+    return checked.ok ? checked.value : { linearCommentVerdict: checked.verdict };
+  };
+  if (!thread.project_lead) return send();
+  return settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+    try { await projectLead.checkCurrent(hub, thread); } catch (error) { return { error }; }
+    return send();
+  });
+}
+
 async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null, expectedEntry = null } = {}) {
   if (thread.project_lead) { try { await projectLead.checkCurrent(hub, thread); } catch { return false; } }
   // Do not create a new reservation while a manual mutation is identifying the
@@ -94,7 +119,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       if (proto.changed) await hub.save(thread);
       return false;
     }
-  }
+  } else if (!await require('../linear-comment-delivery.js').gateDelivery(hub, thread, target, next)) return false;
   const enrollable = next.source !== 'consultation' && leadInput.isEnrollableLead(thread, target);
   let pinLegacy = false;
   if (next._lead_input?.protocol === 'enrolled') {
@@ -144,16 +169,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     }
   }
   const savedPayload = existingLegacyPin ?? retryState;
-  let submitted = savedPayload ? savedPayload.text : require('../project-lead-attachments.js').deliveryText(next.text, next.attachments);
-  let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
-  if (!savedPayload && next.source !== 'consultation' && next.source !== 'follow_update' && target.role === 'lead' && target.live) {
-    const settings = await settingsStore.load(hub);
-    const version = target.style_version ?? 0;
-    if (version < settings.style_version) {
-      submitted += `\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`;
-      deliveredStyleVersion = settings.style_version;
-    }
-  }
+  const baseText = savedPayload ? savedPayload.text : require('../project-lead-attachments.js').deliveryText(next.text, next.attachments);
+  let { submitted, deliveredStyleVersion } = await loadStyleTrailer(hub, target, next, savedPayload, baseText);
   if (midTurn && target.managed_turn_generation !== undefined) {
     delete target.managed_turn_generation;
     await hub.save(thread);
@@ -189,8 +206,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const correlation = reserveFileDelivery ? crypto.randomBytes(24).toString('hex') : null;
   const marker = correlation ? deliveryMarker(correlation) : '';
   if (marker) submitted += marker;
-  const followRecord = isFollowUpdate ? null : followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
-  const show = isFollowUpdate ? 'private' : followThrough.publication(thread, target, next, { midTurn });
+  const followRecord = (isFollowUpdate || next.source === 'linear-comment') ? null : followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
+  const show = (isFollowUpdate || next.source === 'linear-comment') ? 'private' : followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
   let followUpdateDelegated = Boolean(savedPayload?.follow_update_delegated);
   let delegatedTargets = Array.isArray(savedPayload?.delegated_targets) ? savedPayload.delegated_targets : [];
@@ -252,6 +269,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (pinNotice) next._helper_notice_dispatch = helperRecovery.dispatchCoordinates(thread, target, next);
   const splitOrdinary = split && (split.manual || (!midTurn && !next.send_now_priority)) && !next.restart_context
     && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
+  const linearCommentFresh = next.source === 'linear-comment' && !hadSubmitId && !existingLegacyPin;
   if (pinNotice || reserveFileDelivery || (splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   const guard = managedEligible && target.managed_turn_guard
     ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
@@ -277,6 +295,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     const job = {
       threadId: thread.id, machine: thread.machine, name: target.name, legacy: { request, details },
       projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
+      ...(linearCommentFresh ? { linearCommentFresh: true } : {}),
       fence: {
         submit_id: next.submit_id, entry_id: next.id,
         session_instance: target.session_instance ?? null, pane_generation: target.pane_generation ?? null,
@@ -301,11 +320,9 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       }
       outcome = { submitResult: result };
     } catch (error) { outcome = { error }; }
-  } else if (thread.project_lead) {
-    outcome = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-      try { await projectLead.checkCurrent(hub, thread); } catch (error) { return { error }; }
-      return performLegacySubmit(hub, request);
-    });
-  } else outcome = await performLegacySubmit(hub, request);
+  } else {
+    outcome = await dispatchLegacyAttempt(hub, thread, target, next, request, linearCommentFresh);
+  }
+  if (Object.hasOwn(outcome, 'linearCommentVerdict')) return require('../linear-comment-delivery.js').settleUnsentFresh(hub, thread, target, next, outcome.linearCommentVerdict);
   return applyLegacyResult(hub, thread, target, next, details, outcome, { split: false });
 }

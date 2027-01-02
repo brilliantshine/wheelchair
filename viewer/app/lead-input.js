@@ -676,7 +676,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
 
   const helperRecovery = require('./helper-recovery.js');
   helperRecovery.accepted(thread, target, entry, at);
-  if (!alreadySent && !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && entry.source !== 'consultation') {
+  if (!alreadySent && !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && entry.source !== 'consultation' && entry.source !== 'linear-comment') {
     thread.sent ||= [];
     const payloadText = submitted ?? entry._lead_input?.text ?? entry.text;
     const visibleText = stripStyleTrailer(payloadText);

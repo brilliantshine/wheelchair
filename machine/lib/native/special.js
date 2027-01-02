@@ -154,4 +154,17 @@ function request(mode, name, args, key) {
   return { route: mode, body, read: reads.has(action) };
 }
 
-module.exports = { entries, request };
+function linearCommentRequest(name, args) {
+  if (name !== 'wheelchair_linear_comment') return null;
+  const allowed = ['action', 'ref', 'body'];
+  if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !allowed.includes(k))) {
+    throw refusal(400, 'invalid linear-comment arguments');
+  }
+  if (!['read', 'decline', 'handoff', 'reply'].includes(args.action)) throw refusal(400, 'invalid linear-comment action');
+  if (typeof args.ref !== 'string' || !args.ref.trim()) throw refusal(400, 'linear-comment requires ref');
+  if (args.action === 'reply' && (typeof args.body !== 'string' || !args.body.trim())) throw refusal(400, 'linear-comment reply requires body');
+  if (args.action !== 'reply' && args.body !== undefined) throw refusal(400, 'only linear-comment reply accepts body');
+  return { route: 'linear-comment', read: args.action === 'read', body: { action: args.action, ref: args.ref, ...(args.body !== undefined ? { body: args.body } : {}) } };
+}
+
+module.exports = { entries, request, linearCommentRequest };
