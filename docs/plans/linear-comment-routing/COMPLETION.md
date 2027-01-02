@@ -2,7 +2,7 @@
 slug: linear-comment-routing
 date: 2027-01-01
 implemented-by: Gemini Helium workers and GPT sub-lead integration
-verified-by: []
+verified-by: [GPT, Gemini]
 ---
 
 # Completion Report — Answer Linear comments through the right lead
@@ -78,7 +78,23 @@ warning: skipped pyflakes: pyflakes is not installed
 
 ### Full run and later checks
 
-Independent reports confirmed both Check Once Built rows. Both independent verifiers passed current-round issue link eligibility. Full-run coverage is pending re-verification of the native tool inventory and test picker repairs.
+Both independent verifiers passed `287392f6b525c6bb57452804e9292f366512ac0c` in round 7. Both Check Once Built rows passed against the saved probe and isolated fixtures. The final focused results include 52 Project Linear browser tests, 13 comment authority tests, and 32 picker tests. The verifiers also checked both private delivery roles and connector paths, public history and export, the scoped native relay, and guarded write reconciliation.
+
+The complete retry passed using two Node workers and two browser workers. The original run's Firefox scroll assertion matched the comparison commit's exact failure and also passed in the final full run. Code checks passed with the existing optional `pyflakes` skip. No live Linear requests, postings, sign-ins or credential-store reads were used.
+
+```text
+commit 287392f6b525c6bb57452804e9292f366512ac0c
+suite viewer-browser exit 0 seconds 274
+suite viewer-node exit 0 seconds 20
+suite machine exit 0 seconds 49
+suite test-support exit 0 seconds 88
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 38
+```
 
 ## Known gaps / residual risks
 
