@@ -130,6 +130,17 @@ created: 2027-01-01
 | Mechanics | minor | Adding the notification position could reset unrelated cursors | upheld | Give the notification feed a separate state file. |
 | Mechanics | minor | Missing on-disk router and guide updates | upheld | Name required files in scope and validation. |
 
+### Round 2 — 2027-01-01
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `a1f823f442b44fbce1774126e5776e1f0b7ee5e1`. **State:** reserved.
+
+**Changed since Round 1:** Added destinations and wake policy, a send-time reply guard and retry contract, private delivery filtering, durable agent-ID admission, separate notification state, and integration and guide coverage. Removed the conflicting edit rule.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
