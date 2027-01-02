@@ -21,11 +21,20 @@ function malformed() { return new LinearError('linear-error', { sent: true }); }
 
 function validateAttachment({ op, issueId, input, id, owner, expect, by_user }) {
   if (!owner || id !== undefined || expect !== undefined || by_user !== undefined || !idValue(issueId) || !object(input)
-    || !fileUrl(input.asset_url) || !(idValue(input.assignee_id) || op === 'removeAttachment' && input.assignee_id === null)) throw invalid();
+    || !fileUrl(input.asset_url) || !(idValue(input.assignee_id) || op !== 'publishAttachment' && input.assignee_id === null)) throw invalid();
   const { attachment_id: attachmentId, metadata, title, subtitle } = input;
   if (op === 'publishAttachment' && attachmentId !== undefined || op === 'updateAttachmentReceipt' && !idValue(attachmentId)
     || attachmentId !== undefined && !idValue(attachmentId)) throw invalid();
   const fields = ['assignee_id', 'asset_url', 'attachment_id'];
+  if (op !== 'publishAttachment') {
+    fields.push('expected_updated_at');
+    if (input.expected_updated_at !== undefined &&
+        (typeof input.expected_updated_at !== 'string' || !Number.isFinite(Date.parse(input.expected_updated_at)))) throw invalid();
+  }
+  if (op === 'removeAttachment') {
+    fields.push('unless_picked_up');
+    if (input.unless_picked_up !== undefined && typeof input.unless_picked_up !== 'boolean') throw invalid();
+  }
   if (op !== 'removeAttachment') {
     fields.push('title', 'subtitle', 'metadata');
     if (typeof title !== 'string' || !title.trim() || title.length > 2048
@@ -80,8 +89,13 @@ function removed(entry) {
 async function inspect(query, entry) {
   const { op, issueId, input, targetId, updatedAt } = entry;
   const attachment = await find(query, issueId, input.asset_url, targetId ?? input.attachment_id);
-  if (op === 'removeAttachment') return attachment ? { attachment } : { record: removed(entry) };
-  if (attachment && matches(input, attachment)) return { record: attachment };
+  if (op === 'removeAttachment' && !attachment) return { record: removed(entry) };
+  if (op !== 'removeAttachment' && attachment && matches(input, attachment)) return { record: attachment };
+  if (attachment && input.expected_updated_at && attachment.updated_at !== input.expected_updated_at) return { kind: 'conflict' };
+  if (op === 'removeAttachment') {
+    if (input.unless_picked_up && Object.keys(attachment.metadata).some(key => key.startsWith('pickup_'))) return { kind: 'conflict' };
+    return { attachment };
+  }
   if (op === 'publishAttachment') return attachment ? { kind: 'conflict' } : {};
   if (!attachment) return { kind: 'not-found' };
   if (updatedAt && attachment.updated_at !== updatedAt) return { kind: 'conflict' };
@@ -107,8 +121,10 @@ async function mutate(client, entry, check, expected) {
   if (record.asset_url !== url || (targetId && record.id !== targetId) || !matches(input, record)) throw malformed();
   return record;
 }
-function request(op, owner, { key, issueId, assetUrl, assigneeId, attachmentId, title, subtitle, metadata }) {
+function request(op, owner, { key, issueId, assetUrl, assigneeId, attachmentId, expectedUpdatedAt, unlessPickedUp, title, subtitle, metadata }) {
   const input = { asset_url: assetUrl, assignee_id: assigneeId, ...(attachmentId === undefined ? {} : { attachment_id: attachmentId }) };
+  if (expectedUpdatedAt !== undefined) input.expected_updated_at = expectedUpdatedAt;
+  if (unlessPickedUp !== undefined) input.unless_picked_up = unlessPickedUp;
   if (op !== 'removeAttachment') Object.assign(input, { title, ...(subtitle === undefined ? {} : { subtitle }), metadata });
   return { key, op, issueId, owner, input };
 }

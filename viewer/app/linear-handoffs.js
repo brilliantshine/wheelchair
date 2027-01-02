@@ -5,7 +5,9 @@ const path = require('node:path');
 const { appError, atomicWrite, readJson } = require('./state');
 const handoff = require('./handoff');
 const { bindingOf, contextUnavailable, exactSource, liveContext, obsolete, offerContext, sameOffer, stale, temporary } = require('./linear-handoff-context');
-const { publish, remove } = require('./linear-handoff-publication');
+const { Recipients } = require('./linear-handoff-recipient');
+const { PickupReceipts } = require('./linear-handoff-receipts');
+const { matchesAttachment, publish, remove } = require('./linear-handoff-publication');
 
 const since = attempt => ({ shared_at: attempt.shared_at, picked_up_at: attempt.picked_up_at });
 const none = () => ({ state: 'none' });
@@ -23,6 +25,8 @@ class LinearHandoffs {
     this.running = new Map();
     this.cursor = 0;
     this.opens = new Map();
+    this.recipients = new Recipients(this);
+    this.receipts = new PickupReceipts(this);
     hub.linear.onWorkspaceLost?.(keys => this.workspaceLost(keys));
   }
 
@@ -69,9 +73,11 @@ class LinearHandoffs {
   }
 
   async workspaceLost(keys) {
+    const lost = new Set([].concat(keys));
+    for (const key of lost) this.recipients.forget(key);
     const records = await this.records();
     for (const [id, record] of Object.entries(records)) {
-      const affected = item => keys.includes(item?.projectKey);
+      const affected = item => lost.has(item?.projectKey);
       if (!affected(record.preview) && !Object.values(record.attempts).some(affected)) continue;
       await this.edit(id, draft => {
         if (affected(draft.preview)) delete draft.preview;
@@ -92,12 +98,15 @@ class LinearHandoffs {
     });
   }
 
-  async verifyReceipt(attempt, live) {
-    if (attempt.attachment_id && !attempt.undone && this.reconcileReceipt) {
-      await this.reconcileReceipt(attempt, live);
-      return this.find(attempt);
-    }
-    return attempt;
+  verifyPickup(context) { return this.recipients.verify(context); }
+  queuePickupReceipt(context) { return this.receipts.queue(context); }
+  pickup(input) { return this.recipients.pickup(input); }
+
+  async verifyReceipt(attempt, { linear }) {
+    if (!attempt.attachment_id || attempt.undone || attempt.removed) return attempt;
+    const row = await linear.files.find({ issueId: attempt.issue_id, assetUrl: attempt.assetUrl, attachmentId: attempt.attachment_id });
+    if (matchesAttachment(attempt, row)) await this.receipts.reconcile(this, attempt, row, linear);
+    return this.find(attempt);
   }
 
   async check(attempt) {
@@ -144,7 +153,7 @@ class LinearHandoffs {
     await this.edit(id, draft => {
       draft.preview = { ...context.offer, projectKey: context.projectKey, preview_id, export_id: value.export_id, sha256: value.sha256 };
     });
-    return { ...observed.display, preview_id, history: value.history, bytes: value.bytes.length, export: JSON.parse(value.bytes.toString('utf8')) };
+    return { ...observed.display, filename: value.filename, preview_id, history: value.history, bytes: value.bytes.length, export: JSON.parse(value.bytes.toString('utf8')) };
   }
 
   async approve(id, record, context, previewId) {
@@ -157,7 +166,11 @@ class LinearHandoffs {
       await this.clearPreview(id, preview);
       throw stale();
     }
-    try { await this.native.readLinearPreview(this.hub, id, bindingOf(attempt), { export_id, sha256 }); }
+    try {
+      const approved = await this.native.readLinearPreview(this.hub, id, bindingOf(attempt), { export_id, sha256 });
+      attempt.display = { ...attempt.display, filename: approved.filename };
+      if ((await liveContext(this.hub, attempt)).assigneeId !== attempt.assignee_id) throw stale();
+    }
     catch (error) {
       if ([404, 409, 410].includes(error.status)) await this.clearPreview(id, preview);
       throw error;
@@ -196,7 +209,7 @@ class LinearHandoffs {
     const active = this.activeAttempt(thread, record);
     if (active) {
       const frozen = exactSource(thread, active);
-      const can_undo = frozen && !active.picked_up_at;
+      const can_undo = frozen && !active.picked_up_at && !active.ownership_pending;
       if (!await this.signedFor(active)) {
         if (!frozen) return none();
         return { state: active.picked_up_at ? 'picked_up' : 'cancelled', reason: reconnect, can_undo };
@@ -207,7 +220,7 @@ class LinearHandoffs {
       if (active.picked_up_at) return { ...display, state: 'picked_up', ...since(active) };
       if (unavailable) {
         const settlingPush = !frozen && Boolean(thread._handoff_exports?.[active.export_id]);
-        return { ...display, state: 'cancelled', can_undo, retry: !settlingPush && !active.removed && Boolean(reason),
+        return { ...display, state: 'cancelled', can_undo, retry: !active.removed && Boolean(reason),
           reason: settlingPush ? 'The assignment changed while GitHub was confirming the push. The saved export is kept for recovery.' : reason || cancelled };
       }
       if (active.shared_at) return { ...display, state: 'shared', ...since(active), can_undo, ...(reason ? { reason, retry: true } : {}) };
@@ -240,7 +253,7 @@ class LinearHandoffs {
       const record = await this.record(id);
       const active = this.activeAttempt(thread, record);
       if (action === 'retry' && active?.reason && !active.picked_up_at &&
-          (!active.publish_refused || active.invalidated) && !(active.invalidated && thread._handoff_exports?.[active.export_id])) {
+          (!active.publish_refused || active.invalidated)) {
         await this.advance(active, true);
       }
       else if (action === 'undo' && active && !active.picked_up_at && exactSource(thread, active)) {
@@ -286,8 +299,6 @@ class LinearHandoffs {
       const superseded = await obsolete(this.hub, attempt);
       if (superseded && !attempt.invalidated) attempt = await this.patch(attempt, { invalidated: true });
       const live = await liveContext(this.hub, attempt);
-      // T5 verifies a receipt and Git claim before any removal of a shared
-      // attachment. It may update picked_up_at and returns through this journal.
       attempt = await this.verifyReceipt(attempt, live);
       if (attempt.picked_up_at) return;
       const frozen = exactSource(thread, attempt);
@@ -299,11 +310,9 @@ class LinearHandoffs {
       if (attempt.invalidated) {
         if (attempt.removed) return;
         if (pendingPush && !frozen) {
-          if (!pendingPush.pushed) throw appError(409, 'The earlier GitHub push is still unresolved.');
           const { export_id, sha256 } = attempt;
-          // Only finish a native freeze already proven by its marker. If native
-          // now needs to send to GitHub, the recheck denies that send.
-          await this.native.publishLinearExport(this.hub, thread.id, bindingOf(attempt), { export_id, sha256 }, { recheck: () => false });
+          const settled = await this.native.settleLinearExport?.(this.hub, thread.id, bindingOf(attempt), { export_id, sha256 });
+          if (!['frozen', 'released'].includes(settled?.state)) throw appError(409, 'The earlier GitHub push is still unresolved.');
         }
         await remove(this, attempt);
       } else if (!attempt.shared_at && !thread.handoff_op) await publish(this, attempt);
@@ -346,6 +355,10 @@ class LinearHandoffs {
   }
 
   async tick() {
+    await Promise.all([this.tickSenders(), this.receipts.tick(), this.recipients.kick()]);
+  }
+
+  async tickSenders() {
     const records = await this.records();
     const ids = Object.keys(records).filter(id => records[id].preview || Object.values(records[id].attempts).some(needsUpkeep));
     for (const [id, after] of this.opens) if (after <= this.hub.now()) this.opens.delete(id);
