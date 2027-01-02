@@ -57,6 +57,13 @@ async function runSplitJob(hub, job) {
   const state = splitState(hub);
   let outcome;
   const dispatch = async () => {
+    if (job.linearCommentFresh) {
+      const fresh = await hub.thread(job.threadId);
+      const found = splitFence(hub, fresh, job);
+      if (!found) return { error: Object.assign(new Error('linear comment fence changed'), { linearCommentVerdict: null }) };
+      const verdict = await require('../linear-comment-delivery.js').canDeliver(hub, fresh, found.target, found.next);
+      if (verdict !== true) return { error: Object.assign(new Error(verdict === false ? 'linear comment stale' : 'linear comment unavailable'), { linearCommentVerdict: verdict }) };
+    }
     if (job.legacy) return performLegacySubmit(hub, job.legacy.request);
     try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
     catch (error) { return { error }; }
@@ -82,6 +89,10 @@ async function runSplitJob(hub, job) {
         const fresh = await hub.thread(job.threadId);
         const found = splitFence(hub, fresh, job);
         if (!found) return;
+        if (job.linearCommentFresh && outcome?.error && Object.hasOwn(outcome.error, 'linearCommentVerdict')) {
+          await require('../linear-comment-delivery.js').settleUnsentFresh(hub, fresh, found.target, found.next, outcome.error.linearCommentVerdict);
+          return;
+        }
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
           : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: job.sendNowMode, safeTypingRefusal: job.safeTypingRefusal, ...outcome });

@@ -281,7 +281,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
 
 function applyFirstDeliveryEffects(thread, target, next, ended, deliveredStyleVersion) {
   require('../peer-log.js').received(thread, next);
-  if (!ended && quiet.watched(target) && !helperRecovery.privateEntry(next)) target.owes_reply = true;
+  if (!ended && quiet.watched(target) && !helperRecovery.privateEntry(next) && next.source !== 'linear-comment') target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
     const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)
       ? next[DESIGNER_FEEDBACK_MARKER] === true
@@ -313,7 +313,7 @@ async function recordDelivery(hub, thread, target, next, {
   }
   thread.sent ||= [];
   helperRecovery.accepted(thread, target, next);
-  if (!helperRecovery.privateEntry(next) && !next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update' && next.source !== REFUSAL_RECOVERY_SOURCE && next.source !== EMPTY_TURN_RECOVERY_SOURCE) {
+  if (!helperRecovery.privateEntry(next) && !next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update' && next.source !== 'linear-comment' && next.source !== REFUSAL_RECOVERY_SOURCE && next.source !== EMPTY_TURN_RECOVERY_SOURCE) {
     if (submitResult?.transcript_record && next.submit_id) {
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, submitResult.transcript_record);
     }

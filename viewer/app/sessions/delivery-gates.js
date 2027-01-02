@@ -113,7 +113,14 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     const head = target.queue[0];
     const obsoleteGroup = thread.project_lead && head.auto_group === true && require('../project-lead.js').hasPendingUserDecision(thread);
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
+    const linearCommentDelivery = require('../linear-comment-delivery.js');
     const pinnedFollow = head._lead_input && head._lead_input.state !== 'no_effect' && leadInput.hasUnresolvedEntryReceipt(head);
+    const linearCommentEligibility = linearCommentDelivery.isLinearCommentEntry(head) && !pinnedFollow
+      ? await linearCommentDelivery.canDeliver(hub, thread, target, head)
+      : null;
+    const staleLinearComment = linearCommentDelivery.isLinearCommentEntry(head) && !pinnedFollow
+      && linearCommentEligibility === false
+      && linearCommentDelivery.canDropStaleEntry(head);
     const staleFollow = head.source === followThrough.SOURCE && !pinnedFollow && !followThrough.mayDispatch(thread, target, head, { midTurn });
     const staleRefusal = head.source === REFUSAL_RECOVERY_SOURCE && !pinnedFollow && (
       midTurn || !target.live || target.finished || target._native_stop || target.restart_hold
@@ -133,7 +140,7 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     );
     const deferredUnreservedFollowUpdate = head.source === 'follow_update' && !head.submit_id && !head._lead_input
       && target.queue.some((entry) => entry.source !== 'follow_update');
-    if (!obsoleteGroup && !invalidConsultation && !staleFollow && !staleRefusal && !staleEmptyTurn && !deferredUnreservedFollowUpdate) break;
+    if (!obsoleteGroup && !invalidConsultation && !staleLinearComment && !staleFollow && !staleRefusal && !staleEmptyTurn && !deferredUnreservedFollowUpdate) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
     quiet.headLeft(thread, target, head, hub);

@@ -102,9 +102,9 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
     dropUnpinnedRefusalFollowUps(thread, target);
     delete target._native_empty_turn_streak;
   }
-  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(linearSetup === true ? { linear_setup: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
+  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' || source === 'linear-comment' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(linearSetup === true ? { linear_setup: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
-  if (source !== 'follow_update') {
+  if (source !== 'follow_update' && source !== 'linear-comment') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
     followThrough.continuation(thread, target, message);
     if (text === 'Continue.' && source === 'app') {
@@ -266,7 +266,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
     const stillUnresolved = [];
     for (const entry of raw) {
       if (leadInput.hasUnresolvedEntryReceipt(entry)) stillUnresolved.push(entry);
-      else if (entry.source !== 'follow_update') settled.push(entry);
+      else if (entry.source !== 'follow_update' && entry.source !== 'linear-comment') settled.push(entry);
     }
     if (!settled.length && stillUnresolved.length === raw.length) continue;
     const filtered = threads.filterLeadQueueItems(thread, settled);

@@ -31,7 +31,7 @@ function refusalFollowUpText(refusal) {
 
 function isRealQueuedInput(entry, ignoreId = null) {
   if (!entry || (ignoreId && entry.id === ignoreId)) return false;
-  if (entry.source === REFUSAL_RECOVERY_SOURCE || entry.source === EMPTY_TURN_RECOVERY_SOURCE || entry.source === followThrough.SOURCE) return false;
+  if (entry.source === REFUSAL_RECOVERY_SOURCE || entry.source === EMPTY_TURN_RECOVERY_SOURCE || entry.source === followThrough.SOURCE || entry.source === 'linear-comment') return false;
   if (entry.quiet === 'agent') return false;
   return true;
 }

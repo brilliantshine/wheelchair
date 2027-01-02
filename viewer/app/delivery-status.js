@@ -284,7 +284,7 @@ function evaluate(hub, thread, target, options) {
   const queue = queueOf(thread, target);
   if (!queue.length || require('./typing-transfers.js').admittedAttempt(thread, target, queue[0])) return null;
   const head = queue[0];
-  if (head.source === 'follow_update') return null;
+  if (head.source === 'follow_update' || head.source === 'linear-comment') return null;
   if (['typing_paused', 'typing_draft'].includes(target.delivery_error?.code)) return { state: target.delivery_error.code };
   // A buffered draft is the pane's own state and keeps its own explanation.
   if (head._lead_input?.state === 'buffered') return null;
