@@ -200,7 +200,7 @@ flowchart TD
 | T6 | tricky — Repair comment ownership and guarded dispatch | Linear comments router, guard, claims and test fixtures | Sub-lead · GPT | wc-7272e44f1730 | Real hub and guarded writes suites | done |
 | T7 | Keep scoped comment tool input and output out of public history | Connector transcript tool steps and history regression coverage | Sub-lead · GPT | wc-7272e44f1730 | Session history, connector tools and code checks | done |
 | T8 | Baseline new comment watchers | Shared change fanout, comment watcher registration, and real hub regression fixtures | Sub-lead · GPT | wc-7272e44f1730 | Shared changes, hub, and comment authority suites | done |
-| T9 | Catch up from the saved comment activation boundary | Shared comment collection and real hub regressions | Standard | — | Shared changes, hub, and comment authority suites | pending |
+| T9 | Catch up from the saved comment activation boundary | Shared comment collection and real hub regressions | Sub-lead · GPT | wc-7272e44f1730 | Shared changes, hub, and comment authority suites | done |
 
 ## Log
 
