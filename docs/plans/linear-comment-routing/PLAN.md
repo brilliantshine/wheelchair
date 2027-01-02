@@ -106,3 +106,4 @@ created: 2027-01-01
 
 - Confirmed the idea. The source map is complete. A live mention fixture and authorized read path are still needed.
 - Package history has two earlier workspace sign-ins and no approved test workspace, recorded mention fixture, or existing read command. The current public Comment schema exposes its Markdown body and no structured person-mention field on the Comment object. Keep the probe inside an authorized path and retain only scrubbed evidence.
+- Baseline on the current checkout: 189 tests passed across linear-changes, linear-hub, linear-writes, linear-guarded-writes, and project-lead-linear. These cover the existing service behavior and use fake Linear responses.
