@@ -5,7 +5,7 @@ const { appError } = require('../state');
 const settings = require('../settings');
 const projectLead = require('../project-lead');
 const { Store } = require('./store');
-const { isBoardCurrent, isMatchingMention, notifReady, ownsScope, resolveScope, captureScopeFence } = require('./scope');
+const { isBoardCurrent, isCurrentIssueLink, isMatchingMention, notifReady, ownsScope, resolveScope, captureScopeFence } = require('./scope');
 const { isEligibleLiveLead, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const ALLOWED_KEYS = new Set(['action', 'ref', 'body']);
@@ -121,7 +121,7 @@ async function authorizeCaller(router, thread, callingSession, ref, retry = true
     if (freshThread.project_lead || freshThread.id !== owner.thread_id) {
       throw appError(403, 'caller does not own this comment');
     }
-    if (boardEntry.links?.[freshThread.id]?.issue_id !== comment.issue_id) {
+    if (!isCurrentIssueLink(freshThread, boardEntry.links?.[freshThread.id], comment.issue_id)) {
       throw appError(409, 'thread is no longer linked to this issue');
     }
   } else if (owner.role === 'project') {
@@ -274,13 +274,17 @@ async function handleHandoff(router, thread, callingSession, input) {
 
   let targetThread = null;
   let targetLead = null;
+  let targetVersion;
   for (const threadId of scope.linkThreadIds) {
+    const version = router.store.getThreadVersion(threadId);
     let candidate;
     try { candidate = await router.hub.threadSnapshot(threadId); } catch { continue; }
+    if (!isCurrentIssueLink(candidate, scope.entry.links?.[threadId], ctx.comment.issue_id)) continue;
     const lead = isEligibleLiveLead(candidate, null, { allowStarting: true });
     if (lead) {
       targetThread = candidate;
       targetLead = lead;
+      targetVersion = version;
       break;
     }
   }
@@ -290,6 +294,9 @@ async function handleHandoff(router, thread, callingSession, input) {
 
   const verified = await authorizeCaller(router, thread, callingSession, input.ref);
 
+  const handoffCurrent = () => verified.fence() && router.store.getThreadVersion(targetThread.id) === targetVersion &&
+    isCurrentIssueLink(targetThread, router.hub.linearBoard.store.data?.projects[ctx.projectKey]?.links?.[targetThread.id],
+      ctx.comment.issue_id);
   const offerId = crypto.randomUUID();
   const { committed, result } = await router.store.mutate(tx => {
     const ws = tx.workspace(ctx.workspaceId);
@@ -328,7 +335,7 @@ async function handleHandoff(router, thread, callingSession, input) {
     tx.bumpFence(ctx.workspaceId, ctx.commentId);
     tx.bumpAuthority(ctx.workspaceId);
     return { offerId, ref };
-  }, { fence: verified.fence });
+  }, { fence: handoffCurrent });
   if (!committed || result === 'stale') throw appError(409, 'comment offer is no longer current');
   if (result === 'claimed') throw appError(409, 'a reply is already claimed for this comment');
 

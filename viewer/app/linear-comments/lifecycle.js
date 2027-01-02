@@ -5,7 +5,7 @@ const projectLead = require('../project-lead');
 const { currentLiveLead } = require('../lead-recipient');
 const liveRestart = require('../live-restart');
 const followRecovery = require('../project-follow-recovery');
-const { isEligibleLinkThread } = require('./scope');
+const { isCurrentIssueLink } = require('./scope');
 
 function parseProjectKey(projectKey) {
   try {
@@ -32,13 +32,12 @@ function isEligibleLiveLead(thread, callingSession = null, { sessionInstance = u
   return live;
 }
 
-async function resolveThreadLead(hub, projectKey, threadIds) {
-  const parts = parseProjectKey(projectKey);
-  if (!parts || !threadIds.length) return null;
+async function resolveThreadLead(hub, entry, threadIds, issueId) {
+  if (!threadIds.length) return null;
   for (const threadId of threadIds) {
     let thread;
     try { thread = await hub.threadSnapshot(threadId); } catch { continue; }
-    if (!isEligibleLinkThread(thread)) continue;
+    if (!isCurrentIssueLink(thread, entry.links?.[threadId], issueId)) continue;
     const lead = isEligibleLiveLead(thread, null, { allowStarting: true });
     return { thread, lead, live: Boolean(lead) };
   }

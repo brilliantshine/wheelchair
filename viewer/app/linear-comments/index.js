@@ -700,7 +700,7 @@ class LinearComments {
         await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
         return;
       }
-      const target = await resolveThreadLead(this.hub, snap.owner.project_key, [snap.owner.thread_id]);
+      const target = await resolveThreadLead(this.hub, scope.entry, [snap.owner.thread_id], snap.issue_id);
       if (!target) {
         await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
         return;
@@ -749,7 +749,7 @@ class LinearComments {
       return;
     }
 
-    const target = await resolveThreadLead(this.hub, scope.projectKey, scope.linkThreadIds);
+    const target = await resolveThreadLead(this.hub, scope.entry, scope.linkThreadIds, snap.issue_id);
     if (!target) {
       await this.holdComment(workspaceId, commentId, scope.projectKey, 'thread', 'no-eligible-link');
       return;

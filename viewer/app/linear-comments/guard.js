@@ -2,7 +2,7 @@
 
 const { LinearError } = require('../linear/client');
 const settings = require('../settings');
-const { isBoardCurrent, isMatchingMention, notifReady, ownsScope, captureScopeFence } = require('./scope');
+const { isBoardCurrent, isCurrentIssueLink, isMatchingMention, notifReady, ownsScope, captureScopeFence } = require('./scope');
 const { findProjectLeadThread, isEligibleLiveLead, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const sameOwner = (a, b) => Boolean(a && b && a.workspace_id === b.workspace_id && a.person_id === b.person_id);
@@ -92,13 +92,11 @@ async function verifyOwnerAndNotifications(router, ctx, snap, handle) {
 
   const targetThreadId = snap.comment.owner.thread_id;
   if (snap.comment.owner.role === 'thread') {
-    if (!targetThreadId || boardEntry.links?.[targetThreadId]?.issue_id !== snap.comment.issue_id) {
-      throw new LinearError('not-allowed', { sent: false });
-    }
     let thread;
     try { thread = await router.hub.threadSnapshot(targetThreadId); }
     catch { throw new LinearError('not-allowed', { sent: false }); }
-    if (!isEligibleLiveLead(thread, snap.claim.session_name, { sessionInstance: snap.claim.session_instance })) {
+    if (!isCurrentIssueLink(thread, boardEntry.links?.[targetThreadId], snap.comment.issue_id) ||
+        !isEligibleLiveLead(thread, snap.claim.session_name, { sessionInstance: snap.claim.session_instance })) {
       throw new LinearError('not-allowed', { sent: false });
     }
   } else if (snap.comment.owner.role === 'project') {

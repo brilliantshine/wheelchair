@@ -399,3 +399,49 @@ test('initial comment catch-up covers the saved boundary only for the new routin
   assert.equal(commentRef(hub, 'workspace', 'old'), null);
   assert.deepEqual(sharedEvents, ['later']);
 });
+
+test('a new round revokes the old issue link before reading or dispatching a comment', async t => {
+  const { ctx, ws, thread, ref } = await linkedComment(t);
+  ws.writes.holdUntil = ctx.now() + 600000;
+  const reply = await commentRoute(ctx, { calling_session: thread.active_lead, action: 'reply', ref, body: 'Round one draft' });
+  assert.equal(reply.status, 200);
+  await ctx.hub.withThread(thread.id, async () => {
+    const updated = await ctx.hub.thread(thread.id);
+    updated.round = { n: 2, started_at: ctx.iso() };
+    await ctx.hub.save(updated);
+  });
+
+  const stale = await commentRoute(ctx, { calling_session: thread.active_lead, action: 'read', ref });
+  assert.equal(stale.status, 409);
+  ws.writes.holdUntil = 0;
+  await ws.writes.tick();
+  await until(() => ws.writes.entries.some(entry => entry.id === reply.body.id && entry.status === 'settled'));
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+
+  const at = ctx.iso();
+  seedFakeComment(ctx.fake, { id: 'old-link-comment', createdAt: at, updatedAt: at });
+  await pollChanges(ctx, ws);
+  await until(() => Boolean(ctx.hub.linearComments.store.data.workspaces.workspace.comments['old-link-comment']));
+  await pollNotifications(ctx, ws);
+  await pollNotifications(ctx, ws);
+  await until(async () => {
+    await ctx.hub.linearComments.tick();
+    return ctx.hub.linearComments.store.data.workspaces.workspace.comments['old-link-comment'].status === 'left-in-linear';
+  });
+  assert.equal(commentRef(ctx.hub, 'workspace', 'old-link-comment'), null);
+
+  await seedBoardProject(ctx.hub, { links: { [thread.id]: { issue_id: 'round-two-issue', round: 2 } } });
+  const nextAt = ctx.iso();
+  seedFakeIssue(ctx.fake, { id: 'round-two-issue', updatedAt: nextAt });
+  seedFakeComment(ctx.fake, { id: 'current-link-comment', issueId: 'round-two-issue', createdAt: nextAt, updatedAt: nextAt });
+  await pollChanges(ctx, ws);
+  await until(() => Boolean(ctx.hub.linearComments.store.data.workspaces.workspace.comments['current-link-comment']));
+  await pollNotifications(ctx, ws);
+  await pollNotifications(ctx, ws);
+  await until(async () => {
+    await ctx.hub.linearComments.tick();
+    return ctx.hub.linearComments.store.data.workspaces.workspace.comments['current-link-comment'].active_offer?.delivery_state === 'enqueued';
+  });
+  const current = commentRef(ctx.hub, 'workspace', 'current-link-comment');
+  assert.equal((await commentRoute(ctx, { calling_session: thread.active_lead, action: 'read', ref: current })).status, 200);
+});

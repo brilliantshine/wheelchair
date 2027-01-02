@@ -1,6 +1,7 @@
 'use strict';
 
 const settings = require('../settings');
+const rounds = require('../rounds');
 const { trackedIssues } = require('../linear-board/store');
 
 const PRIORITY = ['link', 'tracked', 'project', 'team'];
@@ -44,8 +45,9 @@ function hasNotifCycle(status) {
   );
 }
 
-function isEligibleLinkThread(thread) {
-  return Boolean(thread && !thread.archived && !thread.handed_off);
+function isCurrentIssueLink(thread, link, issueId) {
+  return Boolean(thread && link && !thread.archived && !thread.handed_off &&
+    link.issue_id === issueId && (link.round || 1) === rounds.number(thread));
 }
 
 function isBoardCurrent(entry, hub, value, key, workspaceId, personId) {
@@ -80,8 +82,7 @@ async function resolveScope(hub, workspaceId, issueId, { isMention = false, issu
 
     const linkThreadIds = [];
     for (const [threadId, link] of Object.entries(entry.links || {})) {
-      if (link?.issue_id !== issueId) continue;
-      if (isEligibleLinkThread(threadsById.get(threadId))) {
+      if (isCurrentIssueLink(threadsById.get(threadId), link, issueId)) {
         linkThreadIds.push(threadId);
       }
     }
@@ -164,26 +165,15 @@ async function ownsScope(hub, workspaceId, owner, issueId, handle, personId) {
     (owner.role !== 'thread' || (scope.level === 'link' && scope.linkThreadIds.includes(owner.thread_id)));
 }
 
-async function hasCurrentLink(hub, workspaceId, projectKey, threadId, issueId, personId = null) {
-  const value = await settings.load(hub);
-  const entry = await hub.linearBoard.store.get(projectKey);
-  if (!isBoardCurrent(entry, hub, value, projectKey, workspaceId, personId)) return false;
-  if (entry.links?.[threadId]?.issue_id !== issueId) return false;
-  let thread;
-  try { thread = await hub.threadSnapshot(threadId); } catch { return false; }
-  return isEligibleLinkThread(thread);
-}
-
 module.exports = {
   PRIORITY,
   isSafeLinearIssueUrl,
   isMatchingMention,
   notifReady,
   hasNotifCycle,
-  isEligibleLinkThread,
+  isCurrentIssueLink,
   isBoardCurrent,
   resolveScope,
   ownsScope,
   captureScopeFence,
-  hasCurrentLink,
 };

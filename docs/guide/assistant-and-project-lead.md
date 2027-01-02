@@ -88,7 +88,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:141`, `p
 
 When enabled, a project lead can receive mentions of the person signed in to the project’s selected Linear workspace. It can answer on the issue, ask you in Wheelchair, or pass the comment to the linked thread lead. If you deliberately stopped the project lead, use the original Linear Inbox mention until you resume it.
 
-Source: `viewer/app/linear-comments/index.js:716-735`, `viewer/app/linear-comments/lifecycle.js:69-84`, `protocol/app/project-lead.md:217-228`
+Source: `viewer/app/linear-comments/index.js:716-735`, `viewer/app/linear-comments/lifecycle.js:68-83`, `protocol/app/project-lead.md:217-228`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 

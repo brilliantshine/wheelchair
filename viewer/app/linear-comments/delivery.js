@@ -5,7 +5,7 @@ const settings = require('../settings');
 const projectLead = require('../project-lead');
 const handoff = require('../handoff');
 const { Store } = require('./store');
-const { isBoardCurrent, ownsScope, captureScopeFence } = require('./scope');
+const { isBoardCurrent, isCurrentIssueLink, ownsScope, captureScopeFence } = require('./scope');
 const { isEligibleLiveLead, enqueueDelivery, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const DELIVERY_FIRST_RETRY_MS = 5000;
@@ -112,7 +112,7 @@ async function canDeliver(router, thread, leadName, ref) {
   if (role === 'thread') {
     if (freshThread.project_lead || freshThread.id !== record.owner.thread_id) return false;
     if (value.project_leads === 'on' && record.mention_verified && !record.handed_off_from_project) return false;
-    if (boardEntry.links?.[freshThread.id]?.issue_id !== record.issue_id) return false;
+    if (!isCurrentIssueLink(freshThread, boardEntry.links?.[freshThread.id], record.issue_id)) return false;
   } else if (role === 'project') {
     if (!freshThread.project_lead || value.project_leads !== 'on') return false;
     if (projectLeadHoldReason(freshThread)) return null;
