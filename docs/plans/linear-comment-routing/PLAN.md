@@ -199,6 +199,9 @@ flowchart TD
 | T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-10 | Approved focused validation | done |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | done |
 
+| T6 | tricky — Repair comment ownership and guarded dispatch | Linear comments router, guard, claims and test fixtures | Standard | — | Real hub and guarded writes suites | pending |
+| T7 | Keep scoped comment tool input and output out of public history | Connector transcript tool steps and history regression coverage | Standard | — | Session history, connector tools and code checks | pending |
+
 ## Log
 
 - 2027-01-01 — T5 and integrated checks passed. The focused command passed 490 Node tests, Project Linear passed all 52 browser tests, native relay validation passed five tests and code checks passed. COMPLETION.md records Check Once Built rows 1 and 2.
