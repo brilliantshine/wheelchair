@@ -1,6 +1,6 @@
 ---
 slug: linear-reassignment-handoff
-status: planning
+status: ready-for-review
 created: 2027-01-01
 ---
 
@@ -11,15 +11,10 @@ created: 2027-01-01
 
 ## Open Questions
 
-### Q2 — Agree the mockups
-
-Review the sender's pending offer and approval, the recipient's board, and the sender's pickup status as a set.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---|---|---|---|
-| 1 | File upload is new to the shared service | Verify OAuth read/write with JSON upload, issue attachment, authenticated download and the workspace's file limit using synthetic content in an authorized test workspace. | Workspace sharing scope raised | Linear documents the steps and workspace-level authorization. Real API behavior remains to verify. |
 
 ## Decision Log
 
@@ -52,6 +47,30 @@ Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37
 
 ## Spec
 
+### Mockups
+
+| Exact file | Screen | Size |
+|---|---|---|
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-offer-busy-phone.html` | Sender thread — handoff offer while work is busy | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-review-approval-phone-v2.html` | Sender — exact-file review and approval | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-shared-phone-v2.html` | Sender thread — shared, waiting for pickup | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-picked-up-phone-v2.html` | Sender thread — picked up elsewhere | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-pickup-phone.html` | Recipient board — one-step handoff pickup | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-blocked-phone.html` | Recipient board — access blocker | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop.html` | Recipient board — desktop context | 1280 × 800 |
+
+### Owners
+
+- `viewer/app/linear-board/sync.js` owns confirmed issue assignment observations shared by board-write settlement and the workspace issue feed. It passes the confirmed transition to the transfer owner.
+- `viewer/app/linear-handoffs.js` (new) owns the Linear transfer record and orchestration per workspace, issue and export. Sender actions, board discovery, recipient pickup and receipt reconciliation enter through this module.
+- `viewer/app/handoff.js` owns export gates, the file format and validation, exact-byte staging and source freeze. Manual export and Linear transfer reuse it.
+- `viewer/app/handoff-import.js` and existing `handoff-ops.js` own import admission and durable Git claim/application respectively. The Linear pickup calls them, and application cannot resume the lead until its local issue binding succeeds.
+- `viewer/app/linear-board/actions.js` owns admitting and committing an issue-link reservation, including collisions with normal board starts or links. Existing board actions and the import use this boundary.
+- `viewer/app/linear/files.js` (new) owns Linear upload negotiation, byte transfer, file limits, downloads and asset URL validation, through the workspace handle. Use the existing shared client and write receipt model for authenticated requests and attachment mutations, including guards during project/account switches.
+- The existing thread header and board views render server-provided handoff status and send user actions. Screens never decide whether the file can be shared, the issue can be claimed, or a pickup succeeded.
+
+### User flow
+
 - Show an offer on an eligible linked thread when its issue passes from the signed-in sender to a different assignee, whether the reassignment starts in Wheelchair or Linear. Observe the transition from admissible saved issue records at the shared board application step, including successful own writes. Baseline loads, pending local wishes and rejected writes do not trigger it. Treat repeated observations as the same offer. Show the pending offer while the thread is busy and explain what needs to finish. Let existing work settle and recheck the existing export gates before opening the review. The sender must still review and approve the upload once the file is ready.
 - Stage a bounded export snapshot using the existing format builder, history filters and export digest. Bind approval to the saved export ID and digest, source thread and head, selected workspace, issue, and current assignee. Show the intended assignee, workspace, issue, and what the exact handoff file contains. Explain Linear's workspace-level file access and require a separate affirmative upload action. Require fresh review for changed assignment or workspace, branch or stage, or changes to the exportable content. On approval, recheck the live assignment and existing export gates and use the approved bytes. A retry after uncertain push or upload reuses the saved attempt, bytes and attachment identifier. Preserve the source export and a clear retry or take-back path when publication fails. [Linear file storage authentication](https://linear.app/developers/file-storage-authentication)
 - Use the project's workspace through the shared Linear service for file upload, issue attachment and authenticated download. Linear documents a signed PUT followed by use of the resulting asset URL. The same asset URL on the same issue identifies an attachment on retry. [Linear upload API](https://linear.app/developers/how-to-upload-a-file-to-linear) · [Linear attachments API](https://linear.app/developers/attachments)
@@ -77,6 +96,19 @@ Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37
 - Extend the existing handoff and Linear board browser specs for the sender's preview and approval and the recipient's pickup and matching access error. Cover user-visible rendering and wiring in the browser, with recovery paths exercised by Node tests.
 - Update the matching Linear and handoffs guide entries and their index. Use the repo's code checks and focused validation commands in the final Spec.
 
+
+### Validation commands
+
+```bash
+node test-support/code-checks.js
+npm --prefix viewer test -- test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js
+npm --prefix viewer test -- test/linear-board-sync.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js test/linear-updates.test.js
+npm --prefix viewer test -- test/linear-client.test.js test/linear-writes.test.js test/linear-workspaces.test.js test/linear-privacy.test.js
+npm --prefix viewer run test:browser -- test/app-handoff.spec.js test/app-board-linear.spec.js
+```
+
+Tests use local fake Linear accounts and synthetic history. Verify real API compatibility when a test workspace and its authorized users are available; until then, report the live check as unverified. A provider refusal leaves the approved export local and recoverable, with a retry option if the error can clear.
+
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
@@ -86,6 +118,7 @@ Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37
 
 | # | What to check | Round |
 |---|---|---|
+| 1 | In an authorized Linear test workspace, use the existing read/write OAuth connection with synthetic JSON handoff data. The nominated account can retrieve the issue attachment and download the exact bytes, and the sender can read a matching pickup status after the recipient applies it. Record if this live check remains unavailable. | planning |
 
 ## Review Rounds
 
