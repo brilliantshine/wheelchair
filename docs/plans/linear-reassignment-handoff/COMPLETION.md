@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: Claude Opus
     checks: GPT remediation workers and sub-lead integration
+  - round: 3
+    lane: Claude Opus
+    checks: GPT loader remediation and its sub-lead integration
 ---
 
 # Completion Report — Hand off a thread when its Linear issue is reassigned
@@ -103,3 +106,9 @@ Pass 2 independently verified all 588 focused Node tests, 97 browser tests (Chro
 The subsequent full run exposed a missing script declaration for the new thread Linear handoff module. The same loader check passed at the comparison commit. The separate mockup split timeout reproduced on the base revision with the same test and error. Succession and machine service checks passed when isolated with tracing, so their earlier full-run failures do not count as baseline evidence. The next verification round includes those files, and the next full run will use reduced concurrency.
 
 The exact source fix at `0e0315e2d69032b3bfa75bc9231606a7ee08ca8a` registers the new module once, before its first listed consumer. Independent scout review confirmed the order and left the loader checks intact. The merged revision passed both loader tests and all six focused sender and native recovery browser tests (`8 passed (20.4s)`). The eight shifted guide references were remapped. The focused traced cached-run invocations for both the machine service and succession files passed on the feature.
+
+### Remediation 3
+
+Pass 3 at `b1b774e9aa5975c0ec93f5efccef35870d41dbc5` verified the repaired thread loader and passed all earlier failing commands. The verifier recorded 588 focused Node tests, 97 browser tests, 17 focused machine handoff tests, 195 machine service tests, and the selected name-guard tests. The succession file passed all 47 tests. The mockup split file passed all 35, including the previously timed-out popup. Code checks passed with pyflakes skipped.
+
+The verifier returned FAIL on four additional approved-screen details. `REMEDIATION-3.md` records the corrections. The seven comparisons were checkpointed as one round. The repository full run remains pending.
