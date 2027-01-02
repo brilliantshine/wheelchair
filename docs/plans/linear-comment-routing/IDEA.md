@@ -1,6 +1,6 @@
 ---
 slug: linear-comment-routing
-status: draft
+status: confirmed
 mode: thorough
 created: 2027-01-01
 ---
