@@ -36,7 +36,7 @@ Source: `protocol/app/cards-lead.md:135`, `protocol/app/cards-lead.md:136`, `pro
 
 **Needs you** points to work waiting for your attention. A lead’s needs card offers **Keep going** and **Talk about it**. The app can also ask for permission, sign-in or a lead restart. A Restart lead card closes when the lead moves or the restart succeeds; it can be dismissed when the lead has ended. A live permission hold closes when it is settled.
 
-Source: `viewer/app/quiet.js:282-329`, `viewer/app/threads.js:1655-1660`, `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:89`
+Source: `viewer/app/quiet.js:282-329`, `viewer/app/threads.js:1653-1658`, `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:89`
 
 ### What are sudo reach and permit cards?
 
@@ -48,7 +48,7 @@ Source: `protocol/app/cards-lead.md:412`, `protocol/app/cards-lead.md:502`, `pro
 
 When you ask a project lead to create labels, teams, workflow states or projects in Linear, the hub posts a **Create in Linear?** card listing the exact items (1–20). Only you can press **Create** or **Don't create**. Once created, items are permanent in Linear and the hub reports each outcome back to the project lead.
 
-Source: `protocol/app/cards-lead.md:559-589`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/threads.js:1482`, `viewer/app/project-lead-actions.js:641`
+Source: `protocol/app/cards-lead.md:559-589`, `viewer/app/linear-setup/creations.js:60-76`, `viewer/app/threads.js:1480`, `viewer/app/project-lead-actions.js:641`
 
 ### What does choice for you mean on the progress line?
 
