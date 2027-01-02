@@ -1,6 +1,6 @@
 ---
 slug: linear-reassignment-handoff
-status: implementing
+status: verifying
 created: 2027-01-01
 ---
 
@@ -211,6 +211,8 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | done |
 
 ## Log
+
+- 2027-01-01 — The integrated feature passed all 569 focused Node tests and 96 Chromium tests with synthetic data. All seven approved mockup comparisons were published. Check Once Built rows 2 and 3 passed with local fixtures. Live Linear validation for row 1 remains unverified. Started Full verification.
 
 - 2027-01-01 — T5 accepted (band: self) at `b47067fcd7b1370c06051d2b299e39d2eeac0f5e`. T11 accepted (band: self) at `849c327c2037ad81e309446d63c5335109528d00`; `9a5d85d86` applies the approved exact-file SHA-256 marker. `1ad7d0c3d` preserves attachment recovery across workspace resets, accepts newer Linear returns after a manual export, and settles already-removed attachments. All 44 focused sender, recipient and native restart tests passed, including receipt-before-resume and one update to the same attachment. Code checks passed with pyflakes unavailable.
 - 2027-01-01 — T8 accepted (band: self) at `063649cc45bd69741d9d214460c9d08246b41d1f`. Final guide and viewer router integration at `dc0dce4ba`; verified 31 index and cross-guide anchors and 124 source ranges on 17 final changed reference lines, in addition to the 563 ranges checked at the original docs revision.
