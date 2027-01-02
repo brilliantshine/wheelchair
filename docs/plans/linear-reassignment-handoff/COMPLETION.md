@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Claude Opus
     checks: GPT top-tier workers and sub-lead integration
+  - round: 2
+    lane: Claude Opus
+    checks: GPT remediation workers and sub-lead integration
 ---
 
 # Completion Report — Hand off a thread when its Linear issue is reassigned
@@ -75,7 +78,7 @@ The final guide check passed 31 index and cross-guide anchors and 124 source ran
 
 ### Full run and later checks
 
-Full run pending independent verification.
+The first full run on `4fbd37e49108129214be8ad37de414025979bea2` finished with nonzero viewer browser, viewer Node and machine exits. The unedited failed summary and comparisons are in `REMEDIATION-2.md`. A passing full run is pending.
 
 ## Known gaps / residual risks
 
@@ -92,3 +95,9 @@ The verifier returned FAIL after reproducing the recipient board's lingering rec
 The fix commits preserve one pickup action throughout a bounded refresh, clear the action after native completion, and recognize a confirmed lead launch in the same import run after an interrupted completion save. They retain exact replay and genuine pending recovery, filter settled local attachment history, and check exact Linear proof before both local claim creation and remote dispatch. The merged browser fixtures include staged mockup and lesson counts, pickup size and local time, blocked Git location and the Linear fallback link, and the original desktop row's status and size. Worker comparisons were enrolled at their exact revisions.
 
 The merged code at `5f978a60d6902b6b9adc0d82e53bb0798d22e23e` passed 588 focused Node tests and code checks. New integration scenarios cover a saved manual return, an offline workspace that can retain its display without accepting a pickup, a different-run lead, and a confirmed same-run lead when the post-start marker save is interrupted. The browser command passed all 97 tests, with 96 in Chromium and one tagged Firefox review test (`97 passed (2.1m)`). Guide checks passed 31 anchors and 92 source ranges on 13 remapped reference lines.
+
+### Remediation 2
+
+Pass 2 independently verified all 588 focused Node tests, 97 browser tests (Chromium and tagged Firefox), 17 handoff machine tests, and the picker’s name-guard test. Code checks passed and skipped pyflakes because it was unavailable. Checks against the real local board route preserved the pickup across 67 polls with 60 assigned issues. All seven comparisons were published for this exact pin. Check Once Built rows 2 and 3 passed against the local fixture. Row 1 remains unverified live.
+
+The subsequent full run exposed a missing script declaration for the new thread Linear handoff module. The same loader check passed at the comparison commit. The separate mockup split timeout reproduced on the base revision with the same test and error. Succession and machine service checks passed when isolated with tracing, so their earlier full-run failures do not count as baseline evidence. The next verification round includes those files, and the next full run will use reduced concurrency.
