@@ -21,10 +21,10 @@
     return !!t?.status?.done && (openAfterDone.has(t.status.key) || openAfterDone.has(stage));
   }
 
-  function isFinished(t, stage) {
+  function isFinished(t) {
     const status = t.status;
     return !!(t.done_card || status?.done || status?.merged || ['done', 'merged'].includes(status?.key))
-      && !hasNewerWork(t, stage);
+      && !hasNewerWork(t);
   }
 
   function isReopenedMerge(item, member) {
@@ -36,7 +36,6 @@
     if (['merged', 'archived'].includes(item.state)) return 'done';
     if (item.state === 'waiting' || (item.state === 'open' && isBlockedStub(member))) return 'waiting';
     if (item.state === 'open' && item.owned && member && !member.archived && !isUnopenedStub(member)) {
-      if (isFinished(member, item.stage)) return 'done';
       return 'active';
     }
     return 'other';

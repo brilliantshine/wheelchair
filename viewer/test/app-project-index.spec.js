@@ -88,6 +88,38 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['nar
   });
 }
 
+test('an open package part with a Done receipt stays visible and counts as active', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await seedProjectSidebar(ctx);
+  await ctx.patch(fixture.current, t => {
+    t.last_status = 'done';
+    Object.assign(t.sessions[0], { live: false, turn_ended: true });
+    t.cards.push({
+      id: 'awaiting-merge', kind: 'done', pr_url: 'https://github.com/example/vivarium/pull/1',
+      head: 'b'.repeat(40), at: '2026-12-01T10:00:00Z',
+    });
+  });
+  await signIn(page, ctx);
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.ok() && res.url().endsWith('/api/threads?view=list')),
+    page.goto(ctx.server.url + '/app/thread?id=' + fixture.packageId),
+  ]);
+  const { threads } = await response.json();
+  const items = threads.find(t => t.id === fixture.packageId).package.items;
+  expect(items.find(item => item.thread_id === fixture.current)).toMatchObject({ owned: true, state: 'open', stage: 'done' });
+
+  const sidebar = packageFor(page, fixture.packageId);
+  const count = '2 of 6 done';
+  await expect(project(page, 'vivarium')).toHaveAccessibleName(/2 active/);
+  await expect(sidebar.locator('.package-count')).toHaveText('2 active · 2 waiting · ' + count);
+  await expect(sidebar.locator('.package-member .title')).toHaveText(titles.slice(0, 2));
+  const awaitingMerge = sidebar.locator('.package-member').filter({ hasText: titles[0] });
+  await expect(awaitingMerge).toBeVisible();
+  await expect(awaitingMerge.locator('.sub')).toHaveText('Done');
+  await expect(page.locator('.package-roadmap-heading .dim')).toHaveText(count);
+  await capture(page, 'open-done-member', false);
+});
+
 test('keyboard jump opens the last folded project and survives list polling and manual scroll', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 });
   const fixture = await seedProjectSidebar(ctx);
