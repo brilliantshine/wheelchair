@@ -219,8 +219,14 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-28 | done |
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
 | R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | wc-d185cb4c581c-worker-29 | done |
+| R3-1 | Match the blocked phone actions and fallback layout | viewer/pages/board-linear.css, viewer/pages/project-board.js and the blocked-phone browser fixture | Approved visual comparison and focused browser test | Native top (GPT) | — | pending |
+| R3-2 | Match the blocked banner and its no-changes reassurance | viewer/pages/board-linear.js handoffBanner and its focused browser assertion | Approved visual comparison and focused browser test | Native top (GPT) | — | pending |
+| R3-3 | Show the original thread identifier on the desktop return card | viewer/pages/board-linear.js, viewer/pages/board-linear.css and desktop return browser test | Approved visual comparison and focused browser test | Native top (GPT) | — | pending |
+| R3-4 | Restore the picked-up screen’s Undo wording | viewer/pages/thread/linear-handoff.js and its focused sender browser test | Approved visual comparison and focused browser test | Native top (GPT) | — | pending |
 
 ## Log
+
+- 2027-01-01 — Full verification pass 3 confirmed the loader fix and the previously failing commands. It found four additional differences from the approved screens. See `REMEDIATION-3.md` for the exact comparisons and tasks.
 
 - 2027-01-01 — R2-1 accepted (band: scout) at `0e0315e2d69032b3bfa75bc9231606a7ee08ca8a`. Re-ran both loader cases and six sender/recovery cases on the merge, all passing. Refreshed eight affected thread guide references. The exact traced machine service and succession checks also passed in isolation. The full run remains open pending recheck.
 - 2027-01-01 — Choice: R2-1, placement: register Linear handoff before its first listed thread consumer and keep the established module order and loader assertions. Reuse the existing Chromium and tagged Firefox sender regressions.
