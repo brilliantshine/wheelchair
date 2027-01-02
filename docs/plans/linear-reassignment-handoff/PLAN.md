@@ -212,6 +212,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ## Log
 
+- 2027-01-01 — Combined local regression check passed all 555 focused Node tests at `81e704aa4248d955d806752c409de95edfb7cbca`, before recipient and receipt integration. Earlier runs exposed two fixture ordering races. `e4481f293` waits for the saved uncertain board-write receipt before advancing the clock. `81e704aa4` waits for the settings revision notification after observing write settlement. The tests retain their original assertions.
 - 2027-01-01 — T12 accepted (band: self) at `4552730e3ff639d74e2eb3b0dd10a753474e09e7`. Re-ran 132 focused service tests and code checks. Pyflakes was unavailable.
 - 2027-01-01 — Choice: T12, upload window: start a conservative 60-second clock before negotiation, and recheck it after the live assignment guard immediately before a resend.
 - 2027-01-01 — Choice: T12, exact asset recovery: compare authenticated bytes first. Only a confirmed missing object plus valid saved instructions permits another PUT. Otherwise preserve the asset and the sender's pending or Undo path.
