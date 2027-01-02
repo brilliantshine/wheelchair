@@ -53,7 +53,29 @@ test('a screenshot loading in place updates the jump-to-latest button', async ({
   await expect.poll(() => image.evaluate((n) => n.naturalHeight)).toBe(2400);
   await expect(jump).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
-  await jump.click();
+  await expect(page.locator('.col-list')).toBeHidden();
+  await expect(page.locator('#list .row.current')).toBeAttached();
+  const refresh = await jump.evaluate((button) => {
+    const row = document.querySelector('#list .row.current');
+    const scroller = document.scrollingElement;
+    const { get, set } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+    let reads = 0;
+    let writes = 0;
+    button.click();
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get() { reads++; return get.call(this); },
+      set(top) { writes++; set.call(this, top); },
+    });
+    try {
+      // The refresh event redraws the cached sidebar synchronously, while the jump is in flight.
+      window.dispatchEvent(new Event('wc-threads-refresh'));
+      return { redrawn: !row.isConnected, reads, writes };
+    } finally {
+      delete scroller.scrollTop;
+    }
+  });
+  expect(refresh).toEqual({ redrawn: true, reads: 0, writes: 0 });
   await expect(jump).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - window.innerHeight - window.scrollY)).toBeLessThan(5);
 });

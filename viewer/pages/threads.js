@@ -4,6 +4,7 @@
   // `?new=1` is the old way into the New thread form and now goes to its own screen.
   const API = '/wheelchair/api';
   const { orderGroups, groupSignals, classifyPackage, isReopenedMerge, isUnopenedStub, isBlockedStub, isWorking, needsYouOf } = window.WCThreadListRules;
+  const shellEl = document.querySelector('.shell');
   const listEl = document.getElementById('list');
   const indexEl = document.getElementById('project-index');
   const scrollEl = document.getElementById('list-scroll');
@@ -357,8 +358,9 @@
   }
 
   function restoreListPosition({ jump, resetScroll, scroller, top }) {
-    const target = indexEl.hidden ? null : headingFor(jumpedProject);
     listEl.style.removeProperty('--project-jump-space');
+    if (!scroller) return;
+    const target = indexEl.hidden ? null : headingFor(jumpedProject);
     let offset = 0;
     if (target && scroller.clientHeight) {
       const stickyBottom = desktop.matches ? scrollEl.getBoundingClientRect().top
@@ -398,8 +400,9 @@
   }
 
   function render({ jump = false, resetScroll = false } = {}) {
-    const scroller = desktop.matches ? scrollEl : document.scrollingElement;
-    const top = scroller.scrollTop;
+    const scroller = desktop.matches ? scrollEl
+      : shellEl?.classList.contains('on-index') ? document.scrollingElement : null;
+    const top = scroller?.scrollTop;
     const indexTop = indexEl.scrollTop;
     const focused = listFocus();
     const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -712,7 +715,6 @@
   });
 
   // Desktop mouse drag-to-resize for the threads sidebar, bounded so it stays comfortable.
-  const shellEl = document.querySelector('.shell');
   const colListEl = shellEl && shellEl.querySelector('.col-list');
   if (shellEl && colListEl) {
     const WIDTH_KEY = 'wheelchair.listWidth';
