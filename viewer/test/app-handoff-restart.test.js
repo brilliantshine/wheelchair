@@ -502,7 +502,7 @@ for (const archived of [false, true]) test(`a landed Linear return retries the r
   assert.equal(updated.handoff_op, undefined);
   assert.equal(updated.handed_off, null);
   assert.deepEqual(updated._linear_handoff_pickup, { ...file.linear, digest: pickup.digest, head: file.head, claim_sha: claim,
-    resumed: !archived, ...(archived ? {} : { run_id: updated.local_run_id }) });
+    resumed: !archived, ...(archived ? {} : { run_id: updated.local_run_id, activated: true }) });
   await ops.resumeLinearPickup(recovered, id, claim);
   assert.deepEqual(intents, [expectedReceipt]);
   assert.deepEqual(Object.keys((await recovered.linearBoard.store.get(pickup.board_key)).handoff_reservations), []);

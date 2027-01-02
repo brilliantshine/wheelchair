@@ -53,7 +53,7 @@ test('roadmap confirmation by label gates opening and stop prevents further open
     assert.equal(opened.status, 200);
     const board = await api(ctx, '/boards?project=' + encodeURIComponent(t.project));
     assert.equal(board.status, 200);
-    assert.equal(board.body.items.find(item => item.id === opened.body.thread).lane, 'up_next');
+    assert.equal(board.body.items.find(item => item.id === opened.body.thread).lane, 'active');
     assert.equal((await api(ctx, `/threads/${opened.body.thread}/open`, { method: 'POST', body: {} })).status, 409);
     assert.equal((await command('open', { item: 'b' })).status, 422);
     const hub = new Hub({ stateDir: ctx.state });

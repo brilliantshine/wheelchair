@@ -518,11 +518,15 @@ test('opening a linked idea takes it on once and checks a changed owner', async 
 test('an idea waiting on its parent sends nothing until started anyway', async t => {
   const ctx = await linkedIdea(t, { extra: { depends_on_parent: true, ready: false, parent: 'parent' } });
   await thread(ctx, 'parent');
+  const boards = require('../app/boards');
+  const lane = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'idea').lane;
   const waiting = await appRoute(ctx, 'POST', 'threads/idea/open', {});
   assert.equal(waiting.body.waiting, true);
+  assert.equal(await lane(), 'backlog');
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
   const opened = await appRoute(ctx, 'POST', 'threads/idea/open', { start_now: true });
   assert.equal(opened.status, 200);
+  assert.equal(await lane(), 'active');
   await until(() => ctx.fake.requests('UpdateIssue').length === 1);
 });
 
@@ -534,7 +538,7 @@ test('opening an idea with a finished issue sends nothing', async t => {
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
 
-test('a coordinator opens a linked package member in Up next without moving active work back', async t => {
+test('a coordinator opens a linked package member in Active and moves its issue forward', async t => {
   for (const state of ['back', 'open-a']) {
     const ctx = await linkedIdea(t, { state });
     const coordinator = await thread(ctx, 'coordinator', { sessions: [{ name: 'package-lead', role: 'lead', live: true }],
@@ -548,9 +552,9 @@ test('a coordinator opens a linked package member in Up next without moving acti
     await until(() => ctx.fake.requests('UpdateIssue').length === 1);
     const sent = ctx.fake.requests('UpdateIssue')[0].body.variables.input;
     const row = (await require('../app/boards').getBoard(ctx.hub, project)).items.find(value => value.id === 'idea');
-    assert.equal(row.lane, 'up_next');
+    assert.equal(row.lane, 'active');
     assert.equal(sent.assigneeId, 'person');
-    if (state === 'back') assert.equal(sent.stateId, 'next');
+    if (state === 'back') assert.equal(sent.stateId, 'open-a');
     else assert.equal(Object.hasOwn(sent, 'stateId'), false);
   }
 });
@@ -870,7 +874,8 @@ test('a connected project can bind a downloaded handoff before configuring its b
 test('manual download imports into a connected project following a different team', async t => {
   const { issue } = require('./helpers/linear-board');
   const ctx = await linkedSetup(t);
-  ctx.fake.data.issues.push(issue('outside', 'team-b', 'open-b', 'person', 'person'));
+  ctx.fake.data.states.push({ id: 'back-b', name: 'Backlog', type: 'backlog', position: 0, team: { id: 'team-b' } });
+  ctx.fake.data.issues.push(issue('outside', 'team-b', 'back-b', 'person', 'person'));
   const { hub } = ctx;
   const id = '0123456789ae', claim = 'b'.repeat(40);
   const file = { format: 'wheelchair-handoff', version: 7, exported_at: '2026-01-01T00:00:00Z',
@@ -904,5 +909,7 @@ test('manual download imports into a connected project following a different tea
   const { importHandoff } = require('../app/handoff-import');
   assert.deepEqual(await importHandoff(hub, upload, project.machine, project.project), { outcome: 'created', id, claim_sha: claim });
   assert.equal(starts, 1);
+  assert.equal((await require('../app/boards').getBoard(hub, project)).items.find(row => row.id === id).lane, 'active');
+  await until(() => ctx.fake.data.issues.find(row => row.id === 'outside').state.id === 'open-b');
   assert.deepEqual((await hub.linearBoard.store.get(key)).handoff_reservations, {});
 });

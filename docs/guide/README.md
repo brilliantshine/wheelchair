@@ -256,7 +256,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do board lanes match Linear states?](linear.md#how-do-board-lanes-match-linear-states)
 - [What Linear issues does the board show?](linear.md#what-linear-issues-does-the-board-show)
 - [How do I link, create or unlink an issue?](linear.md#how-do-i-link-create-or-unlink-an-issue)
-- [How do I start work on an issue?](linear.md#how-do-i-start-work-on-an-issue)
+- [How do I start work on an issue?](linear.md#how-do-i-start-work-on-an-issue) Covers the Active lane, its matching Linear state and starting linked ideas.
 - [How do I reassign an issue?](linear.md#how-do-i-reassign-an-issue)
 - [How do I send a thread when its Linear issue is reassigned?](linear.md#how-do-i-send-a-thread-when-its-linear-issue-is-reassigned)
 - [How do I pick up a Linear handoff?](linear.md#how-do-i-pick-up-a-linear-handoff)

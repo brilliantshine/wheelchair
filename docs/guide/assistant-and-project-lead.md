@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:693-752`, `viewer/app/threads.js:1711-1719`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2603-2611`, `viewer/pages/thread/follows.js:222`
+Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:693-752`, `viewer/app/threads.js:1709-1717`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2603-2611`, `viewer/pages/thread/follows.js:222`
 
 ### When does the assistant consult a project lead?
 
@@ -126,7 +126,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, `permit`, or **Create in Linear?**), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:283-298`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:292-296`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:641`, `viewer/app/assistant-actions.js:250-253`, `machine/lib/native/tools.js:15`
+Source: `protocol/app/project-lead.md:283-298`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:292-296`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:641`, `viewer/app/assistant-actions.js:249-252`, `machine/lib/native/tools.js:15`
 
 ### Can a project lead start its own research helpers?
 
@@ -152,7 +152,7 @@ Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:10
 
 ### Can a project lead manage the Board?
 
-Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
+Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in Active. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
 Source: `viewer/app/project-lead.js:427-464`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:413-421`, `viewer/pages/project-board.js:342-347`, `viewer/pages/project-board.js:363-365`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
 
@@ -182,7 +182,7 @@ If **Permission needed** stays open after an update for a terminal session and i
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1029-1101`, `viewer/app/threads.js:961-984`, `viewer/app/signin-requests.js:91-105`, `viewer/pages/thread/follows.js:222`, `viewer/pages/settings.js:2610`
+Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1029-1101`, `viewer/app/threads.js:959-982`, `viewer/app/signin-requests.js:91-105`, `viewer/pages/thread/follows.js:222`, `viewer/pages/settings.js:2610`
 
 ### Where do I see a failed start, and how do I restart?
 

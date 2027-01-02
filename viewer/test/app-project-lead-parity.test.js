@@ -381,7 +381,7 @@ test('6. start and save-idea accept --verification and --group, validated by set
   assert.equal((await hub.thread(startRes.thread)).verification, 'quick');
   const boardAfter = await projectLeadActions.dispatch(hub, { action: 'board', calling_session: 'wc-pl-6' }, 'hub');
   const startedItem = boardAfter.items.find((i) => i.id === startRes.thread);
-  assert.ok(startedItem.group);
+  assert.deepEqual([Boolean(startedItem.group), startedItem.lane], [true, 'active']);
 
   await assert.rejects(
     projectLeadActions.dispatch(hub, { action: 'start', message: 'Bad level', verification: 'bogus', calling_session: 'wc-pl-6' }, 'hub'),

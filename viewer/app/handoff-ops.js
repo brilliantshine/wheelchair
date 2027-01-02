@@ -254,7 +254,22 @@ async function resumeLinearPickup(hub, id, claimSha) {
   const guard = thread => thread._linear_handoff_pickup?.claim_sha === claimSha && !linearPickupResumed(thread)
     && !thread.handoff_op && !thread.archived && !thread._archive_operation && !thread.handed_off
     && !(thread.sessions || []).some(session => session.role === 'lead' && session.live);
-  if (!guard(await hub.thread(id))) return;
+  const ready = await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    if (!guard(thread)) return false;
+    const pickup = thread._linear_handoff_pickup;
+    if (!pickup.activated) {
+      await require('./boards.js').setThreadLane(hub, thread, 'active');
+      await hub.linearBoard.open(thread, undefined, pickup);
+      pickup.activated = true;
+      await hub.save(thread);
+    }
+    return true;
+  }).catch(error => {
+    console.error('Linear handoff activation:', error.message);
+    return false;
+  });
+  if (!ready) return;
   await hub.restartLead(id, undefined, { guard }).then(() => hub.withThread(id, async () => {
     const thread = await hub.thread(id);
     if (thread._linear_handoff_pickup?.claim_sha === claimSha) {

@@ -1395,7 +1395,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, _linear_context, ...browserInput } = body;
+    const { _assistant_title, _skip_auto_group, _throw_start_error, _linear_context, ...browserInput } = body;
     const checked = Object.hasOwn(browserInput, 'linear') ? await hub.linearBoard.checkStart(browserInput) : null;
     if (checked?.failure) return send(response, 409, checked.failure);
     const thread = await hub.createThread({ ...browserInput, _linear_context: checked });

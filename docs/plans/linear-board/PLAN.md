@@ -186,7 +186,7 @@ Rules:
 
 ### 9. Taking on an issue
 
-Taking on means one combined change: assign to me, and the state of the lane the thread is in (Active, or Up next for a package member). No state is sent if the issue is already in that lane or in Active, or the lane is not matched, so starting work never moves an issue back. It is guarded by owner and state together, so if a teammate took the issue, neither part is applied. It is saved when the thread is saved or the idea is opened, whether or not its agent then starts: the user has taken the work, and a failed start is retried on the thread as today without sending again.
+Taking on means one combined change: assign to me, and the state of the lane the thread is in. A newly started thread uses Active, including a package member. No state is sent if the issue is already in that lane or in Active, or the lane is not matched, so starting work never moves an issue back. It is guarded by owner and state together, so if a teammate took the issue, neither part is applied. It is saved when the thread is saved or the idea is opened, whether or not its agent then starts: the user has taken the work, and a failed start is retried on the thread as today without sending again.
 
 **Before a user's start or open** (every click on Start, Open and start or Start now anyway, also after a parent has merged), the hub reads the issue from Linear, before taking any thread lock, saves that record as a watcher event would be, and checks in this order:
 1. For a new thread, the issue is not in the followed team or project as just read, is finished or deleted, or is linked to another item that is not archived: 409 `{ error: 'issue-unavailable', reason }`. The page gives the reason, keeps the typed text and offers Start without the issue. An idea whose issue is finished or deleted opens, and nothing is sent.
@@ -354,7 +354,7 @@ Sample names and issues in them are made up. Where a mockup and sections 4 to 11
 | C1 | Give a real board a linked issue with a distinctive description. The project lead's real `board` action returns only the Linear fields named in section 13, and a real handoff file and problem report contain neither the link nor the saved issue | review-round-1 |
 | C2 | On a hub whose local machine is registered under another name, set up a board through `hub`. A real watcher event and a settled write both reach the same board as read through the registered name, and no second board entry appears | review-round-1 |
 | C3 | On the real page of a saved idea with a linked issue, give the issue to a teammate after the page loads, then press Open and start. The idea stays unopened and the dialog names the new owner. Take it anyway opens it and sends one guarded change. Repeat for an idea whose parent has merged | review-round-3 |
-| C4 | Open a linked package member through the real coordinator action, with different Active and Up next states. The member sits in Up next and Linear gets one take-on with the Up next state | review-round-5 |
+| C4 | Open a linked package member through the real coordinator action, with different Active and Up next states. The member sits in Active and Linear gets one take-on with the Active state | review-round-5 |
 | C5 | On the real New thread page choose a category, then give the issue a different matching label before pressing Start. The new thread's card is in the category of Linear's label and no label change is sent | review-round-5 |
 
 ## Review Rounds

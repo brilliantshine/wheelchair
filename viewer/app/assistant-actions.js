@@ -228,7 +228,6 @@ async function run(hub, input, policy) {
         message: `${marker} ${input.message}`,
         _assistant_title: input.title ?? input.message,
         _throw_start_error: true,
-        _initial_lane: 'up_next',
         ...(input.verification !== undefined ? { verification: input.verification } : {}),
         ...choice,
         ...(input.group !== undefined ? { group: input.group } : {}),

@@ -690,7 +690,7 @@ async function dispatch(hub, input) {
         restart = true;
         return;
       }
-      await threadsModule.openStub(hub, member.id, { _lane: 'up_next', _throw_start_error: true });
+      await threadsModule.openStub(hub, member.id, { _throw_start_error: true });
     });
     return { thread: member.id };
   });

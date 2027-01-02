@@ -65,7 +65,7 @@ A branch you pick for that thread itself always wins. Without one:
 - An independent follow-up uses the project's setting when you open it.
 - A part of a package uses the coordinating thread's branch.
 
-Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:517`, `protocol/app/lead.md:1179-1181`
+Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:516`, `protocol/app/lead.md:1179-1181`
 
 ### Can I move a running thread to another branch?
 
@@ -335,7 +335,7 @@ Press **Restart lead** to start the replacement. The button is disabled while a 
 
 If an earlier delivery remains unsettled, the replacement waits for the original machine to settle it before sending later messages.
 
-Source: `viewer/app/quiet.js:28-35`, `viewer/app/quiet.js:205-220`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`, `viewer/app/threads.js:1413-1433`, `viewer/app/threads.js:1655-1662`
+Source: `viewer/app/quiet.js:28-35`, `viewer/app/quiet.js:205-220`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`, `viewer/app/threads.js:1411-1431`, `viewer/app/threads.js:1653-1660`
 
 Open **Archive** in the thread header or on its merged card to see what may need to stop or be preserved. **Confirm archive** moves the thread to Archive immediately. The app stops sending queued messages and keeps their text and available attachments in the archived conversation, with uncertain deliveries marked separately.
 
@@ -347,7 +347,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:998`, `viewer/app/threads.js:1000`, `protocol/app/coordinator.md:80-84`, `viewer/app/routes.js:1858`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
+Source: `viewer/pages/thread/lead-status.js:24`, `viewer/app/threads.js:996`, `viewer/app/threads.js:998`, `protocol/app/coordinator.md:80-84`, `viewer/app/routes.js:1858`, `viewer/pages/thread/archive.js:69`, `viewer/pages/thread/archive.js:35`, `viewer/pages/thread/waiting-bubbles.js:58`
 
 ### Can I keep going in the same thread after a merge?
 
@@ -422,4 +422,4 @@ Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub
 
 Your first message stays saved in the thread. The thread shows why it is waiting and says your message will be sent when a lead starts. Follow the card’s instructions, then press **Try again**. If the lead failed to start, use **Restart lead** after fixing the problem. You can keep writing while the lead is waiting.
 
-Source: `viewer/pages/thread/lead-status.js:98`, `viewer/pages/thread/lead-status.js:32-34`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:876-885`
+Source: `viewer/pages/thread/lead-status.js:98`, `viewer/pages/thread/lead-status.js:32-34`, `viewer/app/start-problems.js:140-148`, `viewer/app/threads.js:874-883`
