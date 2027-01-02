@@ -136,6 +136,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
 | T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-3 | code checks, focused Node and browser specs, real open/Done payload | done |
+| T3 | Stop the hidden narrow detail sidebar from writing the chat document scroll | `viewer/pages/threads.js`, `viewer/test/app-screenshot-view.spec.js` | standard / GPT | — | code checks, screenshot, chat-stability and sidebar browser specs, same-test control | pending |
 
 ## Log
 
@@ -160,3 +161,5 @@ flowchart TD
 - 2027-01-01 — Choice: T2, the browser case adds one receipt to the existing Vivarium fixture and opens the coordinator to compare counts on one page.
 - 2027-01-01 — Choice: T2, the screenshot reuses the existing optional 340 × 900 capture helper.
 - 2027-01-01 — T2 accepted (band: scout): no deviations, original capture checkpointed, code checks and independent reruns passed (4 Node, 185 browser).
+
+- 2027-01-01 — Full run on 4a4bd463b found the narrow detail scroll regression. See REMEDIATION-2.md for the timed-out suite retry, branch/main results and deterministic reproduction.
