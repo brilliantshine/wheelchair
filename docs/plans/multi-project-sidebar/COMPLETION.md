@@ -1,0 +1,69 @@
+---
+slug: multi-project-sidebar
+date: 2027-01-01
+implemented-by: GPT gpt-6.2-sol (standard)
+verified-by: []
+---
+
+# Completion Report — Navigation across active projects
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Show the index for eligible groups in the normal active list on Threads and the desktop sidebar. Keep the assistant global and retain narrow navigation through Threads. | this run | `viewer/pages/threads.html:31`, `viewer/pages/thread.html:104`, `viewer/pages/threads.js:348-356,408-413,459-508` | Both entry points and board visibility in `viewer/test/app-project-index.spec.js:33-63`, `viewer/test/app-threads.spec.js:1708-1844` |
+| Keep alphabetical project order and stable sort labels in all views. Apply the selected sort to project rows, with Working first scoped to the active list. | this run | `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/threads.js:415-422,506-508`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101` | `viewer/test/thread-list-rules.test.js:11`, `viewer/test/app-threads.spec.js:1642-1684`, `viewer/test/app-project-index.spec.js:144-205` |
+| Retain canonical identity and label disambiguation, accessible index names, two visible controls and independent overflow. On narrow Threads the index stays visible as controls scroll away. | this run | `viewer/pages/threads.js:97-108,327-338,484-505`, `viewer/pages/app.css:388-413` | Chromium and Firefox captures and interaction in `viewer/test/app-project-index.spec.js:47-87` |
+| Jump directly to the heading and open folded projects. Keep selection, focus and scroll during polling and apply the specified fallback. | this run | `viewer/pages/threads.js:315-398,543-558` | `viewer/test/app-project-index.spec.js:91-142,177-182` |
+| Count open work and unique Needs you threads through folds. Exclude special and finished threads from active counts, account for newer work, and give Needs you precedence over the working dot. | this run | `viewer/pages/thread-list-rules.js:20-42,62-87`, `viewer/pages/threads.js:331-338,501-504,538-540` | `viewer/test/thread-list-rules.test.js:27-82`, `viewer/test/app-project-index.spec.js:61-67,177-182` |
+| Keep active package items, live Needs you items and the current thread visible in roadmap order. Share the reopened-merge rule with labels and counts. | this run | `viewer/pages/thread-list-rules.js:30-59`, `viewer/pages/threads.js:150-164,245-270` | `viewer/test/thread-list-rules.test.js:54`, `viewer/test/app-packages.spec.js:207-246,277-300`, `viewer/test/app-project-index.spec.js:178-182` |
+| Retain whole-package collapse. Show a labeled total and one disclosure with nonempty Waiting, Done / archived, and Other sections. Preserve state labels, dependencies and link behavior. | this run | `viewer/pages/threads.js:150-164,177-271`, `viewer/pages/views.css:497-525` | `viewer/test/app-packages.spec.js:14-50,127-159`, `viewer/test/app-project-index.spec.js:64-75` |
+| Retain disclosure and keyboard focus during use and polling. Find hidden members in search and preserve normal folds across Search and Archive. | this run | `viewer/pages/threads.js:59-65,199-224,375-398,509-558,704-712` | `viewer/test/app-project-index.spec.js:91-119,144-182` |
+| Match the approved desktop compact, narrow compact and narrow disclosed layout. Use Working first as the approved default label and display actual item status and counts. | this run | `viewer/pages/app.css:388-454`, `viewer/pages/views.css:497-525`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101` | Three approved mockup pairings, before/after captures and the six-item scenario on both surfaces |
+| Document project navigation, row sort and compact disclosure. Register the smallest applicable test coverage and record ownership of the pure module. | this run | `docs/guide/threads.md`, `docs/guide/README.md`, `viewer/AGENTS.md:112`, `test-support/test-map.json:173-176` | Source checks, test picker, code checks, focused Node and browser suites |
+
+## Deviations from plan
+
+The Node command uses `test/thread-list-rules.test.js` because the viewer npm wrapper runs from the viewer directory and the bare filename resolves outside the test subdirectory. The built visuals use the real app shell and fixture state. The approved Working first label, actual package state labels and dependency numbers are intentional.
+
+## Routers
+
+The viewer router records that `thread-list-rules.js` owns pure project order, counts and package classification, and that `threads.js` owns index interaction and package disclosure.
+
+## Validation evidence
+
+Focused rerun at implementation revision `b2df0dd6cc05e5a749c41075dcdffc0824c45800`:
+
+```text
+node test-support/code-checks.js
+code checks: passed
+warning: skipped pyflakes: pyflakes is not installed
+
+npm --prefix viewer test -- test/thread-list-rules.test.js
+# tests 4
+# pass 4
+# fail 0
+
+npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js app-project-index.spec.js
+184 passed (2.9m)
+```
+
+The integrated Chromium replay at `8d514a5b50ba3b7e98e84cb8cdfa9fdb224fed79` passed on both surfaces against the same data as the before captures. It used Enter on desktop and touch on narrow Threads to disclose the package and jump to the other project. Both controls stayed in view after scrolling to the last member. The jump opened the collapsed section without navigating away.
+
+### Six-item Vivarium before and after
+
+The paired desktop thread-sidebar and narrow Threads captures show two active projects. The baseline exposes all six Vivarium package members. The build keeps two active members visible, reveals two waiting and two finished members with one disclosure, and keeps both index controls available before and after disclosure and while scrolling. `viewer/test/app-project-index.spec.js:33-87` exercises both real entry points. See the baseline image cards and the published approved mockup comparisons.
+
+Check Once Built has no rows.
+
+### Full run and later checks
+
+Pending independent verification.
+
+## Known gaps / residual risks
+
+None recorded.
+
+## Remediation rounds
+
+None.
