@@ -851,20 +851,22 @@ test.describe('routing notices from the Linear workspace feed', () => {
     await open(page, other);
     await page.locator('#project-linear').getByRole('button', { name: 'Choose' }).click();
     await followBoard(page, 'Team: Orchard');
-    const origin = ctx.server.url;
-    const preference = await page.request.put(origin + '/wheelchair/api/settings/preferences', { data: { project_leads: 'on' } });
-    expect(preference.status()).toBe(200);
+    const preference = await page.evaluate(async () => (await fetch('/wheelchair/api/settings/preferences', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' })
+    })).status);
+    expect(preference).toBe(200);
 
     await open(page);
-    const settingsUrl = origin + '/wheelchair/api/settings/linear/project?' + new URLSearchParams({ machine: 'hub', path: project });
-    const view = async () => {
-      const response = await page.request.get(settingsUrl);
-      expect(response.status()).toBe(200);
+    await page.clock.install();
+    const view = () => page.evaluate(async path => {
+      const query = new URLSearchParams({ machine: 'hub', path });
+      const response = await fetch('/wheelchair/api/settings/linear/project?' + query);
+      if (!response.ok) throw new Error(`Project Settings returned ${response.status}`);
       return response.json();
-    };
+    }, project);
     expect((await view()).routing_notices).toEqual([]);
-    await expect.poll(() => account.requests('ChangedComments').length, { intervals: [50] }).toBeGreaterThan(0);
-    await expect.poll(() => account.requests('ChangedNotifications').length, { intervals: [50] }).toBeGreaterThan(0);
+    await expect.poll(() => account.requests('ChangedComments').length, { intervals: [50] }).toBeGreaterThan(1);
+    await expect.poll(() => account.requests('MentionNotifications').length, { intervals: [50] }).toBeGreaterThan(1);
 
     const commentBody = '@Orchard staff, this text stays in Linear.';
     const url = 'https://linear.app/orchard/issue/ORC-17';
@@ -885,6 +887,7 @@ test.describe('routing notices from the Linear workspace feed', () => {
     const notice = { kind: 'competing-scopes', identifier: 'ORC-17', url };
     await expect.poll(async () => (await view()).routing_notices, { intervals: [50] }).toEqual([notice]);
     expect(JSON.stringify(await view())).not.toContain(commentBody);
+    await page.clock.runFor(5100);
     const section = page.locator('#project-linear');
     const banner = section.locator('.linear-routing-notice');
     await expect(banner).toContainText('covered by several projects');
@@ -892,15 +895,20 @@ test.describe('routing notices from the Linear workspace feed', () => {
     await expect(section.locator('.linear-status')).toContainText('Connected');
     await expect(page.getByText(commentBody, { exact: true })).toHaveCount(0);
 
-    const boardUrl = origin + '/wheelchair/api/linear-board/settings';
-    const boardResponse = await page.request.get(boardUrl, { params: { machine: 'hub', project: other } });
-    expect(boardResponse.status()).toBe(200);
-    const { rev } = await boardResponse.json();
-    const stopped = await page.request.put(boardUrl, {
-      data: { machine: 'hub', project: other, rev, on: false, follow: { kind: 'team', id: 'one' } }
-    });
-    expect(stopped.status()).toBe(200);
+    const stopped = await page.evaluate(async project => {
+      const url = '/wheelchair/api/linear-board/settings';
+      const machine = 'hub';
+      const current = await fetch(url + '?' + new URLSearchParams({ machine, project }));
+      if (!current.ok) return current.status;
+      const { rev } = await current.json();
+      const body = { machine, project, rev, on: false, follow: { kind: 'team', id: 'one' } };
+      return (await fetch(url, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+      })).status;
+    }, other);
+    expect(stopped).toBe(200);
     await expect.poll(async () => (await view()).routing_notices, { intervals: [50] }).toEqual([]);
+    await page.clock.runFor(5100);
     await expect(banner).toHaveCount(0);
     await expect(section.locator('.linear-status')).toContainText('Connected');
   });
