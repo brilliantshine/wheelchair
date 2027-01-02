@@ -360,6 +360,10 @@ test('an applied move with a lost reply settles without sending twice', async t 
   ctx.fake.dropReplyAfterApplying('UpdateIssue');
   await appRoute(ctx, 'PUT', 'boards/items/linear:first', { ...project, lane: 'up_next' });
   await until(() => ctx.fake.requests('UpdateIssue').length === 1);
+  const item = await ctx.hub.linearBoard.project(project);
+  const key = (await ctx.hub.linearBoard.store.get(item.key)).changes.first.sending.key;
+  const { writes } = await ctx.hub.linear.forProject(project);
+  await until(() => writes.get(key)?.status === 'uncertain');
   ctx.advance(300000);
   await until(async () => !(await read()).issue.waiting);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
