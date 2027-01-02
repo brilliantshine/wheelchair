@@ -259,6 +259,28 @@
     blocked: ['Access needed', 'Check access again'],
     recover: ['Pickup incomplete', 'Resume pickup →']
   };
+  function handoffSize(bytes) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1000 * 1024) return Math.round(bytes / 1024) + ' KB';
+    return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+  }
+  function handoffFileFacts(handoff, returning) {
+    const size = handoffSize(handoff.size_bytes);
+    const shared = Date.parse(handoff.shared_at);
+    const time = !returning && Number.isFinite(shared)
+      ? new Date(shared).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+    if (!handoff.from && !size && !time) return null;
+    const row = el('div');
+    Object.assign(row.style, { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '3px 8px' });
+    if (handoff.from) {
+      const sender = el('span', '', returning ? 'Returned by ' : 'From ');
+      sender.append(el('strong', '', handoff.from));
+      row.append(sender);
+    }
+    if (size || time) row.append(el('span', '', [size, time].filter(Boolean).join(' · ')));
+    return row;
+  }
   function handoffPart(card, meta, item, context, open) {
     const issue = item.issue;
     const handoff = issue?.handoff;
@@ -276,12 +298,11 @@
     const summary = el('div', 'board-linear-handoff-summary');
     if (blocked) summary.append(el('strong', '', 'Handoff access'));
     if (handoff.reason) summary.append(el('div', '', handoff.reason));
-    if (!blocked && handoff.from) {
-      const sender = el('div', '', returning ? 'Returned by ' : 'From ');
-      sender.append(el('strong', '', handoff.from));
-      summary.append(sender);
+    if (!blocked) {
+      const facts = handoffFileFacts(handoff, returning);
+      if (facts) summary.append(facts);
+      if (handoff.filename) summary.append(el('code', '', handoff.filename));
     }
-    if (!blocked && handoff.filename) summary.append(el('code', '', handoff.filename));
     if (returning && !item.is_issue) summary.append(el('div', 'board-linear-handoff-hint', `Updates handed-off thread · keeps ${issue.identifier}`));
     if (summary.childNodes.length) card.append(summary);
     const foot = el('div', 'board-foot board-linear-handoff-actions');

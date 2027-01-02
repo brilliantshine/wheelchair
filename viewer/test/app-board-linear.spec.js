@@ -35,16 +35,16 @@ test.beforeEach(async ({ page }) => {
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-card').count(); }, { intervals: [50] }).toBe(5);
 });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await close(ctx); await fake.close(); });
-
 async function showHandoff(page, state, pickup) {
   await page.route('**/api/boards?**', async route => {
     const response = await route.fetch();
     const board = await response.json();
     const item = board.items.find(item => item.issue?.id === 'alpha');
     const status = typeof state === 'function' ? state() : state;
+    if (state === 'ready' && item) board.items = [item, ...board.items.filter(row => row !== item)];
     if (item) item.issue.handoff = {
       state: status, pickup_id: 'opaque-pickup', from: 'Ari Moss',
-      repository: 'lantern', filename: 'handoff-lnt-41.json',
+      repository: 'lantern', filename: 'handoff-lnt-41.json', size_bytes: 49_152, shared_at: '2026-01-01T17:34:00Z',
       ...(status === 'blocked' ? { reason: 'This machine can’t read the Lantern repository.' } : {})
     };
     await route.fulfill({ response, json: status === 'blocked' ? { ...board, items: [item] } : board });
@@ -59,16 +59,16 @@ async function showHandoff(page, state, pickup) {
   return requests;
 }
 const pickupBody = { machine: 'hub', project, issue: 'alpha', pickup_id: 'opaque-pickup' };
-
 test('phone picks up a handoff in one step and opens the returned thread', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await thread(ctx, { project, title: 'Imported work' });
   const requests = await showHandoff(page, 'ready', route => route.fulfill({ json: { id, outcome: 'imported' } }));
   const card = page.locator('.board-card[data-item-id="linear:alpha"]');
-  const pickup = card.getByRole('button', { name: 'Pick up handoff →' });
-  await expect(pickup).toBeVisible();
   await expect(card.getByRole('link', { name: 'Start →' })).toHaveCount(0);
   await expect(card).toContainText('handoff-lnt-41.json');
+  const shared = await page.evaluate(() => new Date('2026-01-01T17:34:00Z').toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+  await expect(card.getByText(`48 KB · ${shared}`, { exact: true })).toBeInViewport({ ratio: 1 });
+  await capture(page, 'recipient-pickup-phone');
   await page.getByRole('button', { name: 'Board options' }).click();
   await expect(page.getByRole('textbox', { name: 'Search threads' })).toBeVisible();
   const options = page.getByRole('button', { name: 'Fewer options' });
@@ -78,7 +78,7 @@ test('phone picks up a handoff in one step and opens the returned thread', async
   await expect(options).toBeFocused();
   await options.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await pickup.click();
+  await card.getByRole('button', { name: 'Pick up handoff →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([pickupBody]);
 });
