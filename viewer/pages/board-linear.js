@@ -346,7 +346,13 @@
     const item = items.find(item => item.issue?.handoff?.state === 'blocked');
     if (!item) return null;
     const banner = el('div', 'board-linear-banner board-linear-handoff-banner');
-    banner.append(el('strong', '', `Can’t resume ${item.issue.identifier} yet`), el('div', '', 'Checking access won’t claim the handoff.'));
+    const reasons = {
+      'repository-access': 'Repository access is missing for this handoff.',
+      'repository-mismatch': 'This project’s repository does not match the handoff.'
+    };
+    const reason = reasons[item.issue.handoff.reason_kind] || 'Could not check the handoff repository right now.';
+    banner.append(el('strong', '', `Can’t resume ${item.issue.identifier} yet`),
+      el('div', '', `${reason} Nothing has been changed in Linear or on your branch.`));
     return banner;
   }
   function handoffFallback(issue) {

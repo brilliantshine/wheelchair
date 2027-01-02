@@ -96,6 +96,7 @@ test('phone checks access without claiming and then explicitly picks up', async 
   });
   const card = page.locator('.board-card[data-item-id="linear:alpha"]');
   const retry = card.getByRole('button', { name: 'Check access again' }), fallback = page.locator('.board-linear-handoff-fallback');
+  await expect(page.locator('.board-linear-handoff-banner').getByText('Repository access is missing for this handoff. Nothing has been changed in Linear or on your branch.', { exact: true })).toBeVisible();
   await expect(card.getByRole('link', { name: 'View attachment in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
   await expect(card.locator('.board-linear-handoff-summary')).toHaveText(/Missing GitHub repository access.*github\.com\/synthetic\/lantern.*wc\/9876abcdef01 @ 0123abc/);
   await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
