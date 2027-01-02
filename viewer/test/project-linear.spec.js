@@ -454,10 +454,10 @@ function boardFixtures() {
     fake.data.states.push({ id: `${team}-${id}`, name, type, position: id === 'review' ? 4 : 1, team: { id: team } });
   }
 }
-async function connectBoard(page) {
+async function connectBoard(page, clientId = 'invented-client') {
   await open(page);
   await page.getByRole('button', { name: 'Sign in to a workspace' }).click();
-  await page.getByLabel('Client ID').fill('invented-client');
+  await page.getByLabel('Client ID').fill(clientId);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('switch', { name: 'Show Linear issues on the board' })).toBeVisible();
 }
@@ -841,12 +841,12 @@ test.describe('routing notices from the Linear workspace feed', () => {
   test.use({ linearEnv: { WHEELCHAIR_LINEAR_TICK_MS: '100', WHEELCHAIR_LINEAR_CHANGES_GAP_MS: '100' } });
   test('shows a verified mention with competing scopes and clears it when one stops following', async ({ page }) => {
     const other = '/tmp/sandbar';
-    const account = fake.workspace({ name: 'Orchard Workspace', clientId: 'invented-client' });
+    const account = fake.workspace({ name: 'Orchard Workspace', clientId: 'orchard-client' });
     fake.approveIn(account);
     boardFixtures();
     for (const name of ['teams', 'projects', 'states']) account.data[name].push(...fake.data[name]);
     await thread(ctx, { project: other });
-    await connectBoard(page);
+    await connectBoard(page, account.clientId);
     await followBoard(page, 'Team: Orchard');
     await open(page, other);
     await page.locator('#project-linear').getByRole('button', { name: 'Choose' }).click();

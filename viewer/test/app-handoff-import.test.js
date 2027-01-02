@@ -278,7 +278,7 @@ test('Create starts the imported lead with its context and can route a new linke
   const { seedBoardWorkspace } = require('./helpers/linear-service.js');
   const fake = await startFakeLinear();
   t.after(() => fake.close());
-  const workspace = fake.workspace({ name: 'Imported workspace', clientId: 'invented-client' });
+  const workspace = fake.workspace({ name: 'Imported workspace', clientId: 'imported-client' });
   fake.approveIn(workspace);
   const data = seedBoardWorkspace(workspace);
   data.issues.push({
@@ -308,10 +308,11 @@ test('Create starts the imported lead with its context and can route a new linke
 
   const target = { machine: 'hub', project: '/tmp/project' };
   const attempt = await api(c, '/settings/linear/sign-in', { method: 'POST', body: {
-    project: { machine: target.machine, path: target.project }, client_id: 'invented-client', from: null, waiting: 0
+    project: { machine: target.machine, path: target.project }, client_id: 'imported-client', from: null, waiting: 0
   } });
   assert.equal(attempt.status, 200);
   const authorized = await fetch(attempt.body.url, { redirect: 'manual' });
+  assert.equal(authorized.status, 302);
   const returned = new URL(authorized.headers.get('location'));
   const signedIn = await api(c, '/settings/linear/return', {
     method: 'POST', body: Object.fromEntries(returned.searchParams)
