@@ -83,4 +83,5 @@
     border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink-2); font-size: 12px;
   }
   .board-linear-handoff-fallback strong { color: var(--ink); }
+  .board-linear-handoff-fallback a { justify-self: start; color: var(--accent-hi); }
 }

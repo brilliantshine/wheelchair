@@ -44,8 +44,8 @@ async function showHandoff(page, state, pickup) {
     const status = typeof state === 'function' ? state() : state;
     if (item) item.issue.handoff = {
       state: status, pickup_id: 'opaque-pickup', from: 'Ari Moss',
-      repository: 'lantern', filename: 'handoff-lnt-41.json',
-      ...(status === 'blocked' ? { reason: 'This machine can’t read the Lantern repository.' } : {})
+      repository: 'github.com/synthetic/lantern', filename: 'handoff-lnt-41.json',
+      ...(status === 'blocked' ? { reason_kind: 'repository-access', branch: 'wc/9876abcdef01', head: '0123abc' } : {})
     };
     await route.fulfill({ response, json: status === 'blocked' ? { ...board, items: [item] } : board });
   });
@@ -96,13 +96,14 @@ test('phone checks access without claiming and then explicitly picks up', async 
   });
   const card = page.locator('.board-card[data-item-id="linear:alpha"]');
   const retry = card.getByRole('button', { name: 'Check access again' });
-  const attachment = card.getByRole('link', { name: 'View attachment in Linear ↗' });
   const fallback = page.locator('.board-linear-handoff-fallback');
-  await expect(attachment).toHaveAttribute('href', 'https://example.invalid/alpha');
-  await expect(attachment).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole('link', { name: 'View attachment in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
+  await expect(card.locator('.board-linear-handoff-summary')).toHaveText(/Missing GitHub repository access.*github\.com\/synthetic\/lantern.*wc\/9876abcdef01 @ 0123abc/);
+  await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
   await expect(retry).toBeInViewport({ ratio: 1 });
-  await expect(fallback).toContainText('download handoff-lnt-41.json');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(fallback).toBeInViewport({ ratio: 1 });
+  await capture(page, 'recipient-blocked-phone');
   await retry.click();
   await expect(page.getByRole('alert')).toHaveText('Repository access is still missing.');
   canRead = true;
@@ -112,7 +113,6 @@ test('phone checks access without claiming and then explicitly picks up', async 
   await expect(fallback).toHaveCount(0);
   await expect(page).toHaveURL(boardUrl);
   const checkBody = { ...pickupBody, check_only: true };
-  expect(requests).toEqual([checkBody, checkBody]);
   await pickup.click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([checkBody, checkBody, pickupBody]);

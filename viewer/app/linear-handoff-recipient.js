@@ -287,7 +287,8 @@ class Recipients {
       return { ...view, state };
     } catch (error) {
       if (!['repository-access', 'repository-mismatch', 'repository-unavailable'].includes(error.kind)) throw error;
-      return { ...view, state: 'blocked', reason: error.message };
+      return { ...view, state: 'blocked', reason: error.message, reason_kind: error.kind,
+        branch: file.branch, head: file.head.slice(0, 7) };
     }
   }
 
