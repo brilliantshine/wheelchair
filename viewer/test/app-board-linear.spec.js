@@ -125,7 +125,6 @@ async function linkLanternIssue(page) {
   await expect(card).toContainText('LNT-41');
   return card;
 }
-
 test('desktop offers a return on the original linked thread', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const card = await linkLanternIssue(page);
@@ -135,6 +134,7 @@ test('desktop offers a return on the original linked thread', async ({ page }) =
   await expect(card.getByRole('link', { name: 'Open →' })).toHaveAttribute('href', '/wheelchair/app/thread?id=' + id);
   await expect(page.locator('.board-card[data-item-id="linear:alpha"]')).toHaveCount(0);
   await expect(card.locator('.board-linear-handoff-summary')).toContainText('512 B');
+  await expect(card.locator('.board-linear-issue > .board-linear-thread-id:visible')).toHaveText('wc-' + id.slice(0, 4));
   await capture(page, 'recipient-board-desktop-v2');
   await card.getByRole('button', { name: 'Pick up return →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
