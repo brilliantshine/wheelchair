@@ -205,8 +205,8 @@ flowchart TD
 | T11 | Exercise notification cleanup in the workspace sign-out fixture | Workspace fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear workspaces suite | done |
 | T12 | Verify board and comment watchers unregister when turned off | Board sync fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear board sync suite | done |
 | T13 | Require a Linear issue link in the thread's current round | Scope selection, private delivery, scoped actions, and guarded send | Sub-lead · GPT | wc-7272e44f1730 | Real hub, authority, and handoff import suites | done |
-| T14 | Update the native lead tool inventory fixture | Machine native profile tests | Sub-lead · GPT | wc-7272e44f1730 | Native runner and scoped Linear relay suites | in_progress |
-| T15 | Map the comment and session reader tests | Test picker map | Sub-lead · GPT | wc-7272e44f1730 | Test picker suite | in_progress |
+| T14 | Update the native lead tool inventory fixture | Machine native profile tests | Sub-lead · GPT | wc-7272e44f1730 | Native runner and scoped Linear relay suites | done |
+| T15 | Map the comment and session reader tests | Test picker map | Sub-lead · GPT | wc-7272e44f1730 | Test picker suite | done |
 
 ## Log
 
