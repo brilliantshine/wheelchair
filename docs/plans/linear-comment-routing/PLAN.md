@@ -201,9 +201,9 @@ flowchart TD
 | T7 | Keep scoped comment tool input and output out of public history | Connector transcript tool steps and history regression coverage | Sub-lead · GPT | wc-7272e44f1730 | Session history, connector tools and code checks | done |
 | T8 | Baseline new comment watchers | Shared change fanout, comment watcher registration, and real hub regression fixtures | Sub-lead · GPT | wc-7272e44f1730 | Shared changes, hub, and comment authority suites | done |
 | T9 | Catch up from the saved comment activation boundary | Shared comment collection and real hub regressions | Sub-lead · GPT | wc-7272e44f1730 | Shared changes, hub, and comment authority suites | done |
-| T10 | Preserve normal overlap during a wider catch-up failure | Shared change feed and authority test | Sub-lead · GPT | wc-7272e44f1730 | Shared overlap outage reproduction | in_progress |
-| T11 | Exercise notification cleanup in the workspace sign-out fixture | Workspace fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear workspaces suite | in_progress |
-| T12 | Verify board and comment watchers unregister when turned off | Board sync fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear board sync suite | in_progress |
+| T10 | Preserve normal overlap during a wider catch-up failure | Shared change feed and authority test | Sub-lead · GPT | wc-7272e44f1730 | Shared overlap outage reproduction | done |
+| T11 | Exercise notification cleanup in the workspace sign-out fixture | Workspace fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear workspaces suite | done |
+| T12 | Verify board and comment watchers unregister when turned off | Board sync fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear board sync suite | done |
 
 ## Log
 
