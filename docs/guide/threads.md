@@ -283,7 +283,7 @@ Search by project name, thread or package title, or displayed status. Search inc
 
 Projects always appear alphabetically by displayed name. **Sort by** orders the rows inside each project. Choose **Working first** (the default), **Creation date**, or **Last user turn**. Working first prioritizes working rows only in the normal active list. Search and Archived use last user turn when Working first is selected. In the active list and its search results, started threads and packages appear above unopened stubs. Your browser remembers your sort choice.
 
-Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:318-326`, `viewer/pages/threads.js:348-373`, `viewer/pages/threads.js:408-422`, `viewer/pages/threads.js:459-511`, `viewer/pages/threads.js:513-526`, `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/thread-list-rules.js:62-87`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101`, `viewer/pages/app.css:405-413`
+Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:318-326`, `viewer/pages/threads.js:348-373`, `viewer/pages/threads.js:408-422`, `viewer/pages/threads.js:459-511`, `viewer/pages/threads.js:513-526`, `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/thread-list-rules.js:61-86`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101`, `viewer/pages/app.css:405-413`
 
 ### Does the thread list remember collapsed packages?
 
