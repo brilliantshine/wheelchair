@@ -61,6 +61,17 @@
 .board-linear-handoff-actions > button, .board-linear-handoff-actions > .btn { min-height: 36px; padding: 6px 8px; font-size: 12px; }
 .board-linear-handoff-actions > .primary { flex: 1 0 auto; }
 .board-linear-handoff-return .board-title { display: flex; justify-content: space-between; align-items: start; gap: 6px; }
+.board-linear-thread-id { display: none; }
+@media (width > 600px) {
+  .board-linear-issue:has(> .board-linear-thread-id) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .board-linear-issue:has(> .board-linear-thread-id) > .board-linear-owner { margin-left: 0; }
+  .board-linear-issue:has(> .board-linear-thread-id) > .board-linear-note { flex-basis: 100%; }
+  .board-linear-thread-id {
+    display: inline-block; margin-left: auto; white-space: nowrap;
+    font: 10px var(--mono); color: var(--dim); padding: 1px 5px;
+    border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line);
+  }
+}
 .view .board-linear-handoff .board-linear-menu-button { min-height: 28px; padding: 2px 8px; border: 1px solid var(--line-2); }
 .board-linear-handoff-actions > button[aria-disabled="true"] { opacity: .55; cursor: wait; }
 .board-linear-handoff-actions > .board-linear-handoff-file {

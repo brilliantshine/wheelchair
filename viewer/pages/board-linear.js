@@ -111,6 +111,9 @@
       }
       row.append(owner);
     }
+    if (issue.handoff?.state === 'return' && !item.is_issue) {
+      row.append(el('span', 'board-linear-thread-id', 'wc-' + item.id.slice(0, 4)));
+    }
     const note = statusText(issue);
     if (note) {
       const text = el('div', 'board-linear-note' + (issue.status === 'deleted' ? ' attention' : ''), note);
