@@ -236,15 +236,22 @@ async function clearAppliedExport(hub, thread, op) {
   require('./handoff.js').clearPublishedExport(thread);
 }
 
-function recordLinearPickup(thread, op) {
+function recordLinearPickup(thread, op, { archived = false } = {}) {
   if (!op.linear_pickup) return;
   // The recipient can reconcile its attachment receipt from this record after a restart.
   const { workspace_id, issue_id, assignee_id, export_id, digest } = op.linear_pickup;
-  thread._linear_handoff_pickup = { workspace_id, issue_id, assignee_id, export_id, digest, head: op.parent, claim_sha: op.claim_sha, resumed: false };
+  thread._linear_handoff_pickup = { workspace_id, issue_id, assignee_id, export_id, digest, head: op.parent,
+    claim_sha: op.claim_sha, resumed: false, ...(archived ? {} : { run_id: thread.local_run_id }) };
+}
+
+function linearPickupResumed(thread) {
+  const pickup = thread._linear_handoff_pickup;
+  return pickup?.resumed === true || Boolean(pickup?.run_id && pickup.run_id === thread.local_run_id &&
+    (thread.sessions || []).some(session => session.role === 'lead' && session.local_run_id === pickup.run_id && session.launch_confirmed === true));
 }
 
 async function resumeLinearPickup(hub, id, claimSha) {
-  const guard = thread => thread._linear_handoff_pickup?.claim_sha === claimSha && !thread._linear_handoff_pickup.resumed
+  const guard = thread => thread._linear_handoff_pickup?.claim_sha === claimSha && !linearPickupResumed(thread)
     && !thread.handoff_op && !thread.archived && !thread._archive_operation && !thread.handed_off
     && !(thread.sessions || []).some(session => session.role === 'lead' && session.live);
   if (!guard(await hub.thread(id))) return;
@@ -406,7 +413,7 @@ async function finishLandedArchived(hub, thread, op) {
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true, archive: true }); }
       await bindLinearPickup(hub, thread, op);
       await applyOperation(hub, thread, op, { archived: true });
-      recordLinearPickup(thread, op);
+      recordLinearPickup(thread, op, { archived: true });
       await clearAppliedExport(hub, thread, op);
       thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
@@ -681,4 +688,4 @@ async function dismiss(hub, target) {
     const entries = await revokes(hub); await writeRevokes(hub, entries.filter((entry) => !(entry.thread_id === target.thread_id && entry.sha === target.sha && entry.last_result === 'failed'))); return { ok: true };
   }));
 }
-module.exports = { pickupRefusal, repositoryCheckError, resumeLinearPickup, archiveOwnership, settleArchivedOp, catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
+module.exports = { pickupRefusal, repositoryCheckError, resumeLinearPickup, linearPickupResumed, archiveOwnership, settleArchivedOp, catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };

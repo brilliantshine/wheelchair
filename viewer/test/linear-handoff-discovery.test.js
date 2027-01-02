@@ -50,7 +50,7 @@ function scheduler(count) {
     linearBoard: { store: { get: async () => entry }, on: async () => true, sync: { fresh: new Set() } }
   } });
   // The scheduler fixture replaces byte/Git proof. The route suite exercises those live checks.
-  recipients.latest = async (_linear, [row]) => ({ row });
+  recipients.latest = async (_item, _linear, [row]) => ({ row });
   recipients.check = async (_item, _entry, { row }) => ({ pickup_id: row.id, state: 'ready' });
 
   function poll() {

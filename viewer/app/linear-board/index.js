@@ -107,7 +107,7 @@ class LinearBoard {
       items.push({ id: `linear:${record.id}`, is_issue: true, title: record.title, lane: match.laneForState(state, lanes), group: match.groupForNewCard({ now: record.label_ids, matching }), stage: 'Linear issue', issue: this.issueView(entry, saved, groups) });
     }
     const recipients = this.hub.linearHandoffs?.recipients;
-    if (current && state === 'connected') recipients?.project(item, entry, identity, items);
+    if (current && ['connected', 'trouble'].includes(state)) recipients?.project(item, entry, identity, items);
     else recipients?.forget(item.key);
     const waiting = Object.values(entry.changes).reduce((count, change) => count + Number(Boolean(change?.sending)) + Number(Boolean(change?.waiting)), 0);
     return { ...board, groups, items, linear: { on: true, state: state === 'ended' || state === 'signing-out' ? 'ended' : state === 'trouble' ? 'offline' : 'ok', waiting, followed_name: entry.follow?.name, me: identity?.person } };

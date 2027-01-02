@@ -7,6 +7,7 @@ const { matches: matchesBranch } = require('../../machine/lib/thread-branch');
 const { handoffFileName, validateHandoffFile } = require('./handoff');
 const { isInScope, issueStatus } = require('./linear-board/match');
 const { linkConflict } = require('./linear-board/actions');
+const { linearPickupResumed } = require('./handoff-ops');
 
 const PAGE_LIMIT = 4;
 const BATCH = 4;
@@ -126,7 +127,7 @@ function keepLocalPickup(thread, row) {
   const op = thread.handoff_op;
   if (op) return ['create', 'advance'].includes(op.kind) && samePickup({ ...op.linear_pickup, head: op.parent }, row);
   const saved = thread._linear_handoff_pickup;
-  return !thread.handed_off && samePickup(saved, row) && !saved.resumed;
+  return !thread.handed_off && samePickup(saved, row) && !linearPickupResumed(thread);
 }
 
 async function target(hub, item, entry, row, visibleThread) {
@@ -143,7 +144,7 @@ async function target(hub, item, entry, row, visibleThread) {
     return { thread, state: 'recover' };
   }
   if (thread && !thread.handed_off && samePickup(thread._linear_handoff_pickup, row) && linked) {
-    return { thread, state: thread._linear_handoff_pickup.resumed === true ? 'completed' : 'recover' };
+    return { thread, state: linearPickupResumed(thread) ? 'completed' : 'recover' };
   }
   if (!thread && !linked) return { thread, state: 'ready' };
   if (!thread?.handed_off || thread.handed_off.head === m.head || !linked ||
