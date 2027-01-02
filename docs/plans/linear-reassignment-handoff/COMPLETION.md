@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: Claude Opus
     checks: GPT loader remediation and its sub-lead integration
+  - round: 4
+    lane: Claude Opus
+    checks: GPT visual remediation and sub-lead integration
 ---
 
 # Completion Report — Hand off a thread when its Linear issue is reassigned
@@ -81,7 +84,25 @@ The final guide check passed 31 index and cross-guide anchors and 124 source ran
 
 ### Full run and later checks
 
-The first full run on `4fbd37e49108129214be8ad37de414025979bea2` finished with nonzero viewer browser, viewer Node and machine exits. The unedited failed summary and comparisons are in `REMEDIATION-2.md`. A passing full run is pending.
+The first full run on `4fbd37e49108129214be8ad37de414025979bea2` finished with nonzero viewer browser, viewer Node and machine exits. Its unedited summary and comparisons are in `REMEDIATION-2.md`.
+
+The rerun used the repository runner with `WHEELCHAIR_NODE_CONCURRENCY=3` and `WHEELCHAIR_BROWSER_WORKERS=4`. All ten suites exited 0 on the exact independently verified commit.
+
+```text
+commit b0760fdd1f51653482a7478efbdc596ada337437
+suite viewer-browser exit 0 seconds 1298
+suite viewer-node exit 0 seconds 711
+suite machine exit 0 seconds 537
+suite test-support exit 0 seconds 94
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 34
+```
+
+Later focused checks: none.
 
 ## Known gaps / residual risks
 
@@ -111,6 +132,8 @@ The exact source fix at `0e0315e2d69032b3bfa75bc9231606a7ee08ca8a` registers the
 
 Pass 3 at `b1b774e9aa5975c0ec93f5efccef35870d41dbc5` verified the repaired thread loader and passed all earlier failing commands. The verifier recorded 588 focused Node tests, 97 browser tests, 17 focused machine handoff tests, 195 machine service tests, and the selected name-guard tests. The succession file passed all 47 tests. The mockup split file passed all 35, including the previously timed-out popup. Code checks passed with pyflakes skipped.
 
-The verifier returned FAIL on four additional approved-screen details. `REMEDIATION-3.md` records the corrections. The seven comparisons were checkpointed as one round. The repository full run remains pending.
+The verifier returned FAIL on four additional approved-screen details. `REMEDIATION-3.md` records the corrections. The seven comparisons were checkpointed as one round. The repository full run passed on the verifier's fourth pinned revision.
 
 The accepted revisions implement the stacked blocked-phone controls and standalone fallback, the approved reason and reassurance, the original desktop return identifier, and the sender's Undo sentence. They preserve the existing actions and native ownership behavior. The broader integrated browser run passed 99 cases before one fractional outer-border viewport assertion failed. After the fixture checked the fully visible fallback action, all six targeted integrated checks passed, including Chromium and tagged Firefox at 390 × 844 and the desktop original-thread row at 1280 × 800. Guide validation checked 31 anchors and 123 ranges on eight revised source lines. Review of the combined capture confirmed the banner, controls and fallback fit when the blocked card is scrolled into view.
+
+Independent pass 4 pinned `b0760fdd1f51653482a7478efbdc596ada337437`. Pass 4 independently passed all 588 focused Node tests, 98 browser tests (Chromium and tagged Firefox), 17 handoff machine tests, 195 machine service tests, 47 succession tests, both popup loader tests, the modified/middle comparison picture case, and the two name-guard tests. Code checks passed with pyflakes unavailable. All seven exact approved screen comparisons passed and were published. Check Once Built rows 2 and 3 passed locally. Row 1 remains unverified live. The full rerun passed all ten suites and cleared the previously failing machine service, succession, comparison picture and loader files.
