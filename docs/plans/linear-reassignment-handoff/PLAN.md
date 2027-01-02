@@ -222,7 +222,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R3-1 | Match the blocked phone actions and fallback layout | viewer/pages/board-linear.css, viewer/pages/project-board.js and the blocked-phone browser fixture | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-30 | in_progress |
 | R3-2 | Match the blocked banner and its no-changes reassurance | viewer/pages/board-linear.js handoffBanner and its focused browser assertion | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-31 | in_progress |
 | R3-3 | Show the original thread identifier on the desktop return card | viewer/pages/board-linear.js, viewer/pages/board-linear.css and desktop return browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-32 | in_progress |
-| R3-4 | Restore the picked-up screen’s Undo wording | viewer/pages/thread/linear-handoff.js and its focused sender browser test | Approved visual comparison and focused browser test | Native top (GPT) | — | pending |
+| R3-4 | Restore the picked-up screen’s Undo wording | viewer/pages/thread/linear-handoff.js and its focused sender browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-33 | in_progress |
 
 ## Log
 
