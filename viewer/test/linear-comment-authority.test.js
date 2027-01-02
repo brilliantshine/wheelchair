@@ -231,6 +231,12 @@ test('two live workspaces use their own viewer, offers, and cursors across both 
   await pollChanges(ctx, second);
   await until(() => Boolean(commentRef(ctx.hub, 'workspace', 'shared-source')));
   await until(() => Boolean(ctx.hub.linearComments.store.data.workspaces['workspace-2']?.comments?.wrong));
+  await pollNotifications(ctx, second);
+  await pollNotifications(ctx, second);
+  await until(async () => {
+    await ctx.hub.linearComments.tick();
+    return ctx.hub.linearComments.store.data.workspaces['workspace-2'].comments['shared-source'].status === 'left-in-linear';
+  });
   assert.equal(commentRef(ctx.hub, 'workspace-2', 'shared-source'), null);
   seedNotification(alternate, { id: 'wrong-notice', commentId: 'wrong', personId: 'person', createdAt: liveAt });
   seedNotification(alternate, { id: 'alt-notice', commentId: 'shared-source', personId: 'person-2', createdAt: liveAt });

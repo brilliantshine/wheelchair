@@ -114,7 +114,7 @@ The lead can answer on the Linear issue or ask you in Wheelchair. Replies carry 
 
 If several projects have equal claims, the comment stays in Linear. In the affected project’s **Settings** tab under **Linear**, the notice links to the issue and explains whether to keep one current link or narrow the overlapping scope.
 
-Source: `viewer/app/linear-comments/index.js:659-681`, `viewer/app/linear-comments/index.js:704-751`, `viewer/app/linear-comments/actions.js:315-445`, `viewer/pages/project-linear.js:54-76`, `protocol/app/lead.md:226-236`
+Source: `viewer/app/linear-comments/index.js:647-669`, `viewer/app/linear-comments/index.js:716-761`, `viewer/app/linear-comments/actions.js:342-481`, `viewer/pages/project-linear.js:54-76`, `protocol/app/lead.md:226-236`
 
 ### What does Give new threads an issue do?
 
