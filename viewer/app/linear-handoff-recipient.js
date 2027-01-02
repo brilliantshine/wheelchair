@@ -268,10 +268,11 @@ class Recipients {
   }
 
   async check(item, entry, exact, visibleThread) {
-    const { row, file } = exact;
+    const { row, bytes, file } = exact;
     const context = scopeOf(boardInput(item), row);
     const view = { pickup_id: pickupId(item.key, row), repository: file.repository, filename: handoffFileName(file.thread.title),
-      from: entry.people.find(person => person.id === row.metadata.sender_id)?.name };
+      from: entry.people.find(person => person.id === row.metadata.sender_id)?.name,
+      size_bytes: bytes.length, shared_at: file.exported_at };
     try {
       await checkLocal(this.owner, context);
       const { thread, state } = await target(this.hub, item, entry, row, visibleThread);
