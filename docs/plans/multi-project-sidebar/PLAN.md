@@ -135,7 +135,6 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
-
 | T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | light / GPT | — | code checks, focused Node and browser specs, real open/Done payload | pending |
 
 ## Log
