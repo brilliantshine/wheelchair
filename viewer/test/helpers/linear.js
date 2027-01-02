@@ -3,20 +3,42 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 
+const FRAGMENT_TYPES = {
+  MentionNotifications: { 'notifications.nodes': new Set(['IssueNotification']) }
+};
+
 // Project fixture data through the requested selection, as GraphQL does.
-function selection(document) {
-  const tokens = document.match(/\$?[A-Za-z_][A-Za-z_0-9]*|[{}():!\[\],]/g) || [];
+function selection(document, operation = null) {
+  const tokens = document.match(/\.\.\.|\$?[A-Za-z_][A-Za-z_0-9]*|[{}():!\[\],]/g) || [];
   let i = tokens.indexOf('{');
-  function fields() {
+  function fields(parentPath = '', fragmentType = null) {
     const result = {};
+    const allowedFragments = operation && FRAGMENT_TYPES[operation]?.[parentPath];
     i++;
     while (i < tokens.length && tokens[i] !== '}') {
+      if (tokens[i] === '...') {
+        i++;
+        if (tokens[i] !== 'on' || !/^[A-Za-z_][A-Za-z_0-9]*$/.test(tokens[i + 1] || '') || tokens[i + 2] !== '{') {
+          throw new Error('Invalid inline fragment');
+        }
+        const typeName = tokens[i + 1];
+        if (operation === 'MentionNotifications' && (!allowedFragments || !allowedFragments.has(typeName))) {
+          throw new Error(`Invalid fragment type ${typeName}`);
+        }
+        i += 2;
+        Object.assign(result, fields(parentPath, typeName));
+        continue;
+      }
       const name = tokens[i++];
+      if (operation === 'MentionNotifications' && parentPath === 'notifications.nodes' && (name === 'commentId' || name === 'issueId') && fragmentType !== 'IssueNotification') {
+        throw new Error(`${name} requires IssueNotification fragment`);
+      }
       if (tokens[i] === '(') {
         let depth = 0;
         do { if (tokens[i] === '(') depth++; if (tokens[i] === ')') depth--; i++; } while (i < tokens.length && depth);
       }
-      result[name] = tokens[i] === '{' ? fields() : true;
+      const childPath = parentPath ? `${parentPath}.${name}` : name;
+      result[name] = tokens[i] === '{' ? fields(childPath) : true;
     }
     i++;
     return result;
@@ -36,7 +58,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
   const workspaces = [], history = [];
   function createWorkspace({ id = crypto.randomUUID(), name, urlKey = name, clientId: app, person = { id: crypto.randomUUID(), name: 'Example Person' } }) {
-    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name, ...(person.role ? { role: person.role } : {}) }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
+    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name, ...(person.role ? { role: person.role } : {}) }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [], notifications: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
     w.signInAs = p => { w.person = { id: p.id || crypto.randomUUID(), name: p.name }; };
     w.grant = () => grant(w, w.person);
     w.revokeAll = () => revokeAll(w);
@@ -68,7 +90,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const start = after ? Number(after) : 0, slice = rows.slice(start, start + size), end = start + slice.length;
     return { nodes: slice, pageInfo: { hasNextPage: end < rows.length, endCursor: end < rows.length ? String(end) : null } };
   };
-  const idMatch = (id, comparator) => !comparator || (comparator.eq === undefined || id === comparator.eq) && (!comparator.in || comparator.in.includes(id));
+  const valueMatch = (value, comparator) => !comparator || (comparator.eq === undefined || value === comparator.eq) && (!comparator.in || comparator.in.includes(value));
+  const idMatch = valueMatch;
   function issueNode(row) { return { ...row, trashed: row.trashed === true ? true : null, labels: page((row.labelIds || []).map(id => ({ id })), null, 20) }; }
   const comparators = {
     id: { eq: true, in: true },
@@ -84,6 +107,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   const filterTypes = {
     issue: { id: comparators.id, team: teamRelation, project: relation, assignee: relation, creator: relation, state: stateRelation, updatedAt: comparators.date, number: comparators.number, title: comparators.title },
     comment: { id: comparators.id, issue: relation, updatedAt: comparators.date },
+    notification: { type: { eq: true, in: true }, createdAt: comparators.date, updatedAt: comparators.date },
     project: { id: comparators.id, accessibleTeams: { some: relation } },
     team: { id: comparators.id },
     label: { id: comparators.id, team: teamRelation },
@@ -117,6 +141,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       (!filter.creator || idMatch(row.creator?.id, filter.creator.id)) &&
       (!filter.state || idMatch(state?.id, filter.state.id) && (!filter.state.type?.nin || !filter.state.type.nin.includes(state?.type))) &&
       (!filter.number || row.number === filter.number.eq) &&
+      (!filter.type || valueMatch(row.type, filter.type)) &&
+      (!filter.createdAt?.gte || row.createdAt >= filter.createdAt.gte) &&
       (!filter.title || (row.title || '').toLowerCase().includes(filter.title.containsIgnoreCase.toLowerCase())) &&
       (!filter.updatedAt?.gte || row.updatedAt >= filter.updatedAt.gte);
   }
@@ -127,7 +153,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     const data = owner.data, workspace = { id: owner.id, name: owner.name, urlKey: owner.urlKey };
     activeData = data;
     const { filter, after, archived } = variables;
-    const filterType = { Issues: 'issue', ChangedIssues: 'issue', Comments: 'comment', ChangedComments: 'comment', Projects: 'project', Teams: 'team', Labels: 'label', WorkflowStates: 'state' }[operation];
+    const filterType = { Issues: 'issue', ChangedIssues: 'issue', Comments: 'comment', CommentIds: 'comment', ChangedComments: 'comment', MentionNotifications: 'notification', Projects: 'project', Teams: 'team', Labels: 'label', WorkflowStates: 'state' }[operation];
     if (filterType) validateFilter(filter, filterType);
     if (operation === 'Viewer') return { viewer: person, organization: workspace };
     if (operation === 'Role') return { viewer: { role: person.role || 'member' } };
@@ -142,8 +168,8 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       data[source].push(row);
       return { [root]: { success: true, [field]: row } };
     }
-    if (operation === 'ChangedIssues' || operation === 'ChangedComments') {
-      const root = operation === 'ChangedIssues' ? 'issues' : 'comments';
+    if (operation === 'ChangedIssues' || operation === 'ChangedComments' || operation === 'MentionNotifications') {
+      const root = operation === 'ChangedIssues' ? 'issues' : operation === 'ChangedComments' ? 'comments' : 'notifications';
       const argument = name => {
         const match = document.match(new RegExp(`\\b${root}\\s*\\([^)]*\\b${name}\\s*:\\s*(\\$[A-Za-z_][A-Za-z_0-9]*|[A-Za-z_0-9]+)`));
         if (!match) return undefined;
@@ -162,9 +188,10 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
       const endCursor = last && rows.length > slice.length ? Buffer.from(JSON.stringify({ updatedAt: last.updatedAt, id: last.id })).toString('base64url') : null;
       return { [root]: { nodes: root === 'issues' ? slice.map(issueNode) : slice, pageInfo: { hasNextPage: rows.length > slice.length, endCursor } } };
     }
-    if (operation === 'Issues' || operation === 'Comments') {
-      const root = operation.toLowerCase();
-      const rows = data[root].filter(row => (archived || !row.archivedAt) && matches(row, filter));
+    if (operation === 'Issues' || operation === 'Comments' || operation === 'CommentIds') {
+      const root = operation === 'Issues' ? 'issues' : 'comments';
+      const includeArchived = operation === 'CommentIds' || archived;
+      const rows = data[root].filter(row => (includeArchived || !row.archivedAt) && matches(row, filter));
       return { [root]: page(operation === 'Issues' ? rows.map(issueNode) : rows, after) };
     }
     if (operation === 'IssueLabels') {
@@ -286,12 +313,17 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
     for (const [key, arg] of [['filter', 'filter'], ['after', 'after'], ['archived', 'includeArchived']]) {
       if (!new RegExp(`\\b${arg}\\s*:\\s*\\$${key}\\b`).test(payload.query || '')) delete variables[key];
     }
+    let selected;
+    try { selected = selection(payload.query || '', op); } catch (error) {
+      answer(400, { errors: [{ message: error.message, extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }] });
+      return;
+    }
     const result = graph(op, variables, access.workspace, access.person, payload.query || '');
     if (!result) { answer(400, { errors: [{ extensions: { code: 'UNKNOWN' } }] }); return; }
     const afterHold = owner?.afterHolds.get(op);
     if (afterHold) { afterHold.arrive(); await afterHold.promise; }
     if (drop()) return;
-    answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selection(payload.query || '')) });
+    answer(200, result.error ? { errors: [{ extensions: { code: result.error } }] } : { data: project(result, selected) });
   }
   const server = http.createServer((req, res) => { handle(req, res).catch(() => { if (!res.destroyed) { const secret = res.linearSecrets || req.headers.authorization || ''; respond(res, 500, echo ? { echo: secret } : {}, echo ? { 'x-echo': secret } : {}); } }); });
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
