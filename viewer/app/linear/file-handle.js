@@ -4,7 +4,7 @@ const { upload, download } = require('./files');
 const { find, list, request } = require('./attachments');
 
 function fileHandle(workspace, projects, project) {
-  const { id, client, signin, writes } = workspace;
+  const { id, client, signin, writes, uploadPlans } = workspace;
   const owner = signin.owner();
   const check = () => Boolean(owner && owner.workspace_id === id && !workspace.closed && !signin.signingOut
     && projects.uses(project, id) && signin.working() && signin.owner()?.person_id === owner.person_id
@@ -12,7 +12,7 @@ function fileHandle(workspace, projects, project) {
   const verify = () => { if (!check()) throw new LinearError('workspace-changed', { sent: false }); };
   const add = (operation, input) => { verify(); return writes.add(project, request(operation, owner, input)); };
   return {
-    upload: input => { verify(); return upload(client, check, input); },
+    upload: input => { verify(); return upload(client, check, input, uploadPlans, { project, owner }); },
     download: input => { verify(); return download(client, check, input); },
     list: input => { verify(); return list(client, check, input); },
     async find({ issueId, assetUrl, attachmentId }) {

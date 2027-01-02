@@ -6,6 +6,7 @@ const MESSAGES = {
   'not-found': 'The Linear item was not found.', 'not-allowed': 'Linear did not allow this.',
   'workspace-changed': 'The project’s Linear workspace has changed.',
   conflict: 'The Linear item changed before this request could finish.',
+  'upload-pending': 'Linear has not confirmed the uploaded file.',
   'not-connected': 'This project has no Linear workspace.',
   invalid: 'The Linear request is invalid.', 'linear-error': 'Linear could not complete the request.'
 };
