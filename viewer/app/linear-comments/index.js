@@ -2,7 +2,7 @@
 
 const settings = require('../settings');
 const { Store } = require('./store');
-const { isBoardCurrent, isMatchingMention, notifReady, hasNotifCycle, resolveScope } = require('./scope');
+const { isMatchingMention, notifReady, hasNotifCycle, resolveScope } = require('./scope');
 const {
   upsertNotice,
   removeNotice,
@@ -24,6 +24,32 @@ const { act } = require('./actions');
 
 const WATCHER_NAME = 'comments';
 
+function applyMention(tx, workspaceId, comment, projectLeadsOn) {
+  if (!comment || comment.status === 'posted' || comment.status === 'closed') return false;
+  const ws = tx.workspace(workspaceId);
+  const commentId = comment.id;
+  if (!isMatchingMention(ws.mentions[commentId], { personId: comment.account_person_id, issueId: comment.issue_id })) {
+    return false;
+  }
+  const revokesThread = projectLeadsOn && !comment.handed_off_from_project && comment.owner?.role === 'thread';
+  if (comment.mention_verified && (!revokesThread || (comment.claim?.may_exist && !comment.active_offer))) {
+    return false;
+  }
+  comment.mention_verified = true;
+  comment.wait_until_cycle = null;
+  if (projectLeadsOn && comment.status === 'left-in-linear') comment.status = 'pending';
+  if (revokesThread) {
+    if (!comment.claim?.may_exist) comment.owner = null;
+    comment.active_offer = null;
+    comment.declined_revision = null;
+    if (comment.status !== 'claimed') comment.status = 'pending';
+    tx.dropRefsFor(workspaceId, commentId);
+  }
+  tx.bumpFence(workspaceId, commentId);
+  tx.bumpAuthority(workspaceId);
+  return true;
+}
+
 class LinearComments {
   constructor(hub) {
     this.hub = hub;
@@ -31,6 +57,7 @@ class LinearComments {
     this.guard = createGuard(this);
     this.watchedProjects = new Set();
     this.wakingProjects = new Map();
+    this.admittingClaims = new Set();
     this.processing = false;
     this.closed = false;
     this.registered = false;
@@ -248,36 +275,40 @@ class LinearComments {
     const { workspace_id: workspaceId, person_id: personId, items } = payload;
     if (!workspaceId || !personId || !Array.isArray(items) || !items.length) return;
 
+    const settingsVersion = this.store.getSettingsVersion();
+    const value = await settings.load(this.hub);
     const nowIso = new Date(this.hub.now()).toISOString();
     const fence = () => {
-      if (this.closed || !payload.current()) return false;
+      if (this.closed || !payload.current() || this.store.getSettingsVersion() !== settingsVersion) return false;
       const ws = this.hub.linear.items.get(workspaceId);
       const owner = ws?.signin?.owner?.();
       return Boolean(owner && owner.workspace_id === workspaceId && owner.person_id === personId);
     };
 
-    const { committed, result: toPromote } = await this.store.mutate(tx => {
+    const { committed, aborted, result: toPromote } = await this.store.mutate(tx => {
       const ws = tx.workspace(workspaceId);
       let changed = false;
       const promote = [];
       for (const item of items) {
         if (!item || !item.comment_id || !item.issue_id || item.person_id !== personId) continue;
         const prev = ws.mentions[item.comment_id];
-        if (prev && prev.id === item.id && prev.updated_at === item.updated_at && prev.person_id === item.person_id && prev.issue_id === item.issue_id) continue;
-        if (prev && prev.person_id === personId && Date.parse(prev.updated_at) > Date.parse(item.updated_at)) continue;
-        ws.mentions[item.comment_id] = {
-          id: item.id,
-          comment_id: item.comment_id,
-          issue_id: item.issue_id,
-          person_id: item.person_id,
-          created_at: item.created_at || null,
-          updated_at: item.updated_at || null,
-          received_at: nowIso,
-        };
-        changed = true;
-        const existing = ws.comments[item.comment_id];
-        if (existing && existing.status !== 'posted' && existing.status !== 'closed' && existing.issue_id === item.issue_id && existing.account_person_id === personId) {
+        const duplicate = prev && prev.id === item.id && prev.updated_at === item.updated_at &&
+          prev.person_id === item.person_id && prev.issue_id === item.issue_id;
+        if (!duplicate && !(prev && prev.person_id === personId && Date.parse(prev.updated_at) > Date.parse(item.updated_at))) {
+          ws.mentions[item.comment_id] = {
+            id: item.id,
+            comment_id: item.comment_id,
+            issue_id: item.issue_id,
+            person_id: item.person_id,
+            created_at: item.created_at || null,
+            updated_at: item.updated_at || null,
+            received_at: nowIso,
+          };
+          changed = true;
+        }
+        if (applyMention(tx, workspaceId, ws.comments[item.comment_id], value.project_leads === 'on')) {
           promote.push(item.comment_id);
+          changed = true;
         }
       }
       if (!changed) return Store.NO_CHANGE;
@@ -285,43 +316,21 @@ class LinearComments {
       return promote;
     }, { fence });
 
+    if (aborted && payload.current()) throw new Error('comment mention authority changed during save');
     if (committed && Array.isArray(toPromote)) {
       for (const commentId of toPromote) {
-        await this.promoteMention(workspaceId, commentId);
+        await this.processComment(workspaceId, commentId).catch(() => {});
       }
     }
   }
 
   async promoteMention(workspaceId, commentId) {
     const value = await settings.load(this.hub);
-    const plOn = value.project_leads === 'on';
-    const { committed } = await this.store.mutate(tx => {
-      const ws = tx.workspace(workspaceId);
-      const comment = ws.comments[commentId];
-      if (!comment || comment.status === 'posted' || comment.status === 'closed') return Store.NO_CHANGE;
-      if (!isMatchingMention(ws.mentions[commentId], { personId: comment.account_person_id, issueId: comment.issue_id })) {
-        return Store.NO_CHANGE;
-      }
-      const alreadyMention = comment.mention_verified;
-      comment.mention_verified = true;
-      if (plOn && !comment.handed_off_from_project && comment.owner?.role !== 'project') {
-        if (!comment.claim?.may_exist) comment.owner = null;
-        comment.active_offer = null;
-        comment.declined_revision = null;
-        if (comment.status !== 'claimed') comment.status = 'pending';
-        tx.dropRefsFor(workspaceId, commentId);
-        tx.bumpFence(workspaceId, commentId);
-        tx.bumpAuthority(workspaceId);
-        return true;
-      }
-      if (!alreadyMention) {
-        comment.wait_until_cycle = null;
-        tx.bumpFence(workspaceId, commentId);
-        tx.bumpAuthority(workspaceId);
-        return true;
-      }
-      return Store.NO_CHANGE;
-    });
+    const { committed } = await this.store.mutate(tx => (
+      applyMention(tx, workspaceId, tx.workspace(workspaceId).comments[commentId], value.project_leads === 'on')
+        ? true
+        : Store.NO_CHANGE
+    ));
     if (committed) await this.processComment(workspaceId, commentId).catch(() => {});
   }
 
@@ -465,7 +474,7 @@ class LinearComments {
       const rec = data.workspaces[workspaceId]?.comments?.[commentId];
       return rec && rec.status === 'claimed' && rec.claim ? structuredClone(rec) : null;
     }).catch(() => null);
-    if (!snap) return;
+    if (!snap || this.admittingClaims.has(snap.claim.claim_id)) return;
 
     const projectKey = snap.claim.project_key || snap.owner?.project_key;
     const parts = projectKey ? parseProjectKey(projectKey) : null;
@@ -515,7 +524,7 @@ class LinearComments {
 
   async probePostedById(workspaceId, commentId, claim, handle, { projectKey, personId = null, releaseOnAbsent = false } = {}) {
     const stillBound = () => {
-      if (!this.hub.linear.projects.readable()) return false;
+      if (this.admittingClaims.has(claim.claim_id) || !this.hub.linear.projects.readable()) return false;
       if (projectKey && !this.hub.linear.projects.uses(projectKey, workspaceId)) return false;
       try {
         const current = handle.identity();
@@ -624,27 +633,6 @@ class LinearComments {
       return;
     }
 
-    // If a pinned thread-level hold/offer exists, never migrate it casually to a new or unlinked thread.
-    if (snap.owner?.role === 'thread' && snap.owner.thread_id && !(isMention && plOn && !snap.handed_off_from_project)) {
-      const boardEntry = await this.hub.linearBoard.store.get(snap.owner.project_key);
-      if (!isBoardCurrent(boardEntry, this.hub, value, snap.owner.project_key, workspaceId, identity.person.id) ||
-          boardEntry.links?.[snap.owner.thread_id]?.issue_id !== snap.issue_id) {
-        await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
-        return;
-      }
-      const target = await resolveThreadLead(this.hub, snap.owner.project_key, [snap.owner.thread_id]);
-      if (!target) {
-        await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
-        return;
-      }
-      if (!target.live) {
-        await this.holdComment(workspaceId, commentId, snap.owner.project_key, 'thread', 'lead-unavailable', target.thread.id);
-        return;
-      }
-      await offerTo(this, workspaceId, commentId, snap.revision, snap.owner.project_key, 'thread', target.thread, target.lead);
-      return;
-    }
-
     const scope = await resolveScope(this.hub, workspaceId, snap.issue_id, {
       isMention,
       issue: issueRecord,
@@ -683,6 +671,10 @@ class LinearComments {
     }
 
     if (scope.status === 'none') {
+      if (snap.owner?.role === 'thread' && snap.owner.thread_id) {
+        await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
+        return;
+      }
       await this.store.mutate(tx => {
         const rec = tx.workspace(workspaceId).comments[commentId];
         if (!rec || rec.status === 'posted' || rec.status === 'closed') return Store.NO_CHANGE;
@@ -701,19 +693,37 @@ class LinearComments {
     ));
     if (cleared) this.hub.bumpSettingsRevision('linear');
 
+    // If a pinned thread-level hold/offer exists, never migrate it casually to a new or unlinked thread.
+    if (snap.owner?.role === 'thread' && snap.owner.thread_id && !(isMention && plOn && !snap.handed_off_from_project)) {
+      if (scope.projectKey !== snap.owner.project_key || scope.level !== 'link' ||
+          !scope.linkThreadIds.includes(snap.owner.thread_id)) {
+        await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
+        return;
+      }
+      const target = await resolveThreadLead(this.hub, snap.owner.project_key, [snap.owner.thread_id]);
+      if (!target) {
+        await this.closeRetiredComment(workspaceId, commentId, 'destination-removed');
+        return;
+      }
+      if (!target.live) {
+        await this.holdComment(workspaceId, commentId, snap.owner.project_key, 'thread', 'lead-unavailable', target.thread.id);
+        return;
+      }
+      await offerTo(this, workspaceId, commentId, snap.revision, snap.owner.project_key, 'thread', target.thread, target.lead);
+      return;
+    }
+
     const useProjectLead = isMention && plOn && !snap.handed_off_from_project;
     if (useProjectLead) {
       const plInfo = await findProjectLeadThread(this.hub, scope.projectKey);
+      const holdReason = projectLeadHoldReason(plInfo?.thread);
+      if (holdReason) {
+        await this.holdComment(workspaceId, commentId, scope.projectKey, 'project', holdReason);
+        return;
+      }
       if (plInfo?.thread && plInfo.live) {
         await offerTo(this, workspaceId, commentId, snap.revision, scope.projectKey, 'project', plInfo.thread, plInfo.lead);
         return;
-      }
-      if (plInfo?.thread) {
-        const holdReason = projectLeadHoldReason(plInfo.thread);
-        if (holdReason) {
-          await this.holdComment(workspaceId, commentId, scope.projectKey, 'project', holdReason);
-          return;
-        }
       }
       const wake = await wakeProjectLead(this, scope.projectKey);
       if (wake?.waking) return;

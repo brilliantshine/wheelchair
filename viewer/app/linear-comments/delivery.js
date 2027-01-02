@@ -5,8 +5,8 @@ const settings = require('../settings');
 const projectLead = require('../project-lead');
 const handoff = require('../handoff');
 const { Store } = require('./store');
-const { isBoardCurrent } = require('./scope');
-const { isEligibleLiveLead, enqueueDelivery } = require('./lifecycle');
+const { isBoardCurrent, ownsScope, captureScopeFence } = require('./scope');
+const { isEligibleLiveLead, enqueueDelivery, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const DELIVERY_FIRST_RETRY_MS = 5000;
 const DELIVERY_MAX_RETRY_MS = 300000;
@@ -38,6 +38,8 @@ async function canDeliver(router, thread, leadName, ref) {
   if (!router.store.loaded || router.store.unreadable) return null;
   if (!thread?.id || !leadName || typeof ref !== 'string' || !ref) return false;
 
+  const threadVersion = router.store.getThreadVersion(thread.id);
+  const settingsVersion = router.store.getSettingsVersion();
   let freshThread;
   try { freshThread = await router.hub.threadSnapshot(thread.id); }
   catch (error) { return error?.status === 404 ? false : null; }
@@ -63,6 +65,9 @@ async function canDeliver(router, thread, leadName, ref) {
         role: refMeta.role,
         issue_id: rec.issue_id,
         owner: { ...rec.owner },
+        mention_verified: rec.mention_verified,
+        handed_off_from_project: rec.handed_off_from_project,
+        authorityVersion: router.store.getAuthorityVersion(refMeta.workspace_id),
         account_person_id: rec.account_person_id || null,
         recipient_thread_id: rec.active_offer.recipient_thread_id,
         recipient_lead: rec.active_offer.recipient_lead,
@@ -73,6 +78,7 @@ async function canDeliver(router, thread, leadName, ref) {
   if (!record || record.missingRef) return false;
 
   const { workspaceId, projectKey, role } = record;
+  const scopeCurrent = captureScopeFence(router, workspaceId, record.issue_id);
   if (!router.hub.linear.projects.readable()) return null;
   if (!router.hub.linear.projects.uses(projectKey, workspaceId)) return false;
   if (record.owner.role !== role || record.owner.project_key !== projectKey) return false;
@@ -105,18 +111,33 @@ async function canDeliver(router, thread, leadName, ref) {
 
   if (role === 'thread') {
     if (freshThread.project_lead || freshThread.id !== record.owner.thread_id) return false;
-    return boardEntry.links?.[freshThread.id]?.issue_id === record.issue_id;
-  }
-  if (role === 'project') {
+    if (value.project_leads === 'on' && record.mention_verified && !record.handed_off_from_project) return false;
+    if (boardEntry.links?.[freshThread.id]?.issue_id !== record.issue_id) return false;
+  } else if (role === 'project') {
     if (!freshThread.project_lead || value.project_leads !== 'on') return false;
+    if (projectLeadHoldReason(freshThread)) return null;
     let canonical;
     try { canonical = await settings.canonicalMachine(router.hub, freshThread.machine); }
     catch { return null; }
     if (settings.projectKey(canonical, freshThread.project) !== projectKey) return false;
     if (record.owner.thread_id && freshThread.id !== record.owner.thread_id) return false;
-    return !projectLead.eligibility(freshThread, value, canonical, router.hub.removingProjects);
+    if (projectLead.eligibility(freshThread, value, canonical, router.hub.removingProjects)) return false;
+  } else {
+    return false;
   }
-  return false;
+
+  try {
+    const handle = role === 'project' ? await router.hub.linear.forProject(parseProjectKey(projectKey)) : null;
+    const owns = await ownsScope(router.hub, workspaceId, record.owner, record.issue_id, handle, activeOwner.person_id);
+    const current = workspace.signin?.owner?.();
+    if (threadVersion !== router.store.getThreadVersion(thread.id) ||
+        settingsVersion !== router.store.getSettingsVersion() || !scopeCurrent() ||
+        record.authorityVersion !== router.store.getAuthorityVersion(workspaceId) ||
+        current?.person_id !== activeOwner.person_id || !workspace.signin?.working?.()) return null;
+    return owns;
+  } catch (error) {
+    return error?.kind === 'not-found' ? false : null;
+  }
 }
 
 async function deliverOffer(router, workspaceId, commentId, expectedOfferId, { force = false } = {}) {

@@ -138,6 +138,32 @@ async function resolveScope(hub, workspaceId, issueId, { isMention = false, issu
   return { status: 'none', level: null, candidates: [], projectKeys: [], noticeKind: null, issue: issueRecord };
 }
 
+function captureScopeFence(router, workspaceId, issueId) {
+  const { linear, linearBoard, removingProjects } = router.hub;
+  const boards = linearBoard.store.data;
+  const projects = linear.projects.entries;
+  const settingsVersion = router.store.getSettingsVersion();
+  const candidates = [];
+  for (const [key, board] of Object.entries(boards?.projects || {})) {
+    if (board.workspace_id !== workspaceId || !board.on) continue;
+    const threads = Object.entries(board.links || {})
+      .filter(([, link]) => link.issue_id === issueId)
+      .map(([id]) => [id, router.store.getThreadVersion(id)]);
+    candidates.push({ key, removing: removingProjects?.has(key), threads });
+  }
+  return () => linear.projects.readable() && linear.projects.entries === projects &&
+    linearBoard.store.data === boards && router.store.getSettingsVersion() === settingsVersion &&
+    candidates.every(({ key, removing, threads }) => removingProjects?.has(key) === removing &&
+      threads.every(([id, version]) => router.store.getThreadVersion(id) === version));
+}
+
+async function ownsScope(hub, workspaceId, owner, issueId, handle, personId) {
+  const issue = owner.role === 'project' ? await handle.issue(issueId) : null;
+  const scope = await resolveScope(hub, workspaceId, issueId, { issue, personId });
+  return scope.status === 'unique' && scope.projectKey === owner.project_key &&
+    (owner.role !== 'thread' || (scope.level === 'link' && scope.linkThreadIds.includes(owner.thread_id)));
+}
+
 async function hasCurrentLink(hub, workspaceId, projectKey, threadId, issueId, personId = null) {
   const value = await settings.load(hub);
   const entry = await hub.linearBoard.store.get(projectKey);
@@ -157,5 +183,7 @@ module.exports = {
   isEligibleLinkThread,
   isBoardCurrent,
   resolveScope,
+  ownsScope,
+  captureScopeFence,
   hasCurrentLink,
 };

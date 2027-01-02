@@ -2,8 +2,8 @@
 
 const { LinearError } = require('../linear/client');
 const settings = require('../settings');
-const { isBoardCurrent, isMatchingMention, notifReady } = require('./scope');
-const { findProjectLeadThread, isEligibleLiveLead, parseProjectKey } = require('./lifecycle');
+const { isBoardCurrent, isMatchingMention, notifReady, ownsScope, captureScopeFence } = require('./scope');
+const { findProjectLeadThread, isEligibleLiveLead, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const sameOwner = (a, b) => Boolean(a && b && a.workspace_id === b.workspace_id && a.person_id === b.person_id);
 
@@ -26,7 +26,7 @@ function readClaimSnapshot(router, entry, { claimId, sourceId, revision, workspa
     if (comment.owner?.project_key !== projectKey || comment.owner?.role !== claim.owner?.role) {
       return { error: new LinearError('not-allowed', { sent: false }) };
     }
-    if (comment.owner?.role === 'thread' && comment.owner?.thread_id !== claim.owner?.thread_id) {
+    if (!comment.owner?.thread_id || comment.owner.thread_id !== claim.owner?.thread_id) {
       return { error: new LinearError('not-allowed', { sent: false }) };
     }
     if (comment.account_person_id && comment.account_person_id !== personId) {
@@ -78,7 +78,19 @@ async function verifyOwnerAndNotifications(router, ctx, snap, handle) {
     throw new LinearError('not-allowed', { sent: false });
   }
 
-  let targetThreadId = snap.comment.owner.thread_id || null;
+  if (value.project_leads === 'on' && snap.comment.owner.role === 'thread' &&
+      snap.comment.mention_verified && !snap.comment.handed_off_from_project) {
+    throw new LinearError('not-allowed', { sent: false });
+  }
+  try {
+    if (!await ownsScope(router.hub, workspaceId, snap.comment.owner, snap.comment.issue_id, handle, personId)) {
+      throw new LinearError('not-allowed', { sent: false });
+    }
+  } catch (error) {
+    throw new LinearError(error.kind || 'offline', { sent: false, ...(error.retry_at ? { retry_at: error.retry_at } : {}) });
+  }
+
+  const targetThreadId = snap.comment.owner.thread_id;
   if (snap.comment.owner.role === 'thread') {
     if (!targetThreadId || boardEntry.links?.[targetThreadId]?.issue_id !== snap.comment.issue_id) {
       throw new LinearError('not-allowed', { sent: false });
@@ -92,11 +104,10 @@ async function verifyOwnerAndNotifications(router, ctx, snap, handle) {
   } else if (snap.comment.owner.role === 'project') {
     if (value.project_leads !== 'on') throw new LinearError('not-allowed', { sent: false });
     const pl = await findProjectLeadThread(router.hub, projectKey);
-    if (!pl?.thread || pl.refusal || pl.off) throw new LinearError('not-allowed', { sent: false });
-    if (targetThreadId && pl.thread.id !== targetThreadId) {
+    if (!pl?.thread || pl.refusal || pl.off || projectLeadHoldReason(pl.thread)) throw new LinearError('not-allowed', { sent: false });
+    if (pl.thread.id !== targetThreadId) {
       throw new LinearError('not-allowed', { sent: false });
     }
-    targetThreadId = pl.thread.id;
     if (!isEligibleLiveLead(pl.thread, snap.claim.session_name, { sessionInstance: snap.claim.session_instance })) {
       throw new LinearError('not-allowed', { sent: false });
     }
@@ -133,7 +144,6 @@ async function verifyOwnerAndNotifications(router, ctx, snap, handle) {
       throw new LinearError('not-allowed', { sent: false });
     }
   }
-  return targetThreadId;
 }
 
 async function verifySourceAndParent(router, { workspaceId, sourceId, revision, personId }, snap, handle) {
@@ -170,16 +180,14 @@ function makeFence(router, ctx, entry, snap, targetThreadId) {
   const { workspaceId, sourceId, projectKey, personId, revision, claimId } = ctx;
   const expectedFence = snap.fence;
   const expectedAuthVersion = snap.authVersion;
-  const expectedBoardData = router.hub.linearBoard.store.data;
+  const scopeCurrent = captureScopeFence(router, workspaceId, snap.comment.issue_id);
   const expectedThreadVersion = router.store.getThreadVersion(targetThreadId);
-  const expectedSettingsVersion = router.store.getSettingsVersion();
   return () => {
     if (router.hub.closed || !router.store.loaded || router.store.unreadable) return false;
     if (router.store.getFence(workspaceId, sourceId) !== expectedFence) return false;
     if (router.store.getAuthorityVersion(workspaceId) !== expectedAuthVersion) return false;
     if (router.store.getThreadVersion(targetThreadId) !== expectedThreadVersion) return false;
-    if (router.store.getSettingsVersion() !== expectedSettingsVersion) return false;
-    if (router.hub.linearBoard.store.data !== expectedBoardData) return false;
+    if (!scopeCurrent()) return false;
     if (router.hub.removingProjects?.has(projectKey)) return false;
     if (!router.hub.linear.projects.readable()) return false;
     if (!router.hub.linear.projects.uses(projectKey, workspaceId)) return false;
@@ -239,10 +247,10 @@ function createGuard(router) {
       throw new LinearError('workspace-changed', { sent: false });
     }
 
-    const targetThreadId = await verifyOwnerAndNotifications(router, ctx, snap, handle);
+    const fence = makeFence(router, ctx, entry, snap, snap.comment.owner.thread_id);
+    await verifyOwnerAndNotifications(router, ctx, snap, handle);
     await verifySourceAndParent(router, ctx, snap, handle);
-    const fence = makeFence(router, ctx, entry, snap, targetThreadId);
-    if (!fence()) throw new LinearError('not-allowed', { sent: false });
+    if (!fence()) throw new LinearError('workspace-changed', { sent: false });
     return fence;
   };
 }

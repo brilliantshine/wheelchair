@@ -622,6 +622,7 @@ test('real T1 matching covers wrong recipient, read/archived, incomplete/failed 
   ctx.advance(60000);
   const lateReply = await commentRoute(ctx, { calling_session: linked.active_lead, action: 'reply', ref: ordRef, body: 'Should block' });
   assert.equal(lateReply.status, 409);
+  await until(async () => { await ctx.hub.linearComments.tick(); return ctx.hub.linearComments.store.data.workspaces.workspace.comments['c-ord'].owner?.role === 'project'; });
   const ordRec = ctx.hub.linearComments.store.data.workspaces.workspace.comments['c-ord'];
   assert.equal(ordRec.claim, null);
   assert.equal(ordRec.owner.role, 'project');

@@ -184,7 +184,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear registration, stored sign-ins and settings routes. |
 | `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js`, `app/linear/changes.js` | Linear transport and limits, reads, durable write queue and change checking and delivery. |
 | `app/linear/notifications.js` | Read-only workspace mention polling, its activation boundary, saved cursor and connection fence. |
-| `app/linear-comments/` | Workspace comment and mention routing, lead ownership and transfers, guarded replies and project routing notices. |
+| `app/linear-comments/` | Workspace comment and mention routing, lead ownership and transfers, guarded replies and project routing notices. Regression fixtures for ownership, reply recovery, and scoped reads live in `test/linear-comment-authority.test.js`. |
 | `app/linear-comment-delivery.js` | Authenticated lead actions, private notification queue and enqueue receipts, and delivery eligibility for legacy and enrolled sessions. |
 | `app/linear/resources.js`, `app/linear/refusals.js`, `app/linear/route-errors.js` | Shared Linear resource validation and lookups (`label`, `team`, `state`, `project`), refusal sentences, and HTTP error mapping. |
 | `app/linear-setup/store.js`, `app/linear-setup/items.js`, `app/linear-setup/labels.js`, `app/linear-setup/edits.js`, `app/linear-setup/issues.js`, `app/linear-setup/states.js`, `app/linear-setup/upkeep.js`, `app/linear-setup/view.js` | Linear setup job store (`linear/setups.json`), row rules, derived labels, edits, open-issue search, state transitions, list upkeep and page projection. |

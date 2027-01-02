@@ -104,12 +104,19 @@ const PLANNING_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?
 const PRIVATE_PLANNING_RESULT = 'wc_private_planning_result';
 const PLANNING_OUTPUT = new RegExp('"' + PRIVATE_PLANNING_RESULT + /\\?"\s*:\s*true\b/.source);
 
+const LINEAR_COMMENT_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+linear-comment(?:[\\"',\s]|(?<=\\)[nrt])+(?:read|decline|handoff|reply)\b/;
+const LINEAR_COMMENT_TOOL = /(?:^|__)wheelchair_linear_comment$/;
+
+function privateLinearCommentCall(name, input) {
+  return LINEAR_COMMENT_TOOL.test(name || '') || LINEAR_COMMENT_CALL.test(callText(input));
+}
+
 function callText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
 
 // For a call's input or step label. Naming the planning command in output does not hide the step.
 function privateCall(value) {
   const text = callText(value);
-  return FOLLOW_CALL.test(text) || PLANNING_CALL.test(text);
+  return FOLLOW_CALL.test(text) || PLANNING_CALL.test(text) || LINEAR_COMMENT_CALL.test(text);
 }
 
 function publicReplies(replies) {
@@ -218,6 +225,7 @@ function memoryCall(input) { return memoryPattern.test(consultationText(input));
 function memoryTool(item) { item.text = 'Project memory'; item.detail = ''; }
 function makeTool(name, input, at) {
   const item = { type: 'tool', text: name || 'tool call', at, detail: '' };
+  if (privateLinearCommentCall(name, input)) return { ...item, internal: true };
   if (memoryCall(name) || memoryCall(input)) memoryTool(item); else if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
   if (privateCall(input)) item.internal = true;
   return item;
@@ -226,7 +234,7 @@ function makeTool(name, input, at) {
 function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
-    if (call) {
+    if (call && !call.item.internal) {
       const content = Array.isArray(result)
         ? result.filter(item => !(item && item.type === 'text' && typeof item.text === 'string' && item.text.trimStart().startsWith('[wc:reply-due]')))
         : result;
@@ -373,4 +381,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, FOLLOW_UPDATE_PREFIX, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, normalizeFollowUpdateText, followUpdateHash, isTrustedFollowUpdateTurn, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, memoryTool, memoryCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, FOLLOW_UPDATE_PREFIX, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, normalizeFollowUpdateText, followUpdateHash, isTrustedFollowUpdateTurn, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, privateLinearCommentCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, memoryTool, memoryCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

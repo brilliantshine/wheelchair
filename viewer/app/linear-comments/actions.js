@@ -5,8 +5,8 @@ const { appError } = require('../state');
 const settings = require('../settings');
 const projectLead = require('../project-lead');
 const { Store } = require('./store');
-const { isBoardCurrent, isMatchingMention, notifReady, resolveScope } = require('./scope');
-const { isEligibleLiveLead, parseProjectKey } = require('./lifecycle');
+const { isBoardCurrent, isMatchingMention, notifReady, ownsScope, resolveScope, captureScopeFence } = require('./scope');
+const { isEligibleLiveLead, parseProjectKey, projectLeadHoldReason } = require('./lifecycle');
 
 const ALLOWED_KEYS = new Set(['action', 'ref', 'body']);
 const ALLOWED_ACTIONS = new Set(['read', 'decline', 'handoff', 'reply']);
@@ -35,13 +35,15 @@ function validateInput(input) {
   }
 }
 
-async function authorizeCaller(router, thread, callingSession, ref) {
+async function authorizeCaller(router, thread, callingSession, ref, retry = true) {
   if (!router.store.loaded || router.store.unreadable) {
     throw appError(503, 'comment routing store unavailable');
   }
   if (!thread?.id) {
     throw appError(403, 'caller thread is required');
   }
+  const threadVersion = router.store.getThreadVersion(thread.id);
+  const settingsVersion = router.store.getSettingsVersion();
   let freshThread;
   try { freshThread = await router.hub.threadSnapshot(thread.id); }
   catch { throw appError(403, 'caller thread is unavailable'); }
@@ -62,6 +64,7 @@ async function authorizeCaller(router, thread, callingSession, ref) {
     throw appError(409, 'workspace changed for this project');
   }
 
+  const sourceVersion = router.store.getFence(workspaceId, commentId);
   const snap = await router.store.read(data => {
     const ws = data.workspaces[workspaceId];
     const comment = ws?.comments?.[commentId];
@@ -106,11 +109,15 @@ async function authorizeCaller(router, thread, callingSession, ref) {
 
   const value = await settings.load(router.hub);
   const boardEntry = await router.hub.linearBoard.store.get(projectKey);
+  const scopeCurrent = captureScopeFence(router, workspaceId, comment.issue_id);
   if (!isBoardCurrent(boardEntry, router.hub, value, projectKey, workspaceId, identity.person.id)) {
     throw appError(409, 'Linear board is no longer active for this project');
   }
 
   if (owner.role === 'thread') {
+    if (value.project_leads === 'on' && comment.mention_verified && !comment.handed_off_from_project) {
+      throw appError(409, 'comment was tagged for the project lead');
+    }
     if (freshThread.project_lead || freshThread.id !== owner.thread_id) {
       throw appError(403, 'caller does not own this comment');
     }
@@ -121,6 +128,7 @@ async function authorizeCaller(router, thread, callingSession, ref) {
     if (!freshThread.project_lead || value.project_leads !== 'on') {
       throw appError(403, 'caller does not own this comment');
     }
+    if (projectLeadHoldReason(freshThread)) throw appError(409, 'project lead is not accepting comment actions');
     const canonical = await settings.canonicalMachine(router.hub, freshThread.machine);
     const refusal = projectLead.eligibility(freshThread, value, canonical, router.hub.removingProjects);
     if (refusal) throw appError(refusal.status, refusal.error);
@@ -134,7 +142,26 @@ async function authorizeCaller(router, thread, callingSession, ref) {
     throw appError(403, 'invalid comment owner');
   }
 
-  return { workspaceId, commentId, projectKey, comment, handle, identity, parts, live, thread: freshThread };
+  let owns;
+  try {
+    owns = await ownsScope(router.hub, workspaceId, owner, comment.issue_id, handle, identity.person.id);
+  } catch (error) {
+    if (error?.kind === 'not-found') throw appError(410, 'issue was deleted in Linear');
+    throw appError(503, 'Linear routing scope unavailable');
+  }
+  const fence = () => {
+    if (!scopeCurrent() || !router.hub.linear.projects.uses(projectKey, workspaceId) ||
+        router.hub.removingProjects?.has(projectKey)) return false;
+    const bound = handle.identity();
+    return bound?.workspace.id === workspaceId && bound.person.id === identity.person.id &&
+      router.store.getThreadVersion(thread.id) === threadVersion &&
+      router.store.getSettingsVersion() === settingsVersion &&
+      router.store.getFence(workspaceId, commentId) === sourceVersion;
+  };
+  if (!fence() && retry) return authorizeCaller(router, thread, callingSession, ref, false);
+  if (!owns || !fence()) throw appError(409, 'comment routing scope changed');
+
+  return { workspaceId, commentId, projectKey, comment, handle, identity, parts, live, thread: freshThread, fence };
 }
 
 async function readSourceAndIssue(router, ctx) {
@@ -216,7 +243,7 @@ async function handleDecline(router, thread, callingSession, input) {
     tx.bumpFence(ctx.workspaceId, ctx.commentId);
     tx.bumpAuthority(ctx.workspaceId);
     return 'ok';
-  });
+  }, { fence: ctx.fence });
   if (!committed || result === 'stale') throw appError(409, 'comment offer is no longer current');
   if (result === 'claimed') throw appError(409, 'a reply is already claimed for this comment');
   return { ok: true, action: 'decline' };
@@ -261,7 +288,7 @@ async function handleHandoff(router, thread, callingSession, input) {
     throw appError(409, 'linked thread lead is not currently live');
   }
 
-  await authorizeCaller(router, thread, callingSession, input.ref);
+  const verified = await authorizeCaller(router, thread, callingSession, input.ref);
 
   const offerId = crypto.randomUUID();
   const { committed, result } = await router.store.mutate(tx => {
@@ -301,7 +328,7 @@ async function handleHandoff(router, thread, callingSession, input) {
     tx.bumpFence(ctx.workspaceId, ctx.commentId);
     tx.bumpAuthority(ctx.workspaceId);
     return { offerId, ref };
-  });
+  }, { fence: verified.fence });
   if (!committed || result === 'stale') throw appError(409, 'comment offer is no longer current');
   if (result === 'claimed') throw appError(409, 'a reply is already claimed for this comment');
 
@@ -369,6 +396,15 @@ async function handleReply(router, thread, callingSession, input) {
   ctx = await authorizeCaller(router, thread, callingSession, input.ref);
 
   const claimId = crypto.randomUUID();
+  router.admittingClaims.add(claimId);
+  try {
+    return await reserveAndAdmitReply(router, ctx, input, parentId, claimId);
+  } finally {
+    router.admittingClaims.delete(claimId);
+  }
+}
+
+async function reserveAndAdmitReply(router, ctx, input, parentId, claimId) {
   const outgoingId = crypto.randomUUID();
 
   const { committed, result: reserved } = await router.store.mutate(tx => {
@@ -396,7 +432,7 @@ async function handleReply(router, thread, callingSession, input) {
     tx.bumpFence(ctx.workspaceId, ctx.commentId);
     tx.bumpAuthority(ctx.workspaceId);
     return 'ok';
-  });
+  }, { fence: ctx.fence });
   if (!committed || reserved === 'stale') throw appError(409, 'comment offer is no longer current');
   if (reserved === 'already-claimed') throw appError(409, 'a reply is already claimed for this comment');
 

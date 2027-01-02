@@ -182,7 +182,7 @@ class Store {
   }
 
   issueRef(data, meta) {
-    const token = crypto.randomBytes(18).toString('base64url');
+    const token = 'lc-' + crypto.randomBytes(18).toString('base64url');
     data.refs[token] = {
       workspace_id: meta.workspace_id,
       comment_id: meta.comment_id,
