@@ -215,7 +215,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-4 | Display the exact handoff file size and share time | Recipient display projection and pickup browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-25 | in_progress |
 | R1-5 | Show repository access details and Linear fallback link | Recipient blocker UI and browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-26 | in_progress |
 | R1-6 | Show handed-off status on the desktop return row | Recipient return UI and desktop browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-27 | in_progress |
-| R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-28 | in_progress |
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | in_progress |
 
 ## Log
