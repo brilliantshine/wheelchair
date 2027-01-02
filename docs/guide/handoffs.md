@@ -37,7 +37,9 @@ Source: `viewer/app/packages.js:50-69`, `viewer/app/packages.js:582-585`, `viewe
 
 ### What if I already have the thread?
 
-Import never creates a duplicate: it opens the existing thread if it is as new or newer, advances it if the file is newer, and leaves it unchanged if both have moved on separately. Bring diverged branches together yourself before trying again.
+A manual import opens the existing thread if it is as new as the file. A newer file advances the thread when its branch can fast-forward. Bring diverged branches together before trying again.
+
+Importing the same completed Linear pickup reopens that thread. A newer return can advance the original handed-off thread for the same issue. Wheelchair refuses a stale file or a pickup that conflicts with active local work.
 
 Source: `viewer/app/handoff-import.js:77`, `viewer/app/handoff-import.js:84`, `viewer/app/handoff-import.js:92`
 
@@ -56,6 +58,6 @@ Source: `viewer/pages/thread/linear-handoff.js:11`, `viewer/pages/thread/linear-
 
 ### What is the claim commit?
 
-A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
+A claim commit leaves the files unchanged and records who holds the work on the Git branch. Import claims it for the recipient, and Undo claims it back for the sender. When taking over a manual handoff by hand, push an empty commit named `handoff: picked up <time>`. Wheelchair confirms a Linear pickup when it verifies the applied-import receipt and the matching Git claim.
 
 Source: `viewer/app/handoff-ops.js:141`, `viewer/app/handoff-ops.js:148`, `machine/lib/service/handoff.js:209`, `machine/lib/service/handoff.js:220-231`

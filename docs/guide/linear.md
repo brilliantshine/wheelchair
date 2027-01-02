@@ -78,13 +78,13 @@ Source: `viewer/pages/project-board.js:230-247`, `viewer/pages/new-linear.js:20-
 
 ### How do I reassign an issue?
 
-Choose its owner or **Reassign issue** in the card menu. Search the people picker and choose a teammate, yourself or Nobody. A linked thread stays on the board. An issue card can leave after reassignment if you did not create it and it is no longer yours. If you hold the linked thread, you can also [offer the thread to the new assignee](#how-do-i-send-a-thread-when-its-linear-issue-is-reassigned).
+Choose its owner or **Reassign issue** in the card menu. Search the people picker and choose a teammate, yourself or Nobody. A linked thread stays on the board. An issue card can leave after reassignment if you did not create it and it is no longer yours. If you hold the linked thread and a teammate takes the issue, you can [offer the thread to that teammate](#how-do-i-send-a-thread-when-its-linear-issue-is-reassigned).
 
 Source: `viewer/pages/board-linear.js:86-114`, `viewer/pages/board-linear.js:174-182`, `viewer/pages/board-linear.js:331-366`, `viewer/app/linear-board/match.js:43-46`, `viewer/app/linear-handoff-context.js:47-68`
 
 ### How do I send a thread when its Linear issue is reassigned?
 
-After Linear confirms a new assignee on an eligible linked thread, open the thread to see the handoff offer. This works whether you assigned the issue in Wheelchair or in Linear. While the thread is busy, the offer shows what it is waiting for. You can review it when the idea is confirmed and mapping is complete, when the plan is approved before building, when the work is complete and its pull request is still open, or when a package coordinator is quiet and on its branch. A build already underway needs to finish building and checking. See [when a thread can be exported](handoffs.md#when-can-i-export-a-thread) for other holds.
+After Linear confirms that an issue linked to your thread is assigned to a teammate, open the thread to see the handoff offer. This works whether you assigned the issue in Wheelchair or in Linear. While the thread is busy, the offer shows what it is waiting for. You can review it when the idea is confirmed and mapping is complete, when the plan is approved before building, when the work is complete and its pull request is still open, or when a package coordinator is quiet and on its branch. A build already underway needs to finish building and checking. See [when a thread can be exported](handoffs.md#when-can-i-export-a-thread) for other holds.
 
 Source: `viewer/app/linear-board/sync.js:22-44`, `viewer/app/handoff.js:376-407`, `viewer/app/linear-handoffs.js:216-223`, `viewer/pages/thread/linear-handoff.js:145-160`
 
@@ -102,7 +102,7 @@ On the board for the matching project, choose **Pick up handoff** on the assigne
 
 Source: `viewer/pages/board-linear.js:256-287`, `viewer/pages/project-board.js:170-185`, `viewer/app/handoff-import.js:40-55`, `viewer/app/handoff-import.js:77-108`, `viewer/app/handoff-ops.js:213-237`, `viewer/app/linear-board/actions.js:96-126`, `docs/plans/linear-reassignment-handoff/PLAN.md:106`, `docs/plans/linear-reassignment-handoff/PLAN.md:116-117`
 
-If the card shows **Access needed**, read the reason. You may need the project that matches the handoff, access to its GitHub repository, or the right Linear workspace and account. A temporary connection problem can also hold up a pickup. If another active thread already links the issue, the card shows that conflict. After fixing the access problem, press **Check access again**. It only checks access. Press **Pick up handoff** or **Pick up return** when the card is ready to claim the work. If you can open the issue in Linear, you can download the attachment there and [import the file manually](handoffs.md#how-do-i-import-a-handoff).
+If the card shows **Access needed**, read the reason. You may need the project that matches the handoff, access to its GitHub repository, or the right Linear workspace and account. A temporary connection problem can also hold up a pickup. If another active thread already links the issue, Wheelchair reports the conflict and stops pickup. After fixing the access problem, press **Check access again**. It only checks access. Press **Pick up handoff** or **Pick up return** when the card is ready to claim the work. If you can open the issue in Linear, you can download the attachment there and [import the file manually](handoffs.md#how-do-i-import-a-handoff).
 
 Source: `viewer/pages/board-linear.js:274-295`, `viewer/pages/board-linear.js:305-319`, `viewer/pages/project-board.js:170-192`, `viewer/app/handoff-import.js:61-69`, `viewer/app/linear-board/actions.js:45-83`, `viewer/app/linear-board/actions.js:92-101`, `docs/plans/linear-reassignment-handoff/PLAN.md:115-117`
 
