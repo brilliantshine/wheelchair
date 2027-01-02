@@ -340,6 +340,22 @@ test('imports both history versions and retries interrupted old history before e
   assert.equal(exported.version, 4); assert.equal(exported.history[0].who, 'user');
 });
 
+test('handoff export keeps public notes and omits private Linear comment delivery', () => {
+  const { buildHandoffFile } = require('../app/handoff.js');
+  const privateRef = 'opaque-linear-ref';
+  const privateBody = 'private Linear fixture body';
+  const recorded = {
+    id: file.thread.id, title: file.thread.title, slug: file.thread.slug, branch: file.branch,
+    sent: [
+      { at: file.exported_at, source: 'user', text: 'Keep this public note.' },
+      { at: file.exported_at, source: 'linear-comment', linear_comment_ref: privateRef, text: `[wc:from app] ${privateRef} ${privateBody}` }
+    ]
+  };
+  const exported = buildHandoffFile(recorded, { head: file.head, stage: file.stage, repository: file.repository });
+  assert.deepEqual(exported.history.map(entry => entry.text), ['Keep this public note.']);
+  assert.doesNotMatch(JSON.stringify(exported), new RegExp(`${privateRef}|${privateBody}`));
+});
+
 test('v3 imports valid lessons into target scope and ignores malformed entries; v2 imports none', async () => {
   const settings = require('../app/settings.js');
   const lesson = { role: 'worker', text: 'Carry this', project: true, saved_by: 'agent', saved_at: '2026-01-01T00:00:00Z' };
