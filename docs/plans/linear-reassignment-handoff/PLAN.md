@@ -219,12 +219,19 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-28 | done |
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
 | R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | wc-d185cb4c581c-worker-29 | done |
-| R3-1 | Match the blocked phone actions and fallback layout | viewer/pages/board-linear.css, viewer/pages/project-board.js and the blocked-phone browser fixture | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-30 | in_progress |
-| R3-2 | Match the blocked banner and its no-changes reassurance | viewer/pages/board-linear.js handoffBanner and its focused browser assertion | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-31 | in_progress |
-| R3-3 | Show the original thread identifier on the desktop return card | viewer/pages/board-linear.js, viewer/pages/board-linear.css and desktop return browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-32 | in_progress |
-| R3-4 | Restore the picked-up screen’s Undo wording | viewer/pages/thread/linear-handoff.js and its focused sender browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-33 | in_progress |
+| R3-1 | Match the blocked phone actions and fallback layout | viewer/pages/board-linear.css, viewer/pages/project-board.js and the blocked-phone browser fixture | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-30 | done |
+| R3-2 | Match the blocked banner and its no-changes reassurance | viewer/pages/board-linear.js handoffBanner and its focused browser assertion | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-31 | done |
+| R3-3 | Show the original thread identifier on the desktop return card | viewer/pages/board-linear.js, viewer/pages/board-linear.css and desktop return browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-32 | done |
+| R3-4 | Restore the picked-up screen’s Undo wording | viewer/pages/thread/linear-handoff.js and its focused sender browser test | Approved visual comparison and focused browser test | Native top (GPT) | wc-d185cb4c581c-worker-33 | done |
 
 ## Log
+
+- 2027-01-01 — R3-1 through R3-4 accepted (band: scout) at `79e08c866`, `2dd7f0b10`, `e1be66a3e` and `0a011480b`. The merged browser test preserves both the approved banner assertion and layout checks. A fractional pixel of outer-border clipping after scroll was isolated in the original combined fixture. `7cafb8fe0` checks the fallback link's full viewport intersection instead. All six final focused tests passed, including both tagged Firefox cases, and code checks passed on the combined implementation.
+- 2027-01-01 — Choice: R3-1, layout: use two stacked full-width controls and put the fallback immediately after the Active section. Use the existing lane collapse behavior and normal page scroll. The fixture checks control geometry, links and the unchanged read-only access action.
+- 2027-01-01 — Choice: R3-2, banner: use the approved access sentence and separate context for mismatch and temporary repository checks, retaining the no-changes reassurance.
+- 2027-01-01 — Choice: R3-3, identifier: derive the desktop chip from the first four characters of the actual linked thread ID and the existing phone breakpoint.
+- 2027-01-01 — Choice: R3-4, copy: place the approved Undo sentence before the return instruction and keep the existing file-access warning and actions.
+
 
 - 2027-01-01 — Full verification pass 3 confirmed the loader fix and the previously failing commands. It found four additional differences from the approved screens. See `REMEDIATION-3.md` for the exact comparisons and tasks.
 
