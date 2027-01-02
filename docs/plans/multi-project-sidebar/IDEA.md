@@ -1,6 +1,6 @@
 ---
 slug: multi-project-sidebar
-status: draft
+status: confirmed
 mode: thorough
 created: 2027-01-01
 ---
