@@ -94,15 +94,10 @@ test('phone checks access without claiming and then explicitly picks up', { tag:
     return route.fulfill({ json: { outcome: 'ready' } });
   });
   const card = page.locator('.board-card[data-item-id="linear:alpha"]');
-<<<<<<< HEAD
-  const retry = card.getByRole('button', { name: 'Check access again' }), fallback = page.locator('.board-linear-handoff-fallback');
-  await expect(page.locator('.board-linear-handoff-banner').getByText('Repository access is missing for this handoff. Nothing has been changed in Linear or on your branch.', { exact: true })).toBeVisible();
-  await expect(card.getByRole('link', { name: 'View attachment in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
-=======
   const attachment = card.getByRole('link', { name: 'View attachment in Linear ↗' }), retry = card.getByRole('button', { name: 'Check access again' });
   const fallback = page.locator('.board-lane[data-col-id="active"] + .board-linear-handoff-fallback');
+  await expect(page.locator('.board-linear-handoff-banner').getByText('Repository access is missing for this handoff. Nothing has been changed in Linear or on your branch.', { exact: true })).toBeVisible();
   await expect(attachment).toHaveAttribute('href', 'https://example.invalid/alpha');
->>>>>>> 79e08c866aa66263447e8602a7a70bb1711b347a
   await expect(card.locator('.board-linear-handoff-summary')).toHaveText(/Missing GitHub repository access.*github\.com\/synthetic\/lantern.*wc\/9876abcdef01 @ 0123abc/);
   await expect(retry).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -147,7 +142,6 @@ test('desktop offers a return on the original linked thread', async ({ page }) =
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([pickupBody]);
 });
-
 test('issue cards show owners and support number and owner search', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await capture(page, 'board-desktop');
