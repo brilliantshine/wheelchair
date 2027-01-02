@@ -122,6 +122,7 @@ async function remove(owner, attempt) {
     if (receipt && receipt.status !== 'settled') throw appError(503, 'The Linear attachment removal is still pending.');
   }
   const row = await linear.files.find({ issueId: attempt.issue_id, assetUrl: attempt.assetUrl, attachmentId: attempt.attachment_id });
+  if (!row) return owner.patch(attempt, { removed: true });
   if (!matchesAttachment(attempt, row)) throw appError(409, 'The earlier Linear attachment must be verified before removing it.');
   const removal = { assignee_id: assigneeId, revision: (guard?.revision || 0) + 1 };
   await owner.patch(attempt, { removal });

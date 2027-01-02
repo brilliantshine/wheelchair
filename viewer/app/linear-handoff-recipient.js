@@ -6,6 +6,7 @@ const { appError } = require('./state');
 const { matches: matchesBranch } = require('../../machine/lib/thread-branch');
 const { handoffFileName, validateHandoffFile } = require('./handoff');
 const { isInScope, issueStatus } = require('./linear-board/match');
+const { linkConflict } = require('./linear-board/actions');
 
 const PAGE_LIMIT = 4;
 const BATCH = 4;
@@ -124,19 +125,20 @@ async function target(hub, item, entry, row, visibleThread) {
   const m = row.metadata;
   const thread = await threadOf(hub, m.thread_id);
   if (thread && (thread.archived || (await hub.linearBoard.project(thread)).key !== item.key)) throw stale();
-  const existing = Object.keys(entry.links).filter(id => entry.links[id].issue_id === row.issue_id);
-  if (existing.some(id => id !== m.thread_id) ||
-      entry.links[m.thread_id] && entry.links[m.thread_id].issue_id !== row.issue_id) throw stale();
+  const linked = entry.links[m.thread_id]?.issue_id === row.issue_id;
+  const held = entry.handoff_reservations?.[m.thread_id];
+  const reservation = held?.digest === m.sha256 ? held : null;
+  if (await linkConflict(hub.linearBoard, entry, m.thread_id, row.issue_id, { reservation, returning: linked && Boolean(thread) })) throw stale();
   if (thread?.handoff_op) {
     if (!['create', 'advance'].includes(thread.handoff_op.kind) ||
         !samePickup({ ...thread.handoff_op.linear_pickup, head: thread.handoff_op.parent }, row)) throw stale();
     return { thread, state: 'recover' };
   }
-  if (thread && !thread.handed_off && samePickup(thread._linear_handoff_pickup, row) && existing.includes(thread.id)) {
+  if (thread && !thread.handed_off && samePickup(thread._linear_handoff_pickup, row) && linked) {
     return { thread, state: 'recover' };
   }
-  if (!thread && !existing.length) return { thread, state: 'ready' };
-  if (thread?.handed_off?.kind !== 'linear' || thread.handed_off.head === m.head || !existing.includes(thread.id) ||
+  if (!thread && !linked) return { thread, state: 'ready' };
+  if (!thread?.handed_off || thread.handed_off.head === m.head || !linked ||
       thread.id !== visibleThread || thread._handed_off_export?.id === m.export_id) throw stale();
   return { thread, state: 'return' };
 }

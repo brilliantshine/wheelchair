@@ -209,7 +209,7 @@ async function unlink(owner, input) {
   });
   return { ok: true };
 }
-module.exports = { link, unlink, writeLink, admitHandoff, commitHandoff, releaseHandoff };
+module.exports = { link, unlink, writeLink, linkConflict, admitHandoff, commitHandoff, releaseHandoff };
 
 function checkSeen(seen) {
   if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||

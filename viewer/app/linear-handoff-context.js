@@ -1,6 +1,7 @@
 'use strict';
 
 const { appError } = require('./state');
+const { issueStatus } = require('./linear-board/match');
 
 const contextUnavailable = error => ['not-connected', 'workspace-changed', 'signed-out', 'ended'].includes(error.kind);
 const temporary = error => ['offline', 'busy', 'linear-error'].includes(error.kind);
@@ -37,11 +38,18 @@ async function boardContext(hub, input, id) {
   return { item, entry, issue_id, saved, observed };
 }
 
-async function obsolete(hub, attempt) {
-  const { item, entry, issue_id, observed } = await boardContext(hub, attempt.input, attempt.thread_id);
+async function obsolete(hub, attempt, liveIssue) {
+  const { item, entry, issue_id, saved, observed } = await boardContext(hub, attempt.input, attempt.thread_id);
   if (entry?.read_workspace !== attempt.workspace_id || entry.read_person !== attempt.sender_id) return false;
   if (hub.linearBoard.sync.fresh.has(item.key)) return false;
-  return issue_id !== attempt.issue_id || !observed || !sameOffer({ ...observed, issue_id }, attempt);
+  if (issue_id !== attempt.issue_id) return true;
+  const issue = liveIssue || saved;
+  const state = entry.states.find(state => state.id === issue?.state_id);
+  if (issue && issueStatus(issue, state) !== 'open') return true;
+  // A reset or baseline may clear the offer timestamp while the assignment is
+  // still current. Any assignment mismatch without a transition is checked live.
+  if (observed?.observed_at) return !sameOffer({ ...observed, issue_id }, attempt);
+  return Boolean(!liveIssue && issue && (issue.assignee_id ?? null) !== attempt.assignee_id);
 }
 
 async function offerContext(hub, thread) {

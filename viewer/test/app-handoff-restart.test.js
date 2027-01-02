@@ -356,7 +356,7 @@ test('an unclaimed Linear operation releases its issue only after cancellation s
       'claim-state': { result: 'parent', drained: confirmed } })[input.action];
   };
 
-  await assert.rejects(ctx.hub.withThread(id, () => ops.createLocked(ctx.hub, { ...project, file, pickup })), { kind: 'linear-access' });
+  await assert.rejects(ctx.hub.withThread(id, () => ops.createLocked(ctx.hub, { ...project, file, pickup })), { kind: 'linear-mismatch' });
   assert.equal(actions.includes('claim-push'), false);
   let proof = true;
   ctx.hub.linearHandoffs = { verifyPickup: async () => proof };

@@ -307,6 +307,40 @@ test('native Undo invalidates a same-assignee export and lets a new review be op
   assert.equal(ctx.trace.remove[0].assigneeId, 'other');
 });
 
+test('workspace reset and temporary issue read loss preserve a still-current attachment', async () => {
+  const ctx = await isolated();
+  assert.equal((await approve(ctx)).state, 'shared');
+  const owner = ctx.hub.linearHandoffs;
+  await owner.workspaceLost(['test']);
+  delete ctx.entry.handoff_assignments[issueId];
+  const connected = ctx.hub.linear.forProject;
+  ctx.hub.linear.forProject = async () => ({
+    ...await connected(), issue: async () => { throw Object.assign(new Error('Temporary issue read failure'), { kind: 'offline' }); }
+  });
+  await owner.tick();
+  assert.equal(ctx.trace.remove.length, 0);
+  ctx.hub.linear.forProject = connected;
+  ctx.restart();
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal((await ctx.hub.linearHandoffs.view(threadId)).state, 'shared');
+  assert.equal(ctx.trace.remove.length, 0);
+  ctx.assign(null, null);
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(ctx.trace.remove.length, 1);
+  assert.equal(ctx.trace.remove[0].assigneeId, null);
+});
+
+test('cancellation settles when the published attachment has already been removed', async () => {
+  const ctx = await isolated();
+  assert.equal((await approve(ctx)).state, 'shared');
+  ctx.files.landed = null;
+  ctx.assign('third');
+  await ctx.hub.linearHandoffs.tick();
+  const record = await ctx.hub.linearHandoffs.record(threadId);
+  assert.equal(Object.values(record.attempts)[0].removed, true);
+  assert.equal(ctx.trace.remove.length, 0);
+});
+
 test('another signed-in account cannot see the previous offer or publish its review', async () => {
   const ctx = await isolated();
   const { preview_id } = await action(ctx, 'preview');
@@ -622,21 +656,21 @@ test('sender accepts an exact scalar receipt only with independent non-Undo clai
   assert.doesNotMatch(JSON.stringify(status), /real-attachment|uploads\.linear/);
 });
 
-for (const scenario of ['board create and reopen', 'board return', 'manual unfollowed issue']) {
+for (const scenario of ['board create and reopen', 'board return', 'board return after file export', 'manual unfollowed issue']) {
   test(`native pickup binds one issue through ${scenario}`, {
     skip: typeof require('../app/handoff-import').prepareLinearPickup !== 'function' && 'Requires native Linear import'
   }, async t => {
     const ctx = await board.linkedSetup(t);
     const { hub } = ctx;
     const git = machineProof(hub);
-    const returning = scenario === 'board return';
+    const returning = scenario.startsWith('board return');
     const manual = scenario === 'manual unfollowed issue';
     const issue = manual ? 'outside' : issueId;
     if (manual) ctx.fake.data.issues.push(board.issue(issue, 'team-b', 'open-b', 'person', 'other'));
     if (returning) {
       const original = await board.thread(ctx, threadId, { title: 'Original', branch: `wc/${threadId}` });
       await hub.linearBoard.link({ ...board.project, thread: original.id, issue });
-      original.handed_off = { kind: 'linear', head: 'c'.repeat(40), at: '2026-01-01T00:00:00Z', stage: 'package' };
+      original.handed_off = { ...(scenario === 'board return' ? { kind: 'linear' } : {}), head: 'c'.repeat(40), at: '2026-01-01T00:00:00Z', stage: 'package' };
       original._handed_off_export = { id: 'original-export', sha256: 'd'.repeat(64) };
       await hub.save(original);
       git.relation = 'ahead';
@@ -653,13 +687,15 @@ for (const scenario of ['board create and reopen', 'board return', 'manual unfol
         case 'claim-commit':
           nativeCalls.push(input);
           assert.equal(input.parent, context.head);
+          const marker = input.message.split('\n').find(line => line.startsWith('Wheelchair-Linear-Pickup: '));
+          assert.equal(marker, `Wheelchair-Linear-Pickup: ${sha(bytes)}`);
+          git.marker = marker.split(' ')[1];
           return { sha: git.claim };
         case 'claim-push':
           nativeCalls.push(input);
           assert.equal(input.parent, git.head);
           git.parent = input.parent;
           git.head = input.sha;
-          git.marker = context.digest;
           return { result: 'landed' };
         case 'set-branch':
         case 'reopen':
@@ -672,6 +708,9 @@ for (const scenario of ['board create and reopen', 'board return', 'manual unfol
     let started = 0;
     hub.restartLead = async () => {
       assert.deepEqual((await hub.linearBoard.store.get(key)).links[threadId], { issue_id: issue, round: 1 });
+      const [receipt] = Object.values(await hub.linearHandoffs.receipts.records());
+      assert.equal(receipt.claim_sha, git.claim);
+      assert.equal(receipt.attachment.id, `actual-${issue}`);
       started++;
     };
     let doPickup;
@@ -698,6 +737,13 @@ for (const scenario of ['board create and reopen', 'board return', 'manual unfol
     const entry = await hub.linearBoard.store.get(key);
     assert.deepEqual(entry.links, { [threadId]: { issue_id: issue, round: 1 } });
     assert.deepEqual(entry.handoff_reservations, {});
+    await board.until(async () => {
+      await hub.linearHandoffs.receipts.tick();
+      return Object.values(await hub.linearHandoffs.receipts.records())[0]?.settled;
+    });
+    const attachment = ctx.fake.data.attachments.find(row => row.id === `actual-${issue}`);
+    assert.equal(attachment.metadata.pickup_claim_sha, git.claim);
+    assert.equal(ctx.fake.requests('UpdateAttachmentReceipt').length, 1);
   });
 }
 

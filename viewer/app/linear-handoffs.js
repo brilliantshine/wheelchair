@@ -82,7 +82,7 @@ class LinearHandoffs {
       await this.edit(id, draft => {
         if (affected(draft.preview)) delete draft.preview;
         for (const attempt of Object.values(draft.attempts)) {
-          if (affected(attempt) && needsUpkeep(attempt)) Object.assign(attempt, { invalidated: true, reason: reconnect });
+          if (affected(attempt) && needsUpkeep(attempt)) attempt.reason = reconnect;
         }
       });
     }
@@ -116,9 +116,10 @@ class LinearHandoffs {
     const context = await liveContext(this.hub, attempt);
     if (context.assigneeId !== attempt.assignee_id || context.issue.trashed || context.issue.archived_at) throw stale();
     const observed = await offerContext(this.hub, thread);
-    if (!exactSource(thread, attempt) && !sameOffer(observed?.offer, attempt)) throw stale();
+    const recovering = exactSource(thread, attempt) || thread._handoff_exports?.[attempt.export_id];
+    if (!recovering && !sameOffer(observed?.offer, attempt)) throw stale();
     if (observed && !sameOffer(observed.offer, attempt)) throw stale();
-    if (await obsolete(this.hub, attempt) || (await this.find(attempt)).invalidated) throw stale();
+    if (await obsolete(this.hub, attempt, context.issue) || (await this.find(attempt)).invalidated) throw stale();
     return context;
   }
 
@@ -296,14 +297,13 @@ class LinearHandoffs {
   async advance(attempt, explicit = false) {
     try {
       const thread = await this.hub.thread(attempt.thread_id);
-      const superseded = await obsolete(this.hub, attempt);
-      if (superseded && !attempt.invalidated) attempt = await this.patch(attempt, { invalidated: true });
       const live = await liveContext(this.hub, attempt);
+      const superseded = await obsolete(this.hub, attempt, live.issue);
       attempt = await this.verifyReceipt(attempt, live);
       if (attempt.picked_up_at) return;
       const frozen = exactSource(thread, attempt);
       const pendingPush = thread._handoff_exports?.[attempt.export_id];
-      if (live.assigneeId !== attempt.assignee_id || live.issue.trashed || live.issue.archived_at ||
+      if (superseded || live.assigneeId !== attempt.assignee_id || live.issue.trashed || live.issue.archived_at ||
           (attempt.shared_at && !frozen) || thread.archived) {
         attempt = await this.patch(attempt, { invalidated: true });
       }
