@@ -1,0 +1,87 @@
+---
+slug: linear-comment-routing
+date: 2027-01-01
+implemented-by: Gemini Helium workers and GPT sub-lead integration
+verified-by: []
+---
+
+# Completion Report — Answer Linear comments through the right lead
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|---|---|---|---|
+| Shared resumable workspace issue and comment feed | pre-existing | `viewer/app/linear/changes.js:167`, `viewer/app/linear/changes.js:215` | Linear changes and hub suites |
+| Current board links and agent attribution | pre-existing | `viewer/app/linear-board/actions.js:15`, `viewer/app/linear/writes.js:7` | Real hub status producer and guarded write suites |
+| Read individual mentions for the selected workspace viewer | this run | `viewer/app/linear/reads.js:8`, `viewer/app/linear/reads.js:127`, `viewer/app/linear/notifications.js:26` | Saved probe, schema, changes, fake and real hub fixtures |
+| One read-only feed per active workspace with its own cursor and activation boundary | this run | `viewer/app/linear/index.js:155`, `viewer/app/linear/workspace.js:22`, `viewer/app/linear/notifications.js:271` | Linear changes restart, archived, multi-project, account and connection cases |
+| Complete successful page set, overlap, backoff and no stale callbacks | this run | `viewer/app/linear/notifications.js:187`, `viewer/app/linear/notifications.js:237`, `viewer/app/linear/notifications.js:256`, `viewer/app/linear/notifications.js:285` | Linear changes partial, failed and duplicate cursor cases |
+| Both feed orders, two successful checks before ordinary offers and late-tag takeover | this run | `viewer/app/linear-comments/index.js:127`, `viewer/app/linear-comments/index.js:246`, `viewer/app/linear-comments/index.js:295`, `viewer/app/linear-comments/index.js:599` | Real hub both orders, late tag, failed cycle and plain text cases |
+| Edits supersede old drafts, retained mention ownership, and source deletion | this run | `viewer/app/linear-comments/index.js:328`, `viewer/app/linear-comments/index.js:349`, `viewer/app/linear-comments/guard.js:139` | Real hub edits, deletion, and guarded writes |
+| Current link, tracked issue, narrower project scope, then team scope | this run | `viewer/app/linear-comments/scope.js:68` | Real hub scope tests |
+| Ties leave the comment in Linear and expose limited Settings notices | this run | `viewer/app/linear-comments/index.js:657`, `viewer/app/linear-comments/notices.js:56`, `viewer/app/linear/index.js:100`, `viewer/pages/project-linear.js:54` | Real hub tie tests and Project Linear browser test |
+| Rotating exact-ID checks for notice deletion and Settings revision updates | this run | `viewer/app/linear/reads.js:132`, `viewer/app/linear-comments/notices.js:80`, `viewer/app/linear-comments/notices.js:163` | Real hub body-free reads, multi-source and browser removal cases |
+| Ordinary and disabled-project-lead routes require a current link and a live task lead | this run | `viewer/app/linear-comments/index.js:728`, `viewer/app/linear-comments/lifecycle.js:35` | Real hub linked/unlinked cases and actual imported lead |
+| Enabled project-lead first start, quiet wake, explicit stop, restart and recovery | this run | `viewer/app/linear-comments/lifecycle.js:69`, `viewer/app/linear-comments/lifecycle.js:87`, `viewer/app/linear-comments/index.js:704` | Real hub lifecycle coverage |
+| Workspace-wide source record, opaque revision-specific offers, and durable reply claim | this run | `viewer/app/linear-comments/store.js:81`, `viewer/app/linear-comments/delivery.js:216`, `viewer/app/linear-comments/actions.js:315` | Real hub store failure, claim and restart tests |
+| Scoped handoff moves ownership and prevents the former recipient from replying | this run | `viewer/app/linear-comments/actions.js:225`, `viewer/app/linear-comments/delivery.js:37` | Real hub ownership transfer and stale routing tests |
+| Exact reserved UUID, same-payload guarded queue admission and settlement | this run | `viewer/app/linear/writes.js:193`, `viewer/app/linear/writes.js:202`, `viewer/app/linear-comments/index.js:462` | Guarded writes and real hub claim recovery |
+| Shared guard registered before startup dispatch; exact source, root, owner and workspace | this run | `viewer/app/hub.js:136`, `viewer/app/linear-comments/guard.js:65`, `viewer/app/linear-comments/guard.js:139` | Real hub and guarded write suites |
+| Retry reconciliation, token renewal and client-slot fence | this run | `viewer/app/linear/writes.js:342`, `viewer/app/linear/writes.js:397`, `viewer/app/linear/writes.js:419`, `viewer/app/linear-comments/guard.js:168` | Guarded writes lost success, renewal, outage and held-slot cases |
+| Handed-off threads lose wake and send authority; imported current links follow normal eligibility | this run | `viewer/app/linear-comments/delivery.js:37`, `viewer/app/linear-comments/scope.js:141`, `viewer/app/linear-comments/guard.js:65` | Real hub handoff fence and app handoff import through machine events |
+| Internal private delivery and receipt for both lead roles and connector paths | this run | `viewer/app/linear-comment-delivery.js:179`, `viewer/app/linear-comment-delivery.js:203`, `viewer/app/sessions/deliver.js:324`, `viewer/app/sessions/deliver-enrolled.js:264` | Session history, hub delivery and native relay tests |
+| No user consent, public history or handoff export from private comments | this run | `viewer/app/sessions/queue.js:105`, `viewer/app/follow-through-publication.js:108`, `viewer/app/handoff.js:118` | Scoped forged approval, public history and handoff export tests |
+| Authenticated read, decline, transfer and reply; role guidance for handling external text | this run | `viewer/app/linear-comment-delivery.js:110`, `viewer/app/linear-comments/actions.js:38`, `protocol/app/lead.md:228`, `protocol/app/project-lead.md:217` | Project lead Linear and native machine relay tests |
+| Registered project watcher commits metadata before acknowledging the event | this run | `viewer/app/linear-comments/index.js:107`, `viewer/app/linear-comments/index.js:127`, `viewer/app/linear-comments/store.js:81` | Real watcher replay, failed save and workspace change cases |
+| Decline applies to a revision and sent replies stay terminal after an edit | this run | `viewer/app/linear-comments/actions.js:204`, `viewer/app/linear-comments/index.js:127`, `viewer/app/linear-comments/index.js:379` | Real hub revision and single claimant cases |
+| Durable outgoing IDs for ordinary and routed comments even after attribution is edited | this run | `viewer/app/linear/writes.js:130`, `viewer/app/linear/writes.js:131`, `viewer/app/linear/writes.js:234`, `viewer/app/linear-comments/index.js:123` | Automatic status producer, actual guarded reply, restart and pruning checks |
+| Revalidate offers and claims when a link, lead, project or workspace changes | this run | `viewer/app/linear-comments/index.js:408`, `viewer/app/linear-comments/index.js:462`, `viewer/app/linear-comments/index.js:754` | Real hub replacement, disabled board, account switch and stale-call tests |
+| Guide coverage and source reference upkeep | this run | [Linear guide](../../guide/linear.md#who-receives-linear-comments), [project lead guide](../../guide/assistant-and-project-lead.md#how-does-a-project-lead-receive-linear-mentions), [guide index](../../guide/README.md) | Source reference remap and source checks |
+
+## Deviations from plan
+
+None in integrated behavior. The saved read-only workspace probe supplies live mention evidence. This build used that evidence, the published GraphQL schema, and isolated fake Linear fixtures.
+
+## Routers
+
+`viewer/AGENTS.md` identifies workspace notifications, routing, guarded replies and private delivery. `machine/AGENTS.md` identifies the Linear comment relay and scoped native request mapping.
+
+## Validation evidence
+
+### Check Once Built
+
+| Row | Evidence |
+|---|---|
+| 1 | The saved probe's UI-authored tag yielded an individual `IssueNotification` with type `issueCommentMention`, category `mentions`, and the matching source comment, issue, and alternate workspace viewer. The built real hub test at `viewer/test/linear-hub.test.js:472` exercises both feed orders using that scrubbed signal. The test at line 565 checks the wrong recipient and wrong issue, and line 472 checks plain @ text follows the ordinary route. The [published Linear SDK schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql) confirms the query fragment and filter fields. |
+| 2 | `viewer/test/linear-hub.test.js:565` checks comment-first, read and archived mentions, incomplete polling, a late verified tag, an edited draft and deletion. `viewer/test/linear-hub.test.js:840` checks a held client-slot fence. The shared guarded-write suite verifies reconciliation and refusal with no second outgoing ID. |
+
+### Focused checks
+
+```text
+npm --prefix viewer test -- test/linear-changes.test.js test/linear-hub.test.js test/linear-client.test.js test/linear-fake.test.js test/linear-writes.test.js test/linear-guarded-writes.test.js test/project-lead-linear.test.js test/app-hub-delivery.test.js test/app-session-history.test.js test/app-handoff.test.js test/app-handoff-import.test.js
+# tests 490
+# pass 490
+# fail 0
+
+npm --prefix viewer run test:browser -- test/project-linear.spec.js
+52 passed (1.7m)
+
+node --test machine/test/native-project-lead-linear.test.js
+# tests 5
+# pass 5
+# fail 0
+
+node test-support/code-checks.js
+code checks: passed
+warning: skipped pyflakes: pyflakes is not installed
+```
+
+### Full run and later checks
+
+Pending independent verification on the committed build.
+
+## Known gaps / residual risks
+
+The approved Linear timing risk remains. Linear can omit a notification or publish it after a reply posts. The posted reply retains the only reply slot.
+
+## Remediation rounds
