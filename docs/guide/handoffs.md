@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:181`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:142`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:464-490`, `viewer/app/handoff.js:162-166`, `viewer/app/handoff-ops.js:174-183`, `viewer/app/handoff-ops.js:283`, `viewer/app/chat.js:775`, `viewer/app/handoff-ops.js:191-192`, `viewer/pages/thread/head.js:243-246`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:427-435`, `viewer/app/handoff-ops.js:466`, `viewer/app/handoff.js:901`
+Source: `viewer/app/handoff.js:181`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:142`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:464-490`, `viewer/app/handoff.js:162-166`, `viewer/app/handoff-ops.js:177-186`, `viewer/app/handoff-ops.js:297`, `viewer/app/chat.js:775`, `viewer/app/handoff-ops.js:194-195`, `viewer/pages/thread/head.js:243-246`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:427-435`, `viewer/app/handoff-ops.js:480`, `viewer/app/handoff.js:901`
 
 ### How do I import a handoff?
 
@@ -27,7 +27,7 @@ Source: `viewer/pages/new.js:768`, `viewer/pages/new.js:786-808`, `viewer/pages/
 
 If you downloaded the attachment from Linear, use the same import screen. Choose the project with the matching GitHub repository and Linear workspace. Sign in as the current assignee. Wheelchair checks the issue and the attachment before claiming the branch. If Wheelchair asks you to connect the workspace, it keeps the file selected for that machine and project on the New thread screen. Choose **Open project Linear settings**, connect the matching workspace, then return and press **Retry import**.
 
-Source: `viewer/pages/new.js:769-803`, `viewer/app/handoff-import.js:11-17`, `viewer/app/handoff-import.js:61-69`, `viewer/app/handoff-import.js:111-117`, `viewer/app/linear-board/actions.js:45-94`, `docs/plans/linear-reassignment-handoff/PLAN.md:112`
+Source: `viewer/pages/new.js:769-803`, `viewer/app/handoff-import.js:11-17`, `viewer/app/handoff-import.js:61-69`, `viewer/app/handoff-import.js:111-117`, `viewer/app/linear-board/actions.js:45-94`, `viewer/app/linear-handoff-recipient.js:325-344`
 
 ### What does “On another machine” mean in a package?
 
@@ -50,14 +50,14 @@ file again or press **Undo hand-off** to continue. If you archived the original,
 waits for earlier stops and any cleanup that shares the checkout or other resources
 needed to reopen it.
 
-Source: `viewer/app/handoff.js:217-221`, `viewer/app/handoff.js:902`, `viewer/app/handoff-ops.js:150-152`, `viewer/pages/thread/head.js:240`, `viewer/app/handoff-ops.js:480-504`
+Source: `viewer/app/handoff.js:217-221`, `viewer/app/handoff.js:902`, `viewer/app/handoff-ops.js:153-155`, `viewer/pages/thread/head.js:240`, `viewer/app/handoff-ops.js:494-518`
 
 For a Linear handoff, **Undo hand-off** is available once the source is frozen and the branch can still be taken back. Undo resumes the original thread and makes the old attachment unavailable for pickup while Wheelchair removes it from the issue. You can review a fresh handoff if the issue is still assigned to a teammate. After pickup, the new holder can [send a newer handoff back to your original thread](linear.md#how-do-i-pick-up-a-linear-handoff). A downloaded copy stays with whoever saved it. Workspace members who already have the link may still be able to open it after removal.
 
-Source: `viewer/pages/thread/linear-handoff.js:11`, `viewer/pages/thread/linear-handoff.js:183-196`, `viewer/app/linear-handoffs.js:62-68`, `viewer/app/linear-handoffs.js:198-214`, `viewer/app/linear-handoffs.js:242-249`, `viewer/app/linear-handoff-publication.js:100-132`, `docs/plans/linear-reassignment-handoff/PLAN.md:106-108`, `docs/plans/linear-reassignment-handoff/PLAN.md:115`
+Source: `viewer/pages/thread/linear-handoff.js:11`, `viewer/pages/thread/linear-handoff.js:183-196`, `viewer/app/linear-handoffs.js:66-72`, `viewer/app/linear-handoffs.js:212-228`, `viewer/app/linear-handoffs.js:256-263`, `viewer/app/linear-handoff-publication.js:100-149`, `viewer/app/linear-handoff-recipient.js:124-145`, `viewer/app/linear-handoff-receipts.js:100-112`
 
 ### What is the claim commit?
 
 A claim commit leaves the files unchanged and records who holds the work on the Git branch. Import claims it for the recipient, and Undo claims it back for the sender. When taking over a manual handoff by hand, push an empty commit named `handoff: picked up <time>`. Wheelchair confirms a Linear pickup when it verifies the applied-import receipt and the matching Git claim.
 
-Source: `viewer/app/handoff-ops.js:141`, `viewer/app/handoff-ops.js:148`, `machine/lib/service/handoff.js:209`, `machine/lib/service/handoff.js:220-231`
+Source: `viewer/app/handoff-ops.js:141-144`, `viewer/app/handoff-ops.js:151`, `machine/lib/service/handoff.js:209`, `machine/lib/service/handoff.js:220-231`
