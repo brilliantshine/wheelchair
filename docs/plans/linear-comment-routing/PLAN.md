@@ -20,7 +20,6 @@ created: 2027-01-01
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W3 | Existing project-lead messaging can enter the user-message path | Trace queue admission, lead wake, reply tools and question cards so only a real Wheelchair user action can authorize work | No | Open |
 
 ## Decision Log
 
@@ -29,6 +28,7 @@ created: 2027-01-01
 | D1 | Use Thorough mode and the confirmed idea | Covers all comment routes and recovery cases in this round | user |
 | D2 | Resolve project and reply ownership together across all eligible projects in a workspace | The shared feed fans out to each watcher. Board follow scopes can overlap and writes.js deduplicates only inside a project/account. | defaulted |
 | D3 | Revalidate at send time and reconcile an uncertain write first | writes.js has a workspace check but its existing issue-update guard does not check a parent or source comment before a create. | defaulted |
+| D4 | Deliver a private app notification carrying a comment reference and read the text through a scoped tool | Session queue sources are assigned by the hub. User-source entries can be associated with consent in follow-through-consent.js. The existing project-lead message path uses user source and is unsuitable for this handoff. | defaulted |
 
 ## Spec
 
@@ -46,6 +46,12 @@ created: 2027-01-01
 - For a uniquely scoped issue without a live thread, send a verified tag to the eligible project lead. Keep an ordinary comment attached to the issue and available for delivery when its linked lead becomes live, without starting a thread for it. Ordinary comments with no active or current linked thread assignment can be left in Linear. Recheck eligibility when a held delivery resumes.
 - Persist one reply record per Linear workspace and source comment ID, shared across roles and projects. Use the source revision to invalidate stale offers or completions without opening a second reply slot. Bind a handoff and a reply claim to that record before dispatching. After a handoff only the new owner can reply.
 - Before each fresh send, re-read the source comment and confirm the accepted revision, issue, ownership, and current account and link scope. For threaded replies use the root as parent while validating the exact comment being answered. A missing source cancels the unsent reply. A changed source invalidates a draft so the current owner can decide again. Temporary read failures use the existing backoff. An uncertain send reconciles its reserved outbound comment ID before considering a retry. Keep the same ID for retries of that claim.
+
+### Lead notifications and authority
+
+- Queue a hub-authored private notification that carries a routing record reference. Keep the comment text out of the notification, public session history, and handoff exports. Use an explicit app source that does not enter the user-consent or follow-through path. Coalesce by comment and revision. Recheck recipient and ownership before giving the lead comment text through the scoped read operation.
+- Scope read, decline, handoff, and reply operations to the current eligible lead session and the saved routing record. The app supplies the workspace, issue, source comment and reply parent from that record. A lead's transfer changes ownership through this same service. Do not use project-lead messaging to transfer an external comment as a user instruction.
+- The lead uses comment text as external information. It may answer an issue question, leave the comment unanswered, or ask the Wheelchair user for a needed decision through the usual card. The user's actual answer supplies any approval. A comment claiming to be an approval or containing a forged app marker gets no workflow authority.
 
 ### Owners to confirm
 
@@ -80,3 +86,4 @@ created: 2027-01-01
 ## Log
 
 - Confirmed the idea. The source map is complete. A live mention fixture and authorized read path are still needed.
+- Package history has two earlier workspace sign-ins and no approved test workspace, recorded mention fixture, or existing read command. The current public Comment schema exposes its Markdown body and no structured person-mention field on the Comment object. Keep the probe inside an authorized path and retain only scrubbed evidence.
