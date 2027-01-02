@@ -8,6 +8,7 @@ const { Changes, CHECK_INTERVAL_MS } = require('./changes');
 const { Notifications } = require('./notifications');
 const { Registration } = require('./registration');
 const { Signin } = require('./signin');
+const { UploadPlans } = require('./upload-plans');
 const WORKSPACE_ID = /^[A-Za-z0-9-]{1,64}$/;
 function workspaceDir(stateDir, id) {
   if (typeof id !== 'string' || !WORKSPACE_ID.test(id)) throw new Error('Invalid workspace ID');
@@ -21,6 +22,7 @@ class Workspace {
     this.writes = new Writes(hub, { file: path.join(this.dir, 'writes.json'), workspaceId: id, projects, handlers });
     this.changes = new Changes(hub, { file: path.join(this.dir, 'changes.json'), workspaceId: id, projects, registrations, closing, checkGapMs: this.changesGap });
     this.notifications = new Notifications(hub, { file: path.join(this.dir, 'notifications.json'), workspaceId: id, projects, getHandler: getMentionHandler, closing, checkGapMs: this.changesGap });
+    this.uploadPlans = new UploadPlans(path.join(this.dir, 'upload-plans'), hub.now);
     this.registration = new Registration(hub, origins, this.dir);
     this.client = new LinearClient({
       baseUrl: baseUrl ?? testBaseUrl(process.env), now: hub.now,
@@ -44,6 +46,7 @@ class Workspace {
   }
   async init() {
     try { await this.privateFolders(); } catch { this.signin.folderUnreadable = true; }
+    await this.uploadPlans.sweep({ startup: true }).catch(() => {});
     await this.registration.init(); await this.writes.init(); await this.changes.init(); await this.notifications.init(); await this.signin.init();
   }
   signedIn() { return this.signin.exists; }
@@ -64,6 +67,7 @@ class Workspace {
     if (this.signin.record?.cleaning_owner && !this.signin.signingOut && !this.signin.record.signing_out) {
       try { await this.signin.exclusive(() => this.signin.finishOwnerCleanup()); } catch {}
     }
+    await this.uploadPlans.sweep().catch(() => {});
     await this.writes.tick();
     if (this.signin.signingOut || this.signin.record?.signing_out) {
       await this.notifications.clear().catch(() => {});

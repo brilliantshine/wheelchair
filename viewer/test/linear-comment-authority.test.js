@@ -445,3 +445,14 @@ test('a new round revokes the old issue link before reading or dispatching a com
   const current = commentRef(ctx.hub, 'workspace', 'current-link-comment');
   assert.equal((await commentRoute(ctx, { calling_session: thread.active_lead, action: 'read', ref: current })).status, 200);
 });
+
+test('queued Linear notifications do not block exporting a stopped lead', () => {
+  const { quietReason } = require('../app/handoff');
+  const hub = { uploadsInFlight: new Map() };
+  const lead = { name: 'lead', role: 'lead', live: false, queue: [{ source: 'linear-comment', linear_comment_ref: 'private-ref' }] };
+  const thread = { id: 't-owner', sessions: [lead], cards: [], asides: [] };
+  assert.equal(quietReason(hub, thread), null);
+
+  lead.queue.push({ source: 'user', text: 'Pending request' });
+  assert.equal(quietReason(hub, thread), 'The lead is busy');
+});

@@ -61,7 +61,46 @@ test('workspace handles follow choices and isolated tokens are redacted', async 
   await assert.rejects(service.forProject({ machine: 'hub', project: '/work' }), e => e.kind === 'not-connected' && e.message === 'This project has no Linear workspace.');
   await service.projects.move(project, { from: null, to: 'first', waiting: 0 });
   const handle = await service.forProject({ machine: 'hub', project: '/work' }); assert.equal(handle.identity().person.name, 'Person One');
-  await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+  first.data.issues.push({ id: 'issue', assignee: { id: 'recipient' } });
+  second.data.issues.push({ id: 'issue', assignee: { id: 'second-recipient' } });
+  const input = { issueId: 'issue', assigneeId: 'recipient', bytes: Buffer.from('synthetic') };
+  await assert.rejects(handle.files.upload({ ...input, onAsset: () => { first.data.issues[0].assignee = { id: 'new-recipient' }; } }), { kind: 'conflict' });
+  assert.equal(fake.requests('AssetPut').length, 0);
+  first.data.issues[0].assignee = { id: 'recipient' };
+  const { assetUrl } = await handle.files.upload(input);
+  const activeSignin = service.items.get('first').signin;
+  const oldSignin = activeSignin.record;
+  await assert.rejects(handle.files.upload({ ...input, onAsset: async () => {
+    first.signInAs({ id: 'replacement', name: 'Replacement' });
+    await activeSignin.save({ ...oldSignin, ...first.grant(), person: first.person });
+  } }), { kind: 'workspace-changed' });
+  assert.equal(fake.requests('AssetPut').length, 1);
+  assert.throws(() => handle.files.download({ assetUrl }), { kind: 'workspace-changed' });
+  await activeSignin.save(oldSignin);
+
+  const makeRecord = (id, issueId, url) => ({ id, issue: { id: issueId }, url, title: id, subtitle: null, metadata: {}, updatedAt: new Date().toISOString() });
+  first.data.attachments.push(...Array.from({ length: 27 }, (_, i) => makeRecord(`attachment-${i}`, 'issue', `https://uploads.linear.app/first/${i}`)));
+  first.data.attachments.push(makeRecord('other-issue-attachment', 'different-issue', assetUrl));
+  first.data.attachments.push(makeRecord('external-link', 'issue', 'https://example.invalid/file'));
+  const page = await handle.files.list({ issueId: 'issue', first: 250 });
+  assert.equal(page.attachments.length, 25);
+  assert(page.next);
+  assert.equal(first.requests('FileAttachments').at(-1).body.variables.first, 25);
+  assert.deepEqual((await handle.files.list({ issueId: 'issue', after: page.next })).attachments.map(row => row.id), ['attachment-25', 'attachment-26']);
+  first.data.attachments[0].title = 'Fresh title';
+  assert.equal((await handle.files.list({ issueId: 'issue' })).attachments[0].title, 'Fresh title');
+
+  const paused = first.holdAfterApplying('FileAttachments');
+  const stalePage = handle.files.list({ issueId: 'issue' });
+  const rejectsStalePage = assert.rejects(stalePage, { kind: 'workspace-changed' });
+  try {
+    await deadline(paused.waitUntilHeld);
+    await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+  } finally { paused.release(); }
+  await rejectsStalePage;
+  const otherHandle = await service.forProject({ machine: 'hub', project: '/work' });
+  assert.deepEqual(await otherHandle.files.list({ issueId: 'issue' }), { attachments: [], next: null });
+  await assert.rejects(otherHandle.files.download({ assetUrl }), { kind: 'not-allowed' });
   assert.throws(() => handle.status(), e => e.kind === 'workspace-changed');
   assert.deepEqual((await service.workspaces()).map(w => w.name), ['First', 'Second']);
   const publicText = JSON.stringify(await service.workspaces()); assert(!publicText.includes(one.access_token)); assert(!publicText.includes(two.refresh_token));
@@ -372,6 +411,7 @@ test('tick delivers results and resumes unreadable sign-out, rechecking its fenc
   const { Workspace } = require('../app/linear/workspace');
   const w = Object.create(Workspace.prototype); let writes = 0, cleared = 0, finished = 0;
   w.closed = false; w.signin = { signingOut: true, record: null, folderUnreadable: false, storageUnreadable: () => true, working: () => false, exclusive: async fn => fn(), finishSignout: async () => { finished++; } };
+  w.uploadPlans = { sweep: async () => {} };
   w.writes = { waiting: () => 0, tick: async () => { writes++; } };
   w.notifications = { clear: async () => { cleared++; } };
   assert.equal(w.status().state, 'signing-out');
@@ -381,4 +421,135 @@ test('tick delivers results and resumes unreadable sign-out, rechecking its fenc
   w.signin.signingOut = true;
   await w.tick();
   assert.deepEqual({ writes, cleared, finished }, { writes: 2, cleared: 2, finished: 1 });
+});
+
+test('saved upload instructions survive restart and expire without assigning a new asset', async t => {
+  const { startFakeLinear } = require('./helpers/linear');
+  const { seedWorkspace, startService } = require('./helpers/linear-service');
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-upload-retry-'));
+  let time = Date.now();
+  const now = () => time;
+  const state = new State(dir, now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine });
+  state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
+  const fake = await startFakeLinear({ now });
+  const workspace = fake.workspace({ id: 'signed-workspace', name: 'Workspace', clientId: 'signed-client' });
+  const neighbor = fake.workspace({ id: 'other-workspace', name: 'Other workspace', clientId: 'other-client' });
+  const issue = { id: 'approved-issue', assignee: { id: 'recipient' } };
+  workspace.data.issues.push(issue);
+  await seedWorkspace(hub, workspace);
+  await seedWorkspace(hub, neighbor);
+  let service = await startService(hub, fake);
+  t.after(async () => { await service.close(); await fake.close(); });
+  const move = (from, to, project = '/transfer') => service.projects.move({ machine: 'hub', path: project }, { from, to, waiting: 0 });
+  await move(null, workspace.id);
+  const currentFiles = async (project = '/transfer') => (await service.forProject({ machine: 'hub', project })).files;
+  let files = await currentFiles();
+  const privateDir = path.join(dir, 'linear', 'workspaces', workspace.id, 'upload-plans');
+  const input = { issueId: 'approved-issue', assigneeId: 'recipient', bytes: Buffer.from('synthetic approved bytes') };
+  let savedUrl, planPath, plan;
+  const hold = fake.hold('AssetPut');
+  fake.fail('AssetPut', { status: 503 });
+  const offline = error => {
+    assert.equal(error.kind, 'offline');
+    assert.doesNotMatch(JSON.stringify({ ...error, message: error.message }), /signature=|storage\.googleapis\.com/);
+    return true;
+  };
+  const firstPut = assert.rejects(files.upload({ ...input, onAsset: url => { savedUrl = url; } }), offline);
+  try {
+    await deadline(hold.waitUntilHeld);
+    assert.match(savedUrl, /^https:\/\/uploads\.linear\.app\//);
+    const [name] = await fs.readdir(privateDir);
+    assert.equal((await fs.stat(privateDir)).mode & 0o777, 0o700);
+    assert.equal((await fs.stat(path.join(privateDir, name))).mode & 0o777, 0o600);
+    planPath = path.join(privateDir, name);
+    plan = JSON.parse(await fs.readFile(planPath, 'utf8'));
+    assert.match(plan.file.uploadUrl, /signature=synthetic-/);
+    assert.equal(new URL(savedUrl).search, '');
+    assert.doesNotMatch(await service.snapshot(), /signature=|storage\.googleapis\.com/);
+    assert.equal(plan.expiresAt, time + 60000);
+  } finally { hold.release(); }
+  await firstPut;
+  const abandoned = path.join(privateDir, `.${path.basename(planPath)}.aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.tmp`);
+  await fs.copyFile(planPath, abandoned);
+  const restart = async () => {
+    await service.close();
+    service = await startService(hub, fake);
+    files = await currentFiles();
+  };
+  await restart();
+  await assert.rejects(fs.stat(abandoned), { code: 'ENOENT' });
+  const retry = { ...input, assetUrl: savedUrl };
+  await t.test('a missing asset can only be resent under the saved approval and current assignment', async () => {
+    await assert.rejects(files.upload({ ...retry, bytes: Buffer.from('different') }), { kind: 'conflict' });
+    await assert.rejects(files.upload({ ...retry, issueId: 'other-issue' }), { kind: 'conflict' });
+    await assert.rejects(files.upload({ ...retry, assigneeId: 'other-assignee' }), { kind: 'conflict' });
+    await move(null, workspace.id, '/neighbor');
+    await assert.rejects((await currentFiles('/neighbor')).upload(retry), { kind: 'conflict' });
+
+    const signin = service.items.get(workspace.id).signin, original = signin.record;
+    const person = workspace.person;
+    workspace.signInAs({ id: 'replacement', name: 'Replacement' });
+    await signin.save({ ...original, ...workspace.grant(), person: workspace.person });
+    await assert.rejects((await currentFiles()).upload(retry), { kind: 'conflict' });
+    workspace.signInAs(person);
+    await signin.save(original);
+    files = await currentFiles();
+
+    issue.assignee = { id: 'other-assignee' };
+    await assert.rejects(files.upload(retry), { kind: 'conflict', sent: false });
+    issue.assignee = { id: input.assigneeId };
+    const pause = workspace.holdAfterApplying('FileIssueAssignee');
+    const switched = assert.rejects(files.upload(retry), { kind: 'workspace-changed', sent: false });
+    try {
+      await deadline(pause.waitUntilHeld);
+      await move(workspace.id, neighbor.id);
+    } finally { pause.release(); }
+    await switched;
+    await assert.rejects((await currentFiles()).upload(retry), { kind: 'not-allowed' });
+    await move(neighbor.id, workspace.id);
+    files = await currentFiles();
+
+    fake.fail('AssetGet', { status: 503 });
+    await assert.rejects(files.upload(retry), offline);
+    for (const instructions of [
+      { uploadUrl: plan.file.uploadUrl.replace('storage.googleapis.com', 'example.invalid') },
+      { headers: [{ key: 'Authorization', value: 'synthetic-forbidden-header' }] }
+    ]) {
+      await fs.writeFile(planPath, JSON.stringify({ ...plan, file: { ...plan.file, ...instructions } }));
+      await assert.rejects(files.upload(retry), { kind: 'linear-error', sent: false });
+    }
+    await fs.writeFile(planPath, JSON.stringify(plan));
+  });
+  assert.equal(fake.requests('AssetPut').length, 1);
+  assert.deepEqual(await files.upload(retry), { assetUrl: savedUrl });
+  const [failed, retried] = fake.requests('AssetPut');
+  assert.equal(retried.url, failed.url);
+  assert.deepEqual(retried.body, input.bytes);
+  assert.equal(retried.headers.authorization, undefined);
+  assert.deepEqual(await fs.readdir(privateDir), []);
+
+  let missing, landed;
+  fake.fail('AssetPut', { status: 503 });
+  await assert.rejects(files.upload({ ...input, onAsset: url => { missing = url; } }), { kind: 'offline' });
+  fake.dropReplyAfterApplying('AssetPut');
+  await assert.rejects(files.upload({ ...input, onAsset: url => { landed = url; } }), { kind: 'offline' });
+  await restart();
+  const atExpiry = workspace.holdAfterApplying('FileIssueAssignee');
+  const expired = assert.rejects(files.upload({ ...input, assetUrl: missing }), { kind: 'upload-pending', sent: false });
+  try {
+    await deadline(atExpiry.waitUntilHeld);
+    time += 60000;
+  } finally { atExpiry.release(); }
+  await expired;
+  service.tick();
+  await service.items.get(workspace.id).ticking;
+  assert.deepEqual(await fs.readdir(privateDir), []);
+  await assert.rejects(files.upload({ ...input, assetUrl: landed, bytes: Buffer.from('different') }), { kind: 'conflict' });
+  await assert.rejects(files.upload({ ...input, assetUrl: missing }), { kind: 'upload-pending', sent: false });
+  assert.deepEqual(await files.upload({ ...input, assetUrl: landed }), { assetUrl: landed });
+  assert.deepEqual(fake.requests('AssetGet').slice(-2).map(call => call.url), [new URL(missing).pathname, new URL(landed).pathname]);
+  assert.equal(fake.requests('FileUpload').length, 3);
+  assert.equal(fake.requests('AssetPut').length, 4);
 });

@@ -110,6 +110,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
+| `pages/thread-list-rules.js` | Pure project order, counts and package classification used by both list pages through `threads.js`; also imported by Node tests. `threads.js` owns index jumps, selection and package disclosure. |
 | `pages/branch-picker.js`, `pages/branch-picker.css` | The branch list and create form shared by New thread, Projects settings and the thread page. |
 | `pages/message-send.js` | Shared thread and popup message receipts. Reuses the unresolved send's ID across retries, including reload in secure contexts with tab storage. |
 | `pages/project-lead-draft.js` | Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery. |
@@ -124,10 +125,10 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/theme-editor.js` | Settings → You Theme editor UI, saved custom themes and the inline Custom Theme Creator (create, edit, delete), live preview draft state, hex validation, low-contrast control safeguard, and revision-checked save/conflict handling. |
 | `app/settings.js` | The Settings store (`settings.json` in the hub state dir), templates and writing style, the `role_layers` text sent at session start, and the style preview; models are read and written only through `codex/model.sh`. |
 | `app/asides.js` | Aside records, prompts, turn lifecycle and graph handling, and the shared cancellation sweep used by export and legacy Archive. |
-| `app/handoff.js` | Thread handoffs: the export file format (version 5 adds mockup groups) and its validator, history text, export eligibility and the frozen guard, per-attempt export staging and exact publication, the handed-off banner, Download again and the `handoffs/` start-up sweep. |
+| `app/handoff.js` | Thread handoffs: the export format and validator, including v7 Linear binding and local preview, history text, export eligibility and the frozen guard, per-attempt export staging and exact publication, the handed-off banner, Download again and the `handoffs/` start-up sweep. |
 | `app/handoff-groups.js` | The version 5 handoff projection of mockup replies, agreements and read-only approval questions: export allowlist, strict import validation, pre-claim conflict check and idempotent restore. |
-| `app/handoff-ops.js` | Handoff operations (Create, Advance, Undo): the saved operation record, pre-claim checks, claims, Retry and Cancel, Archive ownership settlement and scoped reopen, and the cancelled-claim revoke list and sweep. |
-| `app/handoff-import.js` | `POST /threads/import`: validation, repository, branch and stage checks, and the outcome table that opens, creates or advances a thread. |
+| `app/handoff-ops.js` | Handoff operations (Create, Advance, Undo): the saved operation record, pre-claim checks, claims, Retry and Cancel, Archive ownership settlement and scoped reopen, the Linear issue-link reservation and durable pickup receipt before lead resume, and the cancelled-claim revoke list and sweep. |
+| `app/handoff-import.js` | `POST /threads/import`: validation, repository, branch and stage checks, Linear workspace admission and proof for v7, and the outcome table that opens, creates or advances a thread. |
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
 | `app/agreed-mockups.js` | Parses explicitly agreed legacy mockup sets from plan Markdown. |
 | `app/gallery.js` | Mockup gallery versions, publication (including designer replies with caption, notes and reply target), recovery, agreement acceptance, and the public projection of replies, approvals and per-screen source versions. |
@@ -169,11 +170,13 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
 | `app/linear-board/store.js` | Per-project Linear board settings, links, issues, changes, problems, automatic-update records (`entry.updates`), `trackedIssues` and `unstartedPart`. |
 | `app/linear-board/match.js` | Pure lane, state, category, label and finish-state matching. |
-| `app/linear-board/sync.js` | Full reads (including `trackedIssues` without board placement) and watcher events for Linear boards. |
+| `app/linear-board/sync.js` | Full reads (including `trackedIssues` without board placement) and watcher events for Linear boards, including persisted assignment observations for handoff offers. |
 | `app/linear-board/changes.js` | Queued board changes, issue finish/cancel/reopen wishes, settlement, retry and dismissal. |
-| `app/linear-board/actions.js` | Linking, creating (`reserveCreate` shared with automatic creation), moving, assigning, taking on issues and refusing Link/Start on unstarted parts. |
-| `app/linear-board/index.js` | Board service entry, settings (including `new_issues` and `new_issues_team`), searches and issue projections. |
-| `app/linear-board/routes.js` | Linear board HTTP routes and validation. |
+| `app/linear-board/actions.js` | Linking, creating (`reserveCreate` shared with automatic creation), moving, assigning, taking on issues issue-link reservations during handoff, and refusing Link/Start on unstarted parts. |
+| `app/linear-board/index.js` | Board service entry, settings (including `new_issues` and `new_issues_team`), searches, issue projections and recipient handoff discovery. |
+| `app/linear-board/routes.js` | Linear board HTTP routes and validation, including sender and recipient handoff actions. |
+| `app/linear-handoffs.js`, `app/linear-handoff-context.js`, `app/linear-handoff-publication.js` | Sender offers and durable transfer journal, live Linear context, exact-byte attachment publication and cancellation. |
+| `app/linear-handoff-recipient.js`, `app/linear-handoff-receipts.js` | Recipient discovery and pickup checks, authenticated attachment proof, and durable pickup receipts corroborated by native Git evidence. |
 | `app/linear-updates/index.js` | `hub.linearUpdates`: automatic Linear issue creation, status comments, key moments, rewording, finishing/reopening, reminders and `session list` state. |
 | `app/linear-updates/steps.js` | Pure step selection and fixed wording for status, key-moment comments, descriptions and suffixes. |
 | `app/linear-updates/runs.js` | Scope checks, per-round run creation and link-change resets, and board lookup. |
@@ -186,6 +189,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/linear/notifications.js` | Read-only workspace mention polling, its activation boundary, saved cursor and connection fence. |
 | `app/linear-comments/` | Workspace comment and mention routing, lead ownership and transfers, guarded replies and project routing notices. Regression fixtures for ownership, reply recovery, and scoped reads live in `test/linear-comment-authority.test.js`. |
 | `app/linear-comment-delivery.js` | Authenticated lead actions, private notification queue and enqueue receipts, and delivery eligibility for legacy and enrolled sessions. |
+| `app/linear/files.js`, `app/linear/file-handle.js`, `app/linear/attachments.js`, `app/linear/upload-plans.js` | Workspace-scoped file negotiation and transfer, signed PUT retry, authenticated downloads, and durable attachment writes. |
 | `app/linear/resources.js`, `app/linear/refusals.js`, `app/linear/route-errors.js` | Shared Linear resource validation and lookups (`label`, `team`, `state`, `project`), refusal sentences, and HTTP error mapping. |
 | `app/linear-setup/store.js`, `app/linear-setup/items.js`, `app/linear-setup/labels.js`, `app/linear-setup/edits.js`, `app/linear-setup/issues.js`, `app/linear-setup/states.js`, `app/linear-setup/upkeep.js`, `app/linear-setup/view.js` | Linear setup job store (`linear/setups.json`), row rules, derived labels, edits, open-issue search, state transitions, list upkeep and page projection. |
 | `app/linear-setup/runner.js`, `app/linear-setup/runner-labels.js`, `app/linear-setup/runner-rows.js`, `app/linear-setup/runner-state.js`, `app/linear-setup/wake.js`, `app/linear-setup/notice.js` | Setup runner (labels, creates/links/leaves, merges, drops), lead wake and restart cycles, and system `needs` notices (`reason: 'linear_setup'`). |
@@ -225,11 +229,12 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/image-popup.js`, `pages/image-popup.css` | The image popup (`window.WCImagePopup.attach`): attached and sent images in threads, Files, comparisons and the conversation pop-up open over the page in the shared viewport; Back closes it. `thread.html` loads it; `nav.js` waits for the page scripts, then loads missing helpers with the conversation pop-up elsewhere |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
-| `pages/board-linear.js` | Linear issue cards, notes, banners and dialogs on the board. |
+| `pages/board-linear.js` | Linear issue cards, notes, banners and dialogs on the board, including pickup, return and access checks. |
 | `pages/board-linear.css` | Linear board card and dialog styles. |
 | `pages/project-linear-board.js` | Project settings for following Linear issues and matching lanes. |
 | `pages/linear-setup.js`, `pages/linear-setup.css`, `pages/linear-setup-editor.js`, `pages/linear-setup-progress.js`, `pages/linear-setup-proposal.js` | Linear setup page (`#linear-setup`): proposal review, inline row editor, progress/paused/stopped/finished views. |
 | `pages/linear-create-card.js`, `pages/linear-create-card.css` | Shared `linear_create` card renderer and styles for the thread page and conversation pop-up. |
+| `pages/new.js` | New thread and handoff file import, including retaining a Linear file while the user connects the matching project workspace. |
 | `pages/new-linear.js` | New thread from a Linear issue and take-on checks. |
 | `pages/multi-repo-sheet.js` | Multi-repository project creation and editing sheet shared by New thread and Projects. |
 | `pages/project-board.js` | Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and thread links. |
@@ -254,6 +259,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/thread/waiting-bubbles.js` | Messages not yet delivered, the delivery note, Retry and Resume chat. Changing values: `deliveryRetrying`, `resumingChat`, `queuedNoteSig`. |
 | `pages/thread/head-menu.js` | Menu, Stop, verification, group. Changing values: `groupSaving`, `groupSeq`, `groupError`, `verifySaving`, `verifySeq`, `verifyError`, `menuOpen`, `stoppingTurn`, `stopError`, `headDirty`, `pointerDownInHead`, `pressedMenuAction`, `verifyRefocus`. |
 | `pages/thread/head.js` | Header, handoff card. Changing values: `handoffState`, `handoffKey`. |
+| `pages/thread/linear-handoff.js`, `pages/thread-linear-handoff.css` | Sender offer, exact-file review, approval and transfer status in the thread header. |
 | `pages/thread/archive.js` | Archive confirmations and requests. Changing values: `archiveAsk`, `exportAsk`, `archiveRequest`, `archiveSending`, `archiveEpoch`, `archiveFocusHead`, `mergedArchiveAsk`. |
 | `pages/thread/follows.js` | Followed threads, schedules, delegation bar. Changing values: `follows`, `followsLoaded`, `followsLoading`, `followsError`, `followsOpen`, `followsLoadedThread`, `followListSig`, `followStopping`, `followsSeq`, `schedules`, `delegationEpoch`, `delegationStopping`, `delegationStopError`. |
 | `pages/thread/files.js` | Files panel, file links, Your copy. Changing values: `copy`. |
@@ -277,6 +283,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
+| `test/linear-handoffs.test.js`, `test/app-handoff-linear.test.js` | Synthetic Linear transfer and pickup, v7 export and staging, and integration with the native handoff flow. |
 | `test/linear-board*.test.js`, `test/linear-guarded-writes.test.js` | Linear board matching, synchronization, actions, guarded writes and recovery tests. |
 | `test/linear-updates*.test.js` (including `linear-updates-moments.test.js` for key-moment lifecycles), `test/helpers/linear-updates.js`, `test/helpers/package-linear.js` | Automatic Linear thread-issue steps, runs, outbox, package sub-issue and handover tests and helpers. |
 | `test/app-board-linear.spec.js`, `test/app-new-thread-linear.spec.js` | Linear board and issue-start browser tests. |

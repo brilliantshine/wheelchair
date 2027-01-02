@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="/wheelchair/assets/pages/problem-report.css">
 <script src="/wheelchair/assets/pages/problem-report.js" defer></script>
 <link rel="stylesheet" href="/wheelchair/assets/pages/thread.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/thread-linear-handoff.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/mockup-views.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/branch-picker.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/voice.css">
@@ -26,6 +27,7 @@
 <script src="/wheelchair/assets/pages/nav.js" defer></script>
 <script src="/wheelchair/assets/pages/md.js" defer></script>
 <script src="/wheelchair/assets/pages/archive-floor.js" defer></script>
+<script src="/wheelchair/assets/pages/thread-list-rules.js" defer></script>
 <script src="/wheelchair/assets/pages/threads.js" defer></script>
 <script src="/wheelchair/assets/pages/diagram.js" defer></script>
 <script src="/wheelchair/assets/pages/picture-export.js" defer></script>
@@ -57,6 +59,7 @@
 <script type="module" src="/wheelchair/assets/pages/thread/drafts.js"></script>
 <script type="module" src="/wheelchair/assets/pages/thread/messages.js"></script>
 <script type="module" src="/wheelchair/assets/pages/thread/waiting-bubbles.js"></script>
+<script type="module" src="/wheelchair/assets/pages/thread/linear-handoff.js"></script>
 <script type="module" src="/wheelchair/assets/pages/thread/head-menu.js"></script>
 <script type="module" src="/wheelchair/assets/pages/thread/head.js"></script>
 <script type="module" src="/wheelchair/assets/pages/thread/archive.js"></script>
@@ -97,12 +100,15 @@
         <button type="button" id="list-search-clear" class="list-search-clear" aria-label="Clear search" hidden>&times;</button>
       </div>
       <div class="list-sort-row"><label for="list-sort" class="list-sort-label">Sort by</label>
-        <select id="list-sort" class="list-sort" aria-label="Sort by"><option value="user">Last user turn</option><option value="created">Creation date</option><option value="project">Project name</option></select>
+        <select id="list-sort" class="list-sort" aria-label="Sort by"><option value="user">Working first</option><option value="created">Creation date</option><option value="project">Last user turn</option></select>
       </div>
     </div>
     <div id="list-error" class="error-banner" hidden></div>
-    <ul id="list"></ul>
-    <p id="empty" class="dim" hidden>No threads yet.</p>
+    <div id="project-index" class="project-index" role="group" aria-label="Project index" hidden></div>
+    <div id="list-scroll" class="list-scroll">
+      <ul id="list"></ul>
+      <p id="empty" class="dim" hidden>No threads yet.</p>
+    </div>
     <button type="button" id="show-archived" class="list-archived" aria-pressed="false">Archived</button>
   </nav>
   <main class="col-main">
@@ -115,6 +121,8 @@
     <section id="dead" class="card amber" hidden></section>
     <p id="lead-wait" class="card amber lead-wait" role="status" hidden></p>
     <section id="pinned" aria-label="Pinned"></section>
+    <section id="linear-handoff" aria-label="Linear handoff" tabindex="-1" hidden></section>
+    <dialog id="linear-handoff-review" aria-labelledby="linear-handoff-review-title"></dialog>
     <div class="chat-wrap">
       <p id="export-reason" class="dim" hidden></p>
       <div class="thread-search-tools"><button type="button" id="thread-search-open">⌕ &nbsp; Search this thread</button></div>
@@ -125,6 +133,7 @@
         <div id="thread-search-results"></div>
       </section>
       <button type="button" id="load-older" class="small" hidden>Load older messages</button>
+      <div id="linear-handoff-divider" hidden></div>
       <section id="chat" aria-label="Chat"></section>
       <section id="cards"></section>
       <section id="native-status" class="card amber" hidden aria-label="Agent request">
@@ -145,6 +154,7 @@
     </div>
     <section id="handoff-retry" class="card amber" hidden></section>
     <div id="take-back-note" role="status" hidden><span id="take-back-note-text"></span><button type="button" id="take-back-dismiss" aria-label="Dismiss">×</button></div>
+    <div id="linear-handoff-footer" role="status" hidden></div>
     <form id="composer">
       <section id="helpers" class="helpers" aria-label="Helper agents" hidden>
         <button type="button" id="helpers-toggle" class="helpers-toggle" aria-expanded="false" aria-controls="helpers-list"><i class="hdot" aria-hidden="true"></i><span id="helpers-summary" class="helpers-summary"></span><span class="hchev" aria-hidden="true">›</span></button>

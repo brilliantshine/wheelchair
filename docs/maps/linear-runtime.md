@@ -1,6 +1,6 @@
 # Linear service runtime
 
-Checked against `dd3d427cbc46686ad6ccddab3a0798de1ff63bb4` (`origin/main`). See [Linear onboarding map](../plans/linear-onboarding/MAP.md) for the board and project-lead consumers and [Linear comment routing map](../plans/linear-comment-routing/MAP.md) for comment routing gaps.
+Checked against `dd3d427cbc46686ad6ccddab3a0798de1ff63bb4` (`origin/main`). See [Linear onboarding map](../plans/linear-onboarding/MAP.md) for the board and project-lead consumers and [Linear comment routing map](../plans/linear-comment-routing/MAP.md) for comment routing gaps. See the [Linear reassignment handoff plan](../plans/linear-reassignment-handoff/PLAN.md) for attachment handling.
 
 ```text
 project identity -> current workspace -> project-bound handle -> paged reads or durable writes

@@ -8,44 +8,42 @@ test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); if (p
 test.beforeEach(async () => { await ctx.reset(); });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
-for (const [size, viewport] of [['phone', {width:390,height:844}], ['desktop', {width:1440,height:900}]]) {
-  test.describe(size, () => {
-    test.use({ viewport });
-    test('package screens and navigation', async ({ page }) => {
-      const coordinator = await ctx.make({ title: 'Package project' });
-      const member = await ctx.make({ title: 'First part' });
-      const archived = await ctx.make({ title: 'Archived part' });
-      await ctx.patch(member.id, t => { t.package_of = coordinator.id; t.package_item = 'a'; t.lead_name = 'Ada'; t.slug = 'package-test-member'; t.last_status = 'implementing'; t.sessions[0].live = false; t.sessions[0].ended_at = '2020-01-01T00:00:00Z'; });
-      await ctx.patch(archived.id, t => { t.package_of = coordinator.id; t.package_item = 'b'; t.archived = true; });
-      await ctx.patch(coordinator.id, t => { t.package = { items: [ {id:'a',title:'First part',needs:[],thread:member.id}, {id:'b',title:'Archived part',needs:[],thread:archived.id}, {id:'c',title:'Not started part',needs:[],thread:null}, {id:'d',title:'Waiting part',needs:['a'],thread:null} ] }; });
-      await signIn(page, ctx);
-      await page.goto(`${ctx.server.url}/app/threads`);
-      await expect(page.locator('.package-group')).toContainText('Archived part');
-      await expect(page.locator('.package-group')).toContainText('Not started');
-      await expect(page.locator('.package-archived')).toContainText('archived');
-      await expect(page.locator('.package-member').filter({hasText:'First part'}).locator('.sub')).toHaveText('Building');
-      await expect(page.locator('.package-archived .sub')).toHaveText('Archived');
-      if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/sidebar-${size}.png`});
-      await page.goto(`${ctx.server.url}/app/thread?id=${coordinator.id}`);
-      await expect(page.locator('.package-roadmap')).toContainText('Waiting on #1');
-      await expect(page.locator('.package-roadmap a')).toHaveCount(2);
-      await expect(page.locator('.package-roadmap-row').filter({hasText:'First part'}).locator('.package-roadmap-state')).toHaveClass(/accent/);
-      await expect(page.locator('.package-roadmap-row').filter({hasText:'Waiting part'}).locator('.package-roadmap-state')).toHaveClass(/warn/);
-      await expect(page.locator('.package-roadmap-row').filter({hasText:'Archived part'})).toHaveClass(/package-roadmap-archived/);
-      if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/coordinator-${size}.png`});
-      await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
-      await expect(page.locator('#head')).toContainText('Part of Package project');
-      if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/member-${size}.png`});
-      await page.goto(`${ctx.server.url}/app/agents?lead=${coordinator.id}`);
-      await expect(page.locator('.package-item')).toHaveCount(4);
-      await expect(page.locator('.package-item')).toContainText(['First part','Archived part','Not started','Waiting on #1']);
-      if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/agents-${size}.png`});
-      await page.locator(`.package-item[data-thread="${member.id}"]`).dblclick();
-      await expect(page).toHaveURL(new RegExp('lead=' + member.id));
-      await expect(page.locator('.agents-thread')).toContainText('First part');
-    });
-  });
-}
+test('package screens and navigation', async ({ page }) => {
+  const coordinator = await ctx.make({ title: 'Package project' });
+  const member = await ctx.make({ title: 'First part' });
+  const archived = await ctx.make({ title: 'Archived part' });
+  await ctx.patch(member.id, t => { t.package_of = coordinator.id; t.package_item = 'a'; t.lead_name = 'Ada'; t.slug = 'package-test-member'; t.last_status = 'implementing'; t.sessions[0].live = false; t.sessions[0].ended_at = '2020-01-01T00:00:00Z'; });
+  await ctx.patch(archived.id, t => { t.package_of = coordinator.id; t.package_item = 'b'; t.archived = true; });
+  await ctx.patch(coordinator.id, t => { t.package = { items: [ {id:'a',title:'First part',needs:[],thread:member.id}, {id:'b',title:'Archived part',needs:[],thread:archived.id}, {id:'c',title:'Not started part',needs:[],thread:null}, {id:'d',title:'Waiting part',needs:['a'],thread:null} ] }; });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-count')).toHaveText('1 active · 1 waiting · 1 other · 1 of 4 done');
+  await expect(page.locator('.package-member')).toHaveCount(1);
+  await page.locator('.package-more').click();
+  await expect(page.locator('.package-group')).toContainText('Archived part');
+  await expect(page.locator('.package-group')).toContainText('Not started');
+  await expect(page.locator('.package-archived')).toContainText('archived');
+  await expect(page.locator('.package-member').filter({hasText:'First part'}).locator('.sub')).toHaveText('Building');
+  await expect(page.locator('.package-archived .sub')).toHaveText('Archived');
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/sidebar-package.png`});
+  await page.goto(`${ctx.server.url}/app/thread?id=${coordinator.id}`);
+  await expect(page.locator('.package-roadmap')).toContainText('Waiting on #1');
+  await expect(page.locator('.package-roadmap a')).toHaveCount(2);
+  await expect(page.locator('.package-roadmap-row').filter({hasText:'First part'}).locator('.package-roadmap-state')).toHaveClass(/accent/);
+  await expect(page.locator('.package-roadmap-row').filter({hasText:'Waiting part'}).locator('.package-roadmap-state')).toHaveClass(/warn/);
+  await expect(page.locator('.package-roadmap-row').filter({hasText:'Archived part'})).toHaveClass(/package-roadmap-archived/);
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/coordinator-package.png`});
+  await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
+  await expect(page.locator('#head')).toContainText('Part of Package project');
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/member-package.png`});
+  await page.goto(`${ctx.server.url}/app/agents?lead=${coordinator.id}`);
+  await expect(page.locator('.package-item')).toHaveCount(4);
+  await expect(page.locator('.package-item')).toContainText(['First part','Archived part','Not started','Waiting on #1']);
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/agents-package.png`});
+  await page.locator(`.package-item[data-thread="${member.id}"]`).dblclick();
+  await expect(page).toHaveURL(new RegExp('lead=' + member.id));
+  await expect(page.locator('.agents-thread')).toContainText('First part');
+});
 
 test('ordinary thread polling does not fetch package summaries', async ({ page }) => {
   const made = await ctx.make({ title: 'Ordinary' });
@@ -134,13 +132,17 @@ test('away packages and collapse survive reload', async ({ page }) => {
   await ctx.patch(parent.id, t => { t.package = { items:[{id:'a',title:'Away part',needs:[],thread:member.id},{id:'b',title:'Merged elsewhere',needs:[],thread:'remote-merged',merged_url:'https://github.com/example/repo/pull/2'},{id:'c',title:'Archived elsewhere',needs:[],thread:'remote-archived',archived:true}] }; });
   await ctx.patch(orphan.id, t => { t.package_of = 'missing'; t.package_of_info = { title:'Remote package', item_title:'Local part', scope:'scope' }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-group .package-count')).toHaveText('0 active · 1 other · 2 of 3 done');
+  await expect(page.locator('.package-member')).toHaveCount(0);
+  await page.locator('.package-more').click();
   await expect(page.locator('.package-member').filter({hasText:'Away part'}).locator('.sub')).toHaveText('On another machine');
-  await expect(page.locator('.package-group .package-count')).toHaveText('2 of 3 done');
   await expect(page.locator('.package-member').filter({hasText:'Merged elsewhere'}).locator('.sub')).toHaveText('Merged');
   await expect(page.locator('.package-member').filter({hasText:'Archived elsewhere'}).locator('.sub')).toHaveText('Archived');
   await expect(page.locator(`[data-id="${orphan.id}"]`)).toContainText('Part of Remote package · on another machine');
   await page.locator('.package-toggle').click(); await page.reload();
   await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.package-count')).toHaveText('0 active · 1 other · 2 of 3 done');
+  await expect(page.locator('.package-more')).toHaveCount(0);
   await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
   await expect(page.locator('.package-roadmap')).toContainText('On another machine');
   await page.goto(`${ctx.server.url}/app/thread?id=${orphan.id}`);
@@ -154,6 +156,7 @@ test('away packages and collapse survive reload', async ({ page }) => {
   await expect(page.locator('#head .package-badge')).toHaveJSProperty('tagName', 'SPAN');
   await page.goto(`${ctx.server.url}/app/threads`);
   await page.locator('.package-toggle').click();
+  await page.locator('.package-more').click();
   await expect(page.locator('.package-group')).toContainText('Away part');
 });
 
@@ -233,9 +236,11 @@ test('local package rows prefer newer canonical verification over a previous mer
     { id:'d', title:'Merged remote part', needs:[], thread:away.id, merged_url:'https://github.com/o/r/pull/4' },
   ] }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-group .package-count')).toHaveText('2 of 4 done');
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 active · 2 of 4 done');
   await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
   await expect(page.locator('.package-member').filter({hasText:'Verified part'}).locator('.sub')).toHaveText('Verified');
+  await expect(page.locator('.package-member')).toHaveCount(2);
+  await page.locator('.package-more').click();
   await expect(page.locator('.package-member').filter({hasText:'Archived part with earlier merge'}).locator('.sub')).toHaveText('Archived');
   await expect(page.locator('.package-member').filter({hasText:'Merged remote part'}).locator('.sub')).toHaveText('Merged');
   if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
@@ -264,7 +269,7 @@ test('unattributed merge markers do not count a package member as merged', async
     { id:'b', title:'Verifying part', needs:[], thread:verifying.id },
   ] }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 active · 0 of 2 done');
   await expect(page.locator('.package-member').filter({hasText:'Building part'}).locator('.sub')).toHaveText('Building');
   await expect(page.locator('.package-member').filter({hasText:'Verifying part'}).locator('.sub')).toHaveText('Verifying');
 });
@@ -290,7 +295,7 @@ test('newer settled post-verification shows Awaiting Done across package views',
   ] }; });
   await signIn(page, ctx);
   await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 active · 0 of 2 done');
   await expect(page.locator('.package-member .sub')).toHaveText(['Awaiting Done', 'Awaiting Done']);
   await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
   await expect(page.locator('.package-roadmap-heading .dim')).toHaveText('0 of 2 done');

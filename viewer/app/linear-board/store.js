@@ -7,7 +7,7 @@ const { atomicWrite, readJson } = require('../state');
 function emptyEntry({ machine, path: project }) {
   return {
     machine, path: project, rev: 0, on: false, workspace_id: null, follow: null,
-    lanes: {}, links: {}, read_workspace: null, read_person: null, issues: {},
+    lanes: {}, links: {}, handoff_reservations: {}, read_workspace: null, read_person: null, issues: {},
     placements: {}, teams: [], states: [], labels: [], people: [], changes: {}, problems: {},
     updates: emptyUpdates()
   };

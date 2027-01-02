@@ -815,3 +815,94 @@ test('a Linear event during a finish does not move the thread', async t => {
   await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
   assert.equal((await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked').lane, 'active');
 });
+
+test('a handoff reservation and ordinary Link and Start compete at the same board boundary', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard;
+  const actions = require('../app/linear-board/actions');
+  const boardKey = (await owner.project(project)).key;
+  const pickup = { board_key: boardKey, workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person', digest: 'file-one' };
+  const target = await thread(ctx, 'handoff');
+  const ordinary = await thread(ctx, 'ordinary');
+  const checked = await owner.checkStart({ ...project, linear: { issue_id: 'first' } });
+  assert.equal(checked.failure, undefined);
+  const outcomes = await Promise.allSettled([
+    actions.admitHandoff(owner, target, pickup),
+    actions.admitHandoff(owner, ordinary, { ...pickup, digest: 'file-two' })
+  ]);
+  assert.equal(outcomes.filter(row => row.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.find(row => row.status === 'rejected').reason.kind, 'linear-link-conflict');
+  const [held] = Object.values((await owner.store.get(boardKey)).handoff_reservations);
+  const loser = held.thread === target.id ? ordinary : target;
+  assert.equal((await owner.checkStart({ ...project, linear: { issue_id: 'first' } })).failure.reason, 'linked');
+  await owner.start(loser, checked);
+  assert.deepEqual((await owner.store.get(boardKey)).links, {});
+  await assert.rejects(owner.link({ ...project, issue: 'first', thread: loser.id }), /handoff is reserving/);
+
+  await actions.releaseHandoff(owner, { id: held.thread }, held);
+  await owner.link({ ...project, issue: 'first', thread: loser.id });
+  assert.equal((await owner.store.get(boardKey)).links[loser.id].issue_id, 'first');
+  await assert.rejects(actions.admitHandoff(owner, { ...project, id: held.thread }, held), { kind: 'linear-link-conflict' });
+  const { issue } = require('./helpers/linear-board');
+  ctx.fake.data.issues.push(issue('second', 'team-a', 'open-a', 'person', 'person'));
+  await assert.rejects(actions.admitHandoff(owner, loser, { ...pickup, issue_id: 'second' }, { returning: true }), { kind: 'linear-link-conflict' });
+});
+
+test('a connected project can bind a downloaded handoff before configuring its board', async t => {
+  const { setup, issue } = require('./helpers/linear-board');
+  const ctx = await setup(t);
+  require('./helpers/linear-service').seedBoardWorkspace(ctx.fake);
+  ctx.fake.data.issues.push(issue('first', 'team-a', 'open-a', 'person', 'person'));
+  const owner = ctx.hub.linearBoard;
+  const actions = require('../app/linear-board/actions');
+  const boardKey = (await owner.project(project)).key;
+  assert.equal(await owner.store.get(boardKey), null);
+  const target = await thread(ctx, 'download');
+  const pickup = { board_key: boardKey, workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person', digest: 'download' };
+  await actions.admitHandoff(owner, target, pickup);
+  await actions.commitHandoff(owner, target, pickup);
+  await actions.releaseHandoff(owner, target, pickup);
+  const saved = await owner.store.get(boardKey);
+  assert.equal(saved.on, false);
+  assert.deepEqual(saved.links[target.id], { issue_id: 'first', round: 1 });
+});
+
+test('manual download imports into a connected project following a different team', async t => {
+  const { issue } = require('./helpers/linear-board');
+  const ctx = await linkedSetup(t);
+  ctx.fake.data.issues.push(issue('outside', 'team-b', 'open-b', 'person', 'person'));
+  const { hub } = ctx;
+  const id = '0123456789ae', claim = 'b'.repeat(40);
+  const file = { format: 'wheelchair-handoff', version: 7, exported_at: '2026-01-01T00:00:00Z',
+    thread: { id, title: 'Outside the followed team', slug: 'handoff' }, repository: 'github.com/o/r',
+    branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved', history: [],
+    linear: { workspace_id: 'workspace', issue_id: 'outside', assignee_id: 'person', export_id: 'export' }
+  };
+  const ordinary = await thread(ctx, 'ordinary');
+  const { key } = await hub.linearBoard.project(project);
+  assert.equal((await hub.linearBoard.store.get(key)).follow.id, 'team-a');
+  await assert.rejects(hub.linearBoard.link({ ...project, issue: 'outside', thread: ordinary.id }), /outside the followed set/);
+
+  hub.call = async () => ({ checked: { ok: true, path: project.project } });
+  hub.client.call = require('./helpers/handoff-plan.js').call();
+  hub.client.handoff = async (_, { action }) => ({
+    inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', worktree_exists: false },
+    known: { known: false, checked_out: [] }, 'claim-commit': { sha: claim }, 'claim-push': { result: 'landed' },
+    running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { result: 'ok' }
+  })[action];
+  const upload = Buffer.from(JSON.stringify(file));
+  hub.linearHandoffs = { async verifyPickup(input) {
+    assert.deepEqual(input.linear, file.linear);
+    assert.equal(input.digest, require('node:crypto').createHash('sha256').update(upload).digest('hex'));
+    return true;
+  } };
+  let starts = 0;
+  hub.restartLead = async () => {
+    assert.deepEqual((await hub.linearBoard.store.get(key)).links[id], { issue_id: 'outside', round: 1 });
+    starts++;
+  };
+  const { importHandoff } = require('../app/handoff-import');
+  assert.deepEqual(await importHandoff(hub, upload, project.machine, project.project), { outcome: 'created', id, claim_sha: claim });
+  assert.equal(starts, 1);
+  assert.deepEqual((await hub.linearBoard.store.get(key)).handoff_reservations, {});
+});

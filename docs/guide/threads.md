@@ -14,7 +14,7 @@ Source: `viewer/pages/voice.js:293-305`, `viewer/pages/voice.js:800-806`, `viewe
 
 Open the thread's **⋯** menu and turn on **Spoken replies**. It is off by default and saved for this browser. New lead replies are read in short form; code, paths, lists, links and tables are skipped, and when anything was skipped or cut Wheelchair adds **More on screen.** Use **Stop speaking** to stop. If your browser blocks speech until you tap, **Tap to turn on spoken replies** appears above the message box; tap it and the waiting reply plays.
 
-Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:13-92`, `viewer/pages/voice.js:607-617`, `viewer/pages/voice.js:1316-1324`, `viewer/pages/voice.js:1381-1403`, `viewer/pages/voice.js:1560-1568`, `viewer/pages/thread/head.js:187-188`, `viewer/pages/thread/voice-replies.js:7-22`, `viewer/pages/assistant-popup.js:973-986`
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:13-92`, `viewer/pages/voice.js:607-617`, `viewer/pages/voice.js:1316-1324`, `viewer/pages/voice.js:1381-1403`, `viewer/pages/voice.js:1560-1568`, `viewer/pages/thread/head.js:195-196`, `viewer/pages/thread/voice-replies.js:7-22`, `viewer/pages/assistant-popup.js:973-986`
 
 ### What is a thread?
 
@@ -22,7 +22,7 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 
 The thread starts from a branch you can choose; see [which branch a thread starts from](#which-branch-does-a-thread-start-from). A new thread’s branch gets a short readable name from its first title, followed by the thread ID. Retitling does not rename the branch. A later round starts on a new branch. Existing threads and branches already on GitHub keep their names.
 
-Source: `viewer/app/branch-name.js:17`, `viewer/pages/new.js:71`, `viewer/pages/new.js:80`, `machine/lib/service/worktrees.js:230`, `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:56`, `protocol/app/repo-law.md:3`
+Source: `viewer/app/branch-name.js:17`, `viewer/pages/new.js:72`, `viewer/pages/new.js:81`, `machine/lib/service/worktrees.js:230`, `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:56`, `protocol/app/repo-law.md:3`
 
 ### Which branch does a thread start from?
 
@@ -30,7 +30,7 @@ On the New thread screen, **Start from** sits between **Project** and **Group**.
 
 The thread starts from the latest commit of that branch, and its pull request merges back into it. The choice is fixed when the lead first starts: changing the project's setting later does not move the thread.
 
-Source: `viewer/pages/new.html:42-45`, `viewer/pages/new.js:96-131`, `viewer/app/threads.js:97-122`, `viewer/app/threads.js:237-257`, `machine/lib/service/worktrees.js:163-179`, `machine/lib/branches.js:6-11`, `machine/lib/branches.js:19-25`
+Source: `viewer/pages/new.html:42-45`, `viewer/pages/new.js:97-132`, `viewer/app/threads.js:97-122`, `viewer/app/threads.js:237-257`, `machine/lib/service/worktrees.js:163-179`, `machine/lib/branches.js:6-11`, `machine/lib/branches.js:19-25`
 
 ### Can I create a branch from the app?
 
@@ -54,7 +54,7 @@ Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions/start.js:382-396`,
 
 The thread header shows **on <branch>** when the thread's branch is not the repository's own default. A thread on the default shows nothing extra. You can also ask the lead.
 
-Source: `viewer/pages/thread/head.js:68-70`, `viewer/app/sessions/start-checks.js:25-26`, `viewer/app/sessions/start-checks.js:38-39`, `protocol/app/lead.md:12`
+Source: `viewer/pages/thread/head.js:75-77`, `viewer/app/sessions/start-checks.js:25-26`, `viewer/app/sessions/start-checks.js:38-39`, `protocol/app/lead.md:12`
 
 ### Which branch do saved ideas and follow-ups use?
 
@@ -95,7 +95,7 @@ Open the thread header’s **⋯** menu and choose **Report a problem**. For an 
 
 Passwords, keys, Linear sign-in tokens, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
 
-Source: `viewer/pages/thread/head.js:185`, `viewer/pages/settings.js:3973`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:254`, `viewer/app/problem-report.js:178-180`
+Source: `viewer/pages/thread/head.js:193`, `viewer/pages/settings.js:3973`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:254`, `viewer/app/problem-report.js:178-180`
 
 ### Can my lead run the full test suite or open a pull request?
 
@@ -119,13 +119,13 @@ Source: `viewer/app/chat-comparisons.js:40-60`, `viewer/pages/thread/gallery.js:
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:126`, `viewer/pages/thread/chat-view.js:121`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:140`
+Source: `viewer/pages/thread.html:135`, `viewer/pages/thread/chat-view.js:121`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:165`
 
 ### How do I search a thread's history?
 
 On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In the Assistant’s or project lead’s own thread, tap the magnifying glass in the header instead. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
 
-Source: `viewer/pages/thread.html:119-125`, `viewer/pages/thread/navigation.js:26-27`, `viewer/pages/thread/navigation.js:216`, `viewer/pages/thread/navigation.js:28-72`, `viewer/pages/thread/head.js:97-109`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
+Source: `viewer/pages/thread.html:128-133`, `viewer/pages/thread/navigation.js:26-27`, `viewer/pages/thread/navigation.js:216`, `viewer/pages/thread/navigation.js:28-72`, `viewer/pages/thread/head.js:104-116`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
 ### What happens when I type a long message?
 
@@ -173,7 +173,7 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread/head-menu.js:25-31`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:86-98`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:35-48`, `machine/lib/lead-input.js:388-400`
+Source: `viewer/pages/thread/head-menu.js:26-32`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions/send-now.js:68-86`, `viewer/app/sessions/send-now.js:106-121`, `viewer/app/sessions/deliver-enrolled.js:86-98`, `viewer/app/sessions/send-now.js:16-19`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread/waiting-bubbles.js:35-48`, `machine/lib/lead-input.js:388-400`
 
 ### What does the queue delivery status mean?
 
@@ -189,7 +189,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread/waiting-bubbles.js:35-48`, `viewer/app/sessions/queue.js:219-241`, `viewer/app/sessions/queue.js:251-255`, `viewer/pages/thread/messages.js:188`, `viewer/pages/thread/messages.js:191-193`, `viewer/pages/thread/messages.js:198`, `viewer/pages/thread/messages.js:200`, `viewer/pages/thread/refresh.js:198-202`, `viewer/pages/thread/refresh.js:331-338`, `viewer/pages/thread/composer.js:172-186`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread/messages.js:270`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread/waiting-bubbles.js:39`, `viewer/pages/assistant-popup.js:942`
+Source: `viewer/pages/thread/waiting-bubbles.js:35-48`, `viewer/app/sessions/queue.js:219-241`, `viewer/app/sessions/queue.js:251-255`, `viewer/pages/thread/messages.js:188`, `viewer/pages/thread/messages.js:191-193`, `viewer/pages/thread/messages.js:198`, `viewer/pages/thread/messages.js:200`, `viewer/pages/thread/refresh.js:204-213`, `viewer/pages/thread/refresh.js:339-346`, `viewer/pages/thread/composer.js:172-186`, `viewer/pages/assistant-popup.js:1381`, `viewer/pages/assistant-popup.js:1383`, `viewer/pages/thread/messages.js:270`, `viewer/pages/assistant-popup.js:1470`, `viewer/pages/thread/waiting-bubbles.js:39`, `viewer/pages/assistant-popup.js:942`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -267,31 +267,35 @@ The **Group** picker sits near the top of the **⋯** menu for open, non-special
 
 A project's **Work** tab lists features by stage; **Settings** holds its Linear workspace, verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread/head.js:111-138`, `viewer/pages/thread/head-menu.js:93`, `viewer/app/boards.js:135`, `viewer/pages/thread.html:84`, `viewer/pages/thread.html:159`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread/layout.js:126`, `viewer/pages/thread/layout.js:135`, `viewer/pages/thread/layout.js:144`, `viewer/pages/thread/layout.js:145`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread/head-menu.js:137-149`, `viewer/pages/thread/head-menu.js:168-171`, `viewer/pages/thread/head.js:83-95`, `viewer/pages/thread/head.js:141-213`, `viewer/pages/thread/files.js:79-96`, `viewer/pages/thread/files.js:374-391`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread/files.js:284`, `viewer/pages/projects.html:70`, `viewer/pages/projects.html:62`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:119-122`, `viewer/pages/projects.html:132`, `viewer/pages/projects.js:295`
+Source: `viewer/pages/thread/head.js:118-145`, `viewer/pages/thread/head-menu.js:94`, `viewer/app/boards.js:135`, `viewer/pages/thread.html:88`, `viewer/pages/thread.html:194`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread/layout.js:126`, `viewer/pages/thread/layout.js:135`, `viewer/pages/thread/layout.js:144`, `viewer/pages/thread/layout.js:145`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread/head-menu.js:138-150`, `viewer/pages/thread/head-menu.js:169-172`, `viewer/pages/thread/head.js:90-102`, `viewer/pages/thread/head.js:148-221`, `viewer/pages/thread/files.js:79-96`, `viewer/pages/thread/files.js:374-391`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread/files.js:284`, `viewer/pages/projects.html:70`, `viewer/pages/projects.html:62`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:119-122`, `viewer/pages/projects.html:132`, `viewer/pages/projects.js:295`
 
 ### How do I collapse projects, search, or sort the thread list?
 
-Select a project header to collapse or expand its group. A collapsed header shows the number of top-level threads and packages, and an amber dot if a hidden thread, project lead, or package member needs you. Your browser remembers collapsed projects and syncs them across its tabs. Searching temporarily expands matching projects without changing your saved choices; clearing the search restores them.
+When the active list shows at least two projects, use the project index to jump straight to a project. It opens a collapsed section and keeps the last project you jumped to highlighted while you scroll. On desktop the index sits above the scrolling sidebar. On a narrow screen open **Threads**. The index stays in view while the search and sort controls scroll away.
 
-The Threads list and thread sidebar show the priority groups checked on each project’s Board: Active and Up next by default. Project sections with no threads left after filtering are hidden, along with their ordinary Project Lead rows. Needs you threads, including Project Leads, still appear; the currently open sidebar thread also stays visible, subject to saved collapse choices. Search results and Archived view include matching threads from unchecked groups.
+A project shows how many threads need you or, when none do, how many threads and package parts are active. A pulsing dot marks work in progress. Needs you takes precedence. Folded projects and packages still contribute to those signals.
 
-Search by project name, thread or package title, or displayed status. Natural terms such as `reviewing`, `verifying`, and `needs you` work too. In Archived view, search matches project names, thread or package titles, `archived`, and each row's displayed status.
+Select a project header to collapse or expand its group. A collapsed header shows the number of top-level threads and packages and an amber dot if the project needs you. Your browser remembers collapsed projects and syncs them across tabs.
 
-Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Within each project, started threads and packages appear above unopened stubs. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search omits the extra priority for working threads, and Archived view sorts by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
+The Threads list and thread sidebar show the priority groups checked on each project’s Board, **Active** and **Up next** by default. Project sections with no eligible rows are hidden. A thread or Project Lead that needs you can keep a project visible. The currently open sidebar thread also stays eligible, subject to saved collapse choices.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:92-104`, `viewer/app/routes.js:1302`, `viewer/pages/threads.js:232-244`, `viewer/pages/threads.js:286-310`, `viewer/pages/threads.html:23`, `viewer/pages/threads.html:27`, `viewer/pages/thread.html:95`, `viewer/pages/thread.html:99`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:103`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:158`, `viewer/pages/threads.js:236`, `viewer/pages/threads.js:240-248`, `viewer/pages/threads.js:289`, `viewer/pages/threads.js:327-335`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:341`, `viewer/pages/threads.js:342`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:351`, `viewer/pages/threads.js:359`, `viewer/pages/threads.js:368`, `viewer/pages/threads.js:369`, `viewer/pages/threads.js:370`, `viewer/pages/threads.js:373`, `viewer/app/routes.js:1323`, `viewer/pages/app.css:399`
+Search by project name, thread or package title, or displayed status. Search includes matching package members behind the disclosure and temporarily opens matching projects. Search and Archived include matching threads from unchecked priority groups and hide the project index.
+
+Projects always appear alphabetically by displayed name. **Sort by** orders the rows inside each project. Choose **Working first** (the default), **Creation date**, or **Last user turn**. Working first prioritizes working rows only in the normal active list. Search and Archived use last user turn when Working first is selected. In the active list and its search results, started threads and packages appear above unopened stubs. Your browser remembers your sort choice.
+
+Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:319-327`, `viewer/pages/threads.js:349-375`, `viewer/pages/threads.js:411-425`, `viewer/pages/threads.js:462-514`, `viewer/pages/threads.js:516-529`, `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/thread-list-rules.js:61-86`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:103`, `viewer/pages/app.css:405-413`
 
 ### Does the thread list remember collapsed packages?
 
-Yes. When you collapse a package group in the thread list, it stays collapsed when you reload in that browser. Each browser remembers its own choices.
+Yes. A package header shows counts for the roadmap, and the compact list keeps active parts, parts that need you, and the currently open part visible. Use **Show all** to reveal the remaining parts under **Waiting**, **Done / archived**, or **Other**. When you collapse the entire package, it stays collapsed after reload. Search can show a matching part inside a folded package, and visiting Archived or clearing Search restores your active list folds.
 
-Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:173`
+Source: `viewer/pages/thread-list-rules.js:34-59`, `viewer/pages/threads.js:60-65`, `viewer/pages/threads.js:200-272`, `viewer/pages/threads.js:708-715`
 
 ### Can I resize the sidebars on desktop?
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:544`, `viewer/pages/thread/layout.js:114`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:737`, `viewer/pages/threads.js:798-806`, `viewer/pages/thread/layout.js:262-270`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -315,7 +319,7 @@ Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full docum
 
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread/files.js:257`, `viewer/pages/thread/files.js:294-339`, `viewer/pages/thread/files.js:10`, `viewer/pages/thread/head.js:91-92`, `viewer/pages/thread/files.js:424`, `viewer/pages/thread.html:188-200`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
+Source: `viewer/pages/thread/files.js:257`, `viewer/pages/thread/files.js:294-339`, `viewer/pages/thread/files.js:10`, `viewer/pages/thread/head.js:98-99`, `viewer/pages/thread/files.js:424`, `viewer/pages/thread.html:198-210`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
 
 ### How do diagrams show in documents?
 
@@ -351,7 +355,7 @@ Yes. On the merged card, press **Keep going here** and describe the work. You ca
 
 Each round has its own branch, and its own plan when the work needs one. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
 
-Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread/head.js:75`, `viewer/pages/thread/pins.js:67`, `viewer/pages/threads.js:133`
+Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread/head.js:82`, `viewer/pages/thread/pins.js:67`, `viewer/pages/threads.js:143`
 
 ### What if the lead ends a turn before finishing my request?
 

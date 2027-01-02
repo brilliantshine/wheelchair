@@ -522,7 +522,7 @@ test('issue reads expose true and false trashed states', async t => {
 
 test('project handles do not expose workspace change reads', async () => {
   const { Linear } = require('../app/linear');
-  const workspace = { signedIn: () => true, reads: { projectTeams: async id => ({ items: [{ id }], next: null }) } };
+  const workspace = { signedIn: () => true, signin: { owner: () => null }, reads: { projectTeams: async id => ({ items: [{ id }], next: null }) } };
   let current = 'w';
   const service = { projects: { key: async () => ({ key: 'p' }), current: () => current, uses: (_, id) => current === id }, items: new Map([['w', workspace]]) };
   const handle = await Linear.prototype.forProject.call(service, { machine: 'm', project: 'p' });
@@ -571,4 +571,46 @@ test('project teams page after fifty', async t => {
   const first = await reads.projectTeams('project');
   assert.equal(first.items.length, 50);
   assert.equal((await reads.projectTeams('project', { after: first.next })).items[0].id, 't50');
+});
+
+test('signed file uploads preserve exact overlapping bytes and recover a lost storage reply', async t => {
+  const { upload, download, LIMIT } = require('../app/linear/files');
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const token = fake.grant().access_token;
+  const client = new LinearClient({ baseUrl: fake.url });
+  client.useSignin({ accessToken: async () => token });
+  fake.data.issues.push({ id: 'file-issue', assignee: { id: 'teammate' } });
+  const bytes = [Buffer.alloc(4 * 1024 * 1024, 0xcb), Buffer.alloc(4 * 1024 * 1024, 0xe1)];
+  const assets = [];
+  const input = { issueId: 'file-issue', assigneeId: 'teammate', filename: 'transfer.json' };
+  const hold = fake.hold('AssetPut');
+  fake.dropReplyAfterApplying('AssetPut');
+  const transfers = bytes.map((buffer, index) => upload(client, () => true, {
+    ...input, bytes: buffer, onAsset: async url => { assets[index] = url; }
+  }));
+  const settlement = Promise.allSettled(transfers);
+  const deadline = Date.now() + 2000;
+  try {
+    while (fake.requests('AssetPut').length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(fake.requests('AssetPut').length, 2);
+    assert.equal(assets.length, 2);
+  } finally { hold.release(); }
+  const results = await settlement;
+  assert.equal(results.filter(result => result.status === 'rejected' && result.reason.kind === 'offline').length, 1);
+  const recovered = await Promise.all(bytes.map((buffer, index) => upload(client, () => true, { ...input, bytes: buffer, assetUrl: assets[index] })));
+  assert.deepEqual(recovered, assets.map(assetUrl => ({ assetUrl })));
+  const calls = fake.requests('AssetPut');
+  assert(calls.some(call => call.body.equals(bytes[0])));
+  assert(calls.some(call => call.body.equals(bytes[1])));
+  assert(calls.every(({ headers }) => !headers.authorization && !headers.cookie && headers['x-goog-test'] === 'required'
+    && headers['content-type'] === 'application/json' && headers['cache-control'] === 'public, max-age=31536000'));
+  assert.deepEqual(fake.requests('FileUpload').map(({ body }) => body.variables),
+    bytes.map(buffer => ({ filename: 'transfer.json', size: buffer.length, type: 'application/json' })));
+  assert(fake.requests('FileUpload').every(({ body }) => body.query.includes('makePublic: false')));
+  assert(fake.requests('AssetGet').every(({ headers }) => headers.authorization === `Bearer ${token}`));
+  await assert.rejects(upload(client, () => true, { ...input, bytes: Buffer.alloc(LIMIT + 1) }), { kind: 'invalid' });
+  await assert.rejects(upload(client, () => true, { ...input, bytes: new Uint8Array(8) }), { kind: 'invalid' });
+  await assert.rejects(upload(client, () => true, { ...input, bytes: Buffer.from('different'), assetUrl: assets[0] }), { kind: 'conflict' });
+  assert.equal(fake.requests('FileUpload').length, 2);
+  assert.deepEqual(await download(client, () => true, { assetUrl: assets[0] }), bytes[0]);
 });

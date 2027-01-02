@@ -45,7 +45,8 @@ test('1 all operations add the agent line once and preserve omitted description'
   await ctx.linear.changed(); const revision = ctx.hub.revisions, hold = ctx.fake.hold('CreateIssue');
   const first = await writes.add(PROJECT, issue('create', { description: 'Description' })); await held(hold);
   assert(ctx.hub.revisions > revision); const waitingRevision = ctx.hub.revisions; hold.release();
-  assert.equal((await settled(ctx, 'create')).record.description, line('Description')); await until(() => ctx.hub.revisions > waitingRevision);
+  assert.equal((await settled(ctx, 'create')).record.description, line('Description'));
+  await until(() => ctx.hub.revisions > waitingRevision);
   await writes.add(PROJECT, { key: 'update', op: 'updateIssue', issueId: first.id, input: { title: 'New' } });
   assert.equal((await settled(ctx, 'update')).record.description, line('Description'));
   const reply = await writes.add(PROJECT, comment('comment', first.id, { body: line('Already') }));
@@ -904,4 +905,83 @@ test('a child issue follows a queued parent and fails when the parent is refused
   assert.equal((await settled(ctx, parent.key)).kind, 'not-allowed');
   assert.equal((await settled(ctx, child.key)).kind, 'parent-failed');
   assert.equal(ctx.fake.requests('CreateIssue').length, 1);
+});
+
+test('attachment writes reconcile lost create, receipt update and removal by stable identity', async t => {
+  const ctx = await setup(t);
+  const project = { machine: 'hub', project: '/project' };
+  let { files } = await ctx.linear.forProject(project);
+  const assetUrl = 'https://uploads.linear.app/workspace/approved-export';
+  const approved = { issueId: 'export-issue', assigneeId: 'teammate', assetUrl, title: 'Wheelchair handoff', metadata: { export: 'approved-json' } };
+  ctx.fake.data.issues.push({ id: approved.issueId, assignee: { id: approved.assigneeId } }, { id: 'other-issue' });
+  ctx.fake.data.attachments.push({ id: 'neighboring-attachment', issue: { id: 'other-issue' }, url: assetUrl });
+  ctx.fake.data.nextAttachmentId = 'actual-attachment';
+  ctx.fake.dropReplyAfterApplying('PublishAttachment');
+  const proposed = await files.publish({ ...approved, key: 'publish-handoff' });
+  await until(() => files.receipt('publish-handoff')?.status === 'uncertain');
+  ctx.fake.data.issues[0].assignee = { id: 'different-teammate' };
+  ctx.advance(5000);
+  await ctx.restart();
+  ({ files } = await ctx.linear.forProject(project));
+  await ctx.tick();
+  const published = await settled(ctx, 'publish-handoff');
+  assert.equal(published.record.id, 'actual-attachment');
+  assert.notEqual(proposed.id, published.id);
+  assert.equal(ctx.fake.requests('PublishAttachment').length, 1);
+  assert.deepEqual(await files.publish({ ...approved, key: 'publish-handoff' }), { key: 'publish-handoff', id: published.id });
+  await assert.rejects(files.publish({ ...approved, key: 'publish-handoff', title: 'Conflicting intent' }), { kind: 'conflict' });
+  ctx.fake.data.issues[0].assignee = { id: approved.assigneeId };
+  const receipt = { ...approved, attachmentId: published.id, subtitle: 'Picked up', metadata: { export: 'approved-json', claim: 'synthetic-claim' } };
+  ctx.fake.dropReplyAfterApplying('UpdateAttachmentReceipt');
+  await files.updateReceipt({ ...receipt, key: 'pickup-receipt' });
+  await until(() => files.receipt('pickup-receipt')?.status === 'uncertain');
+  ctx.advance(5000); await ctx.tick();
+  assert.deepEqual((await settled(ctx, 'pickup-receipt')).record.metadata, receipt.metadata);
+  assert.deepEqual(ctx.fake.requests('UpdateAttachmentReceipt').map(r => r.body.variables.id), [published.id]);
+  await files.remove({ ...approved, attachmentId: 'neighboring-attachment', key: 'wrong-issue' });
+  assert.equal((await settled(ctx, 'wrong-issue')).kind, 'conflict');
+  ctx.fake.dropReplyAfterApplying('RemoveAttachment');
+  ctx.fake.data.issues[0].assignee = null;
+  await files.remove({ ...approved, assigneeId: null, key: 'remove-handoff' });
+  await until(() => files.receipt('remove-handoff')?.status === 'uncertain');
+  ctx.advance(5000); await ctx.tick();
+  assert.deepEqual((await settled(ctx, 'remove-handoff')).record, { id: published.id, issue_id: approved.issueId, asset_url: assetUrl, removed: true });
+  assert.deepEqual(ctx.fake.requests('RemoveAttachment').map(r => r.body.variables.id), [published.id]);
+  assert.deepEqual(ctx.fake.data.attachments.map(row => row.id), ['neighboring-attachment']);
+});
+
+test('a retry rechecks live assignment instead of publishing to the former assignee', async t => {
+  const ctx = await setup(t);
+  const { files } = await ctx.linear.forProject({ machine: 'hub', project: '/project' });
+  const row = { id: 'moving-issue', assignee: { id: 'original-assignee' } };
+  ctx.fake.data.issues.push(row);
+  ctx.fake.fail('PublishAttachment', { status: 503 });
+  await files.publish({ key: 'publish-moving', issueId: row.id, assigneeId: row.assignee.id,
+    assetUrl: 'https://uploads.linear.app/workspace/moving', title: 'Reviewed handoff', metadata: {} });
+  await until(() => files.receipt('publish-moving')?.status === 'uncertain');
+  row.assignee = { id: 'new-assignee' };
+  ctx.advance(5000); await ctx.tick();
+  assert.equal((await settled(ctx, 'publish-moving')).kind, 'conflict');
+  assert.equal(ctx.fake.requests('PublishAttachment').length, 1);
+  assert.equal(ctx.fake.requests('FileIssueAssignee').length, 2);
+  assert.deepEqual(ctx.fake.data.attachments, []);
+});
+
+test('leaving a workspace while its attachment preflight is held stops the queued mutation', async t => {
+  const ctx = await setup(t);
+  const project = { machine: 'hub', project: '/project' };
+  const { files } = await ctx.linear.forProject(project);
+  ctx.fake.data.issues.push({ id: 'old-issue', assignee: { id: 'recipient' } });
+  const hold = ctx.fake.hold('FileIssueAssignee');
+  try {
+    await files.publish({ key: 'old-workspace-attachment', issueId: 'old-issue', assigneeId: 'recipient',
+      assetUrl: 'https://uploads.linear.app/workspace/old', title: 'Old workspace attachment', metadata: {} });
+    await held(hold);
+    await ctx.linear.projects.move({ machine: 'hub', path: '/project' }, { from: 'workspace', to: null, waiting: 1 });
+  } finally { hold.release(); }
+  await ctx.workspace.writes.sending;
+  assert.throws(() => files.receipt('old-workspace-attachment'), { kind: 'workspace-changed' });
+  assert.equal((await settled(ctx, 'old-workspace-attachment')).kind, 'workspace-changed');
+  assert.equal(ctx.fake.requests('PublishAttachment').length, 0);
+  assert.deepEqual(ctx.fake.data.attachments, []);
 });

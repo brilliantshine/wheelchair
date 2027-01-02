@@ -17,9 +17,36 @@ function stateOf(entry, record) { return entry.states.find(state => state.id ===
 function laneMap(entry, team) { return entry.lanes[team] || match.defaultLanes(entry.states.filter(state => state.team_id === team)); }
 function linkedThread(entry, issue) { return Object.keys(entry.links).find(id => entry.links[id].issue_id === issue); }
 
+// `observed_at` identifies the confirmed transition to a teammate. A null timestamp
+// records the current assignment as a baseline or as an offer invalidation.
+function observeAssignment(entry, record, thread, status, baseline, confirmed) {
+  const { read_workspace: workspace, read_person: sender } = entry;
+  const assignments = entry.handoff_assignments;
+  if (!thread || !sender || !workspace || workspace !== entry.workspace_id || confirmed && status !== 'open') {
+    if (assignments) delete assignments[record.id];
+    return;
+  }
+  const previous = assignments?.[record.id];
+  const sameLink = previous?.thread_id === thread && previous.workspace_id === workspace && previous.sender_id === sender;
+  const saved = entry.issues[record.id];
+  // A pre-upgrade linked issue may have a confirmed record but no observation yet.
+  const legacy = !previous && !baseline && !saved?.assignment_tracked && saved?.record &&
+    match.issueStatus(saved.record, stateOf(entry, saved.record)) === 'open' ? saved.record : null;
+  // Declined writes can refresh the board, while the observation keeps its confirmed predecessor.
+  if (!confirmed && !legacy) return;
+  const assignee = (confirmed ? record : legacy).assignee_id ?? null;
+  if (sameLink && previous.assignee_id === assignee) return;
+  const predecessor = sameLink ? previous.assignee_id : legacy?.assignee_id ?? null;
+  const observedAt = confirmed && !baseline && (sameLink || legacy) && predecessor !== assignee && assignee && assignee !== sender
+    ? record.updated_at ?? null : null;
+  (entry.handoff_assignments ||= {})[record.id] = {
+    thread_id: thread, workspace_id: workspace, sender_id: sender, assignee_id: assignee, observed_at: observedAt
+  };
+}
+
 // `own`: fields this board just set itself, so the card stays where the user put it.
 // `force`: fields whose change was refused, so the card shows Linear's value again.
-async function applyIssue(hub, entry, record, board, { baseline = false, force = [], own = [] } = {}) {
+async function applyIssue(hub, entry, record, board, { baseline = false, assignmentBaseline = false, assignmentConfirmed = true, force = [], own = [] } = {}) {
   const old = entry.issues[record.id];
   if (old?.record && Date.parse(old.record.updated_at) > Date.parse(record.updated_at)) return;
   const thread = linkedThread(entry, record.id);
@@ -27,6 +54,7 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
   const current = item || entry.placements[record.id];
   const state = stateOf(entry, record);
   const status = match.issueStatus(record, state);
+  observeAssignment(entry, record, thread, status, !old || baseline || entry.baseline || assignmentBaseline, assignmentConfirmed);
   const tracked = trackedIssues(entry).has(record.id);
   const followed = !tracked && match.isFollowed(record, state, { me: entry.read_person, follow: entry.follow });
   const pending = entry.changes[record.id];
@@ -65,7 +93,8 @@ async function applyIssue(hub, entry, record, board, { baseline = false, force =
       ? match.groupForNewCard({ now: seen, matching })
       : match.groupFromLabels({ current: current.group, before, now: seen, matching });
   }
-  entry.issues[record.id] = { record, applied_state: record.state_id, applied_labels: seen, matching };
+  // Once tracked, the display record cannot stand in for a missing assignment observation.
+  entry.issues[record.id] = { record, applied_state: record.state_id, applied_labels: seen, matching, assignment_tracked: true };
   if (thread && item && (placement.lane !== item.lane || placement.group !== item.group)) {
     const move = { thread };
     if (placement.lane !== item.lane) move.lane = placement.lane;
@@ -121,6 +150,7 @@ class Sync {
           await this.owner.store.change(key, (draft, exists) => {
             if (!exists) return Store.NO_CHANGE;
             draft.issues = {}; draft.placements = {}; draft.changes = {}; draft.problems = {}; draft.people = [];
+            delete draft.handoff_assignments;
             updatesOf(draft).outbox = [];
             draft.read_person = identity.person.id; draft.read_workspace = identity.workspace.id;
           });
@@ -155,7 +185,7 @@ class Sync {
       if (!exists) return Store.NO_CHANGE;
       if (!event.current() || draft.rev !== entry.rev || draft.read_person !== entry.read_person || linear.identity()?.person.id !== draft.read_person) return;
       if (states.length) draft.states = [...draft.states.filter(state => state.team_id !== record.team_id), ...states];
-      await applyIssue(this.hub, draft, record, board, { baseline: draft.baseline });
+      await applyIssue(this.hub, draft, record, board, { baseline: draft.baseline, assignmentBaseline: this.fresh.has(item.key) });
     });
   }
   async read(item) {
@@ -195,12 +225,14 @@ class Sync {
         const found = new Set(issues.map(issue => issue.id));
         for (const [id, saved] of Object.entries(draft.issues)) {
           if (found.has(id) || touched.has(id)) continue;
+          if (draft.handoff_assignments) delete draft.handoff_assignments[id];
           if (linkedThread(draft, id)) { saved.record.trashed = true; delete draft.changes[id]; delete draft.problems[id]; }
           else {
             delete draft.issues[id]; delete draft.placements[id]; delete draft.changes[id]; delete draft.problems[id];
           }
         }
-        for (const issue of issues) if (!touched.has(issue.id)) await applyIssue(this.hub, draft, issue, board, { baseline: draft.baseline });
+        const options = { baseline: draft.baseline, assignmentBaseline: this.fresh.has(item.key) };
+        for (const issue of issues) if (!touched.has(issue.id)) await applyIssue(this.hub, draft, issue, board, options);
         draft.baseline = false;
         this.fresh.delete(item.key);
         this.last.set(item.key, this.hub.now());

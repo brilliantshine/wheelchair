@@ -47,7 +47,7 @@ agents own neither tmux nor the machine secret.
 | `lib/service/verifier-stops.js` | Admit and settle verifier report stops and raw stop events. |
 | `lib/service/hooks.js` | Handle connector hook events. |
 | `lib/service/git.js` | Run Git operations, track busy state and publish committed progress. |
-| `lib/service/handoff.js` | Hub handoff actions including claims, branch inspection, kill and running. |
+| `lib/service/handoff.js` | Hub handoff actions including claims, branch inspection, kill and running. Owns read-only evidence for a Linear pickup claim and an interrupted export push. |
 | `lib/service/update.js` | Check, apply and track service updates. |
 | `lib/service/routes.js` | Request dispatch order, agent gate, errors and final 404. |
 | `lib/service/routes-machine.js` | Machine, project tools, account and hub service routes. |

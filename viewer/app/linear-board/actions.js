@@ -5,11 +5,134 @@ const crypto = require('node:crypto');
 const boards = require('../boards');
 const match = require('./match');
 const { applyIssue } = require('./sync');
-const { runOf, partOf, unstartedPart } = require('./store');
+const { Store, runOf, partOf, unstartedPart } = require('./store');
 const rounds = require('../rounds');
 
 function writeLink(draft, thread, issueId, round) {
   draft.links[thread] = { issue_id: issueId, round };
+}
+
+function reservationOf(entry, thread, issueId) {
+  return Object.values(entry.handoff_reservations || {}).find(row => row.thread === thread || row.issue_id === issueId);
+}
+
+async function linkConflict(owner, draft, thread, issueId, { reservation, returning } = {}) {
+  const held = reservationOf(draft, thread, issueId);
+  if (held && held !== reservation) return 'A handoff is reserving this issue or thread.';
+  const link = draft.links[thread];
+  if (link && (!(reservation || returning) || link.issue_id !== issueId)) return 'This item already has an issue.';
+  for (const [id, existing] of Object.entries(draft.links)) {
+    if (id === thread || existing.issue_id !== issueId) continue;
+    const snapshot = await owner.hub.threadSnapshot(id).catch(error => {
+      if (error.status === 404) return null;
+      throw error;
+    });
+    if (snapshot && !snapshot.archived) return `Already linked to ${snapshot.title || snapshot.slug || id}.`;
+  }
+  return null;
+}
+
+function clearInactiveLinks(draft, thread, issueId) {
+  for (const [id, link] of Object.entries(draft.links)) {
+    if (id !== thread && link.issue_id === issueId) delete draft.links[id];
+  }
+}
+
+function handoffRefusal(kind, message) {
+  return Object.assign(appError(409, message), { kind });
+}
+
+function handoffWorkspaceRequired() {
+  return Object.assign(handoffRefusal('linear-access', "Connect this project's Linear workspace in Settings, then retry the handoff."),
+    { code: 'linear-workspace-required' });
+}
+
+function checkHandoffIdentity(linear, pickup) {
+  const identity = linear?.identity();
+  if (!identity) throw handoffWorkspaceRequired();
+  if (identity.workspace.id !== pickup.workspace_id || identity.person.id !== pickup.assignee_id) {
+    throw handoffRefusal('linear-mismatch', 'The connected Linear workspace or account does not match the handoff.');
+  }
+}
+
+function checkHandoffWorkspace(owner, item, entry, pickup) {
+  const workspace = owner.hub.linear.projects.current(item.key);
+  if (!workspace) throw handoffWorkspaceRequired();
+  if (workspace !== pickup.workspace_id ||
+      entry.workspace_id && entry.workspace_id !== pickup.workspace_id) {
+    throw handoffRefusal('linear-access', "Connect this project's Linear workspace in Settings, then retry the handoff.");
+  }
+}
+
+function checkHandoffIssue(record, state, pickup) {
+  if (!record || record.id !== pickup.issue_id || record.assignee_id !== pickup.assignee_id ||
+      record.state_id && !state ||
+      match.issueStatus(record, state) !== 'open') {
+    throw handoffRefusal('linear-mismatch', 'The Linear issue is no longer open and assigned to the intended recipient.');
+  }
+}
+
+async function admitHandoff(owner, thread, pickup, { returning, saveOperation } = {}) {
+  const input = { machine: thread.machine, project: thread.project };
+  const item = await owner.project(input);
+  if (item.key !== pickup.board_key) throw handoffRefusal('linear-mismatch', 'The handoff project changed.');
+  const linear = await owner.handle(item);
+  checkHandoffIdentity(linear, pickup);
+  const record = await linear.issue(pickup.issue_id).catch(error => {
+    if (error.kind === 'not-found') throw handoffRefusal('linear-access', 'The Linear issue is unavailable to this account.');
+    throw error;
+  });
+  const entry = await owner.store.get(item.key);
+  let state = entry?.states.find(state => state.id === record?.state_id);
+  if (record?.state_id && !state) {
+    const { allPages } = require('./index');
+    const states = await allPages(after => linear.workflowStates({ teamId: record.team_id, after }));
+    state = states.find(state => state.id === record.state_id);
+  }
+  await owner.store.change(item.key, async draft => {
+    checkHandoffWorkspace(owner, item, draft, pickup);
+    checkHandoffIssue(record, state, pickup);
+    const reservations = draft.handoff_reservations ||= {};
+    const saved = reservations[thread.id];
+    const same = saved?.digest === pickup.digest;
+    const conflict = await linkConflict(owner, draft, thread.id, pickup.issue_id, { reservation: same ? saved : null, returning });
+    if (conflict) throw handoffRefusal('linear-link-conflict', conflict);
+    if (returning && draft.links[thread.id]?.issue_id !== pickup.issue_id) throw handoffRefusal('linear-link-conflict', 'The handed-off thread is no longer linked to this Linear issue.');
+    if (unstartedPart(draft, pickup.issue_id)) throw handoffRefusal('linear-link-conflict', "The package's coordinator starts this part.");
+    checkHandoffIdentity(linear, pickup);
+    if (saveOperation) await saveOperation();
+    draft.workspace_id ||= pickup.workspace_id;
+    reservations[thread.id] = { ...pickup, thread: thread.id, record };
+  });
+}
+
+async function commitHandoff(owner, thread, pickup) {
+  const input = { machine: thread.machine, project: thread.project };
+  const item = await owner.project(input);
+  if (item.key !== pickup.board_key) throw handoffRefusal('linear-mismatch', 'The handoff project changed.');
+  await owner.store.change(item.key, async draft => {
+    const saved = draft.handoff_reservations?.[thread.id];
+    if (saved?.digest !== pickup.digest) throw handoffRefusal('linear-link-conflict', 'The handoff issue reservation is missing.');
+    checkHandoffWorkspace(owner, item, draft, pickup);
+    const conflict = await linkConflict(owner, draft, thread.id, pickup.issue_id, { reservation: saved });
+    if (conflict) throw handoffRefusal('linear-link-conflict', conflict);
+    const board = await boards.getLocalBoard(owner.hub, input);
+    clearInactiveLinks(draft, thread.id, pickup.issue_id);
+    writeLink(draft, thread.id, pickup.issue_id, rounds.number(thread));
+    clearCreateFailure(draft, thread.id);
+    const run = runOf(draft, thread.id, rounds.number(thread));
+    if (run) run.unlinked = false;
+    delete draft.placements[pickup.issue_id];
+    await applyIssue(owner.hub, draft, saved.record, board, { baseline: true });
+    checkHandoffWorkspace(owner, item, draft, pickup);
+  });
+}
+
+async function releaseHandoff(owner, thread, pickup) {
+  await owner.store.change(pickup.board_key, draft => {
+    if (draft.handoff_reservations?.[thread.id]?.digest !== pickup.digest) return Store.NO_CHANGE;
+    delete draft.handoff_reservations[thread.id];
+  });
 }
 
 async function link(owner, input, options = {}) {
@@ -31,20 +154,14 @@ async function link(owner, input, options = {}) {
   const target = board.items.find(row => row.id === input.thread);
   if (!target) throw appError(404, 'Thread not found on this board');
   const round = rounds.number(await owner.hub.threadSnapshot(input.thread));
-  const snapshots = new Map();
-  for (const id of Object.keys(entry.links)) snapshots.set(id, await owner.hub.threadSnapshot(id));
   owner.sync.touch(item.key, record.id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || !await owner.on(item, draft)) throw appError(409, 'Settings changed');
     checkOwner();
-    if (draft.links[input.thread]) throw appError(409, 'This item already has an issue.');
+    const conflict = await linkConflict(owner, draft, input.thread, record.id);
+    if (conflict) throw appError(409, conflict);
     if (unstartedPart(draft, record.id)) throw appError(409, "The package's coordinator starts this part.");
-    for (const [id, link] of Object.entries(draft.links)) {
-      if (link.issue_id !== record.id) continue;
-      const existing = snapshots.get(id);
-      if (existing && !existing.archived) throw appError(409, `Already linked to ${existing.title || existing.slug || id}.`);
-      delete draft.links[id];
-    }
+    clearInactiveLinks(draft, input.thread, record.id);
     clearCreateFailure(draft, input.thread);
     writeLink(draft, input.thread, record.id, round);
     const run = runOf(draft, input.thread, round);
@@ -77,6 +194,7 @@ async function unlink(owner, input) {
   owner.sync.touch(item.key, id);
   await owner.store.change(item.key, async draft => {
     if (draft.rev !== entry.rev || draft.links[input.thread]?.issue_id !== id || !await owner.on(item, draft)) throw appError(409, 'Link changed');
+    if (reservationOf(draft, input.thread, id)) throw appError(409, 'A handoff is reserving this issue or thread.');
     const linkedRound = draft.links[input.thread].round || 1;
     delete draft.links[input.thread];
     const linkedRun = runOf(draft, input.thread, linkedRound);
@@ -91,7 +209,7 @@ async function unlink(owner, input) {
   });
   return { ok: true };
 }
-module.exports = { link, unlink, writeLink };
+module.exports = { link, unlink, writeLink, linkConflict, admitHandoff, commitHandoff, releaseHandoff };
 
 function checkSeen(seen) {
   if (seen !== undefined && (!seen || typeof seen !== 'object' || Array.isArray(seen) ||
@@ -271,6 +389,7 @@ function reserveCreate(owner, draft, board, options) {
   const record = part && partOf(draft, target.coordinator, target.item);
   if (part && (!record || record.issue_id) || !part && draft.links[target.thread])
     throw appError(409, 'This item already has an issue.');
+  if (reservationOf(draft, target.thread, id)) throw appError(409, 'A handoff is reserving this issue or thread.');
   const lanes = draft.lanes[team] || match.defaultLanes(draft.states.filter(row => row.team_id === team));
   const state = match.stateForLane(part ? 'backlog' : current.lane, lanes);
   const group = !part && board.groups.find(row => row.id === current.group);
@@ -335,7 +454,7 @@ async function checkStart(owner, input) {
   const status = match.issueStatus(record, state);
   if (status === 'deleted') return { failure: unavailable('deleted') };
   if (status !== 'open') return { failure: unavailable('finished') };
-  if (Object.entries(entry.links).some(([thread, link]) => link.issue_id === id && board.items.some(row => row.id === thread))) return { failure: unavailable('linked') };
+  if (await linkConflict(owner, refreshed, null, id)) return { failure: unavailable('linked') };
   const matching = match.matchingLabels(board.groups, entry.labels, record.team_id);
   const fresh = { assignee_id: record.assignee_id, state_id: record.state_id, label_ids: match.seenLabelIds(record, matching) };
   const seen = linearInput.seen || (saved && { assignee_id: saved.assignee_id, state_id: saved.state_id,
@@ -358,12 +477,8 @@ async function start(owner, thread, checked, category) {
     if (!exists || draft.rev !== checked.revision || !await owner.on(item, draft)) return;
     const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
     const row = board.items.find(value => value.id === thread.id);
-    if (!row || draft.links[thread.id]) return;
-    for (const [id, link] of Object.entries(draft.links)) {
-      if (link.issue_id !== record.id) continue;
-      if (board.items.some(value => value.id === id)) return;
-      delete draft.links[id];
-    }
+    if (!row || await linkConflict(owner, draft, thread.id, record.id) || unstartedPart(draft, record.id)) return;
+    clearInactiveLinks(draft, thread.id, record.id);
     writeLink(draft, thread.id, record.id, rounds.number(thread));
     delete draft.placements[record.id];
     clearCreateFailure(draft, thread.id);

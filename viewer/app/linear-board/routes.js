@@ -15,8 +15,21 @@ function validSettings(input) {
     (input.lanes === undefined || object(input.lanes) && Object.values(input.lanes).every(map =>
       keys(map, laneNames) && laneNames.every(name => Object.hasOwn(map, name) && (map[name] === null || string(map[name])))));
 }
+async function senderHandoff(hub, method, url, body) {
+  if (method === 'GET') {
+    const params = [...url.searchParams];
+    if (params.length !== 1 || params[0][0] !== 'thread' || !string(params[0][1])) throw appError(400, 'Invalid request');
+    return hub.linearHandoffs.get(params[0][1]);
+  }
+  if (method !== 'POST') throw appError(405, 'Method not allowed');
+  const actions = ['dismiss', 'reopen', 'take_back', 'preview', 'approve', 'retry', 'undo'];
+  if (!keys(body, ['thread', 'action', 'preview_id']) || !string(body.thread) || !actions.includes(body.action) ||
+      (body.action === 'approve' ? !string(body.preview_id) : Object.hasOwn(body, 'preview_id'))) throw appError(400, 'Invalid request');
+  return hub.linearHandoffs.act(body.thread, body.action, body.preview_id);
+}
 async function dispatch(hub, request, response, url, bits, body, send) {
   const action = bits[1], method = request.method;
+  if (bits.length === 2 && action === 'handoff') return send(response, 200, await senderHandoff(hub, method, url, body));
   if (method === 'GET') {
     const allowed = ['machine', 'project', ...(action === 'issues' && bits.length === 2 ? ['text'] : []), ...(action === 'people' ? ['issue'] : []), ...(action === 'settings' && bits.length === 2 ? ['read'] : [])];
     if ([...url.searchParams.keys()].some(key => !allowed.includes(key)) || !string(url.searchParams.get('machine')) || !string(url.searchParams.get('project'))) throw appError(400, 'Invalid request');
@@ -33,6 +46,14 @@ async function dispatch(hub, request, response, url, bits, body, send) {
     throw appError(404, 'Not found');
   }
   if (bits.length !== 2) throw appError(404, 'Not found');
+  if (action === 'handoff-pickup' && method === 'POST') {
+    const required = ['machine', 'project', 'issue', 'pickup_id'];
+    if (!keys(body, [...required, 'check_only']) || !required.every(key => string(body[key])) ||
+        !/^[a-f0-9]{64}$/.test(body.pickup_id) || body.check_only !== undefined && typeof body.check_only !== 'boolean') {
+      throw appError(400, 'Invalid request');
+    }
+    return send(response, 200, await hub.linearHandoffs.pickup(body));
+  }
   if (action === 'settings' && method === 'PUT') {
     if (!validSettings(body)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard.saveSettings(body));

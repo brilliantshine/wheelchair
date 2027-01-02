@@ -718,3 +718,112 @@ test("the imported lead's start sends the base from the file", async (t) => {
   const thread = await new Hub({ stateDir: c.state }).thread(file.thread.id);
   assert.equal(thread.base_branch, 'dev'); assert.equal(thread.default_branch, 'dev');
 });
+
+test('Linear pickup distinguishes a different origin, missing access and temporary Git failure before claim', async () => {
+  const ops = require('../app/handoff-ops.js');
+  const incoming = { ...file, version: 7 };
+  for (const [inspect, kind, status] of [
+    [{ repository: 'github.com/a/other' }, 'repository-mismatch', 422],
+    [{ result: 'failed', error: 'remote: Repository not found.' }, 'repository-access', 403],
+    [{ result: 'failed', error: 'Could not resolve host: github.com' }, 'repository-unavailable', 503]
+  ]) {
+    const { hub, calls } = await operationFixture({ inspect });
+    await assert.rejects(ops.createLocked(hub, { file: incoming, machine: 'hub', project: '/project', pickup: {} }), { kind, status });
+    assert.equal(calls.some(call => call.action.startsWith('claim-')), false);
+    await assert.rejects(hub.thread(file.thread.id), { status: 404 });
+  }
+});
+
+test('HTTP import returns a typed workspace error and keeps the claim SHA private', async t => {
+  const { setup, close } = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const { createHash } = require('node:crypto');
+  const ctx = await setup();
+  t.after(() => close(ctx));
+  const project = '/tmp/project';
+  const incoming = { ...file, version: 7, linear: {
+    workspace_id: 'workspace', issue_id: 'issue', assignee_id: 'person', export_id: 'export'
+  } };
+  const upload = Buffer.from(JSON.stringify(incoming));
+  const post = body => fetch(`${ctx.server.url}/api/threads/import?project=${encodeURIComponent(project)}`, {
+    method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: new URL(ctx.server.url).origin }, body
+  });
+  Object.assign(ctx.machine.handoffReplies, {
+    inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', worktree_exists: false },
+    known: { known: false, local_branch: false, checked_out: [] }
+  });
+  const disconnected = await post(upload);
+  assert.equal(disconnected.status, 409);
+  assert.deepEqual(await disconnected.json(), {
+    code: 'linear-workspace-required', detail: "Connect this project's Linear workspace in Settings, then retry the handoff."
+  });
+  assert.equal(ctx.machine.calls.some(call => call.body?.action?.startsWith('claim-')), false);
+  const invalid = await post('{');
+  assert.equal(invalid.status, 422);
+  assert.deepEqual(await invalid.json(), { error: 'app-error', detail: "This isn't a handoff file wheelchair can read: invalid JSON" });
+
+  const hub = new Hub({ stateDir: ctx.state });
+  const claim = 'b'.repeat(40);
+  await hub.save({ ...archivedRecord({ archived: false, _archive_operation: undefined }), project, branch: file.branch,
+    _linear_handoff_pickup: { ...incoming.linear, digest: createHash('sha256').update(upload).digest('hex'), claim_sha: claim, resumed: true }
+  });
+  const reopened = await post(upload);
+  assert.equal(reopened.status, 200);
+  assert.deepEqual(await reopened.json(), { outcome: 'opened', id: file.thread.id });
+  assert.equal((await hub.thread(file.thread.id))._linear_handoff_pickup.claim_sha, claim);
+  assert.equal(ctx.machine.calls.some(call => call.body?.action?.startsWith('claim-')), false);
+});
+
+for (const mode of ['Undo', 'Retry', 'Archive-owned Retry']) {
+  test(`${mode} waits for the transfer owner to invalidate the original export`, async () => {
+    const archived = mode === 'Archive-owned Retry';
+    const f = await operationFixture({ 'claim-state': { result: 'landed' } });
+    const id = file.thread.id, exportId = 'original-export';
+    await f.hub.save(archivedRecord({
+      ...(archived ? {} : { archived: false, _archive_operation: undefined }),
+      handed_off: { head: file.head }, _handed_off_export: { id: exportId, sha256: 'a'.repeat(64) },
+      ...(mode === 'Undo' ? {} : { handoff_op: unfinished({ kind: 'undo' }) })
+    }));
+    let markEntered, release;
+    const entered = new Promise(resolve => { markEntered = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    const { deadline } = require('./helpers/linear-board.js');
+    const undone = [];
+    f.hub.linearHandoffs = { async nativeUndone(...args) {
+      undone.push(args);
+      markEntered();
+      await held;
+    } };
+    const operation = mode === 'Undo' ? f.hub.undoHandoff(id) : f.hub.runHandoffOperation(id);
+    try {
+      await deadline(Promise.race([entered, operation.then(() => assert.fail('released before invalidating export'))]));
+      assert.deepEqual(undone, [[id, exportId]]);
+      const pending = await f.hub.thread(id);
+      assert.equal(pending._handed_off_export.id, exportId);
+      assert.equal(pending.handed_off.head, file.head);
+      assert.equal(f.restarts, 0);
+    } finally {
+      release();
+      await operation;
+    }
+    assert.deepEqual(await operation, { outcome: archived ? 'archived' : 'undone', id });
+    const saved = await f.hub.thread(id);
+    assert.equal(saved._handed_off_export, undefined);
+    assert.equal(saved.handed_off, null);
+    assert.equal(saved.archived, archived);
+    assert.equal(f.restarts, archived ? 0 : 1);
+  });
+}
+
+test('Undo refuses a foreign landed pickup and keeps the original export', async () => {
+  const f = await operationFixture({ 'claim-push': { result: 'moved', remote_tip: 'c'.repeat(40), picked_up_at: 'today' } });
+  const id = file.thread.id;
+  await f.hub.save(archivedRecord({ archived: false, _archive_operation: undefined, handed_off: { head: file.head },
+    _handed_off_export: { id: 'original-export', sha256: 'a'.repeat(64) } }));
+  const undone = [];
+  f.hub.linearHandoffs = { async nativeUndone(...args) { undone.push(args); } };
+  await assert.rejects(f.hub.undoHandoff(id), { status: 409, message: /picked up elsewhere/ });
+  assert.deepEqual(undone, []);
+  assert.equal((await f.hub.thread(id))._handed_off_export.id, 'original-export');
+  assert.equal(f.restarts, 0);
+});
