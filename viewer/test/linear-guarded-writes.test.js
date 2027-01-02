@@ -213,7 +213,11 @@ test('guarded refusal settles after a second answered send', async t => {
   await until(() => ctx.workspace.writes.get(PROJECT, 'refusal')?.status === 'uncertain');
   ctx.advance(5000);
   await ctx.tick();
-  await until(() => ctx.fake.requests('UpdateIssue').length === 2);
+  const refused = await until(() => {
+    const pending = queuedEntry(ctx, 'refusal');
+    return pending?.refusal === 'linear-error' && pending;
+  });
+  assert.equal(refused.retryAt - ctx.hub.now(), 10000);
   ctx.advance(10000);
   await ctx.tick();
   assert.equal((await settled(ctx, 'refusal')).kind, 'linear-error');
