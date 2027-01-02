@@ -3,7 +3,11 @@
   // The thread list (grouped by project), shared by the Threads page and the thread page.
   // `?new=1` is the old way into the New thread form and now goes to its own screen.
   const API = '/wheelchair/api';
+  const { orderGroups, groupSignals, classifyPackage, isReopenedMerge, isUnopenedStub, isBlockedStub, isWorking, needsYouOf } = window.WCThreadListRules;
   const listEl = document.getElementById('list');
+  const indexEl = document.getElementById('project-index');
+  const scrollEl = document.getElementById('list-scroll');
+  const desktop = window.matchMedia('(min-width: 900px)');
   const emptyEl = document.getElementById('empty');
   const errorEl = document.getElementById('list-error');
   const archivedBtn = document.getElementById('show-archived');
@@ -28,8 +32,8 @@
   try { searchQuery = sessionStorage.getItem(SEARCH_KEY) || ''; } catch (_) {}
   searchEl.value = searchQuery; clearEl.hidden = !searchQuery; sortEl.value = sortMode;
   function saveSearch() { try { sessionStorage.setItem(SEARCH_KEY, searchQuery); } catch (_) {} }
-  function clearSearch() { searchQuery = ''; searchEl.value = ''; clearEl.hidden = true; saveSearch(); render(); }
-  searchEl.addEventListener('input', () => { searchQuery = searchEl.value; clearEl.hidden = !searchQuery; saveSearch(); render(); });
+  function clearSearch() { searchQuery = ''; searchEl.value = ''; clearEl.hidden = true; saveSearch(); render({ resetScroll: true }); }
+  searchEl.addEventListener('input', () => { searchQuery = searchEl.value; clearEl.hidden = !searchQuery; saveSearch(); render({ resetScroll: true }); });
   searchEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && searchQuery) { e.preventDefault(); clearSearch(); } });
   clearEl.addEventListener('click', () => { clearSearch(); searchEl.focus(); });
   sortEl.addEventListener('change', () => { sortMode = sortEl.value; try { localStorage.setItem(SORT_KEY, sortMode); } catch (_) {} render(); });
@@ -50,8 +54,13 @@
   const QUICK_STAGE = { building: 'Building', verifying: 'Verifying', verified: 'Verified' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   let threads = [];
+  let byId = new Map();
+  let jumpedProject = null;
+  const disclosedPackages = new Set();
   let collapsedPackages = new Set();
   try { const saved = JSON.parse(localStorage.getItem('wheelchair.collapsedPackages')); if (Array.isArray(saved)) collapsedPackages = new Set(saved.filter(id => typeof id === 'string')); } catch (_) {}
+  let archivedPackages = new Set(collapsedPackages);
+  let archivedProjects = new Set(collapsedProjects);
   let notices = [];
   let titles = {};
   let stages = {};   // thread id -> stage label, from the features data
@@ -101,9 +110,9 @@
     // A small fix has no plan and so no plan stage: its done card marks it Done, and until then
     // its pinned progress line says Building, Verifying or Verified.
     const stage = stageOf(t);
-    const needsYou = needsYouOf(t);
+    const attention = needsYou(t);
     const working = isWorking(t);
-    const dot = el('span', 'dotmark ' + (t.status ? t.status.tone : needsYou ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
+    const dot = el('span', 'dotmark ' + (t.status ? t.status.tone : attention ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
     if (working) dot.title = 'Working';
     top.appendChild(dot);
     const a = el('a', 'row-link title', nameOf(t));
@@ -125,31 +134,31 @@
         top.appendChild(el('span', 'badge warn', 'waiting for ' + (titles[t.parent] || t.parent_title || t.parent)));
       }
     }
-    if (t.package_of && !threads.some(x => x.id === t.package_of)) top.appendChild(el('span', 'lead-chip package-badge', 'Part of ' + (t.package_of_info?.title || 'package') + ' · on another machine'));
+    if (t.package_of && !byId.has(t.package_of)) top.appendChild(el('span', 'lead-chip package-badge', 'Part of ' + (t.package_of_info?.title || 'package') + ' · on another machine'));
     if (t.handed_off) top.appendChild(el('span', 'badge', 'handed off'));
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      handoffText(t), stage, t.round ? 'Round ' + t.round.n + (t.round.title ? ': ' + t.round.title : '') : '', needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      handoffText(t), stage, t.round ? 'Round ' + t.round.n + (t.round.title ? ': ' + t.round.title : '') : '', attention ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }
 
   function handoffText(t) { return t.driven_by_project_lead ? 'Driven by project lead' : t.followed_by_project_lead ? 'Following' : ''; }
   function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
-  function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
-  function isUnopenedStub(t) { return !!t.stub && !(t.sessions || []).length; }
-  function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
-  function packageItemStatus(item, member) {
+  const needsYou = t => needsYouOf(t, waiting);
+  function packageItemStatus(item, member, roadmap) {
     if (item.state === 'away') return 'On another machine';
-    if (item.state === 'merged') {
-      const newerStage = item.owned && member && !member.archived && member.status?.done && ['building', 'review', 'verifying', 'verified', 'awaiting_done'].includes(member.status?.key);
-      if (!newerStage) return 'Merged';
-    }
+    if (item.state === 'merged' && !isReopenedMerge(item, member)) return 'Merged';
     if (item.state === 'archived') return 'Archived';
-    if (item.stage && (PACKAGE_STAGE[item.stage] || item.stage)) return PACKAGE_STAGE[item.stage] || item.stage;
+    if (item.stage && (item.stage !== 'merged' || item.state !== 'merged')) return PACKAGE_STAGE[item.stage] || item.stage;
+    if (item.state === 'waiting') return 'Waiting on #' + item.waiting_on;
+    if (isBlockedStub(member)) {
+      const dependency = roadmap.findIndex(part => part.thread_id === member.parent);
+      if (dependency >= 0) return 'Waiting on #' + (dependency + 1);
+    }
     if (member) return stageOf(member) || (member.status ? 'Not started' : 'Idea');
-    return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
+    return item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
   function stageSearchText(stage) {
     const aliases = { Review: 'review reviewing', 'Ready to build': 'ready to build approved', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
@@ -158,31 +167,108 @@
   function threadSearchText(t, groupText) {
     const stage = stageOf(t) || '';
     const stub = isUnopenedStub(t);
-    return [groupText, nameOf(t), stageSearchText(stage), needsYouOf(t) ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
+    return [groupText, nameOf(t), stageSearchText(stage), needsYou(t) ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
       stub ? 'stub' : '', stub && t.ready ? 'ready' : '', stub && !t.ready && t.depends_on_parent ? 'waiting' : '',
-      t.package_of && !threads.some(x => x.id === t.package_of) ? 'part of ' + (t.package_of_info?.title || 'package') + ' on another machine' : '',
+      t.package_of && !byId.has(t.package_of) ? 'part of ' + (t.package_of_info?.title || 'package') + ' on another machine' : '',
       t.handed_off ? 'handed off' : '', t.archived ? 'archived' : ''].join(' ').toLowerCase();
   }
+  const sectionLabels = { waiting: 'Waiting', done: 'Done / archived', other: 'Other' };
+
+  function packageMembers(items, roadmap) {
+    const list = el('ul', 'package-members');
+    for (const item of items) {
+      const member = byId.get(item.thread_id);
+      const status = packageItemStatus(item, member, roadmap);
+      if (member) {
+        const child = row(member);
+        child.classList.add('package-member');
+        if (member.archived) child.classList.add('package-archived');
+        child.querySelector('.sub').textContent = [handoffText(member), status].filter(Boolean).join(' · ');
+        list.append(child);
+      } else {
+        const child = el('li', 'row package-member');
+        const top = el('div', 'top');
+        top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title));
+        child.append(top, el('div', 'sub', status));
+        list.append(child);
+      }
+    }
+    return list;
+  }
+
+  function packageDisclosure(t, hidden, items, shown) {
+    const sections = Object.keys(sectionLabels).filter(key => hidden[key].length);
+    if (!sections.length) return null;
+    const open = disclosedPackages.has(t.id);
+    const details = el('div', 'package-details');
+    const button = el('button', 'package-more');
+    const summary = sections.map(key => hidden[key].length + ' ' + sectionLabels[key].toLowerCase()).join(' · ');
+    const hint = open ? 'Hide' : 'Show all ' + items.length;
+    const arrow = el('span', 'package-more-chevron', open ? '▾' : '▸');
+    arrow.setAttribute('aria-hidden', 'true');
+    button.append(arrow, el('span', '', summary), el('span', 'package-more-hint', hint));
+    button.type = 'button';
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', (open ? 'Hide remaining items' : 'Show all ' + items.length + ' items') + ' in ' + nameOf(t) + ' · ' + shown + ' always shown · ' + summary);
+    button.onclick = () => {
+      if (open) disclosedPackages.delete(t.id);
+      else disclosedPackages.add(t.id);
+      render();
+    };
+    details.append(button);
+    if (open) {
+      for (const key of sections) {
+        details.append(el('div', 'package-section', sectionLabels[key] + ' (' + hidden[key].length + ')'), packageMembers(hidden[key], items));
+      }
+    }
+    return details;
+  }
+
   function packageRow(t, hasSearch, matchedItems) {
     const li = el('li', 'package-group');
+    li.dataset.packageId = t.id;
     const header = el('div', 'package-header');
-    const toggle = el('button', 'package-toggle', !hasSearch && collapsedPackages.has(t.id) ? '▸' : '▾');
-    toggle.type = 'button'; toggle.setAttribute('aria-label', 'Toggle package');
-    toggle.setAttribute('aria-expanded', String(hasSearch || !collapsedPackages.has(t.id)));
+    const collapsed = showArchived ? archivedPackages : collapsedPackages;
+    const open = hasSearch || !collapsed.has(t.id);
+    const toggle = el('button', 'package-toggle', open ? '▾' : '▸');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-label', 'Toggle package');
+    toggle.setAttribute('aria-expanded', String(open));
     toggle.disabled = hasSearch;
-    toggle.onclick = () => { if (collapsedPackages.has(t.id)) collapsedPackages.delete(t.id); else collapsedPackages.add(t.id); try { localStorage.setItem('wheelchair.collapsedPackages', JSON.stringify([...collapsedPackages])); } catch (_) {} render(); };
-    const link = el('a', 'row-link title', nameOf(t)); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.id);
-    const items = t.package.items || [];
-    const info = el('div', 'package-info'); const title = el('div', 'package-title'); title.append(link, el('span', 'badge', 'Package')); info.append(title, el('span', 'package-count', items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + items.length + ' done')); header.append(toggle, info);
-    li.append(header);
-    if (hasSearch || !collapsedPackages.has(t.id)) {
-      const list = el('ul', 'package-members');
-      for (const item of (matchedItems || items)) {
-        const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = [handoffText(member), packageItemStatus(item, member)].filter(Boolean).join(' · '); list.append(child); }
-        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', packageItemStatus(item, member))); list.append(child); }
+    toggle.onclick = () => {
+      if (open) collapsed.add(t.id); else collapsed.delete(t.id);
+      if (!showArchived) {
+        try { localStorage.setItem('wheelchair.collapsedPackages', JSON.stringify([...collapsed])); } catch (_) {}
       }
-      li.append(list);
+      render();
+    };
+    const link = el('a', 'row-link title', nameOf(t));
+    link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.id);
+    if (t.id === currentId) link.setAttribute('aria-current', 'page');
+    const items = t.package.items || [];
+    const { visible, hidden, counts } = classifyPackage(items, byId, currentId, waiting);
+    const title = el('div', 'package-title');
+    title.append(link, el('span', 'badge', 'Package'));
+    const count = el('div', 'package-count');
+    if (!showArchived) {
+      count.append(el('strong', '', counts.active + ' active'));
+      for (const key of ['waiting', 'other']) {
+        if (counts[key]) count.append(' · ' + counts[key] + ' ' + key);
+      }
+      count.append(' · ');
+    }
+    count.append(counts.done + ' of ' + items.length + ' done');
+    const info = el('div', 'package-info');
+    info.append(title, count);
+    header.append(toggle, info);
+    li.append(header);
+    if (!open) return li;
+    if (hasSearch || showArchived) {
+      li.append(packageMembers(matchedItems || items, items));
+    } else {
+      if (visible.length) li.append(packageMembers(visible, items));
+      const disclosure = packageDisclosure(t, hidden, items, visible.length);
+      if (disclosure) li.append(disclosure);
     }
     return li;
   }
@@ -226,17 +312,105 @@
     finally { opening = false; }
   }
 
-  function render() {
-    const focusedKey = document.activeElement?.matches('.group-toggle') && listEl.contains(document.activeElement) ? document.activeElement.closest('[data-project-key]')?.dataset.projectKey : null;
+  const headings = () => [...listEl.querySelectorAll('.group-header')];
+  const headingFor = key => headings().find(heading => heading.dataset.projectKey === key);
+
+  function foldProject(key, open) {
+    const next = showArchived ? archivedProjects : collapseWriteFailed ? new Set(collapsedProjects) : readCollapsedProjects();
+    if (open || next.has(key)) next.delete(key); else next.add(key);
+    if (showArchived) return;
+    collapsedProjects = next;
+    try { localStorage.setItem(COLLAPSED_PROJECTS_KEY, JSON.stringify([...next])); collapseWriteFailed = false; } catch (_) { collapseWriteFailed = true; }
+  }
+
+  function indexButton(group, selected) {
+    const { key, first, where, suffix, label, signals } = group;
+    const button = el('button', 'project-index-row');
+    button.type = 'button';
+    button.dataset.projectKey = key;
+    button.setAttribute('aria-current', String(selected));
+    const detail = [first.project === where ? '' : first.project, suffix ? '' : first.machine_key || first.machine].filter(Boolean);
+    const meta = signals.attention ? signals.attention + ' needs you' : signals.active ? signals.active + ' active' : '';
+    button.setAttribute('aria-label', [label, ...detail, meta, signals.signal === 'working' ? 'working' : ''].filter(Boolean).join(' · '));
+    button.title = [label, ...detail].join(' · ');
+    const dot = el('span', 'dotmark' + (signals.signal === 'attention' ? ' amber' : signals.signal === 'working' ? ' working' : ''));
+    dot.setAttribute('aria-hidden', 'true');
+    button.append(dot, el('span', 'project-index-name', label));
+    if (meta) button.append(el('span', 'project-index-meta' + (signals.attention ? ' warn' : ''), meta));
+    button.onclick = () => {
+      jumpedProject = key;
+      foldProject(key, true);
+      render({ jump: true });
+    };
+    return button;
+  }
+
+  function renderIndex(groups, normal) {
+    if (normal && !groups.some(group => group.key === jumpedProject)) jumpedProject = null;
+    indexEl.hidden = !normal || groups.length < 2;
+    indexEl.replaceChildren();
+    if (indexEl.hidden) return;
+    const selected = jumpedProject || groups.find(({ members, record }) => record?.id === currentId || members.some(t =>
+      t.id === currentId || t.package?.items?.some(item => item.thread_id === currentId)))?.key || groups[0].key;
+    for (const group of groups) indexEl.append(indexButton(group, group.key === selected));
+    return selected;
+  }
+
+  function restoreListPosition({ jump, resetScroll, scroller, top }) {
+    const target = indexEl.hidden ? null : headingFor(jumpedProject);
+    listEl.style.removeProperty('--project-jump-space');
+    let offset = 0;
+    if (target && scroller.clientHeight) {
+      const stickyBottom = desktop.matches ? scrollEl.getBoundingClientRect().top
+        : parseFloat(getComputedStyle(indexEl).top) + indexEl.offsetHeight;
+      offset = target.getBoundingClientRect().top - stickyBottom;
+      // Leave only the space needed to align a heading near the end at the top.
+      const trailing = listEl.getBoundingClientRect().bottom - target.getBoundingClientRect().top;
+      const visible = desktop.matches ? scroller.clientHeight : scroller.clientHeight - stickyBottom;
+      listEl.style.setProperty('--project-jump-space', Math.max(0, Math.ceil(visible - trailing)) + 'px');
+    }
+    scroller.scrollTop = jump && target ? scroller.scrollTop + offset : resetScroll ? 0 : top;
+  }
+
+  function listFocus() {
+    const active = document.activeElement;
+    if (indexEl.contains(active)) return [indexEl, '.project-index-row', 'projectKey', active.dataset.projectKey];
+    const heading = active.closest('.group-header');
+    if (heading && active.matches('.group-toggle')) return [listEl, '.group-toggle', 'projectKey', heading.dataset.projectKey];
+    const pkg = active.closest('.package-group');
+    if (pkg && active.matches('.package-toggle, .package-more')) return [listEl, '.' + active.className, 'packageId', pkg.dataset.packageId];
+    return null;
+  }
+
+  function restoreListFocus(focused) {
+    if (!focused) return;
+    const [root, selector, key, value] = focused;
+    const controls = [...root.querySelectorAll(selector)];
+    const replacement = controls.find(control => control.closest('[data-package-id], [data-project-key]')?.dataset[key] === value)
+      || (root === indexEl ? controls.find(control => control.getAttribute('aria-current') === 'true') : null);
+    if (replacement && !replacement.disabled) {
+      replacement.focus({ preventScroll: true });
+      if (root === indexEl && replacement.offsetTop < indexEl.scrollTop) indexEl.scrollTop = replacement.offsetTop;
+      if (root === indexEl && replacement.offsetTop + replacement.offsetHeight > indexEl.scrollTop + indexEl.clientHeight) {
+        indexEl.scrollTop = replacement.offsetTop + replacement.offsetHeight - indexEl.clientHeight;
+      }
+    }
+  }
+
+  function render({ jump = false, resetScroll = false } = {}) {
+    const scroller = desktop.matches ? scrollEl : document.scrollingElement;
+    const top = scroller.scrollTop;
+    const indexTop = indexEl.scrollTop;
+    const focused = listFocus();
     const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hasSearch = tokens.length > 0;
     const matches = (text) => tokens.every(tok => text.toLowerCase().includes(tok));
     const assistant = threads.find((t) => t.assistant);
-    const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (needsYouOf(assistant) ? ' needs you' : '')));
-    const ordinary = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !threads.some(x => x.id === t.package_of)));
+    const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (needsYou(assistant) ? ' needs you' : '')));
+    const ordinary = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !byId.has(t.package_of)));
     const hasAnyOpenThreads = ordinary.some(t => !t.archived);
-    const isVisibleByBoard = (t) => showArchived || hasSearch || t.show_in_threads !== false || needsYouOf(t) || t.id === currentId ||
-      (t.package && (t.package.items || []).some(i => { const m = threads.find(x => x.id === i.thread_id); return m && !m.archived && (needsYouOf(m) || m.id === currentId); }));
+    const isVisibleByBoard = (t) => showArchived || hasSearch || t.show_in_threads !== false || needsYou(t) || t.id === currentId ||
+      (t.package && (t.package.items || []).some(i => { const m = byId.get(i.thread_id); return m && !m.archived && (needsYou(m) || m.id === currentId); }));
     const prioritizeWorking = !showArchived && !hasSearch && sortMode === 'user';
     const workingIds = new Set(prioritizeWorking ? threads.filter(isWorking).map(t => t.id) : []);
     const workingFirst = t => Number(workingIds.has(t.id) || !!t.package?.items?.some(item => workingIds.has(item.thread_id)));
@@ -301,7 +475,7 @@
       }
       if (!hasSearch) {
         for (const [key, record] of leads) {
-          if (!groups.has(key) && needsYouOf(record) && record.machine_key && (!isMulti(record) || savedGroup(record))) groups.set(key, []);
+          if (!groups.has(key) && needsYou(record) && record.machine_key && (!isMulti(record) || savedGroup(record))) groups.set(key, []);
         }
       }
     }
@@ -324,22 +498,17 @@
       const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
       const machines = new Set(twins.map(t => t.machine_key || t.machine));
       const suffix = shared && machines.size > 1 ? ' · ' + (first.machine_key || first.machine) : '';
-      const working = prioritizeWorking && members.some(workingFirst);
-      return { key, members, first, shared, where, suffix, label: where + suffix, working };
-    });
-    ordered.sort((a, b) => {
-      const labelOrder = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
-      const metric = sortMode === 'created' ? createdStamp : userStamp;
-      return Number(b.working) - Number(a.working)
-        || (sortMode === 'project' ? 0 : Math.max(...(b.members.length ? b.members : [b.first]).map(metric)) - Math.max(...(a.members.length ? a.members : [a.first]).map(metric)))
-        || labelOrder || a.key.localeCompare(b.key);
-    });
-    let resultCount = showAssistant ? 1 : 0;
-    for (const { key, members, first, shared, where, suffix, label } of ordered) {
       const record = leads.get(key);
       const leadEligible = leadsOn && !showArchived && first.machine_key && (!isMulti(first) || record || savedGroup(first));
+      const signals = groupSignals(members, leadEligible ? record : null, byId, waiting);
+      return { key, members, first, shared, where, suffix, label: where + suffix, record: leadEligible ? record : null, leadEligible, signals };
+    });
+    const orderedGroups = orderGroups(ordered);
+    const selectedProject = renderIndex(orderedGroups, !showArchived && !hasSearch);
+    let resultCount = showAssistant ? 1 : 0;
+    for (const { key, members, first, shared, where, suffix, label, record, leadEligible, signals } of orderedGroups) {
       const groupText = [label, projectName(first), first.project || ''].join(' ').toLowerCase();
-      const showLead = leadEligible && (!hasSearch || matches([groupText, where + ' lead' + suffix, 'project lead', needsYouOf(record) ? 'needs you' : ''].join(' ')));
+      const showLead = leadEligible && (!hasSearch || matches([groupText, where + ' lead' + suffix, 'project lead', needsYou(record) ? 'needs you' : ''].join(' ')));
       const matchesByThread = new Map();
       for (const t of members) {
         if (!hasSearch) { matchesByThread.set(t, null); continue; }
@@ -347,18 +516,19 @@
         const items = t.package.items || [];
         if (matches([groupText, nameOf(t), 'package', t.archived ? 'archived' : ''].join(' '))) { matchesByThread.set(t, null); continue; }
         const filtered = items.filter(item => {
-          const member = threads.find(x => x.id === item.thread_id);
-          return matches([groupText, member ? nameOf(member) : (item.title || ''), stageSearchText(packageItemStatus(item, member)),
-            member && !member.archived && needsYouOf(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
+          const member = byId.get(item.thread_id);
+          return matches([groupText, member ? nameOf(member) : (item.title || ''), stageSearchText(packageItemStatus(item, member, items)),
+            member && !member.archived && needsYou(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
             member && member.handed_off ? 'handed off' : '', member && member.archived ? 'archived' : ''].join(' '));
         });
         if (filtered.length) matchesByThread.set(t, filtered);
       }
       if (hasSearch && !showLead && !matchesByThread.size) continue;
       resultCount++;
-      const collapsed = !hasSearch && collapsedProjects.has(key);
+      const collapsed = !hasSearch && (showArchived ? archivedProjects : collapsedProjects).has(key);
       const heading = el('li', 'group-label group-header' + (shared && !isMulti(first) ? ' path' : ''));
       heading.dataset.projectKey = key;
+      if (key === selectedProject) heading.classList.add('indexed-current');
       const toggle = el('button', 'group-toggle'); toggle.type = 'button';
       toggle.setAttribute('aria-expanded', String(!collapsed)); toggle.disabled = hasSearch;
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -367,14 +537,10 @@
       toggle.append(svg, el('span', 'group-name', label));
       if (collapsed) {
         toggle.appendChild(el('span', 'group-count', String(members.length)));
-        const needs = members.some(t => needsYouOf(t) || (t.package && (t.package.items || []).some(i => { const m = i.thread_id && threads.find(x => x.id === i.thread_id); return m && !m.archived && needsYouOf(m); }))) || (leadEligible && needsYouOf(record));
-        if (needs) { const dot = el('span', 'dotmark amber group-needs'); dot.title = 'Needs you'; dot.setAttribute('aria-label', 'Needs you'); toggle.appendChild(dot); }
+        if (signals.attention) { const dot = el('span', 'dotmark amber group-needs'); dot.title = 'Needs you'; dot.setAttribute('aria-label', 'Needs you'); toggle.appendChild(dot); }
       }
       toggle.addEventListener('click', () => {
-        const next = collapseWriteFailed ? new Set(collapsedProjects) : readCollapsedProjects();
-        if (next.has(key)) next.delete(key); else next.add(key);
-        collapsedProjects = next;
-        try { localStorage.setItem(COLLAPSED_PROJECTS_KEY, JSON.stringify([...next])); collapseWriteFailed = false; } catch (_) { collapseWriteFailed = true; }
+        foldProject(key, false);
         render();
       });
       heading.appendChild(toggle); listEl.appendChild(heading);
@@ -387,10 +553,9 @@
       for (const [t, items] of matchesByThread) listEl.appendChild(t.package ? packageRow(t, hasSearch, items) : row(t));
     }
     if (hasSearch) emptyEl.hidden = resultCount > 0;
-    if (focusedKey !== null) {
-      const replacement = [...listEl.querySelectorAll('.group-header')].find(node => node.dataset.projectKey === focusedKey)?.querySelector('.group-toggle');
-      if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
-    }
+    indexEl.scrollTop = indexTop;
+    restoreListPosition({ jump, resetScroll, scroller, top });
+    restoreListFocus(focused);
   }
 
   // The last list this tab saw, drawn at once on the next page load so switching threads
@@ -400,6 +565,7 @@
   const floored = (list, fresh = true) => (window.WCArchiveFloor ? window.WCArchiveFloor.applyList(list, undefined, undefined, fresh) : list);
   function apply(list, features) {
     threads = list;
+    byId = new Map(list.map(t => [t.id, t]));
     stages = {}; waiting = {};
     for (const key of Object.keys(STAGE)) for (const f of features[key] || []) stages[f.id] = STAGE[key];
     for (const n of features.needs || []) waiting[n.thread_id] = (waiting[n.thread_id] || 0) + 1;
@@ -531,14 +697,18 @@
 
   window.addEventListener('wc-threads-refresh', () => {
     // The page just recorded an accepted Archive: redraw from the cached list with it laid over, then fetch.
-    if (window.WCArchiveFloor && threads.length) { threads = floored(threads, false); render(); }
+    if (window.WCArchiveFloor && threads.length) { apply(floored(threads, false), {}); }
     poll();
   });
 
   archivedBtn.addEventListener('click', () => {
     showArchived = !showArchived;
+    if (showArchived) {
+      archivedPackages = new Set(collapsedPackages);
+      archivedProjects = new Set(collapsedProjects);
+    }
+    render({ resetScroll: true });
     try { sessionStorage.setItem(ARCHIVED_KEY, showArchived ? '1' : '0'); } catch (e) { /* this page only */ }
-    render();
   });
 
   // Desktop mouse drag-to-resize for the threads sidebar, bounded so it stays comfortable.

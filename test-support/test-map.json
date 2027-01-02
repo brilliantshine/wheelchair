@@ -170,6 +170,10 @@
   { "glob": "viewer/pages/mockup-layout.js", "tests": ["viewer/test/mockup-layout.test.js", "viewer/test/app-mockup-board.spec.js"] },
   { "glob": "viewer/pages/mockup-board.js", "tests": ["viewer/test/app-mockup-board.spec.js", "viewer/test/app-mockup-views.spec.js"] },
   { "glob": "viewer/pages/mockup-views.js", "tests": ["viewer/test/app-mockups.spec.js", "viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-opening.spec.js", "viewer/test/app-mockup-split.spec.js"] },
+  {
+    "glob": "{viewer/pages/threads.html,viewer/pages/thread.html,viewer/pages/threads.js,viewer/pages/thread-list-rules.js}",
+    "tests": ["viewer/test/app-threads.spec.js", "viewer/test/app-packages.spec.js", "viewer/test/app-project-index.spec.js"]
+  },
   { "glob": "viewer/pages/mockup-views.css", "tests": ["viewer/test/app-mockup-views.spec.js", "viewer/test/app-mockup-split.spec.js"] },
   { "glob": "viewer/pages/mockup-split.js", "tests": ["viewer/test/app-mockup-split.spec.js"] },
   { "glob": "viewer/app/gallery-built.js", "tests": ["viewer/test/app-comparisons.test.js", "viewer/test/app-mockup-split.spec.js", "viewer/test/app-mockup-opening.spec.js"] },
