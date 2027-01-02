@@ -202,12 +202,18 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | pending |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
-| T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | pending |
-| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | pending |
+| T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | in_progress |
+| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
-| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | in_progress |
+| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 
 ## Log
+
+- 2027-01-01 — T9 accepted (band: bigger-scout) at `1f9744b6f60222e60adc6b1d8257798e4aafdcd5`. Re-ran 80 focused tests and code checks with Pyflakes unavailable. The integrated sender still needs the single-offer assertion.
+- 2027-01-01 — Choice: T9, observation identity: keep the provider timestamp when an observation repeats, and use null for baseline or invalidated assignments.
+- 2027-01-01 — Choice: T9, migration: mark the modern issue-cache envelope so a deliberate missing row cannot be interpreted as a legacy predecessor. A first rejected write can seed an existing legacy predecessor.
+- 2027-01-01 — Choice: T9, board application: preserve the last admissible assignment through refused and display-only snapshots.
+- 2027-01-01 — Choice: T9, fixtures: restore the serialized legacy shape, use the real watcher after refusal, and keep the shared held-write fixture with on-disk comparison.
 
 - 2027-01-01 — T7 review found that a dialog could read the next project then post to the previous one and that background refresh dropped focus from Board options. The replacement will also keep Check access again read-only. T3 owns the existing import route's missing-workspace error response, which the retained-file UI needs.
 - 2027-01-01 — T3 first attempt passed its restart fixtures, but review found that it checks receiver authorization before building the local claim commit, omits the durable native Undo notification, and applies display-only board follow scope to downloaded imports. A fresh attempt corrects these before integration.
