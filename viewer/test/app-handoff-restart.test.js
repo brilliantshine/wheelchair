@@ -305,3 +305,148 @@ test('restart context carries current cards and frozen earlier rounds', () => {
   assert.deepEqual(state.cards.map(c => c.id), ['round-2', 'new-idea']);
   assert.deepEqual(state.earlier_rounds, second.rounds.map(({ n, title, slug, prs }) => ({ n, title, slug, prs })));
 });
+
+test('an unclaimed Linear operation releases its issue only after cancellation settles', async t => {
+  const board = require('./helpers/linear-board.js');
+  const ctx = await board.linkedSetup(t);
+  const ops = require('../app/handoff-ops.js');
+  const project = board.project;
+  const owner = ctx.hub.linearBoard;
+  const id = '0123456789ab';
+  const file = { version: 7, repository: 'github.com/o/r', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved', thread: { id, title: 'Handoff', slug: 'handoff' } };
+  const pickup = { board_key: (await owner.project(project)).key, export_id: 'cancel-export', workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person', digest: 'cancel-digest' };
+  const actions = [];
+  let confirmed = false;
+  ctx.hub.client.handoff = async (_, input) => {
+    actions.push(input.action);
+    return ({ inspect: { repository: file.repository, worktree_exists: false }, known: { checked_out: [] },
+      'claim-commit': { sha: 'b'.repeat(40) }, 'claim-push': { result: 'unknown' },
+      'claim-state': { result: 'parent', drained: confirmed } })[input.action];
+  };
+
+  await assert.rejects(ctx.hub.withThread(id, () => ops.createLocked(ctx.hub, { ...project, file, pickup })), { kind: 'linear-access' });
+  assert.equal(actions.includes('claim-push'), false);
+  let proof = true;
+  ctx.hub.linearHandoffs = { verifyPickup: async () => proof };
+  await assert.rejects(ops.runOperation(ctx.hub, id), /Couldn't update the branch/);
+  const other = await board.thread(ctx, 'ordinary');
+  const link = () => owner.link({ ...project, issue: 'first', thread: other.id });
+  await assert.rejects(link(), /handoff is reserving/);
+  await assert.rejects(ops.cancel(ctx.hub, id), /still settling/);
+  await assert.rejects(link(), /handoff is reserving/);
+  confirmed = true;
+  proof = false;
+  await assert.rejects(ops.runOperation(ctx.hub, id), { kind: 'linear-mismatch' });
+  assert.equal(actions.filter(action => action === 'claim-push').length, 1);
+  assert.deepEqual(await ops.cancel(ctx.hub, id), { outcome: 'cancelled', id });
+  await assert.rejects(ctx.hub.thread(id), { status: 404 });
+  await link();
+  assert.equal((await owner.store.get(pickup.board_key)).links[other.id].issue_id, 'first');
+  assert.equal(actions.filter(action => action === 'claim-state').length, 3);
+});
+
+test('after a landed return claim, hub restart binds the exact issue before one lead resume', async t => {
+  const board = require('./helpers/linear-board.js');
+  const { startMachine, REPO_HEAD } = require('./helpers/app-machine');
+  const { Hub } = require('../app/hub.js');
+  const ops = require('../app/handoff-ops.js');
+  const machine = await startMachine();
+  t.after(() => machine.stop());
+  const ctx = await board.linkedSetup(t, { machine });
+  const project = board.project, hub = ctx.hub, id = '0123456789ac';
+  const file = { version: 7, repository: 'github.com/o/r', branch: `wc/${id}`, head: 'b'.repeat(40), stage: 'approved',
+    thread: { id, title: 'Handoff', slug: 'handoff' }, linear: { export_id: 'return-export', workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person' } };
+  const bytes = Buffer.from(JSON.stringify(file));
+  const expectedLink = { issue_id: 'first', round: 2 };
+  const claim = 'c'.repeat(40), order = [];
+  hub.linearHandoffs = { verifyPickup: async input => {
+    assert.deepEqual(input.linear, file.linear);
+    assert.equal(input.head, file.head);
+    order.push('proof');
+    return true;
+  } };
+  await board.thread(ctx, id, { branch: file.branch, title: file.thread.title, slug: file.thread.slug,
+    handed_off: { head: 'a'.repeat(40) }, round: { n: 2 }, provider: 'claude', cli: 'claude' });
+  await hub.linearBoard.link({ ...project, issue: 'first', thread: id });
+  const pickup = await require('../app/handoff-import.js').prepareLinearPickup(hub, file, bytes, project.machine, project.project, await hub.thread(id));
+  await hub.linearBoard.store.change(pickup.board_key, entry => { entry.links[id].round = 1; });
+  Object.assign(machine.handoffReplies, {
+    inspect: { repository: file.repository, relation: 'ahead', worktree_exists: false },
+    known: { checked_out: [] }, 'claim-commit': { sha: claim },
+    'claim-push': () => { order.push('claim'); return { result: 'unknown', error: 'reply lost' }; },
+    'claim-state': () => { order.push('settle'); return { result: 'landed' }; },
+    running: { names: [] }, reopen: { result: 'ok' }
+  });
+  await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file, { pickup })), /reply lost/);
+  assert.deepEqual(order, ['proof', 'claim']);
+  assert.equal((await hub.thread(id)).handoff_op.push_state, 'sent');
+  assert.equal((await hub.thread(id)).handoff_op.claim_landed, false);
+  ctx.fake.data.issues[0].assignee = { id: 'other' };
+  assert.equal((await hub.linearBoard.store.get(pickup.board_key)).links[id].round, 1);
+  assert.equal(machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 0);
+  await hub.close();
+
+  const restarted = new Hub({ stateDir: hub.stateDir, origins: { loopback: board.ORIGIN }, codeVersion: REPO_HEAD });
+  restarted.linear.baseUrl = ctx.fake.url;
+  t.after(() => restarted.close());
+  await restarted.init();
+  assert.equal((await restarted.linearBoard.store.get(pickup.board_key)).handoff_reservations[id].digest, pickup.digest);
+  machine.handoffReplies['set-branch'] = { result: 'ok' };
+  const dispatch = restarted.restartLead.bind(restarted);
+  restarted.restartLead = async (...args) => {
+    assert.deepEqual((await restarted.linearBoard.store.get(pickup.board_key)).links[id], expectedLink);
+    assert.equal((await restarted.thread(id)).handoff_op, undefined);
+    return dispatch(...args);
+  };
+  assert.deepEqual(await ops.runOperation(restarted, id), { outcome: 'advanced', id, claim_sha: claim });
+  const updated = await restarted.thread(id);
+  assert.equal(updated.checkout_sha, claim);
+  assert.equal(updated.handed_off, null);
+  assert.deepEqual(updated._linear_handoff_pickup, { ...file.linear, digest: pickup.digest, head: file.head, claim_sha: claim, resumed: true });
+  await ops.resumeLinearPickup(restarted, id, claim);
+  assert.deepEqual(Object.keys((await restarted.linearBoard.store.get(pickup.board_key)).handoff_reservations), []);
+  assert.deepEqual(order, ['proof', 'claim', 'settle']);
+  assert.equal(machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 1);
+});
+
+test('assignment changing during claim-commit blocks the new push and a later retry', async t => {
+  const board = require('./helpers/linear-board.js');
+  const { hub, fake } = await board.linkedSetup(t);
+  const ops = require('../app/handoff-ops.js');
+  const { project } = board;
+  const id = '0123456789ad', sha = 'b'.repeat(40);
+  const file = { version: 7, repository: 'github.com/o/r', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved',
+    thread: { id, title: 'Handoff', slug: 'handoff' }, linear: { export_id: 'held-export', workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person' } };
+  const pickup = await require('../app/handoff-import.js').prepareLinearPickup(hub, file, Buffer.from(JSON.stringify(file)), project.machine, project.project);
+  let markEntered, release;
+  const entered = new Promise(resolve => { markEntered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const calls = [], proof = [];
+  hub.linearHandoffs = { async verifyPickup({ linear }) {
+    const saved = await hub.thread(id);
+    const handle = await hub.linear.forProject({ machine: project.machine, project: project.project });
+    const issue = await handle.issue(linear.issue_id);
+    proof.push([saved.handoff_op.claim_sha, issue.assignee_id]);
+    return issue.assignee_id === linear.assignee_id;
+  } };
+  hub.client.handoff = async (_, { action }) => {
+    calls.push(action);
+    if (action === 'claim-commit') { markEntered(); await held; return { sha }; }
+    return ({ inspect: { repository: file.repository, worktree_exists: false }, known: { checked_out: [] },
+      'claim-push': { result: 'landed' }, 'claim-state': { result: 'parent', drained: true } })[action];
+  };
+  const operation = hub.withThread(id, () => ops.createLocked(hub, { ...project, file, pickup }));
+  const rejected = assert.rejects(operation, { kind: 'linear-mismatch' });
+  try {
+    await board.deadline(Promise.race([entered, operation]));
+    fake.data.issues[0].assignee = { id: 'other' };
+  } finally {
+    release();
+    await rejected;
+  }
+  assert.deepEqual(proof, [[sha, 'other']]);
+  assert.equal((await hub.thread(id)).handoff_op.push_state, 'committed');
+  await assert.rejects(ops.runOperation(hub, id), { kind: 'linear-mismatch' });
+  assert.equal(calls.includes('claim-push'), false);
+  assert.equal(calls.filter(action => action === 'claim-commit').length, 1);
+});
