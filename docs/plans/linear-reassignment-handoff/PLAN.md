@@ -1,6 +1,6 @@
 ---
 slug: linear-reassignment-handoff
-status: planning
+status: ready-for-review
 created: 2027-01-01
 ---
 
@@ -10,10 +10,6 @@ created: 2027-01-01
 **Current behavior** · [MAP.md](MAP.md)
 
 ## Open Questions
-
-### Q3 — Agree the updated busy and return screens
-
-Show when a build reaches a supported export point, and show a newer handoff on the original sender's existing thread row when the issue comes back.
 
 ## Watch List
 
@@ -70,13 +66,13 @@ Approved screen set for D13, gallery version `gv-5c7b94f8-f857-4c94-8974-e7fe587
 
 | Exact file | Screen | Size |
 |---|---|---|
-| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-offer-busy-phone.html` | Sender thread — handoff offer while work is busy | 390 × 844 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-offer-busy-phone-v2.html` | Sender thread — handoff offer while work is busy | 390 × 844 |
 | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-review-approval-phone-v2.html` | Sender — exact-file review and approval | 390 × 844 |
 | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-shared-phone-v2.html` | Sender thread — shared, waiting for pickup | 390 × 844 |
 | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-picked-up-phone-v2.html` | Sender thread — picked up elsewhere | 390 × 844 |
 | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-pickup-phone.html` | Recipient board — one-step handoff pickup | 390 × 844 |
 | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-blocked-phone.html` | Recipient board — access blocker | 390 × 844 |
-| `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop.html` | Recipient board — desktop context | 1280 × 800 |
+| `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop-v2.html` | Recipient board — desktop context | 1280 × 800 |
 
 ### Owners
 
@@ -153,13 +149,13 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
-| Intent | major | A mid-build thread cannot export at the end of its current task. | upheld | D10 states the existing stopping point and the mockup is being updated. |
+| Intent | major | A mid-build thread cannot export at the end of its current task. | upheld | D10 states the existing stopping point and screen update approved in D13. |
 | Intent | major | Moving from one teammate to another before pickup can strand the handoff. | upheld | D11 follows assignment changes and re-offers after a successful take-back. |
 | Intent | major | A linked, unassigned issue can be assigned directly to a teammate. | upheld | Confirmed assignment of an unassigned linked issue also creates the offer. |
 | Intent | minor | The sender needs an independent refresh point for the pickup receipt. | upheld | Refresh on opening the handed-off thread and while its pending status is visible. |
 | Intent | minor | Not now and Take it back need defined effects. | upheld | Specify dismissal and reopening, and reuse the board reassignment action. |
 | Intent | minor | Manual pickup needs a path when the project lacks a matching workspace connection. | upheld | Show where to connect the workspace and allow retry of the file. |
-| Mechanics | major | Return pickup collides with the original thread's saved issue link. | upheld | Advance the same handed-off thread and keep its link. Surface pickup on its board row. |
+| Mechanics | major | Return pickup collides with the original thread's saved issue link. | upheld | Advance the same handed-off thread and keep its link. Surface pickup on its board row, approved in D13. |
 | Mechanics | major | Frozen route and test files cannot grow. | upheld | Use the board route module and a new scoped handoff test file. |
 | Mechanics | minor | Linear attachment revocation requires a visible outcome. | upheld | Remove the obsolete issue attachment and explain retained access to earlier copies. |
 | Mechanics | minor | Preview staging cannot use the publication markers or their sweep. | upheld | Store unapproved previews separately and expire them without blocking Archive. |
