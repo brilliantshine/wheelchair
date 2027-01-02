@@ -126,6 +126,7 @@
 .lh-entry-meta { color: var(--dim); font-size: 10.5px; }
 .lh-entry-meta strong { color: var(--ink-2); }
 .lh-entry-text { margin-top: 2px; font-size: 11.5px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lh-included { font-size: 11px; }
 .lh-read-all { border-top: 1px solid var(--line); padding-top: 5px; }
 .lh-read-all summary { color: var(--accent-text); font-size: 11px; cursor: pointer; }
 .lh-read-all .lh-entry { margin-top: 6px; }

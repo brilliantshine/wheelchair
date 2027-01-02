@@ -1,6 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const { api } = require('./helpers/app');
+const { validateHandoffFile } = require('../app/handoff');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -468,17 +469,31 @@ const senderHistory = [
   { who: 'lead', at: '2027-01-01T17:18:00Z', text: 'Updated the queue schema and wired retry scheduling into webhook-worker.js. All 12 tests pass.' },
   { who: 'user', at: '2027-01-01T17:26:00Z', text: 'Leave dead-letter alerts out of this round so we can ship the retry loop first.' },
 ];
-const senderExport = {
-  format: 'wheelchair-handoff', thread: { title: senderTitle, slug: 'retry-webhooks' },
-  branch: 'wc/retry-webhooks', head: '9d41e2f', stage: 'approved',
-  history: [...senderHistory, { who: 'lead', text: 'Fourth synthetic history entry.' }],
-  lessons: [{ role: 'lead', text: 'Synthetic lesson visible in the exact JSON.' }],
+const senderContents = {
+  gallery: {
+    members: ['overview', 'details'].map(name => ({
+      id: name, kind: 'artifact', plan: 'retry-webhooks', artifact: name + '.html',
+      title: name, format: 'mockup', width: 390, height: 844, at: senderHistory[0].at,
+    })),
+    versions: [], current: null, groups: { replies: [], agreements: [], approvals: [] },
+  },
+  lessons: [{ role: 'lead', text: 'Synthetic lesson visible in the exact JSON.', saved_by: 'agent', saved_at: senderHistory[0].at }],
 };
 
-function senderPreview(preview_id) {
-  return {
-    preview_id, history: senderExport.history, bytes: Buffer.byteLength(JSON.stringify(senderExport)), export: senderExport,
+function senderPreview(id, preview_id, contents = {}) {
+  const snapshot = {
+    format: 'wheelchair-handoff', version: 7, exported_at: '2027-01-01T17:34:00Z',
+    thread: { id, title: senderTitle, slug: 'retry-webhooks' },
+    repository: 'github.com/harbor/billing', branch: 'wc/retry-webhooks/' + id,
+    head: '9d41e2f' + '0'.repeat(33), stage: 'approved',
+    history: [...senderHistory, { who: 'lead', at: '2027-01-01T17:33:00Z', text: 'Fourth synthetic history entry.' }]
+      .map(entry => ({ ...entry, kind: 'message' })),
+    ...contents,
+    linear: { workspace_id: 'workspace-id', issue_id: 'issue-id', assignee_id: 'assignee-id', export_id: preview_id + '-export' },
   };
+  const serialized = JSON.stringify(snapshot);
+  expect(validateHandoffFile(serialized).ok).toBe(true);
+  return { preview_id, history: snapshot.history, bytes: Buffer.byteLength(serialized), export: snapshot };
 }
 
 async function captureSender(page, state) {
@@ -487,10 +502,12 @@ async function captureSender(page, state) {
   }
 }
 
-test('Linear sender reviews a specific file and sees pickup after sharing', async ({ page }) => {
+test('Linear sender reviews a specific file and sees pickup after sharing', { tag: '@firefox' }, async ({ page }) => {
   const shared_at = '2027-01-01T17:34:00Z';
   const picked_up_at = '2027-01-01T17:42:00Z';
   const id = await ctx.make({ cli: 'claude', title: senderTitle, project: '/tmp/harbor-billing' }).then(thread => thread.id);
+  const preview = senderPreview(id, 'synthetic-preview-id', senderContents);
+  const senderExport = preview.export;
   await ctx.timedTranscript(id, senderHistory.slice(0, 2).map(({ who, text, at }) => [who === 'user' ? 'human' : 'assistant', text, at]));
   await ctx.post(id, { kind: 'progress', stage: 'build', done: 2, total: 4, machines: ['build-box'], choice_waiting: false });
   let state = 'busy';
@@ -523,7 +540,7 @@ test('Linear sender reviews a specific file and sees pickup after sharing', asyn
     const body = route.request().postDataJSON();
     posts.push(body);
     if (body.action === 'preview') return route.fulfill({ json: {
-      ...senderPreview('synthetic-preview-id'), ...senderDestination, filename: senderFilename,
+      ...preview, ...senderDestination, filename: senderFilename,
     } });
     expect(body).toEqual({ thread: id, action: 'approve', preview_id: 'synthetic-preview-id' });
     state = 'shared';
@@ -542,14 +559,24 @@ test('Linear sender reviews a specific file and sees pickup after sharing', asyn
   await expect(dialog).toContainText('Workspace-wide link');
   await expect(dialog).toContainText('Harbor Engineering');
   await expect(dialog).toContainText('Priya Nair');
-  await expect(dialog).toContainText('wc/retry-webhooks @ 9d41e2f');
+  await expect(dialog).toContainText(senderExport.branch + ' @ 9d41e2f');
+  await expect(dialog.getByText('Plus 2 mockups & 1 thread lesson', { exact: true })).toBeVisible();
   expect(posts).toEqual([{ thread: id, action: 'preview' }]);
   await captureSender(page, 'review-approval');
   await dialog.getByRole('button', { name: 'Inspect full file' }).click();
   await expect(dialog.locator('pre')).toBeFocused();
   expect(JSON.parse(await dialog.locator('pre').textContent())).toEqual(senderExport);
-  await dialog.getByText('Read all 4 entries').click();
-  await expect(dialog).toContainText('Fourth synthetic history entry.');
+  await page.keyboard.press('Tab');
+  const readAll = dialog.getByText('Read all 4 entries');
+  await expect(readAll).toBeFocused();
+  await page.keyboard.press('Enter');
+  const lastEntry = dialog.getByText('Fourth synthetic history entry.', { exact: true });
+  await lastEntry.scrollIntoViewIfNeeded();
+  await expect(lastEntry).toBeInViewport();
+  const body = dialog.locator('.lh-sheet-body');
+  expect(await body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  expect(await body.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(dialog.getByRole('button', { name: 'Approve & attach to HB-418' })).toBeInViewport();
   const previewDownload = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Download JSON' }).click();
   const previewFile = await previewDownload;
@@ -619,8 +646,8 @@ test('Linear sender can only approve the destination and file bound to the previ
     if (route.request().method() === 'GET') return route.fulfill({ json: status });
     const body = route.request().postDataJSON();
     posts.push(body);
-    if (posts.length === 1) return route.fulfill({ json: senderPreview('incomplete-preview') });
-    if (body.action === 'preview') return route.fulfill({ json: { ...senderPreview('bound-preview'), ...bound } });
+    if (posts.length === 1) return route.fulfill({ json: senderPreview(id, 'incomplete-preview') });
+    if (body.action === 'preview') return route.fulfill({ json: { ...senderPreview(id, 'bound-preview', { lessons: [] }), ...bound } });
     status = { ...bound, state: 'shared' };
     return route.fulfill({ json: status });
   });
@@ -639,6 +666,7 @@ test('Linear sender can only approve the destination and file bound to the previ
   await expect(dialog.getByRole('link', { name: 'HB-419 · Reconcile delivery attempts' })).toHaveAttribute('href', bound.issue.url);
   await expect(dialog).not.toContainText(senderDestination.assignee.name);
   await expect(dialog).toContainText(bound.filename);
+  await expect(dialog.getByText(/^Plus /)).toHaveCount(0);
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Download JSON' }).click();
   expect((await download).suggestedFilename()).toBe(bound.filename);
