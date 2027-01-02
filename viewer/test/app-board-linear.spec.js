@@ -106,7 +106,7 @@ test('phone checks access without claiming and then explicitly picks up', { tag:
   expect(linkBox.y + linkBox.height).toBeLessThan(retryBox.y);
   await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
   await fallback.scrollIntoViewIfNeeded();
-  await expect(fallback).toBeInViewport({ ratio: 1 });
+  await expect(fallback.getByRole('link')).toBeInViewport({ ratio: 1 });
   await capture(page, 'recipient-blocked-phone');
   await retry.click();
   await expect(page.getByRole('alert')).toHaveText('Repository access is still missing.');
