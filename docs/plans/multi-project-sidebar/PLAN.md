@@ -1,6 +1,6 @@
 ---
 slug: multi-project-sidebar
-status: verifying
+status: done
 created: 2027-01-01
 ---
 
