@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile — Package waiting and done disclosed</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f25;
+    --panel-2: #23262d;
+    --line: #2a2f38;
+    --line-2: #3a3f48;
+    --ink: #e6e8ec;
+    --ink-2: #c5cad3;
+    --dim: #8b929e;
+    --accent: #5b9dd9;
+    --accent-ink: #0e1114;
+    --accent-soft: #1a2230;
+    --accent-line: #3a5778;
+    --accent-text: #7fb4e6;
+    --accent-chip: #1f2b3a;
+    --accent-vis: #5b9dd9;
+    --good: #4ea87b;
+    --warn: #d9a441;
+    --warn-bg: #241f15;
+    --warn-line: #5c4a24;
+    --idle: #6b7280;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.45 var(--sans);
+    color-scheme: dark;
+  }
+  .screen {
+    width: 390px;
+    height: 844px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+  .app-nav {
+    height: 56px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    flex: 1;
+    min-width: 0;
+  }
+  .seg span {
+    flex: 1;
+    text-align: center;
+    padding: 6px 6px;
+    border-radius: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .seg span.active {
+    background: var(--line);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .needs-pill {
+    flex: none;
+    min-width: 32px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn);
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .col-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 0;
+  }
+  /* Sticky project index stays pinned even while package items are expanded */
+  .project-index {
+    flex: none;
+    padding: 2px 0 8px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .index-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border-left: 2.5px solid transparent;
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+  .index-row.active {
+    background: var(--accent-soft);
+    border-left-color: var(--accent);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .index-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .index-meta {
+    font-size: 12px;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .index-row.active .index-meta { color: var(--accent-text); }
+  .index-needs {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    color: var(--warn);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .dotmark {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--idle);
+    flex: none;
+    display: inline-block;
+  }
+  .dotmark.blue { background: var(--accent-vis); }
+  .dotmark.amber { background: var(--warn); }
+  .dotmark.green { background: var(--good); }
+  .dotmark.working {
+    background: var(--accent-vis);
+    box-shadow: 0 0 0 3px rgba(91, 157, 217, 0.25);
+  }
+  .dotmark.hollow {
+    background: transparent;
+    border: 1.5px solid var(--accent-vis);
+  }
+  .badge {
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--dim);
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  .badge.pkg {
+    color: var(--accent-text);
+    border-color: var(--accent-line);
+    background: var(--accent-chip);
+  }
+  .lead-chip {
+    display: inline-block;
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent-text);
+    font-size: 11px;
+    line-height: 1.4;
+    flex: none;
+  }
+
+  .list-body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px 0 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .group-header {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink);
+    border-left: 2.5px solid var(--accent);
+  }
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--ink-2);
+  }
+  .row.current {
+    background: var(--panel-2);
+    color: var(--ink);
+  }
+  .row.archived {
+    opacity: 0.62;
+    padding: 7px 10px;
+  }
+  .row.compact {
+    padding: 7px 10px;
+  }
+  .row .top {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .row .top .dotmark { margin-top: 6px; }
+  .row .title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+    line-height: 1.32;
+    color: inherit;
+  }
+  .row.current .title { font-weight: 600; }
+  .row .sub {
+    font-size: 12px;
+    color: var(--dim);
+    padding-left: 15px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .row.lead-row .top { align-items: center; }
+  .row.lead-row .top .dotmark { margin-top: 0; }
+  .row.lead-row .title { font-weight: 500; color: var(--ink); }
+  .row.lead-row .sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+
+  .package-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--panel-2);
+  }
+  .package-toggle {
+    color: var(--accent-text);
+    font-size: 12px;
+    width: 14px;
+    line-height: 18px;
+    flex: none;
+  }
+  .package-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .package-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .package-title .title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .package-summary {
+    font-size: 11.5px;
+    color: var(--dim);
+  }
+  .package-summary strong {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .package-members {
+    margin: 4px 0 0 15px;
+    padding: 0 0 0 9px;
+    border-left: 1px solid var(--line-2);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .package-more.expanded {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 10px;
+    margin: 4px 0 2px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    color: var(--accent-text);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .package-more .chev { font-size: 11px; }
+  .package-more .more-right {
+    margin-left: auto;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--accent-text);
+  }
+  .sub-group-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+    padding: 7px 10px 2px;
+  }
+
+  .list-archived {
+    flex: none;
+    margin: 0 -14px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 13px;
+    background: var(--bg);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .scroll-hint {
+    font-size: 11px;
+    color: var(--dim);
+  }
+</style>
+</head>
+<body>
+<div class="screen">
+  <header class="app-nav">
+    <div class="logo" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 64 64" fill="none" stroke="#0e1114" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="27" cy="41" r="17"/>
+        <path d="M27 24A17 17 0 0 1 44 41"/>
+        <path d="M10 6l4 1.5 5 22.5h26l3 17"/>
+        <circle cx="27" cy="41" r="4" fill="#0e1114" stroke="none"/>
+        <circle cx="51" cy="56" r="4.6" fill="#0e1114" stroke="none"/>
+      </svg>
+    </div>
+    <nav class="seg" aria-label="Primary">
+      <span class="active">Threads</span>
+      <span>Projects</span>
+      <span>Agents</span>
+      <span style="flex:0 0 34px;">⚙</span>
+    </nav>
+    <div class="needs-pill" aria-label="1 needs you">1</div>
+  </header>
+
+  <nav class="col-list" aria-label="Threads">
+    <!-- Sticky project index stays pinned so Wheelchair is still one tap away -->
+    <div class="project-index" aria-label="Projects">
+      <div class="index-row active" aria-current="true">
+        <span class="dotmark working"></span>
+        <span class="index-name">vivarium</span>
+        <span class="index-meta">2 active</span>
+      </div>
+      <div class="index-row">
+        <span class="dotmark amber"></span>
+        <span class="index-name">wheelchair</span>
+        <span class="index-needs">1 needs you</span>
+      </div>
+    </div>
+
+    <div class="list-body">
+      <div class="group-header">
+        <svg width="7" height="7" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><path d="M1 1h6L4 7z"/></svg>
+        <span>vivarium</span>
+      </div>
+
+      <div class="row lead-row">
+        <div class="top">
+          <span class="dotmark blue"></span>
+          <span class="title">vivarium lead</span>
+        </div>
+        <div class="sub">I'm with you, and the bot side is closer tha…</div>
+      </div>
+
+      <div class="package-header">
+        <div class="package-toggle">▾</div>
+        <div class="package-info">
+          <div class="package-title">
+            <span class="title">Modular games</span>
+            <span class="badge pkg">Package</span>
+          </div>
+          <div class="package-summary"><strong>2 active</strong> · 2 waiting · 2 of 6 done</div>
+        </div>
+      </div>
+
+      <div class="package-members">
+        <div class="row current">
+          <div class="top">
+            <span class="dotmark working"></span>
+            <span class="title">Add a game from a GitHub link or a zip</span>
+            <span class="lead-chip">Ella</span>
+          </div>
+          <div class="sub">Planning</div>
+        </div>
+
+        <div class="row">
+          <div class="top">
+            <span class="dotmark working"></span>
+            <span class="title">Accept bots in any language online</span>
+            <span class="lead-chip">Grace</span>
+          </div>
+          <div class="sub">Building</div>
+        </div>
+
+        <!-- Expanded disclosure control -->
+        <div class="package-more expanded">
+          <span class="chev">▾</span>
+          <span>2 waiting · 2 merged/archived</span>
+          <span class="more-right">Hide</span>
+        </div>
+
+        <div class="sub-group-label">Waiting (2)</div>
+
+        <div class="row compact">
+          <div class="top">
+            <span class="dotmark hollow"></span>
+            <span class="title">Build Tetris in its own repo</span>
+          </div>
+          <div class="sub">Waiting on #3</div>
+        </div>
+
+        <div class="row compact">
+          <div class="top">
+            <span class="dotmark hollow"></span>
+            <span class="title">Add games from private repos</span>
+          </div>
+          <div class="sub">Waiting on #3</div>
+        </div>
+
+        <div class="sub-group-label">Done / archived (2)</div>
+
+        <div class="row archived">
+          <div class="top">
+            <span class="dotmark green"></span>
+            <span class="title">Settle the game format and sandbox games</span>
+            <span class="lead-chip">Nora</span>
+          </div>
+          <div class="sub"><span class="badge">archived</span><span>Merged</span></div>
+        </div>
+
+        <div class="row archived">
+          <div class="top">
+            <span class="dotmark green"></span>
+            <span class="title">Move Colony and Connect Four into their own repos</span>
+            <span class="lead-chip">Nova</span>
+          </div>
+          <div class="sub"><span class="badge">archived</span><span>Merged</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="list-archived">
+      <span>Archived</span>
+      <span class="scroll-hint">Scroll for wheelchair ↓</span>
+    </div>
+  </nav>
+</div>
+</body>
+</html>

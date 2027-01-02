@@ -385,6 +385,32 @@ dialog.mr-sheet::backdrop { background: #0009; }
 .copy-reason { font-size: 12px; margin: 6px 0 0; }
 
 /* Thread list search, sorting and project headings. */
+.col-list, .list-scroll { overflow-anchor: none; }
+.project-index { position: relative; display: flex; flex: none; flex-direction: column; gap: 2px;
+  max-height: min(144px, 25dvh); padding: 5px 0 6px; overflow-y: auto; overscroll-behavior-y: contain;
+  background: var(--bg); border-bottom: 1px solid var(--line); }
+.project-index-row { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; min-height: 28px;
+  padding: 0 8px; border: 0; border-radius: 6px; border-inline-start: 2px solid transparent;
+  background: transparent; color: var(--ink-2); text-align: start; font: 12px var(--sans); }
+.project-index-row:hover { background: var(--panel); }
+.project-index-row[aria-current="true"] { background: var(--accent-soft); border-inline-start-color: var(--accent);
+  color: var(--ink); font-weight: 600; }
+.project-index-row:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: -2px; }
+.project-index-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-index-meta { flex: none; font-size: 11px; color: var(--dim); white-space: nowrap; }
+.project-index-row[aria-current="true"] .project-index-meta { color: var(--accent-text); }
+.project-index-row .project-index-meta.warn { padding: 2px 7px; border: 1px solid var(--warn-line);
+  border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+.col-list #list { padding-bottom: var(--project-jump-space, 0px); }
+@media (min-width: 900px) {
+  .col-list:has(.list-scroll) { overflow: hidden; }
+  .col-list .list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .col-list:has(.list-scroll) .list-archived { position: static; display: block; flex: none; }
+}
+@media (max-width: 899px) {
+  .project-index { position: sticky; top: var(--nav-h); z-index: 3; }
+  .project-index-row { min-height: 32px; font-size: 13px; }
+}
 .list-controls { min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .list-search { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; color: var(--dim); }
 .list-search:focus-within { border-color: var(--accent); }
@@ -413,6 +439,18 @@ ul#list li.group-header, ul#list li.group-header:first-child { padding: 0; }
   .list-sort { min-height: 38px; height: 38px; }
   .list-search-clear { min-height: 36px; }
   .group-header .group-toggle { min-height: 41px; padding-top: 16px; }
+}
+
+/* Keep the jump markers and project headers aligned with the compact index. */
+.col-list:has(.project-index:not([hidden])) .list-head { margin-bottom: 4px; }
+.col-list:has(.project-index:not([hidden])) .group-toggle { min-height: 25px; padding: 4px 8px; }
+.col-list:has(.project-index:not([hidden])) .group-header:not(:first-child) { border-top: 1px solid var(--line); }
+.col-list .group-header.indexed-current .group-toggle { box-shadow: inset 2px 0 var(--accent-vis); color: var(--ink); }
+.col-list:has(.project-index:not([hidden])) #list .lead-row { padding: 4px 10px; }
+@media (max-width: 899px) {
+  .col-list:has(.project-index:not([hidden])) { padding-top: 8px; }
+  .col-list:has(.project-index:not([hidden])) .list-search { height: 36px; min-height: 36px; }
+  .col-list:has(.project-index:not([hidden])) .list-sort { height: 32px; min-height: 32px; }
 }
 
 /* Markdown, in chat, card bodies and agent reports */

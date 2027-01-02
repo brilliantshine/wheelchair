@@ -12,6 +12,7 @@
 <script src="/wheelchair/assets/tools.js" defer></script>
 <script src="/wheelchair/assets/pages/nav.js" defer></script>
 <script src="/wheelchair/assets/pages/archive-floor.js" defer></script>
+<script src="/wheelchair/assets/pages/thread-list-rules.js" defer></script>
 <script src="/wheelchair/assets/pages/threads.js" defer></script>
 <header id="app-nav" data-current="threads"></header>
 <div class="shell on-index no-side">
@@ -24,12 +25,15 @@
         <button type="button" id="list-search-clear" class="list-search-clear" aria-label="Clear search" hidden>&times;</button>
       </div>
       <div class="list-sort-row"><label for="list-sort" class="list-sort-label">Sort by</label>
-        <select id="list-sort" class="list-sort" aria-label="Sort by"><option value="user">Last user turn</option><option value="created">Creation date</option><option value="project">Project name</option></select>
+        <select id="list-sort" class="list-sort" aria-label="Sort by"><option value="user">Working first</option><option value="created">Creation date</option><option value="project">Last user turn</option></select>
       </div>
     </div>
     <div id="list-error" class="error-banner" hidden></div>
-    <ul id="list"></ul>
-    <p id="empty" class="dim" hidden>No threads yet.</p>
+    <div id="project-index" class="project-index" role="group" aria-label="Project index" hidden></div>
+    <div id="list-scroll" class="list-scroll">
+      <ul id="list"></ul>
+      <p id="empty" class="dim" hidden>No threads yet.</p>
+    </div>
     <button type="button" id="show-archived" class="list-archived" aria-pressed="false">Archived</button>
   </nav>
   <main class="col-main">
