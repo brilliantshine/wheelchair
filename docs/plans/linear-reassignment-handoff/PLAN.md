@@ -1,6 +1,6 @@
 ---
 slug: linear-reassignment-handoff
-status: ready-for-review
+status: approved
 created: 2027-01-01
 ---
 
@@ -86,6 +86,19 @@ Approved screen set for D13, gallery version `gv-5c7b94f8-f857-4c94-8974-e7fe587
 
 ### User flow
 
+```mermaid
+flowchart TD
+  A[Assign the issue to someone else] --> B[Show the sender a handoff offer]
+  B --> C{Thread ready to export?}
+  C -- Still working --> D[Wait for a supported stopping point]
+  D --> E[Review the exact file and who can open it]
+  C -- Ready --> E
+  E --> F{Sender approves?}
+  F -- Cancel --> G[Keep work in the sender's thread]
+  F -- Approve --> H[Attach the handoff to the issue]
+  H --> I[Assignee picks up from their board]
+```
+
 - Show an offer on an eligible linked thread when its issue gains or changes to a nonempty assignee other than the signed-in sender while that instance holds the linked thread's work, whether the reassignment starts in Wheelchair or Linear. Observe the transition from admissible saved issue records at the shared board application step, including successful own writes. Baseline loads, pending local wishes and rejected writes do not trigger it. Treat repeated observations as the same offer. A confirmed transition from unassigned to a teammate counts. A later transition to another teammate replaces any unapproved offer and erases its preview. Reassignment to the sender or unassignment closes the offer. Not now hides the prominent offer for that observed assignment and leaves it reopenable from the thread's handoff menu. The board and thread Take it back actions use the same existing assignment operation. Show the pending offer while the thread is busy and give the actual reason. The existing export points are a confirmed idea with mapping complete, an approved plan before building, a completed build with its pull request still open, or a quiet package coordinator. A build already in progress has to finish building and checking before review opens. Close the offer if its pull request closes or merges first. At a supported export point, an active turn or helper delays review until the existing quiet checks pass. Recheck the existing export gates before opening the review. The sender must still review and approve the upload once the file is ready.
 - Stage a bounded export snapshot using the existing format builder, history filters and export digest. Bind approval to the saved export ID and digest, source thread and head, selected workspace, issue, and current assignee. Show the intended assignee, workspace, issue, and what the exact handoff file contains. Explain Linear's workspace-level file access and require a separate affirmative upload action. Require fresh review for changed assignment or workspace, branch or stage, or changes to the exportable content. On approval, recheck the live assignment and existing export gates and use the approved bytes. A retry after uncertain push or upload reuses the saved attempt, bytes and attachment identifier. Preserve the source export and a clear retry or take-back path when publication fails. [Linear file storage authentication](https://linear.app/developers/file-storage-authentication)
 - Use the project's workspace through the shared Linear service for file upload, issue attachment and authenticated download. Linear documents a signed PUT followed by use of the resulting asset URL. The same asset URL on the same issue identifies an attachment on retry. [Linear upload API](https://linear.app/developers/how-to-upload-a-file-to-linear) · [Linear attachments API](https://linear.app/developers/attachments)
@@ -166,7 +179,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 **Lanes:** intent (Claude Opus), mechanics (Gemini 4 Neon). Cross-family: yes.
 
-**Input:** `b45e64547cd0bf7395999f38d29393594ab18d34`. **State:** reserved.
+**Input:** `b45e64547cd0bf7395999f38d29393594ab18d34`. **Outcome:** clean.
 
 **Changed since Round 1:** The busy offer waits for a supported export point. A confirmed assignment from no owner or another teammate can show a new offer, and the sender can dismiss, reopen or take back. The original linked thread can accept a newer return handoff. Clarified sender status refresh, manual import when the workspace is disconnected, removal of stale attachments, separation of preview and publication, and reservation release or recovery. Replaced two mockups and named test and route boundaries that respect the repo size limits.
 
