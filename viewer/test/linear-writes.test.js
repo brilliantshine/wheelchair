@@ -45,7 +45,8 @@ test('1 all operations add the agent line once and preserve omitted description'
   await ctx.linear.changed(); const revision = ctx.hub.revisions, hold = ctx.fake.hold('CreateIssue');
   const first = await writes.add(PROJECT, issue('create', { description: 'Description' })); await held(hold);
   assert(ctx.hub.revisions > revision); const waitingRevision = ctx.hub.revisions; hold.release();
-  assert.equal((await settled(ctx, 'create')).record.description, line('Description')); assert(ctx.hub.revisions > waitingRevision);
+  assert.equal((await settled(ctx, 'create')).record.description, line('Description'));
+  await until(() => ctx.hub.revisions > waitingRevision);
   await writes.add(PROJECT, { key: 'update', op: 'updateIssue', issueId: first.id, input: { title: 'New' } });
   assert.equal((await settled(ctx, 'update')).record.description, line('Description'));
   const reply = await writes.add(PROJECT, comment('comment', first.id, { body: line('Already') }));
