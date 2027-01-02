@@ -567,6 +567,93 @@ test('older watcher records cannot replace newer records', async t => {
   assert.equal((await owner.store.get(item.key)).issues.first.record.title, 'Newer');
 });
 
+test('the board watch uses a serialized pre-upgrade assignment as its predecessor', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard;
+  const { key } = await owner.project(project);
+  const workspace = ctx.hub.linear.items.get('workspace');
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  await until(() => workspace.changes.data.positions !== null && !owner.sync.running.size);
+
+  await owner.store.change(key, entry => {
+    delete entry.handoff_assignments;
+    const { record, applied_state, applied_labels, matching } = entry.issues.first;
+    entry.issues.first = { record, applied_state, applied_labels, matching };
+  });
+  owner.store.data = null;
+  const legacy = await owner.store.get(key);
+  assert.equal(legacy.handoff_assignments, undefined);
+  assert.equal(legacy.baseline, false);
+  assert.equal(legacy.links.linked.issue_id, 'first');
+  assert.equal(legacy.issues.first.record.assignee_id, 'person');
+
+  const remote = ctx.fake.data.issues[0];
+  remote.assignee = { id: 'other' };
+  remote.updatedAt = new Date(ctx.hub.now()).toISOString();
+  ctx.advance(60000);
+  await until(async () => (await owner.store.get(key)).issues.first.record.assignee_id === 'other');
+  assert.deepEqual((await owner.store.get(key)).handoff_assignments, {
+    first: { thread_id: 'linked', workspace_id: 'workspace', sender_id: 'person', assignee_id: 'other', observed_at: remote.updatedAt }
+  });
+});
+
+test('confirmed remote assignments replace and invalidate the saved handoff observation', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard;
+  const item = await owner.project(project);
+  await until(() => !owner.sync.running.size);
+  clearInterval(ctx.hub.linearTimer);
+  await thread(ctx, 'linked');
+  const remote = ctx.fake.data.issues[0];
+  remote.assignee = null;
+  remote.updatedAt = '2026-01-02T00:00:00Z';
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const read = async () => (await owner.store.get(item.key)).handoff_assignments?.first;
+  const expect = (assignee_id, observed_at, thread_id = 'linked') => ({
+    thread_id, workspace_id: 'workspace', sender_id: 'person', assignee_id, observed_at
+  });
+  assert.deepEqual(await read(), expect(null, null));
+  const linear = await owner.handle(item);
+  const apply = record => owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  const assign = async (id, day, fields = {}) => {
+    remote.assignee = id && { id };
+    Object.assign(remote, { updatedAt: `2026-01-${day}T00:00:00Z`, ...fields });
+    const record = await linear.issue('first');
+    await apply(record);
+    return record;
+  };
+  const first = await assign('other', '03');
+  assert.deepEqual(await read(), expect('other', first.updated_at));
+  await apply(first);
+  await assign('other', '04', { title: 'A title edit' });
+  assert.deepEqual(await read(), expect('other', first.updated_at));
+  const replacement = await assign('third', '05');
+  await apply(first);
+  assert.deepEqual(await read(), expect('third', replacement.updated_at));
+  await assign('person', '06');
+  assert.deepEqual(await read(), expect('person', null));
+  await assign('other', '07');
+  await assign(null, '08');
+  assert.deepEqual(await read(), expect(null, null));
+  await assign('other', '09');
+  await assign('other', '10', { state: { id: 'done-a' } });
+  assert.equal(await read(), undefined);
+  await assign('other', '11', { state: { id: 'open-a' } });
+  assert.deepEqual(await read(), expect('other', null));
+  await assign('third', '12');
+  await boardRoute(ctx, 'POST', 'unlink', { ...project, thread: 'linked' });
+  assert.equal(await read(), undefined);
+  await thread(ctx, 'relocated');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'relocated', issue: 'first' });
+  assert.deepEqual(await read(), expect('third', null, 'relocated'));
+  remote.assignee = { id: 'other' };
+  remote.updatedAt = '2026-01-13T00:00:00Z';
+  await owner.store.change(item.key, entry => { entry.baseline = true; });
+  await owner.sync.request(item);
+  assert.deepEqual(await read(), expect('other', null, 'relocated'));
+});
+
 test('a finished Linear issue does not move its linked item', async t => {
   const ctx = await linkedSetup(t);
   const boards = require('../app/boards');
