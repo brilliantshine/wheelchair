@@ -205,7 +205,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | in_progress |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
-| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Awaiting dispatch | — | pending |
+| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-9 | in_progress |
 
 ## Log
 
