@@ -100,7 +100,7 @@ created: 2027-01-01
 
 **Lanes:** intent and mechanics, providers pending.
 
-**Input:** `5304cb04c8dfc802e29c619bcd7e5a6603e24a6e`. **State:** reserved.
+**Input:** `96eb0b65885029138ec78145ff77e057e6fa911d`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review).
 
