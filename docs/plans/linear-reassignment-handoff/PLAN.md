@@ -207,10 +207,16 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-19 | in_progress |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 | T10 | Verify Linear pickup claims and settle interrupted export pushes (tricky) | `machine/lib/service/handoff.js`, native handoff export recovery and focused tests | `bash machine/test/run.sh --test-name-pattern=handoff machine/test/service-confirmed-archive.test.js machine/test/service.test.js` and focused viewer handoff tests | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | done |
-| T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, shared claim digest and integrated fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
-| T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
+| T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, shared claim digest and integrated fixtures | Applied link then durable receipt then resume | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-20 | in_progress |
+| T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | done |
 
 ## Log
+
+- 2027-01-01 — T12 accepted (band: self) at `4552730e3ff639d74e2eb3b0dd10a753474e09e7`. Re-ran 132 focused service tests and code checks. Pyflakes was unavailable.
+- 2027-01-01 — Choice: T12, upload window: start a conservative 60-second clock before negotiation, and recheck it after the live assignment guard immediately before a resend.
+- 2027-01-01 — Choice: T12, exact asset recovery: compare authenticated bytes first. Only a confirmed missing object plus valid saved instructions permits another PUT. Otherwise preserve the asset and the sender's pending or Undo path.
+- 2027-01-01 — Choice: T12, private recovery: store one atomic plan per hashed asset in the workspace and sweep expired plans at startup and during workspace upkeep.
+- 2027-01-01 — Choice: T12, fixture: reuse the signed-in local workspace across lost responses, deadline and scope changes.
 
 - 2027-01-01 — T7 accepted (band: bigger-scout) at `db84d8395d2c8c3a0ff92408dd7a72ef9472d2be`. Re-ran 67 Chromium tests and code checks with Pyflakes unavailable. Published both approved phone comparisons and the revised 1280 × 800 desktop return comparison.
 - 2027-01-01 — Choice: T7, board context: use a single active dialog disposer and preserve Board options focus by stable control class across refresh.
