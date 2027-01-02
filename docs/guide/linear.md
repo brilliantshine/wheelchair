@@ -66,7 +66,7 @@ Source: `viewer/app/linear-board/match.js:37-46`, `viewer/app/linear-board/index
 
 Open a thread or saved idea's card menu. Choose **Link an existing issue** and search by title or number. Or choose **Create an issue**, edit its title and description, and choose a team if asked. Creation sends the text you approve. A started thread's new issue is assigned to you; a saved idea's is unassigned. Linking a saved idea moves it to the issue's lane, and to its category if a label matches; a started thread stays where it is. To remove a link, choose **Unlink** and confirm. Linking and unlinking do not change the issue in Linear (though with **Give new threads an issue** on, an included linked thread then posts its status and key moments there), and unlinking drops a change that is still waiting to be sent.
 
-Source: `viewer/pages/board-linear.js:174-190`, `viewer/pages/board-linear.js:205-250`, `viewer/pages/board-linear.js:406-456`, `viewer/app/linear-board/actions.js:138-211`, `viewer/app/linear-board/actions.js:355-411`
+Source: `viewer/pages/board-linear.js:177-193`, `viewer/pages/board-linear.js:208-253`, `viewer/pages/board-linear.js:415-465`, `viewer/app/linear-board/actions.js:138-211`, `viewer/app/linear-board/actions.js:355-411`
 
 ### How do I start work on an issue?
 
@@ -80,7 +80,7 @@ Source: `viewer/pages/project-board.js:230-247`, `viewer/pages/new-linear.js:20-
 
 Choose its owner or **Reassign issue** in the card menu. Search the people picker and choose a teammate, yourself or Nobody. A linked thread stays on the board. An issue card can leave after reassignment if you did not create it and it is no longer yours. If you hold the linked thread and a teammate takes the issue, you can [offer the thread to that teammate](#how-do-i-send-a-thread-when-its-linear-issue-is-reassigned).
 
-Source: `viewer/pages/board-linear.js:86-114`, `viewer/pages/board-linear.js:174-182`, `viewer/pages/board-linear.js:369-404`, `viewer/app/linear-board/match.js:43-46`, `viewer/app/linear-handoff-context.js:55-76`
+Source: `viewer/pages/board-linear.js:86-117`, `viewer/pages/board-linear.js:177-185`, `viewer/pages/board-linear.js:378-413`, `viewer/app/linear-board/match.js:43-46`, `viewer/app/linear-handoff-context.js:55-76`
 
 ### How do I send a thread when its Linear issue is reassigned?
 
@@ -100,11 +100,11 @@ Source: `viewer/app/linear-handoff-publication.js:35-49`, `viewer/app/linear-han
 
 On the board for the matching project, choose **Pick up handoff** on the assigned issue. Wheelchair opens the imported thread on the same issue and saves its link before the lead can resume. If the app shows **Resume pickup**, use it to finish the same import. If a teammate sends you back a newer handoff for that issue, choose **Pick up return** on your original handed-off thread. The newer handoff updates that thread and keeps its issue link.
 
-Source: `viewer/pages/board-linear.js:256-324`, `viewer/pages/project-board.js:170-185`, `viewer/app/handoff-import.js:40-55`, `viewer/app/handoff-import.js:77-108`, `viewer/app/handoff-ops.js:228-259`, `viewer/app/linear-board/actions.js:96-126`, `viewer/app/linear-handoff-recipient.js:133-154`, `viewer/app/linear-handoff-recipient.js:332-368`
+Source: `viewer/pages/board-linear.js:259-327`, `viewer/pages/project-board.js:170-185`, `viewer/app/handoff-import.js:40-55`, `viewer/app/handoff-import.js:77-108`, `viewer/app/handoff-ops.js:228-259`, `viewer/app/linear-board/actions.js:96-126`, `viewer/app/linear-handoff-recipient.js:133-154`, `viewer/app/linear-handoff-recipient.js:332-368`
 
 If the card shows **Access needed**, read the reason. You may need the project that matches the handoff, access to its GitHub repository, or the right Linear workspace and account. A temporary connection problem can also hold up a pickup. If another active thread already links the issue, Wheelchair reports the conflict and stops pickup. After fixing the access problem, press **Check access again**. It only checks access. Press **Pick up handoff** or **Pick up return** when the card is ready to claim the work. If you can open the issue in Linear, you can download the attachment there and [import the file manually](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/pages/board-linear.js:312-332`, `viewer/pages/board-linear.js:342-357`, `viewer/pages/project-board.js:170-192`, `viewer/app/handoff-import.js:61-69`, `viewer/app/linear-board/actions.js:45-83`, `viewer/app/linear-board/actions.js:92-101`, `viewer/app/linear-handoff-recipient.js:156-173`, `viewer/app/linear-handoff-recipient.js:302-368`
+Source: `viewer/pages/board-linear.js:315-335`, `viewer/pages/board-linear.js:345-366`, `viewer/pages/project-board.js:170-192`, `viewer/app/handoff-import.js:61-69`, `viewer/app/linear-board/actions.js:45-83`, `viewer/app/linear-board/actions.js:92-101`, `viewer/app/linear-handoff-recipient.js:156-173`, `viewer/app/linear-handoff-recipient.js:302-368`
 
 ### What changes reach Linear?
 
@@ -124,7 +124,7 @@ Source: `viewer/app/linear-board/match.js:48-65`, `viewer/app/linear-board/match
 
 If Linear is unreachable, the last known issues remain and the banner shows waiting changes. You can still use the board; issue search, choosing a team for a new issue and some settings need a connection. If your sign-in ended, reconnect from project settings. Waiting changes resume when the same person reconnects.
 
-Source: `viewer/pages/board-linear.js:53-76`, `viewer/pages/board-linear.js:108-172`, `viewer/pages/board-linear.js:458-464`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:225-313`, `viewer/app/linear-board/changes.js:315-353`
+Source: `viewer/pages/board-linear.js:53-76`, `viewer/pages/board-linear.js:108-175`, `viewer/pages/board-linear.js:467-473`, `viewer/pages/project-linear-board.js:129-135`, `viewer/app/linear-board/changes.js:225-313`, `viewer/app/linear-board/changes.js:315-353`
 
 ### What can the project lead see and do with Linear?
 
