@@ -36,7 +36,32 @@ test.beforeEach(async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=board`);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-card').count(); }, { intervals: [50] }).toBe(4);
 });
-test.afterEach(async () => { await close(ctx); await fake.close(); });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await close(ctx); await fake.close(); });
+
+test('manual Linear handoff keeps the selected file for retry after a workspace error', async ({ page }) => {
+  const { id } = await thread(ctx, { project, title: 'Imported work' });
+  const buffer = Buffer.from('{"synthetic":"handoff contents"}\n');
+  const uploads = [];
+  await page.route('**/api/threads/import?**', async route => {
+    const url = new URL(route.request().url());
+    expect(Object.fromEntries(url.searchParams)).toEqual({ machine: 'hub', project });
+    uploads.push(route.request().postDataBuffer());
+    await route.fulfill(uploads.length === 1
+      ? { status: 409, json: { error: 'conflict', code: 'linear-workspace-required', detail: 'Connect the Lantern workspace.' } }
+      : { json: { id, outcome: 'imported' } });
+  });
+  await page.goto(`${ctx.server.url}/app/new?machine=hub&project=${encodeURIComponent(project)}`);
+  await expect(page.getByRole('button', { name: 'Import a handoff' })).toBeEnabled();
+  await page.locator('#handoff-file').setInputFiles({ name: 'sample-handoff.json', mimeType: 'application/json', buffer });
+  const result = page.locator('#import-result');
+  await expect(result).toContainText('Connect the Lantern workspace. sample-handoff.json is still selected.');
+  const settings = result.getByRole('link', { name: 'Open project Linear settings ↗' });
+  await expect(settings).toHaveAttribute('href', '/wheelchair/app/projects?machine=hub&project=%2Ftmp%2Flantern&tab=settings#linear');
+  await expect(settings).toHaveAttribute('target', '_blank');
+  await result.getByRole('button', { name: 'Retry import' }).click();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
+  expect(uploads).toEqual([buffer, buffer]);
+});
 
 
 const readThread = (page, id) => page.evaluate(async id => (await fetch('/wheelchair/api/threads/' + id)).json(), id);

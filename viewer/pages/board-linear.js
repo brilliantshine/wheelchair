@@ -12,7 +12,10 @@
     node.addEventListener('click', action);
     return node;
   };
+  let activeDialog;
+  function dismissDialog() { activeDialog?.(); }
   function dialog(title, opener) {
+    dismissDialog();
     const overlay = el('div', 'board-linear-overlay');
     const box = el('div', 'board-linear-dialog');
     box.setAttribute('role', 'dialog');
@@ -23,9 +26,15 @@
     box.append(heading);
     overlay.append(box);
     document.body.append(overlay);
-    const close = () => {
+    function dismiss() {
       overlay.remove();
       document.removeEventListener('keydown', keys, true);
+      activeDialog = null;
+    }
+    activeDialog = dismiss;
+    const close = () => {
+      if (activeDialog !== dismiss) return;
+      dismiss();
       if (opener?.isConnected) opener.focus();
       else if (opener?.dataset.itemId) document.querySelector(`[data-item-id="${CSS.escape(opener.dataset.itemId)}"] ${opener.dataset.focusSelector || '.board-linear-menu-button'}`)?.focus();
     };
@@ -67,14 +76,19 @@
     return { done: 'Done in Linear', cancelled: 'Cancelled in Linear', deleted: 'Deleted in Linear, or you no longer have access' }[status] || '';
   }
   function ownerName(owner) { return owner ? (owner.me ? 'You' : owner.name) : 'Nobody'; }
+  function issueLink(issue, label) {
+    const link = el('a', '', label);
+    link.href = issue.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
   function issuePart(item, openUnlink, context) {
     const issue = item.issue;
     if (!issue) return null;
     const row = el('div', 'board-linear-issue');
     if (issue.identifier && issue.url) {
-      const link = el('a', '', issue.identifier);
-      link.href = issue.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      row.append(link);
+      row.append(issueLink(issue, issue.identifier));
     } else row.append(el('span', '', issue.identifier || 'Creating issue…'));
     if (issue.status !== 'deleted' && issue.status !== 'creating') {
       const owner = el('span', 'board-linear-owner');
@@ -210,6 +224,7 @@
     view.box.append(input, results, actions);
     let timer, sequence = 0;
     async function search() {
+      if (!view.box.isConnected) return;
       const ticket = ++sequence;
       results.textContent = 'Searching…';
       try {
@@ -237,6 +252,70 @@
   }
   function words(error) {
     return error.detail || (error.message === 'linear-offline' ? 'Linear can’t be reached. Try again when it is available.' : error.message === 'linear-ended' ? 'You’re signed out of Linear. Reconnect in project settings.' : error.message);
+  }
+  const handoffLabels = {
+    ready: ['Handoff attached', 'Pick up handoff →'],
+    return: ['Newer handoff', 'Pick up return →'],
+    blocked: ['Access needed', 'Check access again'],
+    recover: ['Pickup incomplete', 'Resume pickup →']
+  };
+  function handoffPart(card, meta, item, context, open) {
+    const issue = item.issue;
+    const handoff = issue?.handoff;
+    if (!handoff || !Object.hasOwn(handoffLabels, handoff.state)) return false;
+    const [state, action] = handoffLabels[handoff.state];
+    const blocked = handoff.state === 'blocked';
+    const returning = handoff.state === 'return';
+    card.classList.add('board-linear-handoff');
+    if (blocked) card.classList.add('board-linear-handoff-blocked');
+    if (returning) card.classList.add('board-linear-handoff-return');
+    if (item.is_issue) meta.firstElementChild.remove();
+    meta.prepend(el('span', 'board-pill ' + (blocked ? 'warn' : 'blue'), state));
+    if (blocked) meta.insertBefore(el('span', 'board-pill', 'Handoff attached'), meta.children[1]);
+    const summary = el('div', 'board-linear-handoff-summary');
+    if (blocked) summary.append(el('strong', '', 'Handoff access'));
+    if (handoff.reason) summary.append(el('div', '', handoff.reason));
+    if (!blocked && handoff.from) {
+      const sender = el('div', '', returning ? 'Returned by ' : 'From ');
+      sender.append(el('strong', '', handoff.from));
+      summary.append(sender);
+    }
+    if (!blocked && handoff.filename) summary.append(el('code', '', handoff.filename));
+    if (returning && !item.is_issue) summary.append(el('div', 'board-linear-handoff-hint', `Updates handed-off thread · keeps ${issue.identifier}`));
+    if (summary.childNodes.length) card.append(summary);
+    const foot = el('div', 'board-foot board-linear-handoff-actions');
+    const pickup = button(action, context.pickup);
+    pickup.className = blocked ? '' : 'primary';
+    if (context.pickupPending) pickup.setAttribute('aria-disabled', 'true');
+    if (blocked && issue.url) {
+      const link = issueLink(issue, 'View attachment in Linear ↗');
+      link.className = 'btn board-linear-handoff-file';
+      foot.append(link);
+    }
+    foot.append(pickup);
+    if (!item.is_issue) foot.append(open);
+    if (returning) card.firstElementChild.append(menu(item, context));
+    else if (!blocked) foot.append(menu(item, context));
+    card.append(foot);
+    if (handoff.state === 'ready' && handoff.repository) {
+      card.append(el('div', 'board-linear-handoff-hint', `Matches ${handoff.repository} · continues on ${issue.identifier}.`));
+    }
+    return true;
+  }
+  function handoffBanner(items) {
+    const item = items.find(item => item.issue?.handoff?.state === 'blocked');
+    if (!item) return null;
+    const banner = el('div', 'board-linear-banner board-linear-handoff-banner');
+    banner.append(el('strong', '', `Can’t resume ${item.issue.identifier} yet`), el('div', '', 'Checking access won’t claim the handoff.'));
+    return banner;
+  }
+  function handoffFallback(issue) {
+    if (issue?.handoff?.state !== 'blocked' || !issue.url) return null;
+    const box = el('aside', 'board-linear-handoff-fallback');
+    const file = issue.handoff.filename;
+    box.append(el('strong', '', 'No matching Wheelchair project?'),
+      el('div', '', `Use the Linear link above to download ${file || 'the handoff file'}, or ask the sender to reassign the issue if you can’t get access.`));
+    return box;
   }
   // Ask before work on a teammate's issue. `proceed` runs on confirmation only.
   function takeOn({ title, text, opener, proceed, confirmText = 'Continue', cancelText = 'Cancel' }) {
@@ -346,6 +425,6 @@
     note.append(noteActions(retry, button('Dismiss', () => context.act('dismiss', { issue: item.create_failed.id, field: 'create' }))));
     return note;
   }
-  window.WCBoardLinear = { dialog, problemText, ownerName, statusText, issuePart, banner, menu, unlink, takeOn, failed, words };
+  window.WCBoardLinear = { dialog, dismissDialog, problemText, ownerName, statusText, issuePart, banner, menu, unlink, takeOn, failed, words, handoffPart, handoffBanner, handoffFallback };
 
 })();
