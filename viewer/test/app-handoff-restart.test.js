@@ -357,6 +357,7 @@ test('an unclaimed Linear operation releases its issue only after cancellation s
   };
 
   await assert.rejects(ctx.hub.withThread(id, () => ops.createLocked(ctx.hub, { ...project, file, pickup })), { kind: 'linear-mismatch' });
+  assert.equal(actions.includes('claim-commit'), false);
   assert.equal(actions.includes('claim-push'), false);
   let proof = true;
   ctx.hub.linearHandoffs = { verifyPickup: async () => proof };
@@ -405,13 +406,13 @@ for (const archived of [false, true]) test(`a landed Linear return retries the r
   await hub.linearBoard.store.change(pickup.board_key, entry => { entry.links[id].round = 1; });
   Object.assign(machine.handoffReplies, {
     inspect: { repository: file.repository, relation: 'ahead', worktree_exists: false },
-    known: { checked_out: [] }, 'claim-commit': { sha: claim },
+    known: { checked_out: [] }, 'claim-commit': () => { order.push('commit'); return { sha: claim }; },
     'claim-push': () => { order.push('claim'); return { result: 'unknown', error: 'reply lost' }; },
     'claim-state': () => { order.push('settle'); return { result: 'landed' }; },
     running: { names: [] }, reopen: { result: 'ok' }
   });
   await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file, { pickup })), /reply lost/);
-  assert.deepEqual(order, ['proof', 'claim']);
+  assert.deepEqual(order, ['proof', 'commit', 'proof', 'claim']);
   const claimMessage = machine.calls.find(call => call.body?.action === 'claim-commit').body.message;
   assertClaimMessage(claimMessage, 'picked up', require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
   assert.equal((await hub.thread(id)).handoff_op.push_state, 'sent');
@@ -504,11 +505,63 @@ for (const archived of [false, true]) test(`a landed Linear return retries the r
   await ops.resumeLinearPickup(recovered, id, claim);
   assert.deepEqual(intents, [expectedReceipt]);
   assert.deepEqual(Object.keys((await recovered.linearBoard.store.get(pickup.board_key)).handoff_reservations), []);
-  assert.deepEqual(order, ['proof', 'claim', 'settle', 'receipt', 'receipt', ...(archived ? [] : ['resume'])]);
+  assert.deepEqual(order, ['proof', 'commit', 'proof', 'claim', 'settle', 'receipt', 'receipt', ...(archived ? [] : ['resume'])]);
   for (const action of ['claim-commit', 'claim-push', 'set-branch']) {
     assert.equal(machine.calls.filter(call => call.body?.action === action).length, 1, action);
   }
   assert.equal(starts(), archived ? 0 : 1);
+});
+
+async function linearClaimFixture({ hub, fake }, mode) {
+  const board = require('./helpers/linear-board.js');
+  const { project } = board;
+  const id = '0123456789ad';
+  const linear = { export_id: 'claim-export', workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person' };
+  const file = { format: 'wheelchair-handoff', version: 7, exported_at: '2027-01-01T00:00:00Z', history: [],
+    repository: 'github.com/o/r', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved',
+    thread: { id, title: 'Handoff', slug: 'handoff' }, linear };
+  const bytes = Buffer.from(JSON.stringify(file));
+  const pickup = await require('../app/handoff-import.js').prepareLinearPickup(hub, file, bytes, project.machine, project.project);
+  const { files } = await hub.linear.forProject(project);
+  const key = 'fixture-publish:claim-export';
+  const { assetUrl } = await files.upload({ issueId: 'first', assigneeId: 'person', filename: 'handoff.wheelchair.json',
+    bytes: mode === 'wrong bytes' ? Buffer.concat([bytes, Buffer.from(' ')]) : bytes });
+  await files.publish({ key, issueId: 'first', assigneeId: 'person', assetUrl, title: 'Wheelchair handoff', metadata: {
+    wheelchair_handoff: 1, ...linear, sha256: pickup.digest, head: file.head, branch: file.branch,
+    repository: file.repository, thread_id: id, sender_id: 'other'
+  } });
+  await board.until(async () => (await files.receipt(key))?.ok === true);
+  if (mode === 'removed attachment') fake.data.attachments.length = 0;
+  return { file, pickup };
+}
+
+function linearClaimReply(file, input, head = file.head) {
+  return ({
+    inspect: { repository: file.repository, worktree_exists: false, remote_tip: head, remote_has_branch: true, remote_contains_head: true },
+    known: { checked_out: [] },
+    'export-state': { ...input, result: 'head-available', remote_tip: head, drained: true },
+    'claim-commit': { sha: 'b'.repeat(40) },
+    'claim-push': { result: 'landed' }
+  })[input.action];
+}
+
+for (const mode of ['removed attachment', 'wrong bytes', 'moved Git head']) test(`manual Linear import with ${mode} never invokes claim-commit`, async t => {
+  const board = require('./helpers/linear-board.js');
+  const ctx = await board.linkedSetup(t);
+  const { hub } = ctx;
+  const { file, pickup } = await linearClaimFixture(ctx, mode);
+  const ops = require('../app/handoff-ops.js');
+  const calls = [];
+  hub.client.handoff = async (_, input) => {
+    calls.push(input.action);
+    return linearClaimReply(file, input, mode === 'moved Git head' ? 'c'.repeat(40) : file.head);
+  };
+
+  const create = () => hub.withThread(file.thread.id, () => ops.createLocked(hub, { ...board.project, file, pickup }));
+  await assert.rejects(create(), { kind: 'linear-mismatch' });
+  assert.equal(calls.includes('claim-commit'), false);
+  assert.equal(calls.includes('claim-push'), false);
+  assert.equal((await hub.thread(file.thread.id)).handoff_op.claim_sha, null);
 });
 
 test('assignment changing during claim-commit blocks the new push and a later retry', async t => {
@@ -516,26 +569,22 @@ test('assignment changing during claim-commit blocks the new push and a later re
   const { hub, fake } = await board.linkedSetup(t);
   const ops = require('../app/handoff-ops.js');
   const { project } = board;
-  const id = '0123456789ad', sha = 'b'.repeat(40);
-  const file = { version: 7, repository: 'github.com/o/r', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved',
-    thread: { id, title: 'Handoff', slug: 'handoff' }, linear: { export_id: 'held-export', workspace_id: 'workspace', issue_id: 'first', assignee_id: 'person' } };
-  const pickup = await require('../app/handoff-import.js').prepareLinearPickup(hub, file, Buffer.from(JSON.stringify(file)), project.machine, project.project);
+  const { file, pickup } = await linearClaimFixture({ hub, fake });
+  const id = file.thread.id, sha = 'b'.repeat(40);
   let markEntered, release;
   const entered = new Promise(resolve => { markEntered = resolve; });
   const held = new Promise(resolve => { release = resolve; });
   const calls = [], proof = [];
-  hub.linearHandoffs = { async verifyPickup({ linear }) {
-    const saved = await hub.thread(id);
-    const handle = await hub.linear.forProject({ machine: project.machine, project: project.project });
-    const issue = await handle.issue(linear.issue_id);
-    proof.push([saved.handoff_op.claim_sha, issue.assignee_id]);
-    return issue.assignee_id === linear.assignee_id;
-  } };
-  hub.client.handoff = async (_, { action }) => {
+  const verifyPickup = hub.linearHandoffs.verifyPickup.bind(hub.linearHandoffs);
+  hub.linearHandoffs.verifyPickup = async context => {
+    proof.push((await hub.thread(id)).handoff_op.claim_sha);
+    return verifyPickup(context);
+  };
+  hub.client.handoff = async (_, input) => {
+    const { action } = input;
     calls.push(action);
     if (action === 'claim-commit') { markEntered(); await held; return { sha }; }
-    return ({ inspect: { repository: file.repository, worktree_exists: false }, known: { checked_out: [] },
-      'claim-push': { result: 'landed' }, 'claim-state': { result: 'parent', drained: true } })[action];
+    return linearClaimReply(file, input);
   };
   const operation = hub.withThread(id, () => ops.createLocked(hub, { ...project, file, pickup }));
   const rejected = assert.rejects(operation, { kind: 'linear-mismatch' });
@@ -546,7 +595,7 @@ test('assignment changing during claim-commit blocks the new push and a later re
     release();
     await rejected;
   }
-  assert.deepEqual(proof, [[sha, 'other']]);
+  assert.deepEqual(proof, [null, sha]);
   assert.equal((await hub.thread(id)).handoff_op.push_state, 'committed');
   await assert.rejects(ops.runOperation(hub, id), { kind: 'linear-mismatch' });
   assert.equal(calls.includes('claim-push'), false);
