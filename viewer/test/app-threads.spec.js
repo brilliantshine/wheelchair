@@ -1639,7 +1639,7 @@ test.describe('threads sidebar controls', () => {
     await expect(search).toHaveValue('Poll'); await expect(search).toBeFocused();
   });
 
-  test('6: sort orders groups and members and persists', async ({ page }) => {
+  test('6: project order stays fixed while row sort changes and persists', async ({ page }) => {
     const a = await make('alpha', 'Alpha older user');
     const b = await make('alpha', 'Alpha newer user');
     const c = await make('Zulu', 'Zulu thread');
@@ -1649,8 +1649,8 @@ test.describe('threads sidebar controls', () => {
     await openList(page);
     const names = page.locator('.group-name'); const titles = page.locator('#list li.row .title');
     await expect(page.locator('#list-sort')).toHaveValue('user');
-    await expect(names).toHaveText(['Zulu', 'alpha']);
-    await expect(titles).toHaveText(['Zulu thread', 'Alpha newer user', 'Alpha older user']);
+    await expect(names).toHaveText(['alpha', 'Zulu']);
+    await expect(titles).toHaveText(['Alpha newer user', 'Alpha older user', 'Zulu thread']);
     await page.locator('#list-sort').selectOption('created');
     await expect(names).toHaveText(['alpha', 'Zulu']);
     await expect(titles).toHaveText(['Alpha older user', 'Alpha newer user', 'Zulu thread']);
@@ -1661,10 +1661,10 @@ test.describe('threads sidebar controls', () => {
     await expect(names).toHaveText(['alpha', 'Zulu']);
   });
 
-  test('working threads and their projects rise while agents are mid-turn', async ({ page }) => {
-    const working = await make('alpha', 'Working thread');
-    const newer = await make('alpha', 'Newer thread');
-    const newest = await make('zulu', 'Newest thread');
+  test('working threads rise within their own project only in the normal active view', async ({ page }) => {
+    const working = await make('zulu', 'Working thread');
+    const newer = await make('zulu', 'Newer thread');
+    const newest = await make('alpha', 'Newest thread');
     for (const [index, thread] of [working, newer, newest].entries()) {
       await ctx.patch(thread.id, t => {
         t.user_at = t.created_at = `2026-01-0${index + 1}T00:00:00Z`;
@@ -1674,11 +1674,11 @@ test.describe('threads sidebar controls', () => {
     }
     await openList(page);
     const titles = page.locator('#list li.row .title');
-    await expect(titles).toHaveText(['Working thread', 'Newer thread', 'Newest thread']);
+    await expect(titles).toHaveText(['Newest thread', 'Working thread', 'Newer thread']);
     await page.locator('#list-sort').selectOption('created');
     await expect(titles).toHaveText(['Newest thread', 'Newer thread', 'Working thread']);
     await page.locator('#list-sort').selectOption('user');
-    await expect(titles).toHaveText(['Working thread', 'Newer thread', 'Newest thread']);
+    await expect(titles).toHaveText(['Newest thread', 'Working thread', 'Newer thread']);
     await ctx.patch(working.id, t => { t.sessions.find(s => s.role === 'lead').turn_ended = true; });
     await expect(titles).toHaveText(['Newest thread', 'Newer thread', 'Working thread'], { timeout: 15000 });
   });
