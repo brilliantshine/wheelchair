@@ -198,8 +198,8 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | ID | Objective | Ownership | Validation | Lane | Session | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | done |
-| T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | in_progress |
-| T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | in_progress |
+| T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | pending |
+| T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | in_progress |
@@ -209,6 +209,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ## Log
 
+- 2027-01-01 — T2 has two results under one attempt. The accepted-report tool refuses the attempt. Replace it using the latest submitted code as the draft, with a single new report. Keep the uncertain push after reassignment as an open integration check.
 - 2027-01-01 — T1 accepted (band: self) at `51c11c8ddbeef04ff12b3508faf1bfc9c4896fe6`. Re-ran 130 focused service tests and code checks. Pyflakes was unavailable. The suite used local synthetic data.
 - 2027-01-01 — Choice: T1, workspace handle: group operations under `files` and fence them to the account and workspace captured by the handle.
 - 2027-01-01 — Choice: T1, file transport: require JSON and the existing 10 MiB limit, copy the input buffer, allow only the Linear file origin and the specified signed storage origin, and refuse redirects.
