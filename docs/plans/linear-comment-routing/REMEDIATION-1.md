@@ -53,3 +53,13 @@ Owned by T6.
 ## Validation
 
 T6 runs the real hub, guarded write and project lead focused checks and carries Check Once Built row 2. T7 runs public session history, production connector parsing, project lead Linear and code checks. Both use scrubbed fixtures only. The re-check covers the integrated build.
+
+## Verifier findings
+
+- Check once built #2 — A verified mention saved before dispatch can still leave the thread lead in control. If saving the ownership change fails, the next poll skips the already-recorded notification. In the fixture, the queued thread reply then sent one `CreateComment` to fake Linear.
+- Current thread eligibility — A handed-off thread can send after losing authority during the final source lookup. The guard checks the lead before the lookup and captures the thread version afterward. The fixture recorded one mutation after the handoff.
+- Reply claim recovery — The poller can clear a live reservation while Writes is still saving its admission. The reply endpoint returned HTTP 200, but the write then failed its guard and fake Linear received zero mutations.
+- Workspace ownership — Adding a second current project link leaves the original offer readable. After a routing tick, the original lead’s scoped read still returned HTTP 200 with the comment body. The existing offer check only verifies the original link.
+- Public history — With Tool steps set to Show, a lead who reads an offered comment during a later user turn exposes the comment body and ref in public chat. A scrubbed Codex transcript reproduced the leak using the actual scoped read response.
+- Private delivery — The router generates refs that can begin with `-` or `_`. The enqueue and action validators reject those refs. A ref from the production generator failed to enqueue and returned HTTP 400 on read.
+- Project lead lifecycle — A verified mention was offered to the outgoing project lead during a pending live restart. The router offers to the live session before checking the restart hold.
