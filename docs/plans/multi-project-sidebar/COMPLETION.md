@@ -125,3 +125,23 @@ T3 fixed scroll ownership in `viewer/pages/threads.js:359-375,402-405`. The narr
 The independent acceptance rerun at `fa22e02a246e4693639662ddfa35e36728eda2e2` passed code checks, 78 screenshot, chat and project-index browser tests in Chromium and Firefox, and all eight repeats of the exact screenshot test in Chromium. This includes the previously intermittent chat-history jump.
 
 Round 3 independently passed on `8f2aedc392dc9a9667ad7d0105a87900c3d9a1a4`. It ran 254 focused Chromium and Firefox tests, 4 rules tests, the picker-selected machine name guard, code checks and the viewer Node retry. The independent browser probe observed redraws during three smooth jumps in both engines, with zero document scroll accesses and the bottom reached every time. It also confirmed two-project access during Vivarium disclosure and scrolling, the unmerged Done case, the three approved mockup comparisons and the matched before/after fixture.
+
+## Verification after merging main
+
+After PR #462 landed, three guide source-reference conflicts were resolved in PR #463's branch. The sidebar source merged cleanly. Independent verification passed on `83d2193319cfa01dd3a8c3efa58917e4e88f5273`, with 78 targeted Node tests and 209 browser tests on Chromium and Firefox. The previously approved comparisons cover the unchanged sidebar UI.
+
+The first full run hit the viewer Node suite timeout. The second passed the browser suite again and reported one Node test file failure that passed by itself. The final full run used a separate cache directory seeded with the valid passing receipts and trace files, so other worktrees did not displace its cache entries. Pyflakes was unavailable and skipped by code checks.
+
+```text
+commit 83d2193319cfa01dd3a8c3efa58917e4e88f5273
+suite viewer-browser exit 0 seconds 1
+suite viewer-node exit 0 seconds 16
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 75
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 32
+```
