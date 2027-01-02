@@ -210,7 +210,18 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, claim marker and integrated fixtures | Applied link then durable receipt then resume | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-20 | done |
 | T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | done |
 
+| R1-1 | Clear completed pickup from the active board row | viewer/app/linear-handoff-recipient.js target and viewer/test/linear-handoffs.test.js native pickup fixture | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-2 | Keep verified pickup visible during refresh | viewer/app/linear-handoff-recipient.js discovery scheduling and dedicated synthetic discovery tests | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-3 | Show mockup and lesson counts in exact-file review | viewer/pages/thread/linear-handoff.js and sender handoff browser tests | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-4 | Display the exact handoff file size and share time | Recipient display projection and pickup browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-5 | Show repository access details and Linear fallback link | Recipient blocker UI and browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-6 | Show handed-off status on the desktop return row | Recipient return UI and desktop browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+| R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | — | pending |
+
 ## Log
+
+- 2027-01-01 — Full verification pass 1 on `23b5a80d2fb97eae3114b2a5742bf43b922ddb45` found recipient discovery, completion and comparison gaps. The focused validation commands passed. Remediation is recorded in `REMEDIATION-1.md`.
 
 - 2027-01-01 — The integrated feature passed all 569 focused Node tests and 96 Chromium tests with synthetic data. All seven approved mockup comparisons were published. Check Once Built rows 2 and 3 passed with local fixtures. Live Linear validation for row 1 remains unverified. Started Full verification.
 
