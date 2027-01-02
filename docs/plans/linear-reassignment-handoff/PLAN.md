@@ -11,10 +11,6 @@ created: 2027-01-01
 
 ## Open Questions
 
-### Q1 — When work is running, should Wheelchair offer to pause it?
-
-An issue can be reassigned while a lead or its helpers are working. Wheelchair can show the handoff as pending and tell the sender what needs to finish before sharing. An explicit pause action could also ask the thread to settle at a safe point, then open the same review. Recommend letting work settle and keeping the offer visible.
-
 ### Q2 — Agree the mockups
 
 Review the sender's pending offer and approval, the recipient's board, and the sender's pickup status as a set.
@@ -35,10 +31,11 @@ Review the sender's pending offer and approval, the recipient's board, and the s
 | D1 | Use Thorough mode. | Covers sharing, the normal handoff, and recovery paths. | user |
 | D2 | Require a separate sharing confirmation for the specific file and Linear issue. | The reassignment changes ownership. The upload shares chat history with everyone who can see the attachment and potentially any workspace member who gets the URL. | defaulted |
 | D3 | Use the existing workspace issue feed and Git handoff infrastructure as starting points. | Reassignment is already observed by the board and Git already arbitrates competing claims. | defaulted |
+| D4 | Let work finish before the sender reviews the handoff. | Keep the offer visible during work and show what still needs to finish. | user, card `30b5ef02-a655-64a9-3f26-7ae7310598d6` |
 
 ## Spec
 
-- Show an offer on an eligible linked thread when its issue passes from the signed-in sender to a different assignee, whether the reassignment starts in Wheelchair or Linear. Show the offer while the thread is busy, and preserve the existing checks before export.
+- Show an offer on an eligible linked thread when its issue passes from the signed-in sender to a different assignee, whether the reassignment starts in Wheelchair or Linear. Show the pending offer while the thread is busy and explain what needs to finish. Let existing work settle and recheck the existing export gates before opening the review. The sender must still review and approve the upload once the file is ready.
 - Show the intended assignee, workspace, issue, and what the exact handoff file contains. Explain Linear's workspace-level file access and require a separate affirmative upload action. A new destination or materially different file needs a fresh review. [Linear file storage authentication](https://linear.app/developers/file-storage-authentication)
 - Use the project's workspace through the shared Linear service for file upload, issue attachment and authenticated download. Linear documents a signed PUT followed by use of the resulting asset URL. The same asset URL on the same issue identifies an attachment on retry. [Linear upload API](https://linear.app/developers/how-to-upload-a-file-to-linear) · [Linear attachments API](https://linear.app/developers/attachments)
 - Give the current assignee a pickup action on their board. Reuse the existing handoff import and its repository checks. Keep the issue link on the imported thread. If Wheelchair or repository access is missing, leave a clear way to see the attachment or understand why work cannot resume.
