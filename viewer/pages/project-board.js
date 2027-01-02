@@ -361,13 +361,16 @@
         if (group?.missing_everywhere) section.append(el('p', 'board-linear-group-note', 'On this board only · no matching Linear label'));
         else if (group?.missing_label_in?.length) section.append(el('p', 'board-linear-group-note', 'No matching Linear label in ' + group.missing_label_in.join(', '))); 
         const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
+        const afterLane = [];
         if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : data.linear?.on ? 'No threads or issues' : 'No threads'));
         for (const item of items) {
           content.append(buildCard(item, id));
           const fallback = !quick && window.WCBoardLinear.handoffFallback(item.issue);
-          if (fallback) content.append(fallback);
+          if (!fallback) continue;
+          if (mode === 'priority' && id === 'active') afterLane.push(fallback);
+          else content.append(fallback);
         }
-        section.append(content); grid.append(section);
+        section.append(content); grid.append(section, ...afterLane);
       }
       nodes.push(grid);
     }
