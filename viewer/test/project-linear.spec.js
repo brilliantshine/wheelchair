@@ -895,6 +895,8 @@ test.describe('routing notices from the Linear workspace feed', () => {
     await expect(section.locator('.linear-status')).toContainText('Connected');
     await expect(page.getByText(commentBody, { exact: true })).toHaveCount(0);
 
+    const revision = () => page.evaluate(async () => (await (await fetch('/wheelchair/api/settings/revision')).json()).linear);
+    const before = await revision();
     const stopped = await page.evaluate(async project => {
       const url = '/wheelchair/api/linear-board/settings';
       const machine = 'hub';
@@ -908,8 +910,11 @@ test.describe('routing notices from the Linear workspace feed', () => {
     }, other);
     expect(stopped).toBe(200);
     await expect.poll(async () => (await view()).routing_notices, { intervals: [50] }).toEqual([]);
-    await page.clock.runFor(5100);
-    await expect(banner).toHaveCount(0);
+    await expect.poll(revision, { intervals: [50] }).not.toBe(before);
+    await expect.poll(async () => {
+      await page.clock.runFor(5000);
+      return banner.count();
+    }, { intervals: [50] }).toBe(0);
     await expect(section.locator('.linear-status')).toContainText('Connected');
   });
 });

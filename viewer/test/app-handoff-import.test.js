@@ -272,7 +272,7 @@ test('Advance stops an idle live lead before restarting', async () => {
 });
 
 test('Create starts the imported lead with its context and can route a new linked Linear comment', async (t) => {
-  const { setup, close, api, machinePost, waitForHubEffect } = require('./helpers/app.js');
+  const { setup, close, api, event, machinePost, waitForHubEffect } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const { startFakeLinear } = require('./helpers/linear.js');
   const { seedBoardWorkspace } = require('./helpers/linear-service.js');
@@ -305,6 +305,13 @@ test('Create starts the imported lead with its context and can route a new linke
   const start = c.machine.calls.find((call) => call.path === '/v1/sessions' && call.method === 'POST');
   assert.deepEqual(start.body.from_remote_branch, { sha });
   assert.equal(Object.hasOwn(start.body, 'base_branch'), false);
+  assert.equal((await event(c, thread.id, lead.name, 'ready')).status, 202);
+  assert.equal((await event(c, thread.id, lead.name, 'turn-ended')).status, 202);
+  await waitForHubEffect(
+    () => c.machine.sessions.get(lead.name)?.submits?.some(text => text.startsWith('[wc:context import]')),
+    'import context delivery'
+  );
+  assert.equal((await event(c, thread.id, lead.name, 'turn-ended')).status, 202);
 
   const target = { machine: 'hub', project: '/tmp/project' };
   const attempt = await api(c, '/settings/linear/sign-in', { method: 'POST', body: {
