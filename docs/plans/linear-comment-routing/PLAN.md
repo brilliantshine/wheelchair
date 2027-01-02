@@ -10,13 +10,6 @@ created: 2027-01-01
 
 ## Open Questions
 
-### Q1. Can Wheelchair identify a comment that mentions its signed-in person?
-
-- **Live result:** Wheelchair’s current comment feed picked up a real comment from an alternate account on this thread’s linked issue. We captured its edited revision after the author kept the @mention in place. A local read-only classifier found a plain-looking @ token and zero profile URLs on the workspace’s canonical Linear host. It captured neither the body text nor the account’s private details. The user confirmed their main account’s Linear Inbox described the issue activity as a mention. Together, these observations establish that Linear recognized the tag even though the current Wheelchair read did not expose a workspace profile URL. This sample rules out depending on the documented Markdown profile URL format as the sole detection method. It does not establish whether other formats occur.
-- **Next evidence:** Linear’s [public SDK schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql) has a `notifications` query for individual notifications received by the authenticated user. Its `IssueNotification` includes `category`, `type`, `commentId`, and recipient `user.id`. Check whether a bounded read through the existing workspace’s authorization returns a mention notification for this exact comment and current viewer. Compare with an ordinary comment notification, a notification after an added or removed mention, and a read or archived notification. Confirm whether the read works with the current OAuth grant and whether inbox settings affect coverage. Keep the current no-public-webhook constraint.
-- **Candidate request:** Use individual `notifications` with `includeArchived: true`, a bounded `createdAt` window around the known sample, pagination, and `viewer { id }`. Select `type`, `category`, `user { id }`, and `... on IssueNotification { commentId issueId }`. Match the known comment before testing the exact event-type filter. The grouped `inboxNotifications` query can hide individual items. The OAuth docs list the standard `read` grant and no notification-specific scope. A read with the real OAuth grant is still needed.
-- **Recommendation:** Keep plain-looking @ text out of account matching. Use an exact comment ID and recipient from a reliable Linear signal when verified. Treat any uncertainty in that signal as a routing decision to settle before review. A mention may reach the inbox separately from the comment feed, so verify the timing before allowing an ordinary reply on a potential tag.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -30,7 +23,9 @@ created: 2027-01-01
 | D2 | Resolve project and reply ownership together across all eligible projects in a workspace | The shared feed fans out to each watcher. Board follow scopes can overlap and writes.js deduplicates only inside a project/account. | defaulted |
 | D3 | Revalidate at send time and reconcile an uncertain write first | writes.js has a workspace check but its existing issue-update guard does not check a parent or source comment before a create. | defaulted |
 | D4 | Deliver a private app notification carrying a comment reference and read the text through a scoped tool | Session queue sources are assigned by the hub. User-source entries can be associated with consent in follow-through-consent.js. The existing project-lead message path uses user source and is unsuitable for this handoff. | defaulted |
-| D5 | Keep the live mention check open | There is no authorized sample available now. Continue planning the other behavior. | user |
+| D5 | Keep the live mention check open | There was no authorized sample available then. Continue planning the other behavior. | user |
+| D6 | Match tags using Linear’s individual issue comment notifications | The read-only live check returned `issueCommentMention` in `mentions` for the exact sample comment, issue, and current signed-in workspace person. The comment feed showed a plain-looking @ token and no workspace profile URL. | defaulted |
+| D7 | Give both feeds time to catch up and make a late match transfer authority only before a reply is committed | Linear publishes no atomic ordering promise across comments and notifications. A short wait plus a final synchronization point protects ordinary routing without holding it indefinitely. | defaulted |
 
 ## Spec
 
@@ -40,6 +35,13 @@ created: 2027-01-01
 - A linked live thread lead receives ordinary comments for its current issue. The project lead can answer a tagged comment, ask the user, or transfer ownership of that comment to the relevant thread lead. Each comment can produce at most one Wheelchair reply across leads, transfers, retries, and restarts.
 - Use the existing agent attribution line for outgoing replies. Suppress known agent posts even if someone edits their text. A real user comment is eligible even when the signed-in account is also the writer of agent posts.
 - Receive external text through a lead notification that cannot act as user consent. Send concise, issue-relevant replies that keep private Wheelchair chat out of Linear.
+
+### Detecting a tag
+
+- Use individual `notifications` through the existing `hub.linear` workspace connection. Match `type = issueCommentMention`, category `mentions`, the exact source `commentId` and `issueId`, and recipient `user.id` equal to the project's current workspace viewer. Ignore plain @ text, display names, profile URLs, and grouped inbox stacks as routing inputs. The temporary read-only OAuth test verified that an individual notification supplies these identifiers for a real editor mention.
+- Read only matching event types and bounded change pages, once per active workspace rather than per issue or per project, with an independent saved position. Include archived notifications. Process all pages before advancing the completion point. Reuse change polling and backoff conventions, and fence callbacks on account or connection changes. The notification reader must never mark anything read, change preferences, or change subscriptions.
+- Join comments and notifications in either arrival order before selecting a lead. Wait for a successful notification catch-up after the comment is observed and one further regular check before offering an ordinary comment to a thread lead. A positive match can route sooner. When the notification feed is unavailable or has an incomplete page, hold new assignments until it catches up. Recheck for a matching notification before handing an ordinary reply to the write queue if a newer cycle is due. Consume a late positive match that arrives before a fresh send by invalidating the thread lead's draft and assigning the project lead. A late match after a posted reply cannot start a second reply.
+- Treat a verified mention as an event on the source comment. An edit that adds a verified mention can change the route while no reply is posted. Once positively matched, keep project-lead ownership for later edits unless that lead handed it to the current thread lead. This covers a removed tag without assuming Linear withdraws its original inbox notification. Give the owner the updated comment, cancel stale drafts, and close an unsent request if the source is deleted.
 
 ### Project and lead ownership
 
@@ -83,11 +85,14 @@ created: 2027-01-01
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Linear can omit a mention notification or publish it after the reply has already been sent | The observed comment body cannot distinguish a real tag from typed text. The app relies on Linear's positive account-scoped event and gives it an extra poll to arrive. An already posted reply stays the sole Wheelchair reply. | lead-check |
 
 ## Check Once Built
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | A real alternate-account editor mention reaches the project lead of the selected workspace through the read-only individual-notification query. A plain @ string and a tag of a different account do not claim that route. | lead-check |
+| 2 | Verify the built poller's behavior when the comment arrives first, a notification is read or archived, an edit changes the mention, or the source is deleted before sending. There is one reply claimant and no stale reply reaches Linear. | lead-check |
 
 ## Review Rounds
 
@@ -105,6 +110,7 @@ created: 2027-01-01
 
 ## Log
 
-- Confirmed the idea. The source map is complete. A live mention fixture and authorized read path are still needed.
+- Confirmed the idea and mapped the current app. Captured the live comment-feed representation and confirmed the user saw the mention in their Linear Inbox.
 - Package history had no approved test workspace, recorded mention fixture, or existing read command. The temporary isolated OAuth test service used by the earlier workspace work was removed after that test. The current public Comment schema exposes its Markdown body and no structured person-mention field on the Comment object. Keep the probe inside an authorized path and retain only scrubbed evidence.
+- Live API test: a separate OAuth grant with only `read` resolved the exact test comment and matched the connected workspace viewer. With a lookup window derived from the comment's actual timestamps, the individual notifications query returned one matching `issueCommentMention` in category `mentions`. The initial narrower date window missed it. No live body, workspace or person IDs, or credentials were retained. The temporary grant was revoked and the local service was stopped. Its private forwarding route expires on the already scheduled timer.
 - Baseline on the current checkout: 189 tests passed across linear-changes, linear-hub, linear-writes, linear-guarded-writes, and project-lead-linear. These cover the existing service behavior and use fake Linear responses.
