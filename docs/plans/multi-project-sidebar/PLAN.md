@@ -50,7 +50,7 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 - Order all project groups and the index by the existing disambiguated label, case-insensitively, breaking ties by the canonical machine/project key. Activity and row sort never affect project order. Keep saved values `user`, `created` and `project`, labeled “Working first”, “Creation date” and “Last user turn” across views. The default select shows “Working first” where the mockups show “Last user turn”. Apply the chosen sort within each project. Only “Working first” in the normal active list ranks working rows first. Otherwise `user` and `project` rank by last user turn. Preserve existing secondary row order and filter scope. Hide the index in Search and Archive.
 - Use the existing identity, label and collision handling. The accessible project name includes its distinguishing path or machine when the visual label is truncated. Fit two index entries without index scrolling at the narrow and desktop mockup sizes, with independent vertical overflow for a longer index. The list scrolls independently of the index. On narrow Threads only the project index sticks within the thread list. New thread, search and sort scroll away. Opening any package leaves both project controls reachable.
 - Activate a project control to open its section if collapsed and scroll directly to the project heading in one action, including when the heading is near the end of the list. Activation never opens a lead or thread. The highlight marks the last index jump. Before a jump, highlight the first eligible group on Threads, or the current thread's displayed group in the sidebar, including its coordinator's group for a package member. Manual scrolling leaves the highlight in place. Keep this selection and scroll position across polling, subject to list boundaries. When the selected group disappears, use the initial fallback. The index controls work with keyboard and touch and retain focus across polling. Announce a visible selection and provide an accessible name and state for the control.
-- Show an active count and a separate Needs you count for each project. Active counts started, open ordinary threads and package members classified as active below. Exclude coordinators, project leads and the Personal assistant from the active count. Use the existing working status for the pulsing dot and Needs you for attention. Count each visible, non-archived thread once for attention, including eligible leads, coordinators and listed package members. Folded sections still contribute to the project signals.
+- Show Needs you when that count is nonzero. Otherwise show the active count when it is nonzero. Keep the working dot separate, with Needs you taking precedence for the dot as well. Active counts started, open ordinary threads and package members classified as active below. Exclude coordinators, project leads and the Personal assistant from the active count. Use the existing working status for the pulsing dot and Needs you for attention. Count each visible, non-archived thread once for attention, including eligible leads, coordinators and listed package members. Folded sections still contribute to the project signals.
 
 ### Package list
 
@@ -69,7 +69,7 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 - Run `node test-support/code-checks.js`.
 - Use focused Node tests for the pure project-order, count and package classification rules. Update the existing order and working-first browser expectations in `viewer/test/app-threads.spec.js`. Cover index jump from a scrolled package into a collapsed group, keyboard focus through polling, and normal, search and Archive view transitions at the browser layer. Add net-new scenarios in a behavior-named sibling spec if the existing file cannot take them within the size limit.
-- Extend `viewer/test/app-packages.spec.js` for the six-item example, disclosure without loss of access to the other project, persisted package collapse, a matching hidden member in search, and reopened or selected members. Use desktop and narrow coverage only for geometry and project access, and tag the responsive and scrolling cases for Firefox. Run `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js`, adding any new sibling spec. Register only dependencies the test picker cannot infer.
+- Update existing `viewer/test/app-packages.spec.js` assertions to check the new summary and open the disclosure before checking folded items. Extend the spec for the six-item example, disclosure without loss of access to the other project, persisted package collapse, a matching hidden member in search, and reopened or selected members. Use desktop and narrow coverage only for geometry and project access, and tag the responsive and scrolling cases for Firefox. Run `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js`, adding any new sibling spec. Register only dependencies the test picker cannot infer.
 
 ## Accepted Risks
 
@@ -79,9 +79,9 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 ### Round 1 · 2027-01-01
 
-**Lanes:** Intent and mechanics, separate families preferred.
+**Lanes:** Intent · Claude Opus. Mechanics · Gemini 4 Neon. Cross-family: yes.
 
-**Input:** `a5f0e5965ef69c890596ad51075b66515225cfb7`. **State:** reserved.
+**Input:** `a5f0e5965ef69c890596ad51075b66515225cfb7`. **Outcome:** clean.
 
 **Changed since:** Initial review of the full Spec.
 
@@ -94,6 +94,10 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 | Intent | minor | Sticky scope on narrow screens is unclear | upheld | Pin only the project index within the list. |
 | Intent | minor | An unopened ready stub has no section | upheld | Make Other the fallback section. |
 | Intent | minor | Browser coverage repeats viewports and tests pure rules | upheld | Move pure rules to Node and reserve the viewport pair for layout. |
+
+| Mechanics | minor | Default sort named inconsistently | upheld | Use the same fix as the intent finding. |
+| Mechanics | minor | Index attention count display is ambiguous | upheld | Show Needs you before active count, as in the mockups. |
+| Mechanics | minor | Existing package tests assume full expansion | upheld | Update summary and disclosure assertions. |
 
 ## Prior Work
 
