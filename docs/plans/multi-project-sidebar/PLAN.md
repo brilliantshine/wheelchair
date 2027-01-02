@@ -134,10 +134,20 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | in_progress |
+| T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
 
 ## Log
 
 2027-01-01 · Ready check before approval. The hub answered the session listing, the local hub and machine units are active, and Codex preflight passed. No planning sub-lead is live or starting. Wheelchair rechecks service version and the thread CLI when Start building is pressed.
 
 - 2027-01-01 — Gemini launch queued for quota recovery. Dispatched T1 on GPT.
+
+- 2027-01-01 — Choice: T1, thread-list-rules.js uses case-insensitive collation with accents distinguished, a canonical key tie break, serialized sessions for started work, and canonical item stage for package completion.
+- 2027-01-01 — Choice: T1, threads.js adds only the trailing scroll room needed for a jump and retains the index offset and focus through polling.
+- 2027-01-01 — Choice: T1, threads.js restores the fallback index control when a focused project disappears. Search and Archive start at the top and Archive keeps visit-local fold copies.
+- 2027-01-01 — Choice: T1, threads.js keeps disclosure across whole-package toggles during a visit. Reload restores the saved whole-package fold and starts compact.
+- 2027-01-01 — Choice: T1, app.css uses a desktop list scroller and narrow document scrolling. The selected project is echoed beside its heading.
+- 2027-01-01 — Choice: T1, app-project-index.spec.js uses the resettable hub and poll callback. Its current member uses a different project path to exercise coordinator-based selection.
+- 2027-01-01 — Choice: T1, app-packages.spec.js runs the non-layout navigation once. The shared index spec covers geometry at both entry points.
+- 2027-01-01 — Choice: T1, The worker committed the implementation before the report to let the code checker see the new tracked files.
+- 2027-01-01 — T1 accepted (band: self): inspected the diff and all report pages, independently passed code checks, 4 Node tests and 184 browser tests, and checkpointed the three approved comparisons and supplementary desktop disclosure.
