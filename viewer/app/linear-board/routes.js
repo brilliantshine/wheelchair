@@ -46,6 +46,14 @@ async function dispatch(hub, request, response, url, bits, body, send) {
     throw appError(404, 'Not found');
   }
   if (bits.length !== 2) throw appError(404, 'Not found');
+  if (action === 'handoff-pickup' && method === 'POST') {
+    const required = ['machine', 'project', 'issue', 'pickup_id'];
+    if (!keys(body, [...required, 'check_only']) || !required.every(key => string(body[key])) ||
+        !/^[a-f0-9]{64}$/.test(body.pickup_id) || body.check_only !== undefined && typeof body.check_only !== 'boolean') {
+      throw appError(400, 'Invalid request');
+    }
+    return send(response, 200, await hub.linearHandoffs.pickup(body));
+  }
   if (action === 'settings' && method === 'PUT') {
     if (!validSettings(body)) throw appError(400, 'Invalid request');
     return send(response, 200, await hub.linearBoard.saveSettings(body));

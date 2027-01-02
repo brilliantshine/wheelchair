@@ -30,7 +30,7 @@ function nativeDouble(hub) {
       const history = [{ text: 'Synthetic history' }];
       const bytes = Buffer.from(JSON.stringify({
         format: 'wheelchair-handoff', version: 7, thread: { id }, linear: { ...linear, export_id },
-        history, repository: 'test/synthetic', branch: 'synthetic', head: 'a'.repeat(40)
+        history, repository: 'github.com/synthetic/repository', branch: `wc/${id}`, head: 'a'.repeat(40)
       }));
       preview = { export_id, sha256: sha(bytes), bytes, history, filename: 'synthetic.json' };
       return preview;
@@ -42,6 +42,12 @@ function nativeDouble(hub) {
     async discardLinearPreview(_, id, exportId) {
       this.discards.push(exportId);
       if (preview?.export_id === exportId) preview = null;
+    },
+    async settleLinearExport(_, id, binding, identity) {
+      const thread = await hub.thread(id);
+      if (!thread._handoff_exports?.[identity.export_id]?.pushed) return { state: 'pending' };
+      await this.publishLinearExport(hub, id, binding, identity, { recheck: () => false });
+      return { state: 'frozen' };
     },
     async publishLinearExport(_, id, binding, identity, { recheck }) {
       const result = await this.readLinearPreview(hub, id, binding, identity);
@@ -84,7 +90,7 @@ async function isolated() {
     async download() { return files.bytes; },
     async publish(input) {
       trace.publish.push(input);
-      const record = { id: 'real-attachment', issue_id: issueId, asset_url: input.assetUrl, metadata: input.metadata };
+      const record = { id: 'real-attachment', issue_id: issueId, asset_url: input.assetUrl, metadata: input.metadata, updated_at: '2027-01-01T00:00:00Z' };
       const receipt = files.pendingPublish ? { status: 'uncertain' } : { status: 'settled', ok: true, record };
       trace.receipts.set(input.key, receipt);
       files.landed = record;
@@ -93,6 +99,7 @@ async function isolated() {
     async find() { return files.landed || null; },
     async remove(input) {
       trace.remove.push(input);
+      files.landed = null;
       assert.equal(input.assigneeId, issue.assignee_id);
       trace.receipts.set(input.key, { status: 'settled', ok: true, record: { id: input.attachmentId, removed: true } });
       return { key: input.key, id: input.attachmentId };
@@ -101,6 +108,10 @@ async function isolated() {
   };
   const hub = {
     stateDir, now: () => Date.parse('2027-01-01'), thread: async () => thread,
+    client: { handoff: async (_machine, input) => {
+      assert.equal(input.action, 'export-state');
+      return { ...input, result: 'head-available', remote_tip: input.head, drained: true };
+    } },
     linearBoard: {
       project: async () => ({ key: 'test' }), store: { get: async () => entry }, sync: { fresh: new Set() },
       async assign(input) { trace.assign.push(input); return { ok: true }; }
@@ -172,6 +183,7 @@ test('the exact preview survives observation replay and stale approval sends not
   assert.deepEqual(previous.history, [{ text: 'Synthetic history' }]);
   assert.equal(previous.bytes, Buffer.byteLength(JSON.stringify(previous.export)));
   assert.deepEqual(previous.assignee, { name: 'Other' });
+  assert.equal(previous.filename, 'synthetic.json');
   ctx.entry.issues[issueId].record.assignee_id = 'display-only';
   assert.equal(await readState(ctx), 'ready');
   assert.deepEqual(await action(ctx, 'preview'), previous);
@@ -220,6 +232,7 @@ test('restart retries uncertain push and upload with one export and one asset, t
   await ctx.hub.linearHandoffs.tick();
   const response = (await read(ctx)).body;
   assert.equal(response.state, 'shared');
+  assert.equal(response.filename, 'synthetic.json');
   assert.equal(ctx.trace.publish.length, 1);
   assert.equal(JSON.stringify(response).includes('real-attachment'), false);
   assert.equal(JSON.stringify(response).includes(assetUrl), false);
@@ -257,7 +270,8 @@ test('cancellation waits for an uncertain publish and removes by actual ID under
   await ctx.hub.linearHandoffs.tick();
   assert.equal(ctx.trace.remove[0].assigneeId, null);
   assert.equal(ctx.trace.remove[0].attachmentId, 'real-attachment');
-  assert.equal(ctx.trace.remove[0].metadata.assignee_id, 'other');
+  assert.equal(ctx.trace.publish[0].metadata.assignee_id, 'other');
+  assert.equal(ctx.trace.remove[0].expectedUpdatedAt, '2027-01-01T00:00:00Z');
   assert.equal((await read(ctx)).body.can_undo, true);
 });
 
@@ -366,4 +380,345 @@ test('real board assign and feed deliver a single stable review before acknowled
   assert.equal(ownerWork[0].export_id, beforeAck.export.linear.export_id);
   assert.equal(ownerWork.length, 1);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+async function localExport(ctx, issue = issueId, overrides = {}) {
+  const binding = { workspace_id: 'workspace', issue_id: issue, assignee_id: 'person', export_id: randomUUID() };
+  const file = {
+    format: 'wheelchair-handoff', version: 7, exported_at: '2027-01-01T00:00:00Z', stage: 'package',
+    thread: { id: threadId, title: 'Synthetic handoff', slug: null }, linear: binding,
+    repository: 'github.com/synthetic/repository', branch: `wc/${threadId}`, head: 'a'.repeat(40), history: [],
+    ...overrides
+  };
+  const bytes = Buffer.from(JSON.stringify(file));
+  const context = { ...board.project, thread_id: threadId, repository: file.repository, branch: file.branch, head: file.head,
+    linear: binding, digest: sha(bytes) };
+  const { files } = await ctx.hub.linear.forProject(board.project);
+  const { assetUrl } = await files.upload({ issueId: issue, assigneeId: binding.assignee_id, bytes, filename: 'synthetic-handoff.wheelchair.json' });
+  ctx.fake.data.nextAttachmentId = `actual-${issue}`;
+  const key = `fixture-publish:${binding.export_id}`;
+  await files.publish({ key, issueId: issue, assigneeId: binding.assignee_id, assetUrl, title: 'Wheelchair handoff', metadata: {
+    wheelchair_handoff: 1, ...binding, sha256: context.digest, head: file.head, branch: file.branch,
+    repository: file.repository, thread_id: threadId, sender_id: 'other'
+  } });
+  await board.until(async () => (await files.receipt(key))?.ok === true);
+  return { context, bytes, assetUrl };
+}
+
+function machineProof(hub) {
+  const git = { repository: 'github.com/synthetic/repository', head: 'a'.repeat(40), claim: 'b'.repeat(40), calls: [] };
+  hub.client.handoff = async (_machine, input) => {
+    git.calls.push(input);
+    if (input.action === 'inspect') {
+      if (git.error) return { result: 'failed', error: git.error };
+      return { repository: git.repository, remote_tip: git.head, remote_has_branch: true, remote_contains_head: true, relation: git.relation };
+    }
+    if (input.action === 'export-state') {
+      if (git.legacy || input.repository !== git.repository) return { result: 'unknown' };
+      return { ...input, result: git.head === input.head ? 'head-available' : 'unknown', remote_tip: git.head, drained: true };
+    }
+    assert.equal(input.action, 'claim-state');
+    return { result: git.head === input.sha ? 'landed' : 'moved', remote_tip: git.head, drained: true,
+      ...(git.marker === input.pickup_digest && git.claim === input.sha && git.parent === input.parent && { pickup_matches: true }) };
+  };
+  return git;
+}
+
+const readBoard = ctx => board.appRoute(ctx, 'GET', 'boards?' + new URLSearchParams(board.project));
+const pickup = (ctx, pickup_id, extra = {}) => board.appRoute(ctx, 'POST', 'linear-board/handoff-pickup', {
+  ...board.project, issue: issueId, pickup_id, ...extra
+});
+
+test('board discovery refreshes independently, checks access without a claim, and rejects stale Git or account state', async t => {
+  const ctx = await board.linkedSetup(t);
+  const git = machineProof(ctx.hub);
+  await ctx.hub.linearHandoffs.tick();
+  const firstRead = await readBoard(ctx);
+  assert.equal(firstRead.body.items[0].issue.handoff, undefined);
+  const checks = ctx.fake.requests('FileAttachments').length;
+  const exported = await localExport(ctx);
+  assert.equal((await readBoard(ctx)).body.items[0].issue.handoff, undefined);
+  ctx.advance(31_000);
+  let view;
+  await board.until(async () => Boolean(view = (await readBoard(ctx)).body.items[0]?.issue.handoff));
+  assert.equal(view.state, 'ready');
+  assert.equal(view.filename, 'synthetic-handoff.wheelchair.json');
+  assert.equal(view.from, 'Other');
+  assert.ok(ctx.fake.requests('FileAttachments').length > checks);
+  assert.doesNotMatch(JSON.stringify(view), /uploads\.linear|actual-first|pickup_sha256|workspace_id/);
+
+  git.repository = 'github.com/synthetic/wrong';
+  const denied = await pickup(ctx, view.pickup_id, { check_only: true });
+  assert.equal(denied.body.handoff.state, 'blocked');
+  assert.match(denied.body.handoff.reason, /does not match/);
+  await assert.rejects(pickup(ctx, view.pickup_id), { kind: 'linear-access' });
+  git.repository = exported.context.repository;
+  git.error = 'repository not found';
+  assert.match((await pickup(ctx, view.pickup_id, { check_only: true })).body.handoff.reason, /cannot access/);
+  git.error = 'network timeout';
+  assert.match((await pickup(ctx, view.pickup_id, { check_only: true })).body.handoff.reason, /could not be checked/);
+  git.error = null;
+  git.legacy = true;
+  assert.equal((await pickup(ctx, view.pickup_id, { check_only: true })).body.handoff.state, 'blocked');
+  git.legacy = false;
+  const writes = ctx.fake.requests('UpdateAttachmentReceipt').length;
+  assert.deepEqual((await pickup(ctx, view.pickup_id, { check_only: true })).body, { handoff: view });
+  assert.equal(ctx.fake.requests('UpdateAttachmentReceipt').length, writes);
+  assert.deepEqual(await ctx.hub.linearHandoffs.receipts.records(), {});
+
+  // Like native Undo, the branch moved while the assignment stayed the same.
+  git.head = git.claim;
+  await assert.rejects(pickup(ctx, view.pickup_id), { kind: 'linear-mismatch' });
+  git.head = exported.context.head;
+  const signIn = ctx.hub.linear.items.get('workspace').signin;
+  signIn.record.person = { id: 'other', name: 'Other' };
+  assert.equal((await readBoard(ctx)).body.items.some(row => row.issue?.handoff), false);
+  await assert.rejects(pickup(ctx, view.pickup_id), error => [404, 409].includes(error.status));
+  assert.ok(git.calls.every(call => ['inspect', 'export-state', 'claim-state'].includes(call.action)));
+});
+
+test('manual verification needs no follow scope and receipt intent survives restart and unassignment', async t => {
+  const ctx = await board.linkedSetup(t);
+  const git = machineProof(ctx.hub);
+  const issue = 'unfollowed';
+  const raw = board.issue(issue, 'team-b', 'open-b', 'person', 'other');
+  ctx.fake.data.issues.push(raw);
+  const { context, assetUrl } = await localExport(ctx, issue);
+  const originalRevision = ctx.fake.data.attachments.find(row => row.id === `actual-${issue}`).updatedAt;
+  assert.equal((await readBoard(ctx)).body.items.some(row => row.issue?.id === issue), false);
+  await assert.rejects(ctx.hub.linearHandoffs.verifyPickup({ ...context, digest: '0'.repeat(64) }), { kind: 'linear-mismatch' });
+  assert.equal(await ctx.hub.linearHandoffs.verifyPickup(context), true);
+
+  const receipt = { ...context, claim_sha: git.claim };
+  await ctx.hub.linearHandoffs.queuePickupReceipt(receipt);
+  ctx.hub.linearHandoffs = new LinearHandoffs(ctx.hub);
+  await ctx.hub.linearHandoffs.queuePickupReceipt(receipt);
+  assert.equal(Object.keys(await ctx.hub.linearHandoffs.receipts.records()).length, 1);
+  raw.assignee = null;
+  git.head = git.claim;
+  git.parent = context.head;
+  await ctx.hub.linearHandoffs.receipts.tick();
+  assert.equal(ctx.fake.requests('UpdateAttachmentReceipt').length, 0);
+  git.marker = context.digest;
+  ctx.fake.dropReplyAfterApplying('UpdateAttachmentReceipt');
+  await board.until(async () => {
+    await ctx.hub.linearHandoffs.receipts.tick();
+    const workspace = ctx.hub.linear.items.get('workspace');
+    return workspace.writes.entries.some(entry => entry.op === 'updateAttachmentReceipt' && entry.status === 'uncertain');
+  });
+  const oldHub = ctx.hub;
+  await oldHub.close();
+  ctx.advance(60_000);
+  const { Hub } = require('../app/hub');
+  const restarted = new Hub({
+    stateDir: oldHub.stateDir, origins: { loopback: board.ORIGIN }, codeVersion: 'test',
+    now: oldHub.now, linearTickInterval: 10
+  });
+  restarted.linear.baseUrl = ctx.fake.url;
+  restarted.linear.attempts.client.baseUrl = ctx.fake.url;
+  restarted.client.handoff = oldHub.client.handoff;
+  t.after(() => restarted.close());
+  await restarted.init();
+  await board.until(async () => {
+    await restarted.linearHandoffs.receipts.tick();
+    return Object.values(await restarted.linearHandoffs.receipts.records())[0]?.settled;
+  });
+  const receiver = ctx.fake.data.attachments.find(row => row.id === `actual-${issue}`);
+  assert.equal(receiver.metadata.pickup_attachment_id, receiver.id);
+  assert.equal(receiver.metadata.pickup_assignee_id, 'person');
+  assert.equal(receiver.metadata.pickup_claim_sha, git.claim);
+  assert.equal(receiver.metadata.pickup_head, context.head);
+  assert.equal(receiver.metadata.pickup_sha256, context.digest);
+  assert.equal(ctx.fake.requests('UpdateAttachmentReceipt').length, 1);
+  const { files } = await restarted.linear.forProject(board.project);
+  const key = 'earlier-unclaimed-removal';
+  await files.remove({ key, issueId: issue, attachmentId: receiver.id, assigneeId: null, assetUrl,
+    expectedUpdatedAt: originalRevision, unlessPickedUp: true });
+  await board.until(async () => (await files.receipt(key))?.kind === 'conflict');
+  assert.equal(ctx.fake.requests('RemoveAttachment').length, 0);
+  assert.equal(ctx.fake.data.attachments.find(row => row.id === receiver.id).metadata.pickup_claim_sha, git.claim);
+});
+
+test('a newer return appears on the original linked thread row', async t => {
+  const ctx = await board.linkedSetup(t);
+  const git = machineProof(ctx.hub);
+  await board.thread(ctx, threadId, { title: 'Original', branch: `wc/${threadId}` });
+  assert.deepEqual(await board.boardRoute(ctx, 'POST', 'link', { ...board.project, thread: threadId, issue: issueId }), { ok: true });
+  const thread = await ctx.hub.thread(threadId);
+  thread.handed_off = { kind: 'linear', head: 'c'.repeat(40), at: '2026-01-01T00:00:00Z', stage: 'package' };
+  thread._handed_off_export = { id: randomUUID(), sha256: 'd'.repeat(64) };
+  await ctx.hub.save(thread);
+  git.relation = 'ahead';
+  await localExport(ctx);
+  ctx.advance(31_000);
+  let target;
+  await board.until(async () => {
+    target = (await readBoard(ctx)).body.items.filter(row => row.issue?.id === issueId);
+    return target.some(row => row.issue.handoff?.state === 'return');
+  });
+  assert.equal(target.length, 1);
+  assert.equal(target[0].id, threadId);
+  git.relation = 'same';
+  await assert.rejects(pickup(ctx, target[0].issue.handoff.pickup_id), { kind: 'linear-mismatch' });
+});
+
+test('cancellation keeps a moved export with no verified receipt pending, including on an older machine', async () => {
+  const ctx = await isolated();
+  assert.equal((await approve(ctx)).state, 'shared');
+  const git = machineProof(ctx.hub);
+  ctx.assign('third');
+  git.head = git.claim;
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(ctx.trace.remove.length, 0);
+  assert.equal(await readState(ctx), 'cancelled');
+  git.head = 'a'.repeat(40);
+  git.legacy = true;
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(ctx.trace.remove.length, 0);
+  git.legacy = false;
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(ctx.trace.remove.length, 1);
+});
+
+test('sender accepts an exact scalar receipt only with independent non-Undo claim proof', async () => {
+  const ctx = await isolated();
+  ctx.native.previewLinearExport = async (_, id, linear) => {
+    const export_id = randomUUID();
+    const file = { format: 'wheelchair-handoff', version: 7, exported_at: '2027-01-01T00:00:00Z',
+      thread: { id, title: 'Synthetic', slug: 'synthetic' }, linear: { ...linear, export_id },
+      stage: 'approved', history: [], repository: 'github.com/synthetic/repository', branch: `wc/${id}`, head: 'a'.repeat(40) };
+    const bytes = Buffer.from(JSON.stringify(file));
+    const result = { export_id, sha256: sha(bytes), bytes, history: file.history, filename: 'synthetic.wheelchair.json' };
+    ctx.native.readLinearPreview = async () => result;
+    return result;
+  };
+  const review = await action(ctx, 'preview');
+  await action(ctx, 'approve', { preview_id: review.preview_id });
+  const { metadata } = ctx.files.landed;
+  const git = machineProof(ctx.hub);
+  git.parent = metadata.head;
+  git.head = git.claim;
+  git.marker = metadata.sha256;
+  const receipt = { attachment_id: 'real-attachment', pickup_attachment_id: 'forged-id', pickup_workspace_id: metadata.workspace_id,
+    pickup_issue_id: metadata.issue_id, pickup_export_id: metadata.export_id, pickup_assignee_id: metadata.assignee_id,
+    pickup_sha256: metadata.sha256, pickup_head: metadata.head, pickup_claim_sha: git.claim };
+  Object.assign(metadata, receipt);
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(await readState(ctx), 'shared');
+  assert.equal(git.calls.length, 0);
+  metadata.pickup_attachment_id = 'real-attachment';
+  const marker = git.marker;
+  git.marker = '0'.repeat(64);
+  ctx.assign('third');
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal(await readState(ctx), 'cancelled');
+  assert.equal(ctx.trace.remove.length, 0);
+  git.marker = marker;
+  await ctx.hub.linearHandoffs.tick();
+  const status = (await read(ctx)).body;
+  assert.equal(status.state, 'picked_up');
+  assert.equal(status.filename, review.filename);
+  assert.equal(ctx.trace.remove.length, 0);
+  assert.doesNotMatch(JSON.stringify(status), /real-attachment|uploads\.linear/);
+});
+
+for (const scenario of ['board create and reopen', 'board return', 'manual unfollowed issue']) {
+  test(`native pickup binds one issue through ${scenario}`, {
+    skip: typeof require('../app/handoff-import').prepareLinearPickup !== 'function' && 'Requires native Linear import'
+  }, async t => {
+    const ctx = await board.linkedSetup(t);
+    const { hub } = ctx;
+    const git = machineProof(hub);
+    const returning = scenario === 'board return';
+    const manual = scenario === 'manual unfollowed issue';
+    const issue = manual ? 'outside' : issueId;
+    if (manual) ctx.fake.data.issues.push(board.issue(issue, 'team-b', 'open-b', 'person', 'other'));
+    if (returning) {
+      const original = await board.thread(ctx, threadId, { title: 'Original', branch: `wc/${threadId}` });
+      await hub.linearBoard.link({ ...board.project, thread: original.id, issue });
+      original.handed_off = { kind: 'linear', head: 'c'.repeat(40), at: '2026-01-01T00:00:00Z', stage: 'package' };
+      original._handed_off_export = { id: 'original-export', sha256: 'd'.repeat(64) };
+      await hub.save(original);
+      git.relation = 'ahead';
+    }
+    const { context, bytes } = await localExport(ctx, issue);
+    hub.call = async () => ({ checked: { ok: true, path: board.project.project } });
+    hub.client.call = require('./helpers/handoff-plan').call();
+    const read = hub.client.handoff;
+    const nativeCalls = [];
+    hub.client.handoff = async (machine, input) => {
+      switch (input.action) {
+        case 'known': return { known: false, checked_out: [] };
+        case 'running': return { names: [] };
+        case 'claim-commit':
+          nativeCalls.push(input);
+          assert.equal(input.parent, context.head);
+          return { sha: git.claim };
+        case 'claim-push':
+          nativeCalls.push(input);
+          assert.equal(input.parent, git.head);
+          git.parent = input.parent;
+          git.head = input.sha;
+          git.marker = context.digest;
+          return { result: 'landed' };
+        case 'set-branch':
+        case 'reopen':
+          nativeCalls.push(input);
+          return { result: 'ok' };
+        default: return read(machine, input);
+      }
+    };
+    const { key } = await hub.linearBoard.project(board.project);
+    let started = 0;
+    hub.restartLead = async () => {
+      assert.deepEqual((await hub.linearBoard.store.get(key)).links[threadId], { issue_id: issue, round: 1 });
+      started++;
+    };
+    let doPickup;
+    if (manual) {
+      assert.equal((await readBoard(ctx)).body.items.some(row => row.issue?.id === issue), false);
+      doPickup = () => board.appRoute(ctx, 'POST', 'threads/import?' + new URLSearchParams(board.project), JSON.parse(bytes));
+    } else {
+      ctx.advance(31_000);
+      let view;
+      await board.until(async () => {
+        const row = (await readBoard(ctx)).body.items.find(row => row.issue?.id === issue);
+        view = row?.issue.handoff;
+        return view?.state === (returning ? 'return' : 'ready');
+      });
+      doPickup = () => pickup(ctx, view.pickup_id);
+    }
+    const applied = await doPickup();
+    assert.deepEqual(applied, { status: 200, body: { id: threadId, outcome: returning ? 'advanced' : 'created' } });
+    assert.equal(started, 1);
+    assert.equal((await hub.thread(threadId)).handed_off, null);
+    assert.deepEqual(await doPickup(), { status: 200, body: { id: threadId, outcome: 'opened' } });
+    assert.equal(started, 1);
+    assert.deepEqual(nativeCalls.map(call => call.action), ['claim-commit', 'claim-push', 'set-branch', 'reopen']);
+    const entry = await hub.linearBoard.store.get(key);
+    assert.deepEqual(entry.links, { [threadId]: { issue_id: issue, round: 1 } });
+    assert.deepEqual(entry.handoff_reservations, {});
+  });
+}
+
+test('a newly visible assignment kicks discovery before refresh is due and a deleted attachment refuses pickup', async t => {
+  const ctx = await board.linkedSetup(t);
+  const git = machineProof(ctx.hub);
+  await ctx.hub.linearHandoffs.tick();
+  const issue = 'newly-assigned';
+  const raw = board.issue(issue, 'team-a', 'open-a', 'person', 'other');
+  raw.createdAt = raw.updatedAt = new Date(ctx.hub.now()).toISOString();
+  ctx.fake.data.issues.push(raw);
+  const { assetUrl } = await localExport(ctx, issue);
+  const owner = ctx.hub.linearBoard;
+  await owner.sync.request(await owner.project(board.project));
+  let view;
+  await board.until(async () => Boolean(view = (await readBoard(ctx)).body.items.find(row => row.issue?.id === issue)?.issue.handoff));
+  assert.equal(view.state, 'ready');
+  const { files } = await ctx.hub.linear.forProject(board.project);
+  const key = 'fixture-remove';
+  await files.remove({ key, issueId: issue, assetUrl, attachmentId: `actual-${issue}`, assigneeId: 'person' });
+  await board.until(async () => (await files.receipt(key))?.ok === true);
+  await assert.rejects(pickup(ctx, view.pickup_id, { issue }), { kind: 'linear-mismatch' });
+  assert.ok(git.calls.every(call => ['inspect', 'export-state'].includes(call.action)));
 });

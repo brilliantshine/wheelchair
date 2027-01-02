@@ -70,7 +70,12 @@ class LinearBoard {
     try { item = await this.project(input); }
     catch (error) { if (error.status === 400) return { ...board, linear: { on: false } }; throw error; }
     const entry = await this.store.get(item.key);
-    if (!await this.on(item, entry)) { this.sync.inactive.add(item.key); this.sync.last.delete(item.key); return { ...board, linear: { on: false } }; }
+    if (!await this.on(item, entry)) {
+      this.sync.inactive.add(item.key);
+      this.sync.last.delete(item.key);
+      this.hub.linearHandoffs?.recipients?.forget(item.key);
+      return { ...board, linear: { on: false } };
+    }
     if (this.sync.inactive.has(item.key)) this.sync.fresh.add(item.key);
     const linear = await this.handle(item);
     const identity = linear?.identity();
@@ -101,6 +106,9 @@ class LinearBoard {
       const matching = match.matchingLabels(groups, entry.labels, record.team_id);
       items.push({ id: `linear:${record.id}`, is_issue: true, title: record.title, lane: match.laneForState(state, lanes), group: match.groupForNewCard({ now: record.label_ids, matching }), stage: 'Linear issue', issue: this.issueView(entry, saved, groups) });
     }
+    const recipients = this.hub.linearHandoffs?.recipients;
+    if (current && state === 'connected') recipients?.project(item, entry, identity, items);
+    else recipients?.forget(item.key);
     const waiting = Object.values(entry.changes).reduce((count, change) => count + Number(Boolean(change?.sending)) + Number(Boolean(change?.waiting)), 0);
     return { ...board, groups, items, linear: { on: true, state: state === 'ended' || state === 'signing-out' ? 'ended' : state === 'trouble' ? 'offline' : 'ok', waiting, followed_name: entry.follow?.name, me: identity?.person } };
   }
@@ -178,6 +186,7 @@ class LinearBoard {
     await this.store.change(key, () => Store.DELETE);
     this.sync.last.delete(key);
     this.sync.watched.delete(key);
+    this.hub.linearHandoffs?.recipients?.forget(key);
   }
 
   async issueOf(threadId) {

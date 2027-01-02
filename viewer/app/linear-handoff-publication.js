@@ -114,16 +114,32 @@ async function remove(owner, attempt) {
   // A changed guard uses a new remove key. An uncertain send under that same
   // guard keeps its key, including when Linear has already deleted the attachment.
   const guard = attempt.removal;
-  const removal = guard?.assignee_id === assigneeId ? guard : { assignee_id: assigneeId, revision: (guard?.revision || 0) + 1 };
+  if (guard) {
+    const receipt = await linear.files.receipt(removalKey(attempt, guard.revision));
+    if (receipt?.status === 'settled' && receipt.ok && receipt.record?.id === attempt.attachment_id && receipt.record.removed) {
+      return owner.patch(attempt, { removed: true });
+    }
+    if (receipt && receipt.status !== 'settled') throw appError(503, 'The Linear attachment removal is still pending.');
+  }
+  const row = await linear.files.find({ issueId: attempt.issue_id, assetUrl: attempt.assetUrl, attachmentId: attempt.attachment_id });
+  if (!matchesAttachment(attempt, row)) throw appError(409, 'The earlier Linear attachment must be verified before removing it.');
+  const removal = { assignee_id: assigneeId, revision: (guard?.revision || 0) + 1 };
   await owner.patch(attempt, { removal });
   const fresh = await liveContext(hub, attempt);
   if (fresh.assigneeId !== assigneeId) throw stale();
+  attempt = await owner.verifyReceipt(await owner.find(attempt), fresh);
+  if (attempt.picked_up_at) return;
+  if (!await owner.receipts.canRemove(attempt)) {
+    await owner.patch(attempt, { ownership_pending: true });
+    throw appError(503, 'Waiting to reconcile GitHub ownership before removing the attachment.');
+  }
+  if (attempt.ownership_pending) await owner.patch(attempt, { ownership_pending: false });
   linear = fresh.linear;
   const key = removalKey(attempt, removal.revision);
   await linear.files.remove({
     key, issueId: attempt.issue_id, assigneeId,
     assetUrl: attempt.assetUrl, attachmentId: attempt.attachment_id,
-    metadata: { ...attempt.metadata, attachment_id: attempt.attachment_id }
+    expectedUpdatedAt: row.updated_at, unlessPickedUp: !attempt.undone
   });
   const result = await linear.files.receipt(key);
   if (result?.status !== 'settled' || !result.ok || result.record?.id !== attempt.attachment_id || !result.record.removed) {
