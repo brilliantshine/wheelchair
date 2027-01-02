@@ -218,7 +218,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-6 | Show handed-off status on the desktop return row | Recipient return UI and desktop browser test | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-27 | done |
 | R1-7 | Ignore completed handoff history when selecting an actionable export | Recipient attachment discovery and local fixture regression | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-28 | done |
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
-| R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | — | pending |
+| R2-1 | Restore the ordered thread module list and recheck full-suite failures | `viewer/pages/thread.html`, popup loader and sender browser validation | Full-run remediation on the pinned revision and targeted retry commands | Native top (GPT) | wc-d185cb4c581c-worker-29 | in_progress |
 
 ## Log
 
