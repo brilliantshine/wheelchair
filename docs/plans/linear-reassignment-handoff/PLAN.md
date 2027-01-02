@@ -38,6 +38,8 @@ Show when a build reaches a supported export point, and show a newer handoff on 
 | D11 | Follow the current assignee while the sender's thread still holds the work. | An unassigned issue can be assigned directly to a teammate, and an issue can move again before pickup. Every new recipient needs a new approval. | review-round-1 |
 | D12 | A return transfer advances the existing handed-off thread for that same issue. | The original thread's saved link is the correct one to keep. | review-round-1 |
 
+| D13 | Approve the revised busy and return mockups in the recorded seven-screen set. | The busy screen shows the supported stopping point and the board shows pickup on the original linked thread. | user, card `642f8bdc-8eef-40d5-874b-1ca1631b8985` |
+
 Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37cd15`, approval group `ga-0b02f4c2-0d17-4fc4-8a55-990d37f5792c`.
 
 | Card | Exact file | Screen | Size |
@@ -49,6 +51,18 @@ Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37
 | `3e18b480-ce9a-4dc0-8688-4dc39f365cd5` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-pickup-phone.html` | Recipient board — one-step handoff pickup | 390 × 844 |
 | `eaa5e854-efc8-419c-a72d-92a1b8563a24` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-blocked-phone.html` | Recipient board — access blocker | 390 × 844 |
 | `be144cad-eb0d-41f8-95a4-7d094e49bf4f` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop.html` | Recipient board — desktop context | 1280 × 800 |
+
+Approved screen set for D13, gallery version `gv-5c7b94f8-f857-4c94-8974-e7fe5874a237`, approval group `ga-1a6c1446-c022-4fd9-80eb-824a9bbff9b5`.
+
+| Card | Exact file | Screen | Size |
+|---|---|---|---|
+| `da229114-716c-4c8a-80d0-ec4e09f342eb` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-offer-busy-phone-v2.html` | Sender thread — handoff offer while work is busy | 390 × 844 |
+| `173041f9-bd72-40b8-b064-959213e32244` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-review-approval-phone-v2.html` | Sender — exact-file review and approval | 390 × 844 |
+| `12adc394-001a-4da0-8a1c-5bcef28059b3` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-shared-phone-v2.html` | Sender thread — shared, waiting for pickup | 390 × 844 |
+| `dffcc420-23d3-4614-9a62-96a904deae08` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-picked-up-phone-v2.html` | Sender thread — picked up elsewhere | 390 × 844 |
+| `3e18b480-ce9a-4dc0-8688-4dc39f365cd5` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-pickup-phone.html` | Recipient board — one-step handoff pickup | 390 × 844 |
+| `eaa5e854-efc8-419c-a72d-92a1b8563a24` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-blocked-phone.html` | Recipient board — access blocker | 390 × 844 |
+| `aa4fa23f-932b-4f28-acf4-0e3978f0a52b` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop-v2.html` | Recipient board — desktop context | 1280 × 800 |
 
 ## Spec
 
