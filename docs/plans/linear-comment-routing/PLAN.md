@@ -98,7 +98,7 @@ created: 2027-01-01
 
 ### Round 1 — 2027-01-01
 
-**Lanes:** intent and mechanics, providers pending.
+**Lanes:** intent (Claude Opus) and mechanics (Gemini 4 Neon). Cross-family: yes.
 
 **Input:** `96eb0b65885029138ec78145ff77e057e6fa911d`. **State:** reserved.
 
@@ -106,6 +106,13 @@ created: 2027-01-01
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Verified tag has no destination when project leads are off, the default | upheld | Specify linked-thread fallback, distinct from a transient project lead outage. |
+| Intent | major | A project lead that has never started or has explicitly stopped has no defined delivery path | upheld | Set policy for first wake, ordinary inactivity, explicit stop, and wake failures. |
+| Intent | major | Equal board claims silently strand unlinked tags, and no-scope tags have no stated destination | upheld | Prefer narrower scope, expose unresolved equal claims, and state the outside-scope outcome. |
+| Intent | minor | Edit rule points back to body-based matching | upheld | Make the notification the sole authority and explain revision behavior. |
+| Intent | minor | Ordinary unlinked comment hold is ambiguous | upheld | Hold only a currently linked issue with an unavailable lead. |
+| Intent | minor | The comment privacy rule leaves user questions without context | upheld | Allow a minimum necessary paraphrase from the issue in a user question. |
+| Intent | minor | Applicable guide entries are missing from the validation and owners | upheld | Update Linear and project lead guide entries, index, and affected references. |
 
 ## Prior Work
 
