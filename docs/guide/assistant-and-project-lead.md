@@ -88,6 +88,8 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:141`, `p
 
 When enabled, a project lead can receive mentions of the person signed in to the project’s selected Linear workspace. It can answer on the issue, ask you in Wheelchair, or pass the comment to the linked thread lead. If you deliberately stopped the project lead, use the original Linear Inbox mention until you resume it.
 
+Source: `viewer/app/linear-comments/index.js:704-725`, `viewer/app/linear-comments/lifecycle.js:69-84`, `protocol/app/project-lead.md:217-228`
+
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
 Ask your project lead in chat to follow or unfollow a specific thread in its own project. When a followed thread needs a decision, hits a blocker, or finishes, the project lead receives the update quietly in the background without adding automatic chat entries or lighting the unread dot. You can ask the project lead for a recap at any time.
@@ -186,4 +188,4 @@ Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-31
 
 If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:632-641`, `viewer/app/hub.js:642-646`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:644-653`, `viewer/app/hub.js:654-658`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
