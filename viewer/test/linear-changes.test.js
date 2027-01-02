@@ -811,6 +811,7 @@ test('mention polling coalesces concurrent due checks across projects sharing on
   const before = ctx.workspace.requests('MentionNotifications').length; ctx.advance(60000);
   const hold = ctx.workspace.hold('MentionNotifications'); t.after(() => hold.release());
   const p1 = handleA.notifications.check(), p2 = handleB.notifications.check(); await hold.waitUntilHeld;
+  assert.deepEqual(handleB.notifications.status(), { cycle: 1, ready: false, due: true });
   assert.equal(ctx.workspace.requests('MentionNotifications').length, before + 1); hold.release();
   assert.deepEqual(await Promise.all([p1, p2]), [{ cycle: 2, ready: true, due: false }, { cycle: 2, ready: true, due: false }]);
 });

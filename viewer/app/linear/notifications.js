@@ -182,7 +182,7 @@ class Notifications {
     if (!this.hasActiveProject(this.activeSettings())) {
       return { cycle: this.cycle, ready: false, due: false };
     }
-    return { cycle: this.cycle, ready: this.ready, due: this.isDue() };
+    return { cycle: this.cycle, ready: this.ready && !this.inFlight, due: this.isDue() };
   }
   makeCurrent(generation, personId, handler, connectionEpoch) {
     let live = true;
