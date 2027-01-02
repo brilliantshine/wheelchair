@@ -6,7 +6,7 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:48`, `viewer/app/settings.js:102`, `protocol/app/lead.md:376`, `viewer/pages/new.js:174-180`
+Source: `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:48`, `viewer/app/settings.js:102`, `protocol/app/lead.md:376`, `viewer/pages/new.js:175-181`
 
 ### How do I turn a big idea into a feature?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/new.html:127`, `viewer/pages/multi-repo-sheet.js:58`, `pro
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:198`, `viewer/app/handoff.js:324`, `viewer/app/handoff.js:402`, `viewer/pages/new.html:63`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/pages/new.html:27`
+Source: `viewer/app/handoff.js:212`, `viewer/app/handoff.js:342`, `viewer/app/handoff.js:613`, `viewer/pages/new.html:63`, `viewer/app/handoff-import.js:65-67`, `viewer/pages/new.html:27`
 
 ### How do I see where things stand across projects?
 

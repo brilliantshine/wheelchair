@@ -189,10 +189,10 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [When can I export a thread?](handoffs.md#when-can-i-export-a-thread) Includes unsettled receipt and completion holds.
 - [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff) Includes mockup replies and read-only approvals.
-- [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff)
+- [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff) Covers downloaded Linear attachments and retry after connecting the workspace.
 - [What does “On another machine” mean in a package?](handoffs.md#what-does-on-another-machine-mean-in-a-package)
 - [What if I already have the thread?](handoffs.md#what-if-i-already-have-the-thread)
-- [Can I undo a handoff?](handoffs.md#can-i-undo-a-handoff)
+- [Can I undo a handoff?](handoffs.md#can-i-undo-a-handoff) Includes taking back a shared Linear handoff.
 - [What is the claim commit?](handoffs.md#what-is-the-claim-commit)
 
 ## Asides, diagrams and mockups
@@ -256,6 +256,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I link, create or unlink an issue?](linear.md#how-do-i-link-create-or-unlink-an-issue)
 - [How do I start work on an issue?](linear.md#how-do-i-start-work-on-an-issue)
 - [How do I reassign an issue?](linear.md#how-do-i-reassign-an-issue)
+- [How do I send a thread when its Linear issue is reassigned?](linear.md#how-do-i-send-a-thread-when-its-linear-issue-is-reassigned)
+- [How do I pick up a Linear handoff?](linear.md#how-do-i-pick-up-a-linear-handoff)
 - [What changes reach Linear?](linear.md#what-changes-reach-linear)
 - [How do categories match Linear labels?](linear.md#how-do-categories-match-linear-labels)
 - [What do the Linear notes and banners mean?](linear.md#what-do-the-linear-notes-and-banners-mean)
