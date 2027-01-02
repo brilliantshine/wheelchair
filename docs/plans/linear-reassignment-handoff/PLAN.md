@@ -200,15 +200,25 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | done |
 | T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-12 | done |
 | T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-15 | in_progress |
-| T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
+| T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | done |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | in_progress |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
-| T10 | Verify Linear pickup claims and settle interrupted export pushes | Machine handoff evidence, handoff export recovery and focused tests | Read-only proof and legacy compatibility | Awaiting dispatch | — | pending |
+| T10 | Verify Linear pickup claims and settle interrupted export pushes | Machine handoff evidence, handoff export recovery and focused tests | Read-only proof and legacy compatibility | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | in_progress |
+| T11 | Connect durable import completion to the pickup receipt | Native handoff operation and integrated pickup and receipt fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
 
 ## Log
+
+- 2027-01-01 — T4 accepted (band: self) at `32e1f9c83e0be9c1e22bfe89971bd0d182a1107b`. Re-ran 90 tests against the exact sender files and merged T1, T2 and T9. The actual board change feed beat the held assignment receipt and the sender kept the same single preview. Published fixture bytes matched the approved JSON and SHA-256.
+- 2027-01-01 — Choice: T4, journaling: store private attempts by thread and exact export. Separate the per-thread operation queue from short journal updates so native Undo can save invalidation under its own lock.
+- 2027-01-01 — Choice: T4, preview: reuse its opaque key until the assignment, scope or native preview changes. Send the bound destination display with the approved file preview.
+- 2027-01-01 — Choice: T4, upkeep: visit at most four threads per pass and four transfers per thread, with a five-second refresh limit for an opened sender thread.
+- 2027-01-01 — Choice: T4, private display: use only issue label, title and URL and the account-bound workspace and assignee names. Preserve native Undo after disconnect without revealing the saved account's display details.
+- 2027-01-01 — Choice: T4, publication recovery: complete a proven native freeze during cancellation without another push. Reconcile the actual attachment ID before deletion and key removal by the current assignment fence.
+- 2027-01-01 — Choice: T4, fixtures: use shared synthetic Linear feed and held-write fixtures, plus local operation doubles for deterministic interrupted phases.
+- 2027-01-01 — T11 wires the T10 digest proof and the T5 receipt journal into the native operation after T3 is integrated. It preserves the native claim mechanism and checks receipt recovery before lead resume.
 
 - 2027-01-01 — T2 accepted (band: self) at `dc6a4918f5726778c491bc696883de69d0a27aab`. Verified restored source and test blobs and re-ran 216 focused tests and code checks. Pyflakes was unavailable.
 - 2027-01-01 — Choice: T2, file format: use a UUID export ID and bounded opaque Linear IDs.
