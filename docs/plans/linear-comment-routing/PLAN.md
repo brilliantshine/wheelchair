@@ -1,6 +1,6 @@
 ---
 slug: linear-comment-routing
-status: implementing
+status: verifying
 created: 2027-01-01
 ---
 
@@ -197,9 +197,11 @@ flowchart TD
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium · high | wc-7272e44f1730-worker-8 | Approved focused validation | done |
 | T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-10 | Approved focused validation | done |
-| T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | in_progress |
+| T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | done |
 
 ## Log
+
+- 2027-01-01 — T5 and integrated checks passed. The focused command passed 490 Node tests, Project Linear passed all 52 browser tests, native relay validation passed five tests and code checks passed. COMPLETION.md records Check Once Built rows 1 and 2.
 
 - 2027-01-01 — T4 accepted (band: self): independently reran the replacement's four-file suite, 148 tests passed. One earlier run saw an asynchronous queue assertion before the offer finished enqueueing. The integrated fixture waits for the durable notification before asserting on it.
 - 2027-01-01 — Choice: T4, ownership: use the shared board and thread versions to fence fresh dispatch, keep opaque offers and source claims in the router, and use the session queue receipt to deduplicate enqueue after restart. Treat unreadable authority and a handoff in progress as a delivery hold. After integration the existing router watcher is the one workspace activation rule, and the Hub lifecycle runs against the real service in focused tests.
