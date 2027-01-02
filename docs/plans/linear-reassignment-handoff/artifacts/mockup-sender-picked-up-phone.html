@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sender thread — picked up (390×844)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-text: #7fb4e6;
+    --good: #4ea87b; --good-ink: #0c1410; --good-bg: #172019; --good-line: #3f7a5c; --good-soft: #1d2a23; --good-text: #8fd0ad;
+    --human: #23303f;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 390px; min-height: 844px; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); overflow-x: clip; }
+  .screen { width: 390px; min-height: 844px; display: flex; flex-direction: column; }
+
+  .app-nav {
+    display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    width: 28px; height: 28px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+    display: inline-flex; align-items: center; justify-content: center; flex: none; margin-right: 4px;
+  }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .seg a { padding: 5px 8px; border-radius: 6px; color: var(--ink-2); font-size: 12px; text-decoration: none; }
+  .seg a.on { background: var(--line); color: var(--ink); font-weight: 600; }
+  .needs-count {
+    margin-left: auto; color: var(--dim); font-size: 12px; padding: 4px 9px;
+    border-radius: 999px; border: 1px solid var(--line);
+  }
+
+  .thread-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .back { font-size: 24px; line-height: 1; color: var(--ink-2); width: 22px; text-align: center; flex: none; }
+  .title-block { flex: 1; min-width: 0; }
+  .title-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.25; }
+  .badge { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .badge.good { color: var(--good-text); border-color: var(--good-line); background: var(--good-soft); }
+  .meta { font-family: var(--mono); font-size: 10.5px; color: var(--dim); margin-top: 2px; }
+  .head-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line);
+    color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; flex: none;
+  }
+
+  /* Taken-on / picked up banner */
+  .handoff-wrap { padding: 12px 12px 0; }
+  .handoff-card {
+    background: var(--good-bg); border: 1px solid var(--good-line); border-radius: 10px; padding: 13px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600;
+    padding: 3px 9px; border-radius: 999px; background: var(--good-soft); border: 1px solid var(--good-line); color: var(--good-text);
+  }
+  .issue-chip { font-size: 11px; font-weight: 600; color: var(--good-text); }
+
+  .handoff-card h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+  .handoff-card p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+
+  .timeline { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--good-text); padding-top: 2px; }
+  .step { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .step-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .step-line { flex: 1; height: 1px; background: var(--good-line); }
+
+  .detail-box {
+    background: var(--panel-3); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px;
+    display: flex; flex-direction: column; gap: 5px; font-size: 11.5px;
+  }
+  .detail-row { display: flex; justify-content: space-between; gap: 8px; }
+  .detail-row .k { color: var(--dim); }
+  .detail-row .v { color: var(--ink); text-align: right; overflow-wrap: anywhere; }
+  .detail-row .v.mono { font-family: var(--mono); color: var(--ink-2); font-size: 11px; }
+
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    font: inherit; font-size: 12px; min-height: 34px; padding: 5px 11px; border-radius: 7px;
+    border: 1px solid var(--line-2); background: var(--panel); color: var(--ink-2);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .btn.primary-outline { color: var(--good-text); border-color: var(--good-line); font-weight: 600; }
+
+  .return-note {
+    font-size: 11.5px; color: var(--dim); line-height: 1.4; padding-top: 6px; border-top: 1px solid rgba(63,122,92,0.35);
+  }
+  .return-note strong { color: var(--ink-2); }
+
+  .chat-wrap { flex: 1; padding: 14px 12px; display: flex; flex-direction: column; gap: 13px; opacity: 0.62; }
+  .divider { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--dim); }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .bubble-human {
+    align-self: flex-end; max-width: 84%; padding: 9px 12px; border-radius: 12px 12px 4px 12px;
+    background: var(--human); color: var(--ink); font-size: 12.5px;
+  }
+  .assistant-msg { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+  .assistant-msg code { font-family: var(--mono); font-size: 11px; }
+
+  .frozen-bar {
+    padding: 11px 14px 16px; border-top: 1px solid var(--line); background: var(--panel-3);
+    font-size: 12px; color: var(--dim); text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="screen">
+  <nav class="app-nav" aria-label="Main">
+    <span class="logo" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    </span>
+    <div class="seg">
+      <a href="#">Projects</a>
+      <a class="on" href="#">Threads</a>
+      <a href="#">Agents</a>
+    </div>
+    <span class="needs-count">0</span>
+  </nav>
+
+  <header class="thread-head">
+    <span class="back" aria-hidden="true">‹</span>
+    <div class="title-block">
+      <div class="title-line">
+        <h1>Retry failed invoice webhooks</h1>
+        <span class="badge good">Picked up</span>
+      </div>
+      <div class="meta">Round 1 · harbor-billing / retry-webhooks</div>
+    </div>
+    <span class="head-btn" aria-hidden="true">⋯</span>
+  </header>
+
+  <section class="handoff-wrap" aria-label="Handoff status">
+    <article class="handoff-card">
+      <div class="status-head">
+        <span class="status-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          Picked up elsewhere
+        </span>
+        <span class="issue-chip">HB-418</span>
+      </div>
+
+      <h2>Priya Nair picked up this handoff</h2>
+      <p>Work on <strong>HB-418</strong> continued in another Wheelchair instance. This thread is now a read-only record.</p>
+
+      <div class="timeline" aria-label="Handoff progress">
+        <span class="step"><span class="step-dot" aria-hidden="true"></span>Attached 5:34 PM</span>
+        <span class="step-line" aria-hidden="true"></span>
+        <span class="step"><span class="step-dot" aria-hidden="true"></span>Picked up 5:42 PM</span>
+      </div>
+
+      <div class="detail-box">
+        <div class="detail-row">
+          <span class="k">Branch claim</span>
+          <span class="v mono">9d41e2f → a17b0c4</span>
+        </div>
+        <div class="detail-row">
+          <span class="k">Linked issue</span>
+          <span class="v">HB-418 · Harbor Engineering</span>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <span class="btn primary-outline">Open HB-418 in Linear</span>
+        <span class="btn">Download copy</span>
+      </div>
+
+      <div class="return-note">
+        <strong>If HB-418 returns later:</strong> undo is no longer available here. Import a newer handoff file from Linear to continue on this machine.
+      </div>
+    </article>
+  </section>
+
+  <main class="chat-wrap">
+    <div class="divider">Handed off · Jan 1, 5:34 PM</div>
+    <div class="bubble-human">Use exponential backoff capped at 30 minutes and keep the idempotency key stable across retries.</div>
+    <div class="assistant-msg">
+      Updated the webhook queue schema and wired retry scheduling into <code>src/billing/webhook-worker.js</code>. All 12 unit tests pass and branch <code>wc/retry-webhooks</code> is pushed at <code>9d41e2f</code>.
+    </div>
+  </main>
+
+  <footer class="frozen-bar">
+    Read-only · Import a newer handoff file to continue here.
+  </footer>
+</div>
+</body>
+</html>
