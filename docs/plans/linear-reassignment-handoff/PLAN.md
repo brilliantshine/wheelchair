@@ -203,14 +203,19 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | done |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-17 | in_progress |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | done |
-| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
+| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | done |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-19 | in_progress |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 | T10 | Verify Linear pickup claims and settle interrupted export pushes (tricky) | `machine/lib/service/handoff.js`, native handoff export recovery and focused tests | `bash machine/test/run.sh --test-name-pattern=handoff machine/test/service-confirmed-archive.test.js machine/test/service.test.js` and focused viewer handoff tests | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | done |
 | T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, shared claim digest and integrated fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
-| T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
+| T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
 
 ## Log
+
+- 2027-01-01 — T7 accepted (band: bigger-scout) at `db84d8395d2c8c3a0ff92408dd7a72ef9472d2be`. Re-ran 67 Chromium tests and code checks with Pyflakes unavailable. Published both approved phone comparisons and the revised 1280 × 800 desktop return comparison.
+- 2027-01-01 — Choice: T7, board context: use a single active dialog disposer and preserve Board options focus by stable control class across refresh.
+- 2027-01-01 — Choice: T7, layout: keep both blocked actions on one phone row and the Linear fallback beneath it. Keep the return card's usual menu in the title row and place the original Open link beside pickup.
+- 2027-01-01 — Choice: T7, fixtures: exercise project switch through the sidebar and actual Board tab, simulate the single blocked card from the approved screen, use the real visibility refresh, and share existing link setup to stay within the file's size limit.
 
 - 2027-01-01 — T10 accepted (band: self) at `3f09dc74d64a29dc43eea9ed3d3a0487f3b4acef`. Re-ran 17 focused machine handoff tests, 153 viewer handoff tests and code checks. Pyflakes was unavailable.
 - 2027-01-01 — Choice: T10, dispatch evidence: record a two-minute cutoff for new versioned export dispatches. A legacy attempt without that cutoff can use verified head availability and remains pending when only its prior baseline is visible.
