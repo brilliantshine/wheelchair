@@ -121,6 +121,14 @@ async function threadOf(hub, id) {
 const samePickup = (saved, row) => saved?.digest === row.metadata.sha256 &&
   saved.head === row.metadata.head && same(saved, row.metadata, binding);
 
+function keepLocalPickup(thread, row, replay) {
+  if (!thread || thread.archived || thread._archive_operation) return false;
+  const op = thread.handoff_op;
+  if (op) return ['create', 'advance'].includes(op.kind) && samePickup({ ...op.linear_pickup, head: op.parent }, row);
+  const saved = thread._linear_handoff_pickup;
+  return !thread.handed_off && samePickup(saved, row) && (!saved.resumed || replay);
+}
+
 async function target(hub, item, entry, row, visibleThread) {
   const m = row.metadata;
   const thread = await threadOf(hub, m.thread_id);
@@ -236,7 +244,7 @@ class Recipients {
       const choices = await attachments(linear, scope);
       if (choices.length) {
         const live = await liveIssue(this.hub, item, scope, { board: true });
-        const verified = await this.latest(live.linear, choices);
+        const verified = await this.latest(item, live.linear, choices);
         if (verified) view = await this.check(item, live.entry, verified, candidate.visibleThread);
       }
     } catch (error) {
@@ -247,12 +255,28 @@ class Recipients {
     candidate.next = this.hub.now() + INTERVAL;
   }
 
-  async latest(linear, choices) {
-    // Multiple matching exports are exceptional. Bound file downloads as well
-    // as pages. Prefer the newest signed-off file, not a receipt edit timestamp.
-    if (choices.length > BATCH) throw stale();
-    let newest, newestAt, tied = false;
+  async latest(item, linear, choices, replayId) {
+    if (!choices.length) return;
+    const receipts = await this.owner.receipts.records();
+    const threads = new Map();
+    const active = [];
     for (const row of choices) {
+      const { thread_id, sender_id } = row.metadata;
+      const saved = receipts[verificationKey(item.key, scopeOf({}, row))];
+      // Only the local, settled pin excludes history. Linear metadata can be
+      // edited and cannot establish that a pickup has landed.
+      if (saved?.settled === true && saved.attachment.id === row.id &&
+          saved.attachment.asset_url === row.asset_url && saved.attachment.sender_id === sender_id) {
+        if (!threads.has(thread_id)) threads.set(thread_id, await threadOf(this.hub, thread_id));
+        const replay = replayId && replayId === pickupId(item.key, row);
+        if (!keepLocalPickup(threads.get(thread_id), row, replay)) continue;
+      }
+      active.push(row);
+      if (active.length > BATCH) throw stale();
+    }
+    // Prefer the newest signed-off file by its export time.
+    let newest, newestAt, tied = false;
+    for (const row of active) {
       try {
         const exact = await exactBytes(linear, row);
         const exported = Date.parse(exact.file.exported_at);
@@ -300,7 +324,7 @@ class Recipients {
     const live = await liveIssue(this.hub, item, scope, { board: true });
     const candidate = this.boards.get(item.key)?.issues.get(input.issue);
     if (candidate) { candidate.view = undefined; candidate.next = 0; }
-    const exact = await this.latest(live.linear, await attachments(live.linear, scope));
+    const exact = await this.latest(item, live.linear, await attachments(live.linear, scope), input.check_only ? undefined : input.pickup_id);
     if (!exact || pickupId(item.key, exact.row) !== input.pickup_id) throw stale();
     const view = await this.check(item, live.entry, exact, visible.is_issue ? null : visible.id);
     if (candidate && this.boards.get(item.key)?.issues.get(input.issue) === candidate) {
@@ -326,7 +350,7 @@ class Recipients {
     const item = await this.hub.linearBoard.project(context);
     const { linear } = await liveIssue(this.hub, item, context.linear);
     const related = (await attachments(linear, context.linear)).filter(row => row.metadata.thread_id === context.thread_id);
-    const exact = await this.latest(linear, related);
+    const exact = await this.latest(item, linear, related);
     if (!exact || !matchesScope(context, exact.row.metadata) || exact.row.metadata.pickup_claim_sha) throw stale();
     const pin = this.admission.getStore();
     if (pin && (pin.key !== item.key || pin.digest !== context.digest || pin.id !== exact.row.id)) throw stale();

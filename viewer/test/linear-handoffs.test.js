@@ -416,7 +416,7 @@ test('real board assign and feed deliver a single stable review before acknowled
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
 
-async function localExport(ctx, issue = issueId, overrides = {}) {
+async function localExport(ctx, issue = issueId, overrides = {}, attachmentId = `actual-${issue}`) {
   const binding = { workspace_id: 'workspace', issue_id: issue, assignee_id: 'person', export_id: randomUUID() };
   const file = {
     format: 'wheelchair-handoff', version: 7, exported_at: '2027-01-01T00:00:00Z', stage: 'package',
@@ -429,7 +429,7 @@ async function localExport(ctx, issue = issueId, overrides = {}) {
     linear: binding, digest: sha(bytes) };
   const { files } = await ctx.hub.linear.forProject(board.project);
   const { assetUrl } = await files.upload({ issueId: issue, assigneeId: binding.assignee_id, bytes, filename: 'synthetic-handoff.wheelchair.json' });
-  ctx.fake.data.nextAttachmentId = `actual-${issue}`;
+  ctx.fake.data.nextAttachmentId = attachmentId;
   const key = `fixture-publish:${binding.export_id}`;
   await files.publish({ key, issueId: issue, assigneeId: binding.assignee_id, assetUrl, title: 'Wheelchair handoff', metadata: {
     wheelchair_handoff: 1, ...binding, sha256: context.digest, head: file.head, branch: file.branch,
@@ -509,6 +509,72 @@ test('board discovery refreshes independently, checks access without a claim, an
   assert.equal((await readBoard(ctx)).body.items.some(row => row.issue?.handoff), false);
   await assert.rejects(pickup(ctx, view.pickup_id), error => [404, 409].includes(error.status));
   assert.ok(git.calls.every(call => ['inspect', 'export-state', 'claim-state'].includes(call.action)));
+});
+
+test('settled attachment history leaves room for a new handoff and exact pending recovery', async t => {
+  const ctx = await board.linkedSetup(t);
+  const git = machineProof(ctx.hub);
+  const handoffs = ctx.hub.linearHandoffs;
+  const { files } = await ctx.hub.linear.forProject(board.project);
+  const item = await ctx.hub.linearBoard.project(board.project);
+  const { receipts, recipients } = handoffs;
+  async function settle(exported, id, claim) {
+    const { context, assetUrl } = exported;
+    const row = await files.find({ issueId, assetUrl, attachmentId: id });
+    await receipts.pin(item, context, row);
+    Object.assign(git, { head: claim, claim, parent: context.head, marker: context.digest });
+    await handoffs.queuePickupReceipt({ ...context, claim_sha: claim });
+    await board.until(async () => {
+      await receipts.tick();
+      return Object.values(await receipts.records()).find(record => record.attachment.id === id)?.settled;
+    });
+  }
+
+  for (let i = 1; i <= 5; i++) {
+    const id = `history-${i}`;
+    const old = await localExport(ctx, issueId, { head: String(i).repeat(40) }, id);
+    await settle(old, id, (i + 10).toString(16).repeat(40));
+  }
+  const current = await localExport(ctx, issueId);
+  git.head = current.context.head;
+  assert.equal(ctx.fake.data.attachments.length, 6);
+
+  async function refreshView() {
+    ctx.advance(31_000);
+    await readBoard(ctx);
+    await recipients.kick();
+    return (await readBoard(ctx)).body.items.find(row => row.issue?.id === issueId).issue.handoff;
+  }
+
+  const finds = ctx.fake.requests('FileAttachment').length;
+  const view = await refreshView();
+  assert.equal(view?.state, 'ready');
+  assert.deepEqual(ctx.fake.requests('FileAttachment').slice(finds).map(request => request.body.variables.id), ['actual-first']);
+  assert.equal((await pickup(ctx, view.pickup_id, { check_only: true })).body.handoff.state, 'ready');
+  assert.equal(await handoffs.verifyPickup(current.context), true);
+
+  await board.thread(ctx, threadId, { title: 'Applied pickup', branch: current.context.branch });
+  assert.deepEqual(await board.boardRoute(ctx, 'POST', 'link', { ...board.project, thread: threadId, issue: issueId }), { ok: true });
+  const claim = 'ab'.repeat(20);
+  const thread = await ctx.hub.thread(threadId);
+  thread._linear_handoff_pickup = { ...current.context.linear, head: current.context.head,
+    digest: current.context.digest, claim_sha: claim, resumed: false };
+  await ctx.hub.save(thread);
+  await settle(current, 'actual-first', claim);
+  assert.equal((await pickup(ctx, view.pickup_id, { check_only: true })).body.handoff.state, 'recover');
+  const recovered = await refreshView();
+  assert.equal(recovered?.state, 'recover');
+  assert.equal(recovered.pickup_id, view.pickup_id);
+
+  // Receipt metadata copied to different attachments does not settle them.
+  const history = ctx.fake.data.attachments.filter(row => row.id.startsWith('history-'));
+  for (const row of history) {
+    const id = `copied-${row.id}`;
+    ctx.fake.data.attachments.push({ ...row, id, metadata: { ...row.metadata, attachment_id: id, pickup_attachment_id: id } });
+  }
+  const beforeRefusal = ctx.fake.requests('FileAttachment').length;
+  await assert.rejects(pickup(ctx, view.pickup_id, { check_only: true }), { kind: 'linear-mismatch' });
+  assert.equal(ctx.fake.requests('FileAttachment').length, beforeRefusal);
 });
 
 test('manual verification needs no follow scope and receipt intent survives restart and unassignment', async t => {
