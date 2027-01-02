@@ -20,11 +20,11 @@ created: 2027-01-01
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | D1 | Confirm the multi-project sidebar idea and plan it in Thorough mode. | Review how the sidebar changes work together before building. | user |
-
 | D2 | Approve the grouped sidebar mockups with a fixed project index and compact package rows. | Keep both projects reachable as the thread list scrolls. | user |
-
 | D3 | Default to alphabetical project order, with the existing sort applied within projects. | Both projects stay in a predictable place during activity updates. | defaulted |
 | D4 | Keep active work visible and put waiting and completed package items behind a disclosure. | The active threads stay easy to scan and all package items remain reachable. | defaulted |
+
+| D5 | Keep project order and sort names consistent across active, search and archive views. | The same control keeps its meaning when the view changes. | review-round-1 |
 
 Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-8132-461d-9f24-11fe64aedf33`. The approved screens are recorded in order.
 
@@ -47,20 +47,20 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 ### Project index
 
 - In the normal active list, show the index above the scrolling threads on Threads and in the open desktop thread sidebar whenever at least two eligible groups exist. Keep the existing narrow thread-detail navigation through Threads. The index uses the same groups as the list, including its board visibility and project-lead rules. The Personal assistant remains a global row outside project groups.
-- Order the index and the active groups by the existing disambiguated project label, case-insensitively, with the canonical machine/project key as the tie-breaker. Activity and row sort never affect project order. Keep existing row sorting, including working-first in Last user turn mode. Keep the existing saved values. Label the three active-list sort choices “Working first”, “Creation date”, and “Last user turn”, mapping to the existing `user`, `created`, and `project` values respectively. The last choice orders by last user turn without working-first promotion. In Search and Archive use the existing sort labels and behavior. Search and Archive keep their existing scope and temporary fold behavior, with the index hidden in those views.
-- Use the existing identity, label and collision handling. The accessible project name includes its distinguishing path or machine when the visual label is truncated. Fit two index entries without index scrolling at the narrow and desktop mockup sizes, with independent vertical overflow for a longer index. The list scrolls independently of the index. Opening any package leaves both project controls reachable.
-- Activate a project control to open its section if collapsed and scroll directly to the project heading in one action, including when the heading is near the end of the list. Activation never opens a lead or thread. Keep the user's selection and scroll position across polling, subject to the list's boundaries if groups disappear. Use the current thread's displayed group as the initial selection on thread pages, including the coordinator's group when the thread appears inside a package. The index controls work with keyboard and touch and retain focus across polling. Announce a visible selection and provide an accessible name and state for the control.
-- Show distinct Needs you and active-work signals. Count visible, non-archived ordinary threads and package members only once, use the existing working and Needs you statuses, and include the eligible lead in Needs you. Include the coordinator if it needs attention. A project still indicates attention when one of its sections is folded. The package's active count measures its open actionable members, independent of the number of leads running a turn.
+- Order all project groups and the index by the existing disambiguated label, case-insensitively, breaking ties by the canonical machine/project key. Activity and row sort never affect project order. Keep saved values `user`, `created` and `project`, labeled “Working first”, “Creation date” and “Last user turn” across views. The default select shows “Working first” where the mockups show “Last user turn”. Apply the chosen sort within each project. Only “Working first” in the normal active list ranks working rows first. Otherwise `user` and `project` rank by last user turn. Preserve existing secondary row order and filter scope. Hide the index in Search and Archive.
+- Use the existing identity, label and collision handling. The accessible project name includes its distinguishing path or machine when the visual label is truncated. Fit two index entries without index scrolling at the narrow and desktop mockup sizes, with independent vertical overflow for a longer index. The list scrolls independently of the index. On narrow Threads only the project index sticks within the thread list. New thread, search and sort scroll away. Opening any package leaves both project controls reachable.
+- Activate a project control to open its section if collapsed and scroll directly to the project heading in one action, including when the heading is near the end of the list. Activation never opens a lead or thread. The highlight marks the last index jump. Before a jump, highlight the first eligible group on Threads, or the current thread's displayed group in the sidebar, including its coordinator's group for a package member. Manual scrolling leaves the highlight in place. Keep this selection and scroll position across polling, subject to list boundaries. When the selected group disappears, use the initial fallback. The index controls work with keyboard and touch and retain focus across polling. Announce a visible selection and provide an accessible name and state for the control.
+- Show an active count and a separate Needs you count for each project. Active counts started, open ordinary threads and package members classified as active below. Exclude coordinators, project leads and the Personal assistant from the active count. Use the existing working status for the pulsing dot and Needs you for attention. Count each visible, non-archived thread once for attention, including eligible leads, coordinators and listed package members. Folded sections still contribute to the project signals.
 
 ### Package list
 
 - On an expanded package in the normal active list, show local open members that are neither unopened stubs nor blocked, plus any member with current work after a merge, a live Needs you state, or the current thread. Preserve roadmap order within each displayed section. Share the existing reopened-merge status check with the compact classification, so a merged receipt with newer work displays once as active and does not count as done. Keep the backend item states, roadmap and navigation as the source of truth.
-- Keep the whole-package toggle and its existing stored preference. An explicitly collapsed package shows its title and counts. When open it starts with the compact view. One button reveals the remaining items under Waiting, Done / archived, or Other according to actual state. Waiting includes blocked stubs and items with dependency status. Other includes stopped, not started or away items where applicable. Preserve existing names, state labels, dependency number, and link behavior. Show a labeled item count so the sum of shown and disclosed items matches the package total. Omit empty groups and omit the disclosure when there are no hidden items.
+- Keep the whole-package toggle and its existing stored preference. An explicitly collapsed package shows its title and counts. When open it starts with the compact view. One button reveals the remaining items under Waiting, Done / archived, or Other according to actual state. Waiting includes blocked stubs and items with dependency status. Other contains all remaining items, including unopened ready stubs, stopped items and items on another machine. Preserve existing names, state labels, dependency number, and link behavior. Show a labeled item count so the sum of shown and disclosed items matches the package total. Omit empty groups and omit the disclosure when there are no hidden items.
 - Keep disclosure state by package ID during use and polling, with its keyboard focus restored after any list render. Preserve existing search results across every package member, even those folded in the normal active view, and leave Archive's package details available as they are today. Entering/exiting either view leaves the normal active-list fold preferences intact.
 
 ### Owners
 
-- `viewer/pages/threads.js` owns client group ordering, index jump and selection state, counts, package row classification and disclosure. It serves `threads.html` and `thread.html`. 
+- `viewer/pages/threads.js` owns client group ordering, index jump and selection state, counts, package row classification and disclosure. It serves `threads.html` and `thread.html`.
 - `viewer/pages/threads.html` and `viewer/pages/thread.html` each own the shared list's mount points on their respective page. `viewer/pages/app.css` owns shared responsive list and index layout. `viewer/pages/views.css` owns package row and disclosure presentation.
 
 - `docs/guide/threads.md` and its index `docs/guide/README.md` describe the index, fixed project order, row sort, and package disclosure.
@@ -68,8 +68,8 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 ### Validation
 
 - Run `node test-support/code-checks.js`.
-- Update existing sort and working-first checks in `viewer/test/app-threads.spec.js`, and cover two active groups and working/recency changes, row sort retained within a group, index jump from a scrolled package to a collapsed group, keyboard focus during polling, duplicate names, Needs you, search/Archive, and the existing narrow Threads entry. This spec is over the repo size limit, so add net-new scenarios in a behavior-named sibling spec if they cannot fit without removing coverage. Exercise the new responsive and scrolling cases in Chromium and Firefox using the repo's test tags.
-- Extend `viewer/test/app-packages.spec.js` for the six-item example on desktop and narrow screens, disclosure without loss of access to the other project, persisted package collapse, a matching hidden member in search, and reopened merged or selected members in the active view. Run `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and include any new sibling spec in the same command. Register only dependencies the test picker cannot infer.
+- Use focused Node tests for the pure project-order, count and package classification rules. Update the existing order and working-first browser expectations in `viewer/test/app-threads.spec.js`. Cover index jump from a scrolled package into a collapsed group, keyboard focus through polling, and normal, search and Archive view transitions at the browser layer. Add net-new scenarios in a behavior-named sibling spec if the existing file cannot take them within the size limit.
+- Extend `viewer/test/app-packages.spec.js` for the six-item example, disclosure without loss of access to the other project, persisted package collapse, a matching hidden member in search, and reopened or selected members. Use desktop and narrow coverage only for geometry and project access, and tag the responsive and scrolling cases for Firefox. Run `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js`, adding any new sibling spec. Register only dependencies the test picker cannot infer.
 
 ## Accepted Risks
 
@@ -87,6 +87,13 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Intent | minor | Default sort named inconsistently | upheld | Define one mapping and document the mockup label difference. |
+| Intent | minor | Sort labels and project order shift between views | upheld | Use stable labels and order. |
+| Intent | minor | Active refers to two different signals | upheld | Count open work and use the dot for working status. |
+| Intent | minor | Index highlight has no clear default or scroll meaning | upheld | Mark the last jump and define initial selection. |
+| Intent | minor | Sticky scope on narrow screens is unclear | upheld | Pin only the project index within the list. |
+| Intent | minor | An unopened ready stub has no section | upheld | Make Other the fallback section. |
+| Intent | minor | Browser coverage repeats viewports and tests pure rules | upheld | Move pure rules to Node and reserve the viewport pair for layout. |
 
 ## Prior Work
 
