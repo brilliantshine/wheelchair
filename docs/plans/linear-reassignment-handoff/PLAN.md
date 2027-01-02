@@ -162,6 +162,17 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | Mechanics | minor | Feed-first settlement must produce exactly one reassignment offer. | check-once-built | Row 2. |
 | Mechanics | minor | Import cancellation and recovery must settle the issue-link reservation. | check-once-built | Row 3. |
 
+### Round 2 — 2027-01-01
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `b45e64547cd0bf7395999f38d29393594ab18d34`. **State:** reserved.
+
+**Changed since Round 1:** The busy offer waits for a supported export point. A confirmed assignment from no owner or another teammate can show a new offer, and the sender can dismiss, reopen or take back. The original linked thread can accept a newer return handoff. Clarified sender status refresh, manual import when the workspace is disconnected, removal of stale attachments, separation of preview and publication, and reservation release or recovery. Replaced two mockups and named test and route boundaries that respect the repo size limits.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
 ## Prior Work
 
 ## Implementation Tasks
