@@ -196,7 +196,7 @@ flowchart TD
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium | wc-7272e44f1730-worker | Approved focused validation | in_progress |
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | in_progress |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard | — | Approved focused validation | pending |
-| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard | — | Approved focused validation | pending |
+| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium | wc-7272e44f1730-worker-3 | Approved focused validation | in_progress |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Standard | — | Approved focused validation | pending |
 
 ## Log
