@@ -1,6 +1,6 @@
 ---
 slug: linear-comment-routing
-status: approved
+status: implementing
 created: 2027-01-01
 ---
 
