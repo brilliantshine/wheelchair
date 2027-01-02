@@ -211,6 +211,17 @@ function takeOnCause(request, record, me) {
   return request.expect.labels ? 'category' : 'owner';
 }
 
+async function currentAssignmentOwner(owner, item, draft, workspace) {
+  if (!workspace || workspace !== draft.read_workspace || owner.sync.fresh.has(item.key) || !await owner.on(item, draft)) return false;
+  try {
+    const identity = (await owner.handle(item))?.identity();
+    return identity?.workspace.id === workspace && identity.person.id === draft.read_person;
+  } catch (error) {
+    if (error.kind !== 'workspace-changed') throw error;
+    return false;
+  }
+}
+
 async function settle(owner, result) {
   const item = await owner.project({ machine: result.machine, project: result.project });
   const entry = await owner.store.get(item.key);
@@ -267,7 +278,8 @@ async function settle(owner, result) {
         change.settled[field] = { from: sending.expect[name], to: value };
         if (change.waiting?.wishes[field] || change.waiting?.wishes.take_on) change.waiting.expect[name] = value;
       }
-      await applyIssue(owner.hub, draft, result.record, board, { own });
+      const assignmentConfirmed = await currentAssignmentOwner(owner, item, draft, result.workspace_id);
+      await applyIssue(owner.hub, draft, result.record, board, { own, assignmentConfirmed });
     } else if (result.kind === 'not-found') {
       if (record) await applyIssue(owner.hub, draft, record, board);
       delete draft.changes[id];
@@ -275,7 +287,7 @@ async function settle(owner, result) {
       return;
     } else if (record && ['conflict', 'invalid', 'not-allowed', 'linear-error'].includes(result.kind)) {
       if (sending.wishes.finish && result.kind === 'conflict') {
-        await applyIssue(owner.hub, draft, record, board, { own: ['lane'] });
+        await applyIssue(owner.hub, draft, record, board, { own: ['lane'], assignmentConfirmed: false });
         if (!change.waiting?.wishes.finish && sending.wishes.finish.type !== 'started') finish(draft, id, sending.wishes.finish.type, sending.wishes.finish);
         promote(draft, id, board);
         return;
@@ -292,8 +304,8 @@ async function settle(owner, result) {
           name: draft.people.find(person => person.id === record.assignee_id)?.name || null, wish: sending.wishes[field === 'take-on' ? 'take_on' : field],
           ...(field === 'take-on' && result.kind === 'conflict' ? { about: takeOnCause(sending.request, record, draft.read_person) } : {}) }))];
       if (!draft.problems[id].length) delete draft.problems[id];
-      await applyIssue(owner.hub, draft, record, board, sending.wishes.take_on ? { baseline: true } :
-        sending.wishes.finish ? { own: ['lane'] } : { force: report });
+      const options = sending.wishes.take_on ? { baseline: true } : sending.wishes.finish ? { own: ['lane'] } : { force: report };
+      await applyIssue(owner.hub, draft, record, board, { ...options, assignmentConfirmed: false });
     }
     promote(draft, id, board);
   });
@@ -398,7 +410,7 @@ async function resolve(owner, input, retrying) {
       }
       promote(draft, id, local);
     } else {
-      await applyIssue(owner.hub, draft, record, local);
+      await applyIssue(owner.hub, draft, record, local, { assignmentConfirmed: false });
     }
   });
   if (retrying) await handOver(owner, item, input.issue);
