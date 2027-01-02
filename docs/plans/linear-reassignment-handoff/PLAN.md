@@ -130,10 +130,10 @@ flowchart TD
 
 ```bash
 node test-support/code-checks.js
-npm --prefix viewer test -- test/app-handoff-linear.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js
+npm --prefix viewer test -- test/app-handoff-linear.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js test/linear-handoffs.test.js
 npm --prefix viewer test -- test/linear-board-sync.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js test/linear-updates.test.js
 npm --prefix viewer test -- test/linear-client.test.js test/linear-writes.test.js test/linear-workspaces.test.js test/linear-privacy.test.js
-npm --prefix viewer run test:browser -- test/app-handoff.spec.js test/app-board-linear.spec.js
+npm --prefix viewer run test:browser -- test/app-handoff.spec.js test/app-board-linear.spec.js test/app-new-thread-linear.spec.js
 ```
 
 Tests use local fake Linear accounts and synthetic history. Verify real API compatibility when a test workspace and its authorized users are available; until then, report the live check as unverified. A provider refusal leaves the approved export local and recoverable, with a retry option if the error can clear.
@@ -201,16 +201,19 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-12 | done |
 | T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-15 | done |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | done |
-| T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-17 | in_progress |
+| T5 | Discover, claim and acknowledge Linear handoffs (tricky) | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-17 | done |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | done |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | done |
-| T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-19 | in_progress |
+| T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-19 | done |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 | T10 | Verify Linear pickup claims and settle interrupted export pushes (tricky) | `machine/lib/service/handoff.js`, native handoff export recovery and focused tests | `bash machine/test/run.sh --test-name-pattern=handoff machine/test/service-confirmed-archive.test.js machine/test/service.test.js` and focused viewer handoff tests | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | done |
-| T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, shared claim digest and integrated fixtures | Applied link then durable receipt then resume | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-20 | in_progress |
+| T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, claim marker and integrated fixtures | Applied link then durable receipt then resume | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-20 | done |
 | T12 | Retry an interrupted upload using the original signed asset (tricky) | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | done |
 
 ## Log
+
+- 2027-01-01 — T5 accepted (band: self) at `b47067fcd7b1370c06051d2b299e39d2eeac0f5e`. T11 accepted (band: self) at `849c327c2037ad81e309446d63c5335109528d00`; `9a5d85d86` applies the approved exact-file SHA-256 marker. `1ad7d0c3d` preserves attachment recovery across workspace resets, accepts newer Linear returns after a manual export, and settles already-removed attachments. All 44 focused sender, recipient and native restart tests passed, including receipt-before-resume and one update to the same attachment. Code checks passed with pyflakes unavailable.
+- 2027-01-01 — T8 accepted (band: self) at `063649cc45bd69741d9d214460c9d08246b41d1f`. Final guide and viewer router integration at `dc0dce4ba`; verified 31 index and cross-guide anchors and 124 source ranges on 17 final changed reference lines, in addition to the 563 ranges checked at the original docs revision.
 
 - 2027-01-01 — Combined local regression check passed all 555 focused Node tests at `81e704aa4248d955d806752c409de95edfb7cbca`, before recipient and receipt integration. Earlier runs exposed two fixture ordering races. `e4481f293` waits for the saved uncertain board-write receipt before advancing the clock. `81e704aa4` waits for the settings revision notification after observing write settlement. The tests retain their original assertions.
 - 2027-01-01 — T12 accepted (band: self) at `4552730e3ff639d74e2eb3b0dd10a753474e09e7`. Re-ran 132 focused service tests and code checks. Pyflakes was unavailable.
