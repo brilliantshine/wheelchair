@@ -24,13 +24,10 @@ created: 2027-01-01
 | D2 | Require a separate sharing confirmation for the specific file and Linear issue. | The reassignment changes ownership. The upload shares chat history with everyone who can see the attachment and potentially any workspace member who gets the URL. | defaulted |
 | D3 | Use the existing workspace issue feed and Git handoff infrastructure as starting points. | Reassignment is already observed by the board and Git already arbitrates competing claims. | defaulted |
 | D4 | Let work finish before the sender reviews the handoff. | Keep the offer visible during work and show what still needs to finish. | user, card `30b5ef02-a655-64a9-3f26-7ae7310598d6` |
-
 | D5 | Reserve and approve a specific staged export, then publish those exact bytes. | The current export already saves staged bytes and a digest before pushing, and preserves the attempt if its outcome is uncertain. Keep those properties through preview, upload and recovery. | defaulted |
 | D6 | Show pickup only after the recipient's import applies and its issue link is saved. | The current banner detects any remote branch movement, which also includes an interrupted pickup or unrelated branch update. Reserve the Git claim for arbitration and use a receipt on the existing attachment for sender status. | defaulted |
 | D7 | Verify Linear's file flow with synthetic files in an authorized test workspace when available. | Use local fixtures for automated validation. Linear documents presigned upload, issue attachments, and workspace-scoped download. Existing read/write sign-in is the first integration to test. | defaulted |
-
 | D8 | Observe reassignment where the board applies the confirmed issue record. Refresh handoff attachment summaries independently on boards that show eligible issues. | Both the Linear feed and board write settlement reach the shared issue application step. Linear does not document an issue timestamp change when an attachment is added. | defaulted |
-
 | D9 | Approve the seven handoff mockups in the recorded order. | The sender can review the file, see when it is shared or picked up, and follow a return transfer. The assignee can pick up work or see what access is missing. | user, card `2cdd76ca-b360-a495-b162-94e97afba6b0` |
 
 Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37cd15`, approval group `ga-0b02f4c2-0d17-4fc4-8a55-990d37f5792c`.
@@ -121,6 +118,17 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | 1 | In an authorized Linear test workspace, use the existing read/write OAuth connection with synthetic JSON handoff data. The nominated account can retrieve the issue attachment and download the exact bytes, and the sender can read a matching pickup status after the recipient applies it. Record if this live check remains unavailable. | planning |
 
 ## Review Rounds
+
+### Round 1 — 2027-01-01
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `51dfd392305c18a311b2f14b44bb71f514ee9a52`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
