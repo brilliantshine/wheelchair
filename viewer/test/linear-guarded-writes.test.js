@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { State } = require('../app/state');
+const crypto = require('node:crypto');
+const { LinearError } = require('../app/linear/client');
 const { startFakeLinear } = require('./helpers/linear');
 const { runDir } = require('../../test-support/run-dir');
 const { AGENT_LINE } = require('../app/linear/writes');
@@ -335,4 +337,247 @@ test('guarded text edits preserve concurrent changes and compare admitted descri
   }
   await writes.add(PROJECT, request('empty-expect-text', { title: 'Last' }, { title: '' }));
   assert.equal((await settled(ctx, 'empty-expect-text')).kind, 'conflict');
+});
+
+const guardedComment = (key, issueId, id, guard = { claim_id: `claim-${key}`, source_id: 'src-1', revision: 'rev-1' }, input = {}) => ({
+  key, op: 'createComment', issueId, id, guard, input: { body: 'Reply text', ...input }
+});
+
+test('guarded comment validation, exclusive admission, and exact replay across compaction', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('gc-base'));
+  await settled(ctx, target.key);
+  const id = crypto.randomUUID();
+  const publicBase = { key: 'pub-comment', op: 'createComment', issueId: target.id, input: { body: 'Hi' } };
+  await assert.rejects(writes.add(PROJECT, { ...publicBase, id }), { kind: 'invalid' });
+  await assert.rejects(writes.add(PROJECT, { ...publicBase, guard: { claim_id: 'c', source_id: 's', revision: 'r' } }), { kind: 'invalid' });
+  for (const bad of [
+    guardedComment('bad-op', target.id, id),
+    guardedComment('bad-id', target.id, 'not-a-uuid'),
+    { ...guardedComment('no-guard', target.id, id), guard: undefined },
+    guardedComment('empty-claim', target.id, id, { claim_id: '', source_id: 's', revision: 'r' }),
+    guardedComment('extra-key', target.id, id, { claim_id: 'c', source_id: 's', revision: 'r', extra: 'x' }),
+    guardedComment('missing-rev', target.id, id, { claim_id: 'c', source_id: 's' })
+  ]) {
+    const req = bad.key === 'bad-op' ? { ...bad, op: 'createIssue', issueId: undefined, input: { team_id: 'team', title: 'T' } } : bad;
+    await assert.rejects(writes.addGuardedComment(PROJECT, req), { kind: 'invalid' }, bad.key);
+  }
+  await assert.rejects(writes.addGuardedComment(PROJECT, { ...guardedComment('with-expect', target.id, id), expect: { title: 'x' } }), { kind: 'invalid' });
+  const req = guardedComment('gc-exact', target.id, id, { claim_id: 'claim-1', source_id: 'src-1', revision: 'rev-1' }, { body: 'Exact reply', parent_id: 'root-1' });
+  writes.setCommentGuard(async () => () => true);
+  assert.deepEqual(await writes.addGuardedComment(PROJECT, req), { key: 'gc-exact', id });
+  assert.deepEqual(await writes.addGuardedComment(PROJECT, req), { key: 'gc-exact', id });
+  await settled(ctx, 'gc-exact');
+  let delivered = false;
+  ctx.linear.onSettled('gc-exact', () => { delivered = true; });
+  await until(() => delivered && queuedEntry(ctx, 'gc-exact')?.delivered);
+  const receipt = (await savedWrites(ctx)).entries.find(e => e.key === 'gc-exact');
+  assert.equal(Object.hasOwn(receipt, 'input'), false);
+  assert.deepEqual(receipt.guard, req.guard);
+  assert.equal(receipt.issueId, target.id);
+  assert.equal(typeof receipt.payload_hash, 'string');
+  await ctx.restart();
+  assert.deepEqual(await ctx.workspace.writes.addGuardedComment(PROJECT, req), { key: 'gc-exact', id });
+  for (const changed of [
+    { ...req, id: crypto.randomUUID() },
+    { ...req, issueId: 'other-issue' },
+    { ...req, guard: { ...req.guard, claim_id: 'claim-2' } },
+    { ...req, guard: { ...req.guard, source_id: 'src-2' } },
+    { ...req, guard: { ...req.guard, revision: 'rev-2' } },
+    { ...req, input: { ...req.input, body: 'Different reply' } },
+    { ...req, input: { ...req.input, parent_id: 'root-2' } }
+  ]) {
+    await assert.rejects(ctx.workspace.writes.addGuardedComment(PROJECT, changed), { kind: 'invalid' });
+  }
+  await assert.rejects(ctx.workspace.writes.addGuardedComment(PROJECT, { ...req, key: 'other-key' }), { kind: 'invalid' });
+  await assert.rejects(ctx.workspace.writes.addGuardedComment(PROJECT, { ...req, key: 'other-key', id: crypto.randomUUID() }), { kind: 'invalid' });
+  await assert.rejects(ctx.workspace.writes.add(PROJECT, { key: 'gc-exact', op: 'createComment', issueId: target.id, input: { body: 'Hi' } }), { kind: 'invalid' });
+  await assert.rejects(ctx.workspace.writes.addGuardedComment(PROJECT, guardedComment('gc-base', target.id, crypto.randomUUID())), { kind: 'invalid' });
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});
+
+test('durable outgoing comment index persists atomically, seeds old entries, and outlives expiry', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('idx-base'));
+  await settled(ctx, target.key);
+  assert.equal(writes.hasOutgoingComment(target.id), false);
+  const origQueued = ctx.hub.state.queued.bind(ctx.hub.state);
+  const failedId = crypto.randomUUID();
+  ctx.hub.state.queued = async () => { throw new Error('disk full'); };
+  try {
+    await assert.rejects(writes.addGuardedComment(PROJECT, guardedComment('idx-fail', target.id, failedId)), { kind: 'linear-error', sent: false });
+  } finally { ctx.hub.state.queued = origQueued; }
+  assert.equal(writes.hasOutgoingComment(failedId), false);
+  writes.setCommentGuard(async () => () => true);
+  const guardedId = crypto.randomUUID();
+  await writes.addGuardedComment(PROJECT, guardedComment('idx-guarded', target.id, guardedId));
+  const plain = await writes.add(PROJECT, { key: 'idx-plain', op: 'createComment', issueId: target.id, input: { body: 'Plain' } });
+  await settled(ctx, 'idx-guarded'); await settled(ctx, 'idx-plain');
+  assert.equal(writes.hasOutgoingComment(guardedId), true);
+  assert.equal(writes.hasOutgoingComment(plain.id), true);
+  assert.deepEqual((await savedWrites(ctx)).outgoingComments.sort(), [guardedId, plain.id].sort());
+  const file = path.join(ctx.dir, 'linear', 'workspaces', 'workspace', 'writes.json');
+  const legacy = await savedWrites(ctx);
+  delete legacy.outgoingComments;
+  await fs.writeFile(file, JSON.stringify(legacy));
+  await ctx.restart();
+  assert.equal(ctx.workspace.writes.hasOutgoingComment(guardedId), true);
+  assert.equal(ctx.workspace.writes.hasOutgoingComment(plain.id), true);
+  assert.equal(ctx.workspace.writes.needsCompaction, true);
+  ctx.advance(31 * 86400000);
+  await ctx.tick();
+  assert.equal(ctx.workspace.writes.entries.length, 0);
+  assert.equal(ctx.workspace.writes.hasOutgoingComment(guardedId), true);
+  assert.equal(ctx.workspace.writes.hasOutgoingComment(plain.id), true);
+  assert.deepEqual((await savedWrites(ctx)).outgoingComments.sort(), [guardedId, plain.id].sort());
+});
+
+test('unregistered guard holds guarded comments without blocking unrelated issues or sending', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('unreg-base'));
+  await settled(ctx, target.key);
+  const id = crypto.randomUUID();
+  await writes.addGuardedComment(PROJECT, guardedComment('unreg-reply', target.id, id));
+  const unrelated = await writes.add(PROJECT, issue('unreg-other'));
+  assert.equal((await settled(ctx, unrelated.key)).ok, true);
+  assert.equal(writes.get(PROJECT, 'unreg-reply').status, 'waiting');
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+  let called = 0;
+  writes.setCommentGuard(async entry => { called++; assert.equal(entry.id, id); return 'not-a-fn'; });
+  await until(() => called === 1 && queuedEntry(ctx, 'unreg-reply')?.retryAt > ctx.hub.now());
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+  writes.setCommentGuard(async () => { called++; return () => true; });
+  ctx.advance(5000); await ctx.tick();
+  assert.equal((await settled(ctx, 'unreg-reply')).ok, true);
+  assert.equal(called, 2);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});
+
+test('guard refusals settle source deleted or edited without sending', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('refuse-base'));
+  await settled(ctx, target.key);
+  for (const [key, kind] of [['src-deleted', 'not-found'], ['src-edited', 'not-allowed'], ['src-invalid', 'invalid']]) {
+    writes.setCommentGuard(async () => { throw new LinearError(kind); });
+    await writes.addGuardedComment(PROJECT, guardedComment(key, target.id, crypto.randomUUID()));
+    assert.equal((await settled(ctx, key)).kind, kind);
+  }
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+});
+
+test('local fence flip during client slot wait forces fresh guard without settling', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('fence-base'));
+  await settled(ctx, target.key);
+  for (const reason of ['account', 'link', 'notification']) {
+    let calls = 0, current = true;
+    writes.setCommentGuard(async () => {
+      calls++;
+      if (calls === 1) return () => current;
+      throw new LinearError('not-allowed');
+    });
+    const hold = ctx.fake.hold('Viewer');
+    const beforeViewers = ctx.fake.requests('Viewer').length;
+    const busy = Array.from({ length: 4 }, () => ctx.workspace.reads.viewer());
+    await held(hold);
+    await until(() => ctx.fake.requests('Viewer').length === beforeViewers + 4);
+    const id = crypto.randomUUID();
+    await writes.addGuardedComment(PROJECT, guardedComment(`fence-${reason}`, target.id, id));
+    await until(() => ctx.workspace.client.waiters.length === 1);
+    current = false;
+    hold.release();
+    await Promise.all(busy);
+    const result = await settled(ctx, `fence-${reason}`);
+    assert.equal(result.kind, 'not-allowed', reason);
+    assert.equal(calls, 2, reason);
+  }
+  assert.equal(ctx.fake.requests('CreateComment').length, 0);
+});
+
+test('guard rate limit holds and retriable errors back off without sending or uncertainty', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('limit-base'));
+  await settled(ctx, target.key);
+  let calls = 0;
+  writes.setCommentGuard(async () => {
+    calls++;
+    if (calls === 1) throw new LinearError('busy', { retry_at: ctx.hub.now() + 10000, sent: false });
+    if (calls === 2) throw new LinearError('offline', { sent: false });
+    return () => true;
+  });
+  await writes.addGuardedComment(PROJECT, guardedComment('guard-limit', target.id, crypto.randomUUID()));
+  await until(() => calls === 1 && queuedEntry(ctx, 'guard-limit')?.retryAt === ctx.hub.now() + 10000);
+  assert.equal(writes.get(PROJECT, 'guard-limit').status, 'waiting');
+  ctx.advance(10000); await ctx.tick();
+  await until(() => calls === 2 && queuedEntry(ctx, 'guard-limit')?.retryAt > ctx.hub.now());
+  assert.equal(writes.get(PROJECT, 'guard-limit').status, 'waiting');
+  ctx.advance(10000); await ctx.tick();
+  assert.equal((await settled(ctx, 'guard-limit')).ok, true);
+  assert.equal(calls, 3);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+});
+
+test('renewed token returns guarded createComment to queue for a fresh guard decision', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('renew-gc-base'));
+  await settled(ctx, target.key);
+  let calls = 0;
+  writes.setCommentGuard(async () => {
+    calls++;
+    if (calls === 2) throw new LinearError('not-allowed');
+    return () => true;
+  });
+  ctx.fake.fail('CreateComment', { status: 401, body: {} });
+  await writes.addGuardedComment(PROJECT, guardedComment('renew-gc-refused', target.id, crypto.randomUUID()));
+  assert.equal((await settled(ctx, 'renew-gc-refused')).kind, 'not-allowed');
+  assert.equal(calls, 2);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  assert.equal(ctx.fake.requests('refresh').length, 1);
+
+  let okCalls = 0;
+  writes.setCommentGuard(async () => { okCalls++; return () => true; });
+  const id = crypto.randomUUID();
+  ctx.fake.fail('CreateComment', { status: 401, body: {} });
+  await writes.addGuardedComment(PROJECT, guardedComment('renew-gc-ok', target.id, id));
+  const result = await settled(ctx, 'renew-gc-ok');
+  assert.equal(result.ok, true);
+  assert.equal(result.id, id);
+  assert.equal(okCalls, 2);
+  assert.deepEqual(ctx.fake.requests('CreateComment').slice(1).map(r => r.body.variables.input.id), [id, id]);
+});
+
+test('restart and lost success reconcile via reserved id before calling guard again', async t => {
+  const ctx = await setup(t), writes = ctx.workspace.writes;
+  const target = await writes.add(PROJECT, issue('recon-gc-base'));
+  await settled(ctx, target.key);
+  writes.setCommentGuard(async () => () => true);
+  const id = crypto.randomUUID();
+  ctx.fake.dropReplyAfterApplying('CreateComment');
+  await writes.addGuardedComment(PROJECT, guardedComment('recon-gc-lost', target.id, id));
+  await until(() => writes.get(PROJECT, 'recon-gc-lost')?.status === 'uncertain');
+  await ctx.restart();
+  let guardCalledAfterRestart = false;
+  ctx.workspace.writes.setCommentGuard(async () => { guardCalledAfterRestart = true; throw new LinearError('not-allowed'); });
+  ctx.advance(5000); await ctx.tick();
+  const result = await settled(ctx, 'recon-gc-lost');
+  assert.equal(result.ok, true);
+  assert.equal(result.id, id);
+  assert.equal(guardCalledAfterRestart, false);
+  assert.equal(ctx.fake.requests('CreateComment').length, 1);
+  assert.deepEqual(ctx.fake.data.comments.filter(c => c.id === id).map(c => c.id), [id]);
+
+  const unappliedId = crypto.randomUUID();
+  ctx.workspace.writes.setCommentGuard(async () => () => true);
+  ctx.fake.fail('CreateComment', { status: 503, body: {} });
+  await ctx.workspace.writes.addGuardedComment(PROJECT, guardedComment('recon-gc-unapplied', target.id, unappliedId));
+  await until(() => ctx.workspace.writes.get(PROJECT, 'recon-gc-unapplied')?.status === 'uncertain');
+  await ctx.restart();
+  let resendGuardCalls = 0;
+  ctx.workspace.writes.setCommentGuard(async () => { resendGuardCalls++; return () => true; });
+  ctx.advance(5000); await ctx.tick();
+  const unappliedResult = await settled(ctx, 'recon-gc-unapplied');
+  assert.equal(unappliedResult.ok, true);
+  assert.equal(unappliedResult.id, unappliedId);
+  assert.equal(resendGuardCalls, 1);
+  assert.deepEqual(ctx.fake.requests('CreateComment').slice(1).map(r => r.body.variables.input.id), [unappliedId, unappliedId]);
 });
