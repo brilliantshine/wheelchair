@@ -33,7 +33,7 @@ Source: `viewer/pages/new.js:769-803`, `viewer/app/handoff-import.js:11-17`, `vi
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:50-69`, `viewer/app/packages.js:582-585`, `viewer/pages/threads.js:143-153`, `viewer/app/threads.js:1053-1074`, `viewer/app/threads.js:1813-1822`, `viewer/app/threads.js:1827-1835`
+Source: `viewer/app/packages.js:50-69`, `viewer/app/packages.js:582-585`, `viewer/pages/threads.js:151-162`, `viewer/app/threads.js:1053-1074`, `viewer/app/threads.js:1813-1822`, `viewer/app/threads.js:1827-1835`
 
 ### What if I already have the thread?
 

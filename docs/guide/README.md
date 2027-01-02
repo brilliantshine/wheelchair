@@ -38,8 +38,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [Can I keep talking while the plan is being drafted?](threads.md#can-i-keep-talking-while-the-plan-is-being-drafted) Covers corrections, restarts, and why building still waits for you.
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group and Stop in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
-- [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
-- [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
+- [How do I switch projects, collapse sections, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list) Covers the project index, fixed alphabetical project order, priority groups, and where Working first applies.
+- [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages) Covers compact package rows and how to reveal waiting, finished and other parts.
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [How do I open a plan document from chat?](threads.md#how-do-i-open-a-plan-document-from-chat)
