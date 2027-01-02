@@ -748,12 +748,9 @@ test('linear-comment route authorizes both thread and project leads, strips rout
   });
   await lead(ctx);
   const calls = [];
-  ctx.hub.linearComments = {
-    canDeliver: () => true,
-    act: async (thr, callingSession, input) => {
-      calls.push({ threadId: thr.id, callingSession, input });
-      return { ok: true, action: input.action, text: 'EXTERNAL-SECRET-COMMENT-BODY' };
-    },
+  ctx.hub.linearComments.act = async (thr, callingSession, input) => {
+    calls.push({ threadId: thr.id, callingSession, input });
+    return { ok: true, action: input.action, text: 'EXTERNAL-SECRET-COMMENT-BODY' };
   };
 
   // Both thread lead and project lead succeed and receive only clean { action, ref, body? }.
@@ -828,6 +825,6 @@ test('linear-comment route authorizes both thread and project leads, strips rout
   await ctx.hub.save(wrongMachine);
 
   // 503 when comment service is unavailable.
-  delete ctx.hub.linearComments;
+  ctx.hub.linearComments.act = undefined;
   assert.equal((await commentRoute(ctx, secret, { calling_session: 'ordinary-lead', action: 'read', ref: 'ref-ord-1' })).status, 503);
 });

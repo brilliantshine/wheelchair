@@ -205,9 +205,7 @@ test('linear-comment enqueue coalesces, prunes stale entries, skips dead ordinar
   const hub = new Hub({ stateDir });
   await hub.state.init();
   const allowed = new Set(['ref-live', 'ref-second']);
-  hub.linearComments = {
-    canDeliver: (_thread, _leadName, ref) => allowed.has(ref),
-  };
+  hub.linearComments.canDeliver = (_thread, _leadName, ref) => allowed.has(ref);
 
   // Dead ordinary thread lead: must NOT enqueue or wake.
   const deadThread = {
@@ -255,11 +253,9 @@ test('linear-comment enqueue coalesces, prunes stale entries, skips dead ordinar
 
   // Stale (false) entry is pruned when enqueueing a new revision; indeterminate (null/thrown/missing) holds it.
   let throwGuard = true;
-  hub.linearComments = {
-    canDeliver: (_thread, _leadName, ref) => {
-      if (throwGuard) throw new Error('ownership store unreachable');
-      return allowed.has(ref) ? true : (ref === 'ref-hold' ? null : false);
-    },
+  hub.linearComments.canDeliver = (_thread, _leadName, ref) => {
+    if (throwGuard) throw new Error('ownership store unreachable');
+    return allowed.has(ref) ? true : (ref === 'ref-hold' ? null : false);
   };
   await linearCommentDelivery.enqueue(hub, liveThread, liveThread.sessions[0], 'ref-second', { deliver: false });
   assert.deepEqual(
@@ -276,7 +272,7 @@ test('linear-comment enqueue coalesces, prunes stale entries, skips dead ordinar
   // Null verdict holds ref-hold across stale cleanup; absent service also holds.
   await linearCommentDelivery.enqueue(hub, liveThread, liveThread.sessions[0], 'ref-third', { deliver: false });
   assert.ok(liveThread.sessions[0].queue.some(e => e.linear_comment_ref === 'ref-hold'));
-  delete hub.linearComments;
+  hub.linearComments.canDeliver = undefined;
   await linearCommentDelivery.enqueue(hub, liveThread, liveThread.sessions[0], 'ref-fourth', { deliver: false });
   assert.ok(liveThread.sessions[0].queue.some(e => e.linear_comment_ref === 'ref-hold'));
 
@@ -330,13 +326,11 @@ test('linear-comment tri-state gating holds on outage, resumes, and drops invali
       const thr = makeThread(`${roleCase[0]}${enrolled ? 'e' : 'l'}0000000000`, enrolled);
       await hub.state.save(thr);
       let mode = 'throw';
-      hub.linearComments = {
-        canDeliver: () => {
-          if (mode === 'throw') throw new Error('socket outage');
-          if (mode === 'null') return null;
-          if (mode === 'object') return { ok: true };
-          return mode === 'true';
-        },
+      hub.linearComments.canDeliver = () => {
+        if (mode === 'throw') throw new Error('socket outage');
+        if (mode === 'null') return null;
+        if (mode === 'object') return { ok: true };
+        return mode === 'true';
       };
       await lcd.enqueue(hub, thr, thr.sessions[0], 'ref-hold-resume', { deliver: false });
 
@@ -398,7 +392,7 @@ test('linear-comment last checks before send and split dispatch hold on outage a
       const thr = makeThread(`${roleCase[0]}${enrolled ? 'f' : 'm'}0000000000`, enrolled);
       await hub.state.save(thr);
       let mode = 'true';
-      hub.linearComments = { canDeliver: () => (mode === 'null' ? null : mode === 'true') };
+      hub.linearComments.canDeliver = () => (mode === 'null' ? null : mode === 'true');
       const origSave = hub.save.bind(hub);
       for (const flipTo of ['null', 'false']) {
         mode = 'true';
@@ -428,7 +422,7 @@ test('linear-comment last checks before send and split dispatch hold on outage a
       const thr = makeThread(tid, true);
       await hub.state.save(thr);
       let allow = true;
-      hub.linearComments = { canDeliver: () => allow };
+      hub.linearComments.canDeliver = () => allow;
       await lcd.enqueue(hub, thr, thr.sessions[0], `ref-split-${verdict}`, { deliver: false });
       const split = { jobs: [], notices: [] };
       await deliver(hub, thr, thr.sessions[0], { split });
@@ -453,7 +447,7 @@ test('linear-comment durable offer ledger prevents redelivery after receipt remo
   const stateDir = await makeDir('lc-ledger-');
   const hub = new Hub({ stateDir });
   await hub.state.init();
-  hub.linearComments = { canDeliver: () => true };
+  hub.linearComments.canDeliver = () => true;
   let submits = 0;
   hub.call = async (_m, route, method, body) => {
     if (method === 'GET' && route.includes('/lead-input/')) throw Object.assign(new Error('not found'), { status: 404 });
@@ -541,9 +535,7 @@ test('linear-comment delivers privately through legacy and enrolled paths for bo
     const sentPayloads = [];
     const guardCalls = [];
     let allow = true;
-    hub.linearComments = {
-      canDeliver: (thr, leadName, ref) => { guardCalls.push([thr.id, leadName, ref]); return allow; },
-    };
+    hub.linearComments.canDeliver = (thr, leadName, ref) => { guardCalls.push([thr.id, leadName, ref]); return allow; };
     hub.call = async (_machine, route, method, body) => {
       sentPayloads.push({ route, method, body });
       if (method === 'GET' && route.includes('/lead-input/')) {

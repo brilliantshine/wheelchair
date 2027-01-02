@@ -653,9 +653,9 @@ test('delivery uses thread lock, coalesces via T3 receipt, ignores text substrin
   await pollNotifications(ctx, ws);
   await pollNotifications(ctx, ws);
   await ctx.hub.linearComments.tick();
+  await until(async () => queuedCommentEntries(await ctx.hub.thread('t-linked')).length === 1);
   const ref = commentRef(ctx.hub, 'workspace', 'c-del');
   const offerId = ctx.hub.linearComments.store.data.workspaces.workspace.comments['c-del'].active_offer.offer_id;
-  assert.equal(queuedCommentEntries(await ctx.hub.thread('t-linked')).length, 1);
   assert.equal(lcd.hasOffered(await ctx.hub.thread('t-linked'), (await ctx.hub.thread('t-linked')).sessions[0], ref, offerId), true);
 
   // Crash after enqueue left the queue while T3 ledger persists; user text containing ref must not suppress replay.

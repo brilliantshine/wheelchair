@@ -41,27 +41,13 @@ class LinearComments {
     if (this.registered) return;
     this.registered = true;
     this.hub.linear.setCommentGuard(this.guard);
+    this.unsubMentions = this.hub.linear.onCommentMentions(payload => this.onMentions(payload), { watcher: WATCHER_NAME });
     this.hub.linear.onSettled('comment:', result => this.onSettled(result));
     this.hub.linear.onWorkspaceLost(key => this.workspaceLost(key));
   }
 
-  syncMentionSubscription(enabled) {
-    if (enabled && !this.unsubMentions) {
-      this.unsubMentions = this.hub.linear.onCommentMentions(payload => this.onMentions(payload));
-    } else if (!enabled && this.unsubMentions) {
-      const unsub = this.unsubMentions;
-      this.unsubMentions = null;
-      unsub();
-    }
-  }
-
   async load() {
     await this.store.init();
-    try {
-      const boardsData = await this.hub.linearBoard.store.load();
-      const hasEnabledBoard = Object.values(boardsData?.projects || {}).some(b => b && b.on === true);
-      this.syncMentionSubscription(hasEnabledBoard);
-    } catch { /* syncWatchers retries on tick */ }
   }
 
   async init() {
@@ -132,7 +118,6 @@ class LinearComments {
       this.watchedProjects.delete(key);
       await this.retireProject(key, 'board-off').catch(() => {});
     }
-    this.syncMentionSubscription(wanted.size > 0);
   }
 
   isOutgoing(record, handle) {
@@ -825,7 +810,7 @@ class LinearComments {
 
   async close() {
     this.closed = true;
-    this.syncMentionSubscription(false);
+    this.unsubMentions?.();
     await Promise.allSettled([...this.wakingProjects.values()]);
     await this.store.queue;
   }
