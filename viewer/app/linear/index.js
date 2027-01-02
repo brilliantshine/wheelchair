@@ -13,6 +13,8 @@ const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 const noticeView = notice => notice && ({ kind: notice.kind, person: notice.person && { name: notice.person.name }, workspace: notice.workspace && { name: notice.workspace.name }, other_person: notice.other_person && { name: notice.other_person.name }, other_workspace: notice.other_workspace && { name: notice.other_workspace.name } });
 
 class Linear {
+  commentGuard = null;
+
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
     this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
@@ -39,7 +41,9 @@ class Linear {
       const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed);
       await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
       await workspace.init(); workspace.signin.onSignout = () => this.attempts.signedOut(id);
-      this.items.set(id, workspace); return workspace;
+      this.items.set(id, workspace);
+      workspace.writes.setCommentGuard(this.commentGuard);
+      return workspace;
     })();
     this.creating.set(id, creating);
     try { return await creating; } finally { this.creating.delete(id); }
@@ -91,7 +95,10 @@ class Linear {
     if (!workspace || !workspace.signedIn()) throw new LinearError('not-connected');
     const check = () => { if (!this.projects.uses(item.key, id)) throw new LinearError('workspace-changed'); };
     const handle = { identity: () => { check(); return workspace.signin.identity(); }, status: () => { check(); return { ...workspace.status(), waiting: workspace.writes.waiting(item.key) }; }, writes: {
-      add: request => { check(); return workspace.writes.add(item.key, request); }, get: key => { check(); return workspace.writes.get(item.key, key); }
+      add: request => { check(); return workspace.writes.add(item.key, request); },
+      addGuardedComment: request => { check(); return workspace.writes.addGuardedComment(item.key, request); },
+      hasOutgoingComment: id => { check(); return workspace.writes.hasOutgoingComment(id); },
+      get: key => { check(); return workspace.writes.get(item.key, key); }
     } };
     for (const name of ['resource', 'issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
     handle.findById = (resource, id) => findById(handle, resource, id);
@@ -121,6 +128,11 @@ class Linear {
     for (const key of keys) for (const handler of this.workspaceLostHandlers) {
       try { await handler(key); } catch { console.error('linear workspace lost: internal'); }
     }
+  }
+  setCommentGuard(handler) {
+    if (typeof handler !== 'function') throw new LinearError('invalid');
+    this.commentGuard = handler;
+    for (const workspace of this.items.values()) workspace.writes.setCommentGuard(handler);
   }
   onSettled(prefix, handler) {
     if (typeof prefix !== 'string' || typeof handler !== 'function') throw new LinearError('invalid');
