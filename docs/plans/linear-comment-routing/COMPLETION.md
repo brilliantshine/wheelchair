@@ -125,3 +125,23 @@ Verification of `c6e89938f15bdaa8d79619719c67a67f71fa4069` confirmed the earlier
 ### Remediation 6
 
 Both verifiers passed `0e4eff7a1427355b5e14d1488468a29e00de8cae`. The first full run caught stale expected tool inventory and picker mappings. [Remediation 6](REMEDIATION-6.md) records the exact run and additional diagnostics. Commit `558fc68a5` adds the scoped Linear comment tool to the existing lead inventory fixture, flattens the test picker alternatives, and maps the real hub direct reader at both sessions entries. The native inventory test, all 32 picker tests, and code checks passed with the fixes. The application implementation is unchanged from the two-verifier revision.
+
+## Verification after merging main
+
+Merged main at `9428c4c478b01fabdf8a5b03bd2c69e16782001b` after the navigation and Linear reassignment handoff changes landed. Both workspace feeds and both shared write paths are preserved. A queued private comment notice does not prevent an authorized handoff. Existing blockers for user input still apply.
+
+The independent verifier passed the merged commit, including 618 focused viewer tests, 52 Project Settings browser tests, 32 test-picker tests, the focused native tests and code checks. The first full attempt hit the viewer Node suite watchdog. The isolated Node retry passed the remaining files on the same commit. A complete cached full-run retry then exited successfully for all ten suites.
+
+```text
+commit 3216c9b43ab781ab5b40727fae4073ed65b5a4a5
+suite viewer-browser exit 0 seconds 1
+suite viewer-node exit 0 seconds 20
+suite machine exit 0 seconds 0
+suite test-support exit 0 seconds 81
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 35
+```
