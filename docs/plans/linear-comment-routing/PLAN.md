@@ -194,12 +194,15 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium | wc-7272e44f1730-worker | Approved focused validation | in_progress |
-| T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | in_progress |
+| T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium | wc-7272e44f1730-worker-5 | Approved focused validation | in_progress |
 | T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium | wc-7272e44f1730-worker-3 | Approved focused validation | in_progress |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | in_progress |
 
 ## Log
+
+- 2027-01-01 — T2 accepted (band: self): independently reran the write queue, guarded writes and client suites. All 128 tests passed.
+- 2027-01-01 — Choice: T2, Writes: store the guard under `guard`, persist sorted outgoing IDs with the write queue, and retain a SHA-256 payload identity on compact guarded receipts. Reuse the existing client fence and renewal options without changing the transport. Keep the guarded dispatch changes in the existing Writes module.
 
 - Confirmed the idea and mapped the current app. Captured the live comment-feed representation and confirmed the user saw the mention in their Linear Inbox.
 - Package history had no approved test workspace, recorded mention fixture, or existing read command. The temporary isolated OAuth test service used by the earlier workspace work was removed after that test. The current public Comment schema exposes its Markdown body and no structured person-mention field on the Comment object. Keep the probe inside an authorized path and retain only scrubbed evidence.
