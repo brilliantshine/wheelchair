@@ -47,6 +47,8 @@ created: 2027-01-01
 - Persist one reply record per Linear workspace and source comment ID, shared across roles and projects. Use the source revision to invalidate stale offers or completions without opening a second reply slot. Bind a handoff and a reply claim to that record before dispatching. After a handoff only the new owner can reply.
 - Before each fresh send, re-read the source comment and confirm the accepted revision, issue, ownership, and current account and link scope. For threaded replies use the root as parent while validating the exact comment being answered. A missing source cancels the unsent reply. A changed source invalidates a draft so the current owner can decide again. Temporary read failures use the existing backoff. An uncertain send reconciles its reserved outbound comment ID before considering a retry. Keep the same ID for retries of that claim.
 
+- Apply current thread eligibility during delivery, handoff, and the last check before a fresh send. Once a thread is marked handed off, its former lead loses reply authority and its pending delivery cannot wake that thread. A recipient's imported thread is eligible through the normal current-link lookup when live. The handoff part expects to reuse the same Linear workspace and issue and does not currently require a new feed or lookup contract.
+
 ### Lead notifications and authority
 
 - Queue a hub-authored private notification that carries a routing record reference. Keep the comment text out of the notification, public session history, and handoff exports. Use an explicit app source that does not enter the user-consent or follow-through path. Coalesce by comment and revision. Recheck recipient and ownership before giving the lead comment text through the scoped read operation.
