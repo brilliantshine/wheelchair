@@ -202,7 +202,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-15 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | done |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-17 | in_progress |
-| T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | in_progress |
+| T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | done |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
@@ -211,6 +211,12 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
 
 ## Log
+
+- 2027-01-01 — T6 accepted (band: self) at `9dc8da380392d491712de707e2a174e9b0f34903`. Re-ran 29 Chromium tests and code checks with Pyflakes unavailable, and published four exact 390 × 844 comparisons against the approved sender artifacts.
+- 2027-01-01 — Choice: T6, native controls: render from durable thread fields. A Linear freeze without status presents receipt confirmation as pending and keeps the saved copy available outside an unfinished operation.
+- 2027-01-01 — Choice: T6, review: use the staged response's issue link, destination and filename, give a named retry after preview failure, and retain review until the visible offer or the bound destination is superseded.
+- 2027-01-01 — Choice: T6, shared state: omit an unavailable filename and hide Linear Undo while the native operation's own controls are shown.
+- 2027-01-01 — Choice: T6, fixtures: use the real native export and Undo recovery during a held Linear read, and use distinct staging metadata and non-regenerated filename for the preview race.
 
 - 2027-01-01 — The lead confirmed the additive machine boundary. When requested, machine handoff evidence checks the exact claim SHA on the remote branch, the approved source head as its sole parent, an unchanged tree and the matching v7 pickup marker. The marker value is SHA-256 over the UTF-8 JSON array `["wheelchair-linear-pickup-v1", workspace_id, issue_id, assignee_id, export_id, thread_id, approved_file_sha256]` in that order. T11 shares this calculation across claim creation and sender verification. Raw Linear IDs stay out of Git. The sender still requires the applied-import receipt bound to the actual attachment and claim. Unsupported or unavailable evidence leaves pickup pending. Requests without the new evidence option retain the old response shape, and native claims and Undo retain their behavior. T10 verifies the machine owner with the focused service and Archive suites, including ordinary commits, Undo, mismatches, retry and old requests.
 
