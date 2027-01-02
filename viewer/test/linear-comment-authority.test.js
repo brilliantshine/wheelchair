@@ -338,3 +338,61 @@ test('comment activation skips overlapped history and retains its boundary after
   assert.equal(hub.linearComments.store.data.workspaces.workspace.comments.historical, undefined);
   assert.equal(commentRef(hub, 'workspace', 'historical'), null);
 });
+
+test('initial comment catch-up covers the saved boundary only for the new routing watcher', async t => {
+  const ctx = await setupComments(t);
+  await connectWorkspace(ctx);
+  const old = ctx.iso(-86400000);
+  seedFakeIssue(ctx.fake, { updatedAt: old });
+  seedFakeComment(ctx.fake, { id: 'old', createdAt: old, updatedAt: old });
+  const thread = makeThread({ id: 'delayed-owner', ready: false });
+  await ctx.hub.save(thread);
+  await seedBoardProject(ctx.hub, { links: { [thread.id]: { issue_id: 'issue-1', round: 1 } } });
+  const ws = ctx.hub.linear.items.get('workspace');
+  await ctx.hub.linearComments.syncWatchers();
+  await ws.changes.join(await settings.load(ctx.hub));
+  const routed = changes => changes.data.watchers.find(w => w.name === 'comments');
+  const boundary = routed(ws.changes).comments_since;
+  assert.equal(ws.changes.data.positions, null);
+  await ctx.hub.close();
+
+  ctx.advance(60000);
+  const earlier = ctx.iso();
+  seedFakeComment(ctx.fake, { id: 'earlier', createdAt: earlier, updatedAt: earlier });
+  ctx.advance(180000);
+  const later = ctx.iso();
+  seedFakeComment(ctx.fake, { id: 'later', createdAt: later, updatedAt: later });
+
+  ctx.fake.fail('ChangedComments', {
+    status: 503, times: 20, match: args => args.filter?.updatedAt?.gte === boundary,
+  });
+  const hub = await startHubOn(t, ctx.dir, ctx.fake, ctx.now);
+  const resumed = { ...ctx, hub };
+  const current = hub.linear.items.get('workspace');
+  await current.ticking;
+  const sharedEvents = [];
+  await hub.linear.watch({ machine: 'hub', project: '/project', name: 'generic' }, event => {
+    if (event.kind === 'comment') sharedEvents.push(event.record.id);
+  });
+  await current.changes.join(await settings.load(hub));
+  assert.equal(routed(current.changes).comments_since, boundary);
+  await pollNotifications(resumed, current);
+  await pollChanges(resumed, current);
+  assert.equal(current.changes.data.positions.comment, later);
+
+  await pollChanges(resumed, current);
+  assert.equal(routed(current.changes).comments_caught_up, undefined);
+  ctx.fake.fail('ChangedComments', { times: 0 });
+  await pollChanges(resumed, current);
+  assert.equal(routed(current.changes).comments_caught_up, true);
+  await until(() => Boolean(hub.linearComments.store.data.workspaces.workspace?.comments.later));
+  await pollNotifications(resumed, current);
+  await pollNotifications(resumed, current);
+  await until(async () => {
+    await hub.linearComments.tick();
+    return Boolean(commentRef(hub, 'workspace', 'later'));
+  });
+  assert.ok(commentRef(hub, 'workspace', 'earlier'));
+  assert.equal(commentRef(hub, 'workspace', 'old'), null);
+  assert.deepEqual(sharedEvents, ['later']);
+});

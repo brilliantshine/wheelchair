@@ -852,7 +852,7 @@ test('held client-slot fence blocks writes on thread/board changes and guard rej
   seedFakeComment(ctx.fake, { id: 'c-slot', body: 'Original', createdAt: ctx.iso(1000), updatedAt: ctx.iso(1000) });
   await pollNotifications(ctx, ws);
   await pollChanges(ctx, ws);
-  await until(() => Boolean(commentRef(ctx.hub, 'workspace', 'c-slot')));
+  await until(() => ctx.hub.linearComments.store.data.workspaces.workspace?.comments?.['c-slot']?.active_offer?.delivery_state === 'enqueued');
   const plRef = commentRef(ctx.hub, 'workspace', 'c-slot');
 
   const wrongPl = structuredClone(pl); wrongPl.sessions[0].session_instance = 'pl-other';

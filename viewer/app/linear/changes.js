@@ -27,6 +27,7 @@ function valid(data, projects) {
   return data.watchers.every(w => {
     if (!object(w) || !string(w.id) || !string(w.project) || !projects.parts(w.project) || !string(w.name) || typeof w.reset !== 'boolean' || !Array.isArray(w.waiting) || !w.waiting.every(k => string(k) && Object.hasOwn(data.changes, k)) || new Set(w.waiting).size !== w.waiting.length || ids.has(w.id) || names.has(JSON.stringify([w.project, w.name]))) return false;
     if (w.comments_since !== undefined && !time(w.comments_since)) return false;
+    if (w.comments_caught_up !== undefined && (w.comments_caught_up !== true || !w.comments_since)) return false;
     ids.add(w.id); names.add(JSON.stringify([w.project, w.name])); return true;
   });
 }
@@ -196,7 +197,16 @@ class Changes {
   async collect(kind, generation) {
     const position = this.data.positions[kind];
     const since = position === null ? null : new Date(Date.parse(position) - OVERLAP_MS).toISOString();
-    const items = await this.page(kind, { since }, generation);
+    let readSince = since;
+    const catchingUp = new Set();
+    if (kind === 'comment') {
+      for (const watcher of this.data.watchers) {
+        if (!watcher.comments_since || watcher.comments_caught_up || this.left.has(watcher.id)) continue;
+        catchingUp.add(watcher.id);
+        if (readSince && Date.parse(watcher.comments_since) < Date.parse(readSince)) readSince = watcher.comments_since;
+      }
+    }
+    const items = await this.page(kind, { since: readSince }, generation);
     if (!items) return;
     const newest = new Map();
     for (const record of items) {
@@ -226,10 +236,17 @@ class Changes {
           const old = changes[key], replacement = additionsByItem.get(`${old.kind}:${old.record.id}`);
           return !replacement || key === running || Date.parse(old.record.updated_at) >= Date.parse(changes[replacement].record.updated_at);
         });
-        const eligible = additions.filter(key => isAfterCommentBaseline(w, changes[key]));
+        const caughtUp = catchingUp.has(w.id);
+        const eligible = additions.filter(key => {
+          const change = changes[key];
+          return isAfterCommentBaseline(w, change) &&
+            (caughtUp || !since || Date.parse(change.record.updated_at) >= Date.parse(since));
+        });
         const merged = [...waiting, ...eligible];
         merged.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));
-        return { ...w, waiting: merged };
+        // A failed page or save leaves the first collection pending across restart. Only the
+        // watchers included in this read consume the wider window.
+        return { ...w, ...(caughtUp ? { comments_caught_up: true } : {}), waiting: merged };
       });
       await this.save({ ...this.data, positions: { ...this.data.positions, [kind]: latest }, seen: { ...this.data.seen, [kind]: [...nextSeen] }, watchers, changes });
     });
