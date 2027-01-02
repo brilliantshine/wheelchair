@@ -398,6 +398,7 @@ test('handoff export keeps public notes and omits private Linear comment deliver
   const privateBody = 'private Linear fixture body';
   const recorded = {
     id: file.thread.id, title: file.thread.title, slug: file.thread.slug, branch: file.branch,
+    _linear_comment_offers: { [privateRef]: { ref: privateRef, recipient: 'source-lead' } },
     sent: [
       { at: file.exported_at, source: 'user', text: 'Keep this public note.' },
       { at: file.exported_at, source: 'linear-comment', linear_comment_ref: privateRef, text: `[wc:from app] ${privateRef} ${privateBody}` }
@@ -406,6 +407,7 @@ test('handoff export keeps public notes and omits private Linear comment deliver
   const exported = buildHandoffFile(recorded, { head: file.head, stage: file.stage, repository: file.repository });
   assert.deepEqual(exported.history.map(entry => entry.text), ['Keep this public note.']);
   assert.doesNotMatch(JSON.stringify(exported), new RegExp(`${privateRef}|${privateBody}`));
+  assert.equal(Object.hasOwn(exported, '_linear_comment_offers'), false);
 });
 
 test('v3 imports valid lessons into target scope and ignores malformed entries; v2 imports none', async () => {

@@ -115,7 +115,9 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   const since = thread.imported?.at;
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
+  const { isLinearCommentEntry } = require('./linear-comment-delivery.js');
   for (const sent of thread.sent || []) {
+    if (isLinearCommentEntry(sent)) continue;
     if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread), ...(sent.source === 'user' && (sent.queue_id || sent.submit_id) ? { id: sent.queue_id || sent.submit_id } : {}) });
   }
   for (const card of thread.cards || []) {
