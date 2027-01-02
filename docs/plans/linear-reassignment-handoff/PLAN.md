@@ -197,7 +197,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 | ID | Objective | Ownership | Validation | Lane | Session | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Implement Linear file and attachment operations | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | in_progress |
+| T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | in_progress |
 | T2 | Stage and freeze approved handoff bytes | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | in_progress |
 | T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
@@ -205,10 +205,11 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | in_progress |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
-| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-9 | in_progress |
+| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-9 | pending |
 
 ## Log
 
+- 2027-01-01 — T9 first attempt returned 79 passing focused tests but required a new observation-map row before admitting a real assignment transition. A linked board upgraded with an existing saved issue record could silently miss its first confirmed reassignment. Retain T9 and replace the attempt with a legacy-state regression check.
 - 2027-01-01 — T2–T5 contract: v7 `linear` contains `export_id`, `workspace_id`, `issue_id` and `assignee_id`. Compute the digest from exact file bytes outside the payload and use Linear's returned attachment ID. Recheck live assignment and attachment before an unlanded claim. Once the claim has landed, recover the same import and issue link, and persist the pickup receipt intent before resuming the existing lead.
 - 2027-01-01 — Check Once Built #1 remains unverified for live upload, exact-byte download, and pickup status. The lead confirmed the prior synthetic setup was removed and no authorized replacement is available. All automated checks use the local Linear fixture.
 - 2027-01-01 — Split confirmed assignment observation into T9 so it can land ahead of T4. T9 proves the board feed and write acknowledgement converge on one saved assignment transition. T4 still proves the resulting thread offer appears once.
