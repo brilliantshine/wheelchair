@@ -20,7 +20,7 @@ Open a project lead from its pinned row in **Threads**, or from the conversation
 
 If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
 
-Source: `viewer/pages/threads.js:410-418`, `viewer/pages/threads.js:460-478`, `viewer/pages/nav.js:341-364`, `viewer/pages/nav.js:208-214`, `viewer/pages/assistant-popup.js:66-72`, `viewer/pages/assistant-popup.js:130-143`
+Source: `viewer/pages/threads.js:413-421`, `viewer/pages/threads.js:463-481`, `viewer/pages/nav.js:341-364`, `viewer/pages/nav.js:208-214`, `viewer/pages/assistant-popup.js:66-72`, `viewer/pages/assistant-popup.js:130-143`
 
 ### What can the personal assistant do?
 
@@ -112,7 +112,7 @@ Ask your project lead in chat to drive a thread in its project to a target finis
 
 Active handoffs appear in three places: the **Followed threads** dropdown in project-lead chat (both full page and pop-up) shows a **Driving** badge with the target finish and a **Stop** button, the thread itself shows a **Project lead is driving** banner with a link to the project-lead thread and a **Stop handoff** button, and the thread list says **Driven by project lead** on the thread and how many threads the project lead is driving on its own row. Threads it only follows say **Following**. You can stop a handoff from either button or by asking the project lead in chat. When the project lead reaches the target finish, it ends the handoff and posts a completion notice with its summary in project-lead chat.
 
-Source: `protocol/app/project-lead.md:95-99`, `protocol/app/project-lead.md:166-167`, `viewer/app/project-delegation.js:11-24`, `viewer/app/project-delegation.js:290-292`, `viewer/app/project-delegation.js:360`, `viewer/app/project-delegation.js:451-462`, `viewer/pages/thread/follows.js:156-170`, `viewer/pages/thread/page.js:87-90`, `viewer/pages/thread/layout.js:64-71`, `viewer/pages/thread/layout.js:154-158`, `viewer/pages/thread/follows.js:192-209`, `viewer/pages/assistant-popup.js:239-262`, `viewer/pages/threads.js:142`, `viewer/pages/threads.js:147`, `viewer/pages/threads.js:285-287`
+Source: `protocol/app/project-lead.md:95-99`, `protocol/app/project-lead.md:166-167`, `viewer/app/project-delegation.js:11-24`, `viewer/app/project-delegation.js:290-292`, `viewer/app/project-delegation.js:360`, `viewer/app/project-delegation.js:451-462`, `viewer/pages/thread/follows.js:156-170`, `viewer/pages/thread/page.js:87-90`, `viewer/pages/thread/layout.js:64-71`, `viewer/pages/thread/layout.js:154-158`, `viewer/pages/thread/follows.js:192-209`, `viewer/pages/assistant-popup.js:239-262`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:148`, `viewer/pages/threads.js:286-288`
 
 ### What will and won't a project lead do on a handed-off thread?
 
@@ -148,7 +148,7 @@ Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:10
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:427-464`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:410-418`, `viewer/pages/project-board.js:286-291`, `viewer/pages/project-board.js:307-308`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
+Source: `viewer/app/project-lead.js:427-464`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:413-421`, `viewer/pages/project-board.js:286-291`, `viewer/pages/project-board.js:307-308`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
 
 ### What can a project lead not do?
 

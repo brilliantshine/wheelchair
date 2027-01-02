@@ -283,19 +283,19 @@ Search by project name, thread or package title, or displayed status. Search inc
 
 Projects always appear alphabetically by displayed name. **Sort by** orders the rows inside each project. Choose **Working first** (the default), **Creation date**, or **Last user turn**. Working first prioritizes working rows only in the normal active list. Search and Archived use last user turn when Working first is selected. In the active list and its search results, started threads and packages appear above unopened stubs. Your browser remembers your sort choice.
 
-Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:318-326`, `viewer/pages/threads.js:348-373`, `viewer/pages/threads.js:408-422`, `viewer/pages/threads.js:459-511`, `viewer/pages/threads.js:513-526`, `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/thread-list-rules.js:61-86`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101`, `viewer/pages/app.css:405-413`
+Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:319-327`, `viewer/pages/threads.js:349-375`, `viewer/pages/threads.js:411-425`, `viewer/pages/threads.js:462-514`, `viewer/pages/threads.js:516-529`, `viewer/pages/thread-list-rules.js:15-18`, `viewer/pages/thread-list-rules.js:61-86`, `viewer/pages/threads.html:28`, `viewer/pages/thread.html:101`, `viewer/pages/app.css:405-413`
 
 ### Does the thread list remember collapsed packages?
 
 Yes. A package header shows counts for the roadmap, and the compact list keeps active parts, parts that need you, and the currently open part visible. Use **Show all** to reveal the remaining parts under **Waiting**, **Done / archived**, or **Other**. When you collapse the entire package, it stays collapsed after reload. Search can show a matching part inside a folded package, and visiting Archived or clearing Search restores your active list folds.
 
-Source: `viewer/pages/thread-list-rules.js:34-59`, `viewer/pages/threads.js:59-64`, `viewer/pages/threads.js:199-271`, `viewer/pages/threads.js:705-712`
+Source: `viewer/pages/thread-list-rules.js:34-59`, `viewer/pages/threads.js:60-65`, `viewer/pages/threads.js:200-272`, `viewer/pages/threads.js:708-715`
 
 ### Can I resize the sidebars on desktop?
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:735`, `viewer/pages/threads.js:796-804`, `viewer/pages/thread/layout.js:262-270`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:737`, `viewer/pages/threads.js:798-806`, `viewer/pages/thread/layout.js:262-270`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -355,7 +355,7 @@ Yes. On the merged card, press **Keep going here** and describe the work. You ca
 
 Each round has its own branch, and its own plan when the work needs one. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
 
-Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread/head.js:75`, `viewer/pages/thread/pins.js:67`, `viewer/pages/threads.js:142`
+Source: `protocol/app/lead.md:76-112`, `protocol/app/cards-lead.md:290-301`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread/head.js:75`, `viewer/pages/thread/pins.js:67`, `viewer/pages/threads.js:143`
 
 ### What if the lead ends a turn before finishing my request?
 
