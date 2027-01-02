@@ -147,6 +147,17 @@ created: 2027-01-01
 | Intent | minor | Settings notice has no display owner or rendering check | upheld | Name the existing Project Settings Linear section and verify the metadata-only notice and link. |
 | Mechanics | major | Equal-owner notice lacks real route-to-page coverage, including removal | upheld | Name endpoint and page owners, define projection and revision updates, and run the scoped browser scenario. |
 
+### Round 3 — 2027-01-01
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `2239ea8fc0498f104cbbd6988486cda81b4b5e43`. **State:** reserved.
+
+**Changed since Round 2:** Restricted tie notices to otherwise routable comments, defined the settings projection and revision contract, added browser coverage, and described the Inbox signal for deliberately stopped project leads.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
