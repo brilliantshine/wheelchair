@@ -204,6 +204,7 @@ flowchart TD
 | T10 | Preserve normal overlap during a wider catch-up failure | Shared change feed and authority test | Sub-lead · GPT | wc-7272e44f1730 | Shared overlap outage reproduction | done |
 | T11 | Exercise notification cleanup in the workspace sign-out fixture | Workspace fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear workspaces suite | done |
 | T12 | Verify board and comment watchers unregister when turned off | Board sync fixture | Sub-lead · GPT | wc-7272e44f1730 | Linear board sync suite | done |
+| T13 | Require a Linear issue link in the thread's current round | Scope selection, private delivery, scoped actions, and guarded send | Sub-lead · GPT | wc-7272e44f1730 | Real hub, authority, and handoff import suites | in_progress |
 
 ## Log
 
