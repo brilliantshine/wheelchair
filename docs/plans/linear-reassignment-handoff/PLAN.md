@@ -208,9 +208,11 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 | T10 | Verify Linear pickup claims and settle interrupted export pushes | Machine handoff evidence, handoff export recovery and focused tests | Read-only proof and legacy compatibility | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | in_progress |
 | T11 | Connect durable import completion to the pickup receipt | Native handoff operation and integrated pickup and receipt fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
+| T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Awaiting dispatch | — | pending |
 
 ## Log
 
+- 2027-01-01 — T12 covers original signed PUT retry while it is still valid. T1 and T4 stopped checkouts contain newer work beyond their merged results, so cleanup is deferred. The extra commits remain outside the build until independently reviewed and submitted. T5 already owns verifying workspace reassignment before removal.
 - 2027-01-01 — T4 accepted (band: self) at `32e1f9c83e0be9c1e22bfe89971bd0d182a1107b`. Re-ran 90 tests against the exact sender files and merged T1, T2 and T9. The actual board change feed beat the held assignment receipt and the sender kept the same single preview. Published fixture bytes matched the approved JSON and SHA-256.
 - 2027-01-01 — Choice: T4, journaling: store private attempts by thread and exact export. Separate the per-thread operation queue from short journal updates so native Undo can save invalidation under its own lock.
 - 2027-01-01 — Choice: T4, preview: reuse its opaque key until the assignment, scope or native preview changes. Send the bound destination display with the approved file preview.
