@@ -78,7 +78,7 @@ warning: skipped pyflakes: pyflakes is not installed
 
 ### Full run and later checks
 
-The first two independent pairs each returned one pass and one finding. Both verifiers on the second revision confirmed the prior repairs and Check Once Built rows. The final independent check and full run are pending.
+The independent reports confirmed the earlier repairs and both Check Once Built rows. The full run waits for independent verification of the final startup catch-up repair.
 
 ## Known gaps / residual risks
 
@@ -93,3 +93,7 @@ The first integrated revision, `d553ba24bfbc1c0035feff6034d616f8e73d15e3`, passe
 ### Remediation 2
 
 The second candidate `03434d6a013bd1b09aa32323036f6e82f54b2651` still offered an old comment replayed from the initial cursor overlap. [Remediation 2](REMEDIATION-2.md) preserves the reproduction. The routing watcher opts into a persisted activation boundary at `viewer/app/linear/changes.js:108`; other watchers keep the shared overlap behavior. The verifier's original reproduction passed with the repair. `viewer/test/linear-comment-authority.test.js:301` restarts the hub between activation and collection, verifies the historical comment stays in Linear, and checks that the fresh comment still routes. The shared changes, hub, authority and project-lead suite run passed 137 tests.
+
+### Remediation 3
+
+Verification of `23f3ff6d740d076e3d64c6b7cb902ae5f0de4a65` confirmed the initial history filter. It found that a restart before the first cursor position could miss a post-activation comment outside the regular overlap. [Remediation 3](REMEDIATION-3.md) preserves the reproduction. The first complete collection now reads back to the persisted activation boundary and commits completion with the queued changes. Existing shared watchers receive their usual overlap. The original historical and delayed-first-position reproductions passed. The regression at `viewer/test/linear-comment-authority.test.js:342` exercises failed collection, retry, early and late comments, and the unchanged generic watcher window. The changes, authority, hub and project-lead focused run passed 138 tests.
