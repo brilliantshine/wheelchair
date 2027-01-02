@@ -196,10 +196,12 @@ flowchart TD
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-9 | Approved focused validation | in_progress |
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium · high | wc-7272e44f1730-worker-8 | Approved focused validation | in_progress |
-| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · high | wc-7272e44f1730-worker-7 | Approved focused validation | in_progress |
+| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · high | — | Approved focused validation | pending |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | in_progress |
 
 ## Log
+
+- 2027-01-01 — T4 replacement review found that it still saved a delivery using a thread snapshot without the thread lock and could reconcile an old-workspace claim using a project's new workspace. The next attempt will wire these boundaries to the real service contracts.
 
 - 2027-01-01 — T1 replacement passed 99 focused tests and fixed the saved cursor defects. The scout found a remaining disconnect fence and same-account recovery cycle issue. The published Linear SDK schema confirms `IssueNotification` is the actual fragment; the next attempt will use it and tighten the fake.
 
