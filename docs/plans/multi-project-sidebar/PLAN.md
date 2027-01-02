@@ -1,6 +1,6 @@
 ---
 slug: multi-project-sidebar
-status: ready-for-review
+status: approved
 created: 2027-01-01
 ---
 
@@ -60,10 +60,24 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 ### Owners
 
-- `viewer/pages/threads.js` owns index jump and selection state plus package disclosure. Load `viewer/pages/thread-list-rules.js` from both list pages. That module owns pure group ordering, counts, and package classification, called by `threads.js`. It serves `threads.html` and `thread.html`.
+- `viewer/pages/threads.js` owns index jump and selection state plus package disclosure. Load `viewer/pages/thread-list-rules.js` from both list pages. That module owns pure group ordering, counts, and package classification, called by `threads.js`. It serves `threads.html` and `thread.html`. Expose the pure module to both browser scripts and Node tests using the repo's existing dual-environment pattern. Record module ownership in `viewer/AGENTS.md`.
 - `viewer/pages/threads.html` and `viewer/pages/thread.html` each own the shared list's mount points on their respective page. `viewer/pages/app.css` owns shared responsive list and index layout. `viewer/pages/views.css` owns package row and disclosure presentation.
 
 - `docs/guide/threads.md` and its index `docs/guide/README.md` describe the index, fixed project order, row sort, and package disclosure. Explain that “Working first” prioritizes working rows only in the normal active list.
+
+### How the sidebar is built
+
+```mermaid
+flowchart TD
+  A[Load threads and projects] --> B[Apply the list filters]
+  B --> C[Group and order projects by name]
+  C --> D{Normal active list with two or more projects?}
+  D -->|Yes| E[Show the fixed project index]
+  E --> F[Open and jump to the chosen project]
+  D -->|No| G[Show the grouped list without an index]
+  C --> H[Show compact package rows in the normal active list]
+  H --> I[Reveal remaining items on request]
+```
 
 ### Validation
 
@@ -100,9 +114,9 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 ### Round 2 · 2027-01-01
 
-**Lanes:** Intent and mechanics, separate families preferred.
+**Lanes:** Intent · Claude Opus. Mechanics · Gemini 4 Neon. Cross-family: yes.
 
-**Input:** `0b6615c938043222b3c232f73620d33aa931f06a`. **State:** reserved.
+**Input:** `0b6615c938043222b3c232f73620d33aa931f06a`. **Outcome:** clean.
 
 **Changed since Round 1:** Project order and sort labels across views, index highlight and narrow sticky behavior, project count display, hidden package classification and validation.
 
@@ -112,9 +126,12 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 | Intent | minor | Finished standalone threads can inflate active count | upheld | Exclude finished work unless a current round is underway. |
 | Intent | minor | Sort rationale overstates the shared labels | upheld | State where working-first applies and correct the rationale. |
 | Intent | minor | Node validation has no named file or command | upheld | Assign the pure rules and their targeted Node check. |
+| Mechanics | minor | Pure rules need an importable owner and targeted Node command | upheld | Use the shared rules module and document its browser and Node entry points. |
 
 ## Prior Work
 
 ## Implementation Tasks
 
 ## Log
+
+2027-01-01 · Ready check before approval. The hub answered the session listing, the local hub and machine units are active, and Codex preflight passed. No planning sub-lead is live or starting. Wheelchair rechecks service version and the thread CLI when Start building is pressed.
