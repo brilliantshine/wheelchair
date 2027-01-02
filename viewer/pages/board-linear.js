@@ -281,6 +281,21 @@
     if (size || time) row.append(el('span', '', [size, time].filter(Boolean).join(' · ')));
     return row;
   }
+  function handoffBlocker(summary, handoff) {
+    const headings = {
+      'repository-access': 'Missing GitHub repository access',
+      'repository-mismatch': 'GitHub repository does not match',
+      'repository-unavailable': 'Could not check the GitHub repository'
+    };
+    const missingAccess = handoff.reason_kind === 'repository-access';
+    summary.append(el('strong', '', headings[handoff.reason_kind] || 'Handoff access'));
+    if (!missingAccess || !handoff.branch || !handoff.head) summary.append(el('div', '', handoff.reason));
+    if (!handoff.repository || !handoff.branch || !handoff.head) return;
+    const location = el('div', '', missingAccess ? 'Your machine can’t read ' : 'Handoff repository ');
+    location.append(el('code', '', handoff.repository), missingAccess ? ' to verify branch ' : ' · branch ',
+      el('code', '', `${handoff.branch} @ ${handoff.head}`), '.');
+    summary.append(location);
+  }
   function handoffPart(card, meta, item, context, open) {
     const issue = item.issue;
     const handoff = issue?.handoff;
@@ -296,9 +311,9 @@
     meta.prepend(el('span', 'board-pill ' + (blocked ? 'warn' : 'blue'), state));
     if (blocked) meta.insertBefore(el('span', 'board-pill', 'Handoff attached'), meta.children[1]);
     const summary = el('div', 'board-linear-handoff-summary');
-    if (blocked) summary.append(el('strong', '', 'Handoff access'));
-    if (handoff.reason) summary.append(el('div', '', handoff.reason));
-    if (!blocked) {
+    if (blocked) handoffBlocker(summary, handoff);
+    else {
+      if (handoff.reason) summary.append(el('div', '', handoff.reason));
       const facts = handoffFileFacts(handoff, returning);
       if (facts) summary.append(facts);
       if (handoff.filename) summary.append(el('code', '', handoff.filename));
@@ -336,7 +351,8 @@
     const box = el('aside', 'board-linear-handoff-fallback');
     const file = issue.handoff.filename;
     box.append(el('strong', '', 'No matching Wheelchair project?'),
-      el('div', '', `Use the Linear link above to download ${file || 'the handoff file'}, or ask the sender to reassign the issue if you can’t get access.`));
+      el('div', '', `Download ${file || 'the handoff file'} in Linear, or ask the sender to reassign the issue.`),
+      issueLink(issue, `Open ${issue.identifier} in Linear ↗`));
     return box;
   }
   // Ask before work on a teammate's issue. `proceed` runs on confirmation only.
