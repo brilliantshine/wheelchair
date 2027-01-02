@@ -774,12 +774,12 @@ test('new board actions require an enabled live project lead', async () => {
   for (const action of actions) await assert.rejects(call(action), e => e.status === 403);
 });
 
-test('project lead start places its new thread in up_next', async () => {
+test('project lead start places its new thread in Active even when launch fails', async () => {
   const { hub, call } = await actionFixture();
   hub.call = async (machine, route) => { if (route.startsWith('/v1/projects?')) return { checked: { ok: true, path: project } }; throw new Error('launch unavailable'); };
   const result = await call('start', { message: 'start work' });
   assert.ok(result.thread);
-  assert.equal((await call('board')).items.find(i => i.id === result.thread).lane, 'up_next');
+  assert.equal((await call('board')).items.find(i => i.id === result.thread).lane, 'active');
 });
 
 test('project status accepts machine and project query params', async (t) => {
