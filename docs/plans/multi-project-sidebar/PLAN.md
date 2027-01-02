@@ -136,7 +136,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
 | T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-3 | code checks, focused Node and browser specs, real open/Done payload | done |
-| T3 | Stop the hidden narrow detail sidebar from writing the chat document scroll | `viewer/pages/threads.js`, `viewer/test/app-screenshot-view.spec.js` | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-4 | code checks, screenshot, chat-stability and sidebar browser specs, same-test control | in_progress |
+| T3 | Stop the hidden narrow detail sidebar from writing the chat document scroll | `viewer/pages/threads.js`, `viewer/test/app-screenshot-view.spec.js` | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-4 | code checks, screenshot, chat-stability and sidebar browser specs, same-test control | done |
 
 ## Log
 
@@ -163,3 +163,9 @@ flowchart TD
 - 2027-01-01 — T2 accepted (band: scout): no deviations, original capture checkpointed, code checks and independent reruns passed (4 Node, 185 browser).
 
 - 2027-01-01 — Full run on 4a4bd463b found the narrow detail scroll regression. See REMEDIATION-2.md for the timed-out suite retry, branch/main results and deterministic reproduction.
+
+- 2027-01-01 — Choice: T3, identify the narrow Threads scroller with the shell’s existing on-index class and clear jump spacing before returning without a scroll surface.
+- 2027-01-01 — Choice: T3, use the existing jump and cached redraw in one browser task, checking row replacement and observing both native scroll accessors.
+- 2027-01-01 — Choice: T3, match the pre-fix browser reproduction with eight Chromium repeats.
+- 2027-01-01 — Choice: T3, use the existing project index layout tests for the unchanged approved screens.
+- 2027-01-01 — T3 accepted (band: scout): reviewed the two-file change and regression proof. Independently passed code checks, 78 browser tests and eight exact Chromium repeats. The no-evidence checkpoint is recorded.
