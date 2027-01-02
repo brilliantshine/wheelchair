@@ -2,8 +2,8 @@
   "schema": 1,
   "title": "From reassignment to handoff",
   "source": "plan-proposal",
-  "source_detail": "Linear reassignment handoff, PLAN.md question 1",
-  "explanation": "The offer can appear while work is busy. Follow the review to see where sharing requires approval. The picture leaves out access problems and reassignment after sharing.",
+  "source_detail": "Linear reassignment handoff, approved waiting behavior and first review",
+  "explanation": "The offer can appear during work, including during a build and its checks. Follow the review to see where sharing requires approval. The picture leaves out access problems and later reassignment.",
   "nodes": [
     {
       "id": "approval",
@@ -17,7 +17,7 @@
     },
     {
       "id": "busy",
-      "label": "Is the thread busy?",
+      "label": "Ready to export this thread?",
       "kind": "decision"
     },
     {
@@ -47,7 +47,7 @@
     },
     {
       "id": "wait",
-      "label": "Let the current work finish",
+      "label": "Wait for an export stopping point",
       "kind": "step"
     }
   ],
@@ -84,7 +84,7 @@
       "id": "busy->wait",
       "from": "busy",
       "to": "wait",
-      "label": "Busy",
+      "label": "Still working",
       "kind": "sequence"
     },
     {
