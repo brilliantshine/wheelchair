@@ -2,7 +2,10 @@
 slug: linear-reassignment-handoff
 date: 2027-01-01
 implemented-by: "GPT top-tier workers, with sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Claude Opus
+    checks: GPT top-tier workers and sub-lead integration
 ---
 
 # Completion Report — Hand off a thread when its Linear issue is reassigned
@@ -80,4 +83,8 @@ Live Linear compatibility remains unverified as recorded in Check Once Built row
 
 ## Remediation rounds
 
-None at build completion.
+### Remediation 1
+
+Pass 1 pinned `23b5a80d2fb97eae3114b2a5742bf43b922ddb45`. The independent verifier passed all 569 focused Node, 96 Chromium and 17 machine tests, and code checks passed with pyflakes unavailable. Check Once Built rows 2 and 3 passed against the local fixture. Live row 1 remains unverified.
+
+The verifier returned FAIL after reproducing the recipient board's lingering recovery state and intermittent pickup action. Four approved screens lacked details in the implementation, and old attachments could exhaust the candidate limit. The seven comparisons were checkpointed together. See `REMEDIATION-1.md` for the correction tasks. The full repository suite is pending the next independent verification pass.
