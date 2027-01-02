@@ -195,6 +195,17 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ## Implementation Tasks
 
+| ID | Objective | Ownership | Validation | Lane | Session | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | Implement Linear file and attachment operations | Linear service, local Linear fixture, service suites | Linear service validation | Awaiting dispatch | — | pending |
+| T2 | Stage and freeze approved handoff bytes | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Awaiting dispatch | — | pending |
+| T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Awaiting dispatch | — | pending |
+| T4 | Track confirmed assignment and sender publication | linear-handoffs.js, board sync and settlement, sender routes, hub and focused tests | Check Once Built #2 and publication recovery | Awaiting dispatch | — | pending |
+| T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
+| T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Awaiting dispatch | — | pending |
+| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Awaiting dispatch | — | pending |
+| T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
+
 ## Log
 
 - Ready check: the hub and machine answered, the Codex preflight passed, and the thread has no planning or build sub-lead running. Wheelchair rechecks service compatibility and login before Start building.
