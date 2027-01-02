@@ -76,12 +76,13 @@
   .board-linear-compact .board-filters { display: none; }
   .view .board-linear-options { display: inline-flex; order: 2; padding-inline: 7px; font-size: 12px; }
   .board-linear-handoff-banner { display: block; color: var(--warn); font-size: 12px; padding: 8px 10px; margin-bottom: 8px; }
-  .board-linear-handoff-blocked .board-linear-handoff-actions > * { flex: 1; }
-  .board-linear-handoff-blocked .board-linear-handoff-actions > .board-linear-handoff-file { flex: 2; }
+  .board-linear-handoff-blocked .board-linear-handoff-actions { flex-direction: column; align-items: stretch; }
   .board-linear-handoff-fallback {
     display: grid; gap: 3px; margin: 0 0 8px; padding: 8px 10px; overflow-wrap: anywhere;
     border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink-2); font-size: 12px;
   }
+  .board-lanes > .board-linear-handoff-fallback { margin: 0; }
+  .board-lane[data-col-id="active"]:not(:has(.board-lane-content.expanded)) ~ .board-linear-handoff-fallback { display: none; }
   .board-linear-handoff-fallback strong { color: var(--ink); }
   .board-linear-handoff-fallback a { justify-self: start; color: var(--accent-hi); }
 }

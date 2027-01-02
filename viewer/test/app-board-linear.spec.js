@@ -82,8 +82,7 @@ test('phone picks up a handoff in one step and opens the returned thread', async
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([pickupBody]);
 });
-
-test('phone checks access without claiming and then explicitly picks up', async ({ page }) => {
+test('phone checks access without claiming and then explicitly picks up', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await thread(ctx, { project, title: 'Imported work' });
   const boardUrl = page.url();
@@ -95,27 +94,29 @@ test('phone checks access without claiming and then explicitly picks up', async 
     return route.fulfill({ json: { outcome: 'ready' } });
   });
   const card = page.locator('.board-card[data-item-id="linear:alpha"]');
-  const retry = card.getByRole('button', { name: 'Check access again' }), fallback = page.locator('.board-linear-handoff-fallback');
-  await expect(card.getByRole('link', { name: 'View attachment in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
+  const attachment = card.getByRole('link', { name: 'View attachment in Linear ↗' }), retry = card.getByRole('button', { name: 'Check access again' });
+  const fallback = page.locator('.board-lane[data-col-id="active"] + .board-linear-handoff-fallback');
+  await expect(attachment).toHaveAttribute('href', 'https://example.invalid/alpha');
   await expect(card.locator('.board-linear-handoff-summary')).toHaveText(/Missing GitHub repository access.*github\.com\/synthetic\/lantern.*wc\/9876abcdef01 @ 0123abc/);
-  await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
   await expect(retry).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const [linkBox, retryBox, actionsBox] = await Promise.all([attachment, retry, card.locator('.board-linear-handoff-actions')].map(action => action.boundingBox()));
+  expect([linkBox.x, retryBox.x, linkBox.width, retryBox.width]).toEqual([actionsBox.x, actionsBox.x, actionsBox.width, actionsBox.width]);
+  expect(linkBox.y + linkBox.height).toBeLessThan(retryBox.y);
+  await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
+  await fallback.scrollIntoViewIfNeeded();
   await expect(fallback).toBeInViewport({ ratio: 1 });
   await capture(page, 'recipient-blocked-phone');
   await retry.click();
   await expect(page.getByRole('alert')).toHaveText('Repository access is still missing.');
   canRead = true;
   await retry.click();
-  const pickup = card.getByRole('button', { name: 'Pick up handoff →' });
-  await expect(pickup).toBeVisible();
-  await expect(fallback).toHaveCount(0);
+  await expect(page.locator('.board-linear-handoff-fallback')).toHaveCount(0);
   await expect(page).toHaveURL(boardUrl);
-  await pickup.click();
+  await card.getByRole('button', { name: 'Pick up handoff →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([{ ...pickupBody, check_only: true }, { ...pickupBody, check_only: true }, pickupBody]);
 });
-
 async function linkLanternIssue(page) {
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
@@ -125,7 +126,6 @@ async function linkLanternIssue(page) {
   await expect(card).toContainText('LNT-41');
   return card;
 }
-
 test('desktop offers a return on the original linked thread', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const card = await linkLanternIssue(page);
