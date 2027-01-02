@@ -1,0 +1,83 @@
+---
+slug: linear-reassignment-handoff
+date: 2027-01-01
+implemented-by: "GPT top-tier workers, with sub-lead integration"
+verified-by: []
+---
+
+# Completion Report — Hand off a thread when its Linear issue is reassigned
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+| --- | --- | --- | --- |
+| Offer only for a confirmed assignment from the linked work to a teammate. Preserve one offer across feed and write settlement. | This run | `viewer/app/linear-board/sync.js:22-44`, `viewer/app/linear-handoff-context.js:53-74` | Board sync and feed-first transfer fixtures |
+| Pending and busy offer, existing export gates, dismissal, reopening, and take-back assignment | This run, using the pre-existing export and assignment gates | `viewer/app/handoff.js:376-407`, `viewer/app/linear-handoffs.js:212-294`, `viewer/pages/thread/linear-handoff.js:145-160` | Sender handoff browser and Node fixtures |
+| Separate exact-file review and affirmative approval, including workspace file visibility and fresh review after changes | This run, using the pre-existing export content filters | `viewer/app/linear-handoffs.js:153-184`, `viewer/pages/thread/linear-handoff.js:303-345` | Exact preview and stale approval tests, sender review comparison |
+| Bound and isolated v7 staging, exact bytes, legacy/manual compatibility, and retry through the native push and source freeze | This run, using pre-existing Git ownership, eligibility and older file readers | `viewer/app/handoff.js:464-490`, `viewer/app/linear-handoff-publication.js:59-97` | Handoff export, import, restart and machine Git fixtures |
+| Project-workspace upload and bounded authenticated download, private signed URL recovery, durable attachment writes and actual returned attachment identity | This run, using the pre-existing Linear connection and queue | `viewer/app/linear/files.js:1`, `viewer/app/linear/file-handle.js:1`, `viewer/app/linear/attachments.js:1`, `viewer/app/linear/upload-plans.js:1`, `viewer/app/linear-handoff-publication.js:23-55` | Linear client, privacy, writes and workspaces fixtures |
+| Fresh, bounded discovery, opaque pickup ID, access check and blocker, pickup in one action, recovery, and return on the original linked row | This run | `viewer/app/linear-handoff-recipient.js:124-164`, `viewer/app/linear-handoff-recipient.js:270-316`, `viewer/pages/board-linear.js:256-319` | Board route, file proof, native import and recipient browser fixtures |
+| Manually downloaded v7 follows the same proof path and can be retried after connecting the matching project workspace | This run | `viewer/app/linear-handoff-recipient.js:325-344`, `viewer/app/handoff-import.js:61-69`, `viewer/pages/new.js:769-803` | Manual v7 import with and without follow scope, retained-file browser test, legacy native handoff tests |
+| Git claim arbitration and one active issue link with competing joins, cancellation, Archive and landed-claim restart | This run, using the pre-existing native claim flow | `viewer/app/linear-board/actions.js:76-135`, `viewer/app/handoff-ops.js:221-243` | Import, handoff operation, restart and board take-on tests |
+| Applied-import receipt on the same attachment. Sender requires exact file and independent native claim proof. | This run | `viewer/app/linear-handoff-receipts.js:59-112`, `viewer/app/linear-handoff-receipts.js:115-165`, `viewer/app/handoff-ops.js:221-243` | Native receipt-before-resume, lost-reply restart and exact Git claim evidence tests |
+| Reassignment and Undo invalidate the old pickup, reconcile pending writes, and preserve recoverability and fresh review | This run, using pre-existing native Undo | `viewer/app/linear-handoffs.js:65-72`, `viewer/app/linear-handoffs.js:297-333`, `viewer/app/linear-handoff-publication.js:100-149` | Take-back, stale export, switch/reconnect, already-removed attachment and Git ownership tests |
+| Shared workspace issue/comment feed and linked-issue lookup contracts | Pre-existing | `viewer/app/linear/changes.js:1`, `viewer/app/linear-board/index.js:1` | Linear board, writes and automatic updates regression suites |
+| Seven approved comparisons, including revised busy phone and desktop return | This run | `viewer/pages/thread/linear-handoff.js:1`, `viewer/pages/board-linear.js:256-319` | Four sender captures and three recipient captures published in the accepted worker checkpoints |
+| Matching user guide and index with checked source ranges | This run | `docs/guide/linear.md:85`, `docs/guide/handoffs.md:24`, `docs/guide/README.md:1` | 31 index and cross-guide anchors, final guide source-range validation |
+
+## Deviations from plan
+
+The exact-file digest is in attachment metadata and in the native Git pickup trailer. The v7 file contains the export ID, workspace, issue and intended assignee. The trailer carries only the SHA-256 of those exact bytes. Git separately verifies the claim is on the remote branch, its sole parent is the export head, and its tree is unchanged. The approved machine boundary is additive.
+
+The integrated local test suite also includes `test/linear-handoffs.test.js` and the browser suite for New thread import. No authorized Linear test workspace was available for the live check.
+
+## Routers
+
+Updated `viewer/AGENTS.md` with the sender, recipient, receipt, Linear file and browser module owners. Updated `machine/AGENTS.md` with the read-only native handoff export and claim evidence.
+
+## Validation evidence
+
+### Check Once Built
+
+| # | Result | Evidence |
+| --- | --- | --- |
+| 1 | **Unverified against live Linear.** No authorized synthetic test workspace with the existing read/write OAuth connection was available. | The local fixture checks synthetic upload, byte-identical authenticated download, application and pickup status. No live issue or real chat content was used. |
+| 2 | **Passed with the local fixture.** | `viewer/test/linear-handoffs.test.js:353` holds the board assignment response while the actual issue feed saves the confirmed transition. The sender generates one offer and keeps the same exact-file review after the acknowledgement. |
+| 3 | **Passed with the local fixture.** | `viewer/test/app-handoff-restart.test.js:338` holds a competing link until cancellation settles. The active and Archive restart cases beginning at line 380 recover the exact landed claim and restore its issue link. The native integration at `viewer/test/linear-handoffs.test.js:660` verifies the issue link and durable receipt before the lead resumes once and confirms one update to the original attachment. |
+
+### Focused commands
+
+```bash
+node test-support/code-checks.js
+npm --prefix viewer test -- test/app-handoff-linear.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js test/linear-handoffs.test.js test/linear-board-sync.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js test/linear-updates.test.js test/linear-client.test.js test/linear-writes.test.js test/linear-workspaces.test.js test/linear-privacy.test.js
+bash machine/test/run.sh --test-name-pattern=handoff machine/test/service-confirmed-archive.test.js machine/test/service.test.js
+npm --prefix viewer run test:browser -- test/app-handoff.spec.js test/app-board-linear.spec.js test/app-new-thread-linear.spec.js
+```
+
+Integrated Node run at `dc0dce4ba`:
+
+```text
+# tests 569
+# suites 0
+# pass 569
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+Code checks reported `code checks: passed` and `warning: skipped pyflakes: pyflakes is not installed`. The machine lane passed 17 focused tests. The integrated Chromium run reported `96 passed (2.0m)`.
+
+The final guide check passed 31 index and cross-guide anchors and 124 source ranges on 17 revised source lines. The accepted documentation lane checked 563 source ranges before final integration.
+
+### Full run and later checks
+
+Full run pending independent verification.
+
+## Known gaps / residual risks
+
+Live Linear compatibility remains unverified as recorded in Check Once Built row 1. Linear assignment and attachment writes use separate remote operations. The implementation rechecks current scope and assignment and reconciles uncertainty before permitting pickup or removal. Attachment removal cannot recall downloaded copies. Unsupported Git evidence keeps pickup or removal pending.
+
+## Remediation rounds
+
+None at build completion.
