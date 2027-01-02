@@ -204,13 +204,19 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-17 | in_progress |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | done |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
-| T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
+| T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-19 | in_progress |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
-| T10 | Verify Linear pickup claims and settle interrupted export pushes (tricky) | `machine/lib/service/handoff.js`, native handoff export recovery and focused tests | `bash machine/test/run.sh machine/test/service-confirmed-archive.test.js machine/test/service.test.js` and focused viewer handoff tests | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | in_progress |
+| T10 | Verify Linear pickup claims and settle interrupted export pushes (tricky) | `machine/lib/service/handoff.js`, native handoff export recovery and focused tests | `bash machine/test/run.sh --test-name-pattern=handoff machine/test/service-confirmed-archive.test.js machine/test/service.test.js` and focused viewer handoff tests | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | done |
 | T11 | Connect durable import completion to the pickup receipt | Native handoff operation, private receipt projection, shared claim digest and integrated fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
 | T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
 
 ## Log
+
+- 2027-01-01 — T10 accepted (band: self) at `3f09dc74d64a29dc43eea9ed3d3a0487f3b4acef`. Re-ran 17 focused machine handoff tests, 153 viewer handoff tests and code checks. Pyflakes was unavailable.
+- 2027-01-01 — Choice: T10, dispatch evidence: record a two-minute cutoff for new versioned export dispatches. A legacy attempt without that cutoff can use verified head availability and remains pending when only its prior baseline is visible.
+- 2027-01-01 — Choice: T10, repository and claim proof: require matching fetch and push destinations for export evidence and check the exact pickup subject, trailer, unchanged tree and sole parent without Git replacement objects.
+- 2027-01-01 — Choice: T10, local recovery: save head availability separately from an actual push receipt and retire only the selected export on either terminal outcome.
+- 2027-01-01 — Choice: T10, fixtures: use a scratch SSH transport with a write sentinel and native viewer fixtures with a held or interrupted freeze.
 
 - 2027-01-01 — T3 accepted (band: self) at `84f987fc6a9af2886a458f1bc5586f69e652e801`. A Git-backed scratch checkout with accepted T2 and the exact T3 files passed 323 focused and legacy tests. Check Once Built #3 verified pre-claim cancellation releases the issue and landed claim recovery links before resuming once. The plain archive trial lacked Git metadata needed by the HTTP fixtures and was replaced by the Git-backed run.
 - 2027-01-01 — Choice: T3, replay and cancellation: use the exact-byte digest and keep local pickup evidence. Persist confirmed cancellation before releasing the board reservation.
