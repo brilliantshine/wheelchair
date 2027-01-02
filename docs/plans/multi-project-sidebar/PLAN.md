@@ -136,6 +136,8 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
 
+| T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | light / GPT | — | code checks, focused Node and browser specs, real open/Done payload | pending |
+
 ## Log
 
 2027-01-01 · Ready check before approval. The hub answered the session listing, the local hub and machine units are active, and Codex preflight passed. No planning sub-lead is live or starting. Wheelchair rechecks service version and the thread CLI when Start building is pressed.
@@ -151,3 +153,5 @@ flowchart TD
 - 2027-01-01 — Choice: T1, app-packages.spec.js runs the non-layout navigation once. The shared index spec covers geometry at both entry points.
 - 2027-01-01 — Choice: T1, The worker committed the implementation before the report to let the code checker see the new tracked files.
 - 2027-01-01 — T1 accepted (band: self): inspected the diff and all report pages, independently passed code checks, 4 Node tests and 184 browser tests, and checkpointed the three approved comparisons and supplementary desktop disclosure.
+
+- 2027-01-01 — Verification attempt 1 confirmed the approved layouts and found the package classification gap. See REMEDIATION-1.md.
