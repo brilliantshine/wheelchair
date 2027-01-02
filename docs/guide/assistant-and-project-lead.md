@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Use the pop-up’s microphone just like the thread's: speak, then tap the checkmark to finish or **✕** to discard. With **Review before sending** on, check and send the words yourself; with it off, finishing sends them. The pop-up has no Spoken replies switch of its own; it follows the setting for this browser, which you can change in any thread's **⋯** menu, including the assistant's and project leads' own pages. When the thread page and the pop-up are both open, the shortcut uses whichever conversation holds the focus; if neither does, it uses the open pop-up. On other pages the shortcut does nothing while the pop-up is closed. Replies that arrived while the pop-up was closed are not read when you reopen it.
 
-Source: `viewer/pages/voice.js:647-649`, `viewer/pages/voice.js:1106-1126`, `viewer/pages/voice.js:1171-1178`, `viewer/pages/thread/head.js:187-188`, `viewer/pages/assistant-popup.js:121-129`, `viewer/pages/assistant-popup.js:973-990`, `viewer/pages/assistant-popup.js:1579-1593`, `viewer/pages/nav.js:379-391`
+Source: `viewer/pages/voice.js:647-649`, `viewer/pages/voice.js:1106-1126`, `viewer/pages/voice.js:1171-1178`, `viewer/pages/thread/head.js:195-196`, `viewer/pages/assistant-popup.js:121-129`, `viewer/pages/assistant-popup.js:973-990`, `viewer/pages/assistant-popup.js:1579-1593`, `viewer/pages/nav.js:379-391`
 
 ### How do I turn them on?
 
@@ -72,11 +72,11 @@ Source: `viewer/pages/thread/thread-data.js:35-42`, `viewer/pages/thread/chat.js
 
 The dot on the conversation launcher reflects the currently selected conversation and lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:415-448`, `viewer/pages/assistant-popup.js:27-28`, `viewer/pages/assistant-popup.js:771-809`, `viewer/pages/assistant-popup.js:1587-1603`, `viewer/app/chat.js:399`, `viewer/app/chat.js:420`, `viewer/app/chat.js:422`, `viewer/pages/thread/refresh.js:66-73`, `viewer/pages/thread/stub.js:331`
+Source: `viewer/pages/assistant-popup.js:415-448`, `viewer/pages/assistant-popup.js:27-28`, `viewer/pages/assistant-popup.js:771-809`, `viewer/pages/assistant-popup.js:1587-1603`, `viewer/app/chat.js:399`, `viewer/app/chat.js:420`, `viewer/app/chat.js:422`, `viewer/pages/thread/refresh.js:72-79`, `viewer/pages/thread/stub.js:331`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:420-447`, `viewer/pages/assistant-popup.js:824-826`, `viewer/pages/assistant-popup.js:1341-1346`, `viewer/pages/assistant-popup.js:1546-1567`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread/chat-view.js:244-255`, `viewer/pages/thread/layout.js:73-81`, `viewer/pages/thread/refresh.js:46-54`, `viewer/pages/thread/refresh.js:66-73`, `viewer/pages/thread/stub.js:331`
+Source: `viewer/pages/assistant-popup.js:420-447`, `viewer/pages/assistant-popup.js:824-826`, `viewer/pages/assistant-popup.js:1341-1346`, `viewer/pages/assistant-popup.js:1546-1567`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread/chat-view.js:244-255`, `viewer/pages/thread/layout.js:73-81`, `viewer/pages/thread/refresh.js:52-60`, `viewer/pages/thread/refresh.js:72-79`, `viewer/pages/thread/stub.js:331`
 
 ### What can a project lead do?
 
@@ -136,7 +136,7 @@ Open the full project-lead conversation using **Open thread** in the popup, then
 
 Each session starts fresh, including after a silent restart or idle recovery, but saved project memory persists across restarts, account changes, copy refreshes and turning project leads off and on. The lead looks it up for substantive project work and questions. Removing and re-adding a project starts a new conversation and memory; the old conversation remains readable at its old link.
 
-Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread/head.js:86`, `viewer/app/project-lead.js:62-70`, `viewer/app/project-lead-memory.js:232-239`
+Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread/head.js:93`, `viewer/app/project-lead.js:62-70`, `viewer/app/project-lead-memory.js:232-239`
 
 ### Can I send files to a project lead or ask it to pass them on?
 
@@ -148,7 +148,7 @@ Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:10
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:427-464`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:286-291`, `viewer/pages/project-board.js:307-308`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
+Source: `viewer/app/project-lead.js:427-464`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:100-103`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:342-347`, `viewer/pages/project-board.js:363-364`, `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:149`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:145`, `protocol/app/project-lead.md:146`, `protocol/app/project-lead.md:148`
 
 ### What can a project lead not do?
 
@@ -182,4 +182,4 @@ Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-31
 
 If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:632-641`, `viewer/app/hub.js:642-646`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:633-642`, `viewer/app/hub.js:643-647`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
