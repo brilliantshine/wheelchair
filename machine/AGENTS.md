@@ -52,7 +52,7 @@ agents own neither tmux nor the machine secret.
 | `lib/service/routes.js` | Request dispatch order, agent gate, errors and final 404. |
 | `lib/service/routes-machine.js` | Machine, project tools, account and hub service routes. |
 | `lib/service/routes-threads.js` | Thread, session and lead input routes. |
-| `lib/service/routes-agent.js` | Agent files, cards, tools, and assistant, project lead, package, board and gallery relays. |
+| `lib/service/routes-agent.js` | Agent files, cards, tools, and assistant, project lead, package, board, gallery and Linear comment relays. |
 | `lib/branches.js` | Lists and creates remote branches and fetches a named base. |
 | `lib/thread-branch.js` | The single owner of thread branch format and identity. |
 | `lib/branch-rename.js` | Checked rename of every member checkout. |
@@ -86,7 +86,7 @@ agents own neither tmux nor the machine secret.
 | `native-control.js`, `native-inventory.js` | Local inspection, Linux Codex terminal takeover, explicit return and read-only checks of process drain, hub session and completion holds, unresolved delivery, saved stop evidence and live fleet compatibility. |
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
-| `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
+| `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping, read operations and scoped Linear comment requests. |
 | `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
 | `lib/native/tools.js` | Native tool profiles and launch descriptions, including loaded server names, long Antigravity scripts, shell grants, image reading, role-scoped calls and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a turn. |
 | `lib/native/card-result.js` | Shapes project lead card tool results from server answers without claiming unconfirmed or queued closes. |

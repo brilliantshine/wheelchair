@@ -6,13 +6,13 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:48`, `viewer/app/settings.js:102`, `protocol/app/lead.md:376`, `viewer/pages/new.js:174-180`
+Source: `viewer/pages/new.html:27`, `viewer/pages/new.html:29`, `viewer/pages/new.html:48`, `viewer/app/settings.js:102`, `protocol/app/lead.md:388`, `viewer/pages/new.js:174-180`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:399`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:520`, `protocol/app/lead.md:530`, `protocol/app/lead.md:976-978`
+Source: `protocol/app/lead.md:411`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:532`, `protocol/app/lead.md:542`, `protocol/app/lead.md:988-990`
 
 ### How do I work on two things at once in the same project?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/new.html:127`, `viewer/pages/multi-repo-sheet.js:58`, `pro
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:198`, `viewer/app/handoff.js:324`, `viewer/app/handoff.js:402`, `viewer/pages/new.html:63`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/pages/new.html:27`
+Source: `viewer/app/handoff.js:200`, `viewer/app/handoff.js:326`, `viewer/app/handoff.js:404`, `viewer/pages/new.html:63`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/pages/new.html:27`
 
 ### How do I see where things stand across projects?
 
@@ -54,7 +54,7 @@ Source: `viewer/pages/settings.js:1336`, `viewer/pages/settings.js:1337`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1621`, `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:427`, `protocol/app/cards-lead.md:433`
+Source: `protocol/app/lead.md:1633`, `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:427`, `protocol/app/cards-lead.md:433`
 
 ### How do I try the engineering pilot on a feature?
 
@@ -64,4 +64,4 @@ For stronger evidence, ask: “Use the engineering pilot for this feature and sa
 
 The [thread history search pilot](../plans/thread-history-search/COMPLETION.md#engineering-pilot) and [message start confirmation pilot](../plans/confirm-agent-message-start/COMPLETION.md#engineering-pilot) each passed find it, change it and check it. Only the implemented designs were exercised; the initial designs were estimates, and neither pilot established time savings.
 
-Source: `protocol/app/lead.md:569-580`, `protocol/app/lead.md:626-630`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
+Source: `protocol/app/lead.md:581-592`, `protocol/app/lead.md:638-642`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
