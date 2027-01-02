@@ -192,13 +192,11 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-9 | Approved focused validation | done |
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium · high | wc-7272e44f1730-worker-8 | Approved focused validation | done |
 | T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-10 | Approved focused validation | done |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | done |
-
 | T6 | tricky — Repair comment ownership and guarded dispatch | Linear comments router, guard, claims and test fixtures | Standard | — | Real hub and guarded writes suites | pending |
 | T7 | Keep scoped comment tool input and output out of public history | Connector transcript tool steps and history regression coverage | Standard | — | Session history, connector tools and code checks | pending |
 
