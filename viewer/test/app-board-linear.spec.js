@@ -133,11 +133,11 @@ test('desktop offers a return on the original linked thread', async ({ page }) =
   const card = await linkLanternIssue(page);
   const id = await card.getAttribute('data-item-id');
   const requests = await showHandoff(page, 'return', route => route.fulfill({ json: { id, outcome: 'opened' } }));
-  const pickup = card.getByRole('button', { name: 'Pick up return →' });
-  await expect(pickup).toBeVisible();
+  await expect(card.locator('.board-meta .board-pill:nth-child(-n+2)')).toHaveText(['Newer handoff', 'Handed off']);
   await expect(card.getByRole('link', { name: 'Open →' })).toHaveAttribute('href', '/wheelchair/app/thread?id=' + id);
   await expect(page.locator('.board-card[data-item-id="linear:alpha"]')).toHaveCount(0);
-  await pickup.click();
+  await capture(page, 'recipient-board-desktop-v2');
+  await card.getByRole('button', { name: 'Pick up return →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
   expect(requests).toEqual([pickupBody]);
 });

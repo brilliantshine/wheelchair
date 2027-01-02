@@ -270,6 +270,7 @@
     if (blocked) card.classList.add('board-linear-handoff-blocked');
     if (returning) card.classList.add('board-linear-handoff-return');
     if (item.is_issue) meta.firstElementChild.remove();
+    else if (returning) meta.firstElementChild.textContent = 'Handed off';
     meta.prepend(el('span', 'board-pill ' + (blocked ? 'warn' : 'blue'), state));
     if (blocked) meta.insertBefore(el('span', 'board-pill', 'Handoff attached'), meta.children[1]);
     const summary = el('div', 'board-linear-handoff-summary');
