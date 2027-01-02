@@ -209,6 +209,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ## Log
 
+- 2027-01-01 — Check Once Built #1 remains unverified for live upload, exact-byte download, and pickup status. The lead confirmed the prior synthetic setup was removed and no authorized replacement is available. All automated checks use the local Linear fixture.
 - 2027-01-01 — Split confirmed assignment observation into T9 so it can land ahead of T4. T9 proves the board feed and write acknowledgement converge on one saved assignment transition. T4 still proves the resulting thread offer appears once.
 - 2027-01-01 — Check Once Built #1 is owned by the sub-lead. #2 is owned by T4, and #3 by T3. Re-run #2 and #3 on the integrated revision.
 - 2027-01-01 — T1–T3 moved to Codex after the machine queued the initial Antigravity attempts until January 4. The queued attempts were stopped before the replacements started.
