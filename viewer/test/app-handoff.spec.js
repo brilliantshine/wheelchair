@@ -600,9 +600,20 @@ test('Linear sender reviews a specific file and sees pickup after sharing', { ta
   state = 'picked_up';
   await expect(card).toContainText('Priya Nair picked up this handoff', { timeout: 10000 });
   await expect(card.getByRole('button', { name: 'Undo hand-off' })).toHaveCount(0);
-  await expect(card.getByRole('link', { name: 'Open HB-418 in Linear' })).toBeVisible();
   await expect(page.locator('#linear-handoff-footer')).toContainText('Read-only');
   await captureSender(page, 'picked-up');
+  const returnNote = card.locator('.lh-return');
+  await expect(returnNote.locator('div')).toHaveText(
+    'If HB-418 returns later: undo is no longer available here. Pick up the newer transfer from your harbor-billing board to continue.',
+  );
+  await expect(returnNote.locator('.lh-access')).toHaveText(
+    'Anyone who already has the file link may still be able to access the uploaded copy.',
+  );
+  for (const name of ['Open HB-418 in Linear', 'Download copy']) {
+    const action = card.getByRole('link', { name });
+    await expect(action).toBeInViewport({ ratio: 1 });
+    await action.click({ trial: true });
+  }
   expect(posts).toEqual([{ thread: id, action: 'preview' }, { thread: id, action: 'preview' },
     { thread: id, action: 'approve', preview_id: 'synthetic-preview-id' }]);
 });
