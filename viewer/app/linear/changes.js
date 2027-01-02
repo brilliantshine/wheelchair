@@ -4,6 +4,11 @@ const fs = require('node:fs/promises');
 const { atomicWrite, readJson } = require('../state');
 const settings = require('../settings');
 
+const CHECK_INTERVAL_MS = 60000;
+const OVERLAP_MS = 120000;
+const INITIAL_RETRY_MS = 10000;
+const MAX_RETRY_MS = 300000;
+const nextRetryDelay = previous => Math.min(previous ? previous.delay * 2 : INITIAL_RETRY_MS, MAX_RETRY_MS);
 const empty = () => ({ version: 1, positions: null, seen: { issue: [], comment: [] }, watchers: [], changes: {} });
 const string = value => typeof value === 'string' && value.length > 0;
 const time = value => string(value) && Number.isFinite(Date.parse(value));
@@ -25,8 +30,9 @@ function valid(data, projects) {
   });
 }
 class Changes {
-  constructor(hub, { file, workspaceId, projects, registrations, closing }) {
+  constructor(hub, { file, workspaceId, projects, registrations, closing, checkGapMs = CHECK_INTERVAL_MS }) {
     Object.assign(this, { hub, file, workspaceId, projects, registrations, closing });
+    this.checkGapMs = Number.isFinite(checkGapMs) && checkGapMs > 0 ? checkGapMs : CHECK_INTERVAL_MS;
     this.data = empty(); this.queue = Promise.resolve(); this.generation = 0; this.left = new Set(); this.closed = false; this.handled = new Map(); this.running = new Map(); this.retries = new Map(); this.cursors = new Map(); this.flushQueued = false;
   }
   attach(signin, reads) { this.signin = signin; this.reads = reads; }
@@ -140,7 +146,7 @@ class Changes {
         if (!current()) return;
         const newer = change && this.data.watchers.find(item => item.id === w.id)?.waiting.some(k => k !== key && this.data.changes[k]?.kind === change.kind && this.data.changes[k]?.record.id === change.record.id && Date.parse(this.data.changes[k].record.updated_at) > Date.parse(change.record.updated_at));
         if (newer) this.handledKey(w.id, key);
-        else { const retryKey = `${w.id}:${key}`, previous = this.retries.get(retryKey), delay = Math.min(previous ? previous.delay * 2 : 10000, 300000); this.retries.set(retryKey, { delay, at: this.hub.now() + delay }); }
+        else { const retryKey = `${w.id}:${key}`, delay = nextRetryDelay(this.retries.get(retryKey)); this.retries.set(retryKey, { delay, at: this.hub.now() + delay }); }
       }).finally(() => { if (this.running.get(w.id)?.call === call) this.running.delete(w.id); this.deliver(value); });
     }
   }
@@ -167,7 +173,7 @@ class Changes {
   }
   async collect(kind, generation) {
     const position = this.data.positions[kind];
-    const since = position === null ? null : new Date(Date.parse(position) - 120000).toISOString();
+    const since = position === null ? null : new Date(Date.parse(position) - OVERLAP_MS).toISOString();
     const items = await this.page(kind, { since }, generation);
     if (!items) return;
     const newest = new Map();
@@ -180,7 +186,7 @@ class Changes {
       const previous = this.data.positions[kind], seen = new Set(this.data.seen[kind]);
       let latest = previous;
       for (const record of items) if (!latest || Date.parse(record.updated_at) > Date.parse(latest)) latest = record.updated_at;
-      const cutoff = latest ? Date.parse(latest) - 120000 : -Infinity;
+      const cutoff = latest ? Date.parse(latest) - OVERLAP_MS : -Infinity;
       const seenTime = key => Date.parse(key.slice(key.indexOf(':', key.indexOf(':') + 1) + 1));
       const nextSeen = new Set([...seen].filter(key => seenTime(key) >= cutoff));
       const changes = { ...this.data.changes }, additions = [];
@@ -224,11 +230,11 @@ class Changes {
       this.deliver(value);
       if (!this.signin.working() || !this.data.watchers.length) return;
       const now = this.hub.now();
-      if (this.lastCheck === undefined || now - this.lastCheck >= 60000) { this.lastCheck = now; await this.check(); }
+      if (this.lastCheck === undefined || now - this.lastCheck >= this.checkGapMs) { this.lastCheck = now; await this.check(); }
       this.deliver(value);
     })().catch(() => {}).finally(() => { if (this.ticking === work) this.ticking = null; });
     this.ticking = work;
   }
   async close() { this.closed = true; if (this.ticking) await this.ticking; await this.queue; }
 }
-module.exports = { Changes };
+module.exports = { Changes, CHECK_INTERVAL_MS, OVERLAP_MS, INITIAL_RETRY_MS, MAX_RETRY_MS, nextRetryDelay };

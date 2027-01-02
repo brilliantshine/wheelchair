@@ -699,3 +699,292 @@ test('a held change check does not delay renewal, a post, or sign-out', { timeou
   await workspace.signin.signout({ waiting: 0, projects: [key] });
   assert.equal(workspace.signin.record, null); hold.release(); await until(() => !changes.ticking);
 });
+
+async function setupMentions(t, handler, { seed, startTime = '2027-01-01T00:00:00.000Z', selectFirst = true, autoClose = true } = {}) {
+  const dir = await fs.mkdtemp(path.join(runDir(), 'linear-mentions-'));
+  let time = Date.parse(startTime); const now = () => time;
+  const state = new State(dir, now), machine = { name: 'hub' };
+  state.machines = async () => ({ hub: machine });
+  state.resolveMachine = async (_, name) => name === 'hub' ? machine : null;
+  const hub = { stateDir: dir, state, now, bumpSettingsRevision() {} };
+  const fake = await startFakeLinear({ now });
+  const workspace = fake.workspace({ id: 'first', name: 'first', clientId: 'client-first', person: { id: 'viewer-1', name: 'Viewer One' } });
+  const second = fake.workspace({ id: 'second', name: 'second', clientId: 'client-second', person: { id: 'viewer-2', name: 'Viewer Two' } });
+  await seedWorkspace(hub, workspace, { loopback: 'http://127.0.0.1:4567' });
+  await seedWorkspace(hub, second, { loopback: 'http://127.0.0.1:4567' });
+  if (seed) seed({ workspace, second, fake });
+  const { Linear } = require('../app/linear');
+  const service = new Linear(hub, { loopback: 'http://127.0.0.1:4567' }, { baseUrl: fake.url });
+  if (handler) service.onCommentMentions(handler);
+  await service.init();
+  await until(() => ['first', 'second'].every(id => { const ws = service.items.get(id); return !ws.ticking && !ws.notifications.ticking && !ws.notifications.inFlight; }));
+  if (selectFirst) await service.projects.move({ machine: 'hub', path: '/first' }, { from: null, to: 'first', waiting: 0 });
+  if (autoClose) t.after(async () => { await service.close(); await fake.close(); });
+  return { dir, fake, hub, workspace, second, service, now, advance(ms) { time += ms; } };
+}
+function mentionRow(overrides = {}) {
+  const ts = overrides.updatedAt || overrides.createdAt || '2027-01-01T00:00:00.000Z';
+  return { id: overrides.id || 'notif-1', type: overrides.type ?? 'issueCommentMention', category: overrides.category ?? 'mentions', commentId: 'commentId' in overrides ? overrides.commentId : 'comment-1', issueId: 'issueId' in overrides ? overrides.issueId : 'issue-1', user: overrides.user ?? { id: 'viewer-1' }, createdAt: overrides.createdAt || ts, updatedAt: ts, readAt: overrides.readAt ?? null, archivedAt: overrides.archivedAt ?? null, ...(overrides.actor ? { actor: overrides.actor } : {}) };
+}
+
+test('mention polling records fixed activation boundary, skips historical read/archived updates, and delivers arrivals during first query', async t => {
+  const received = [];
+  const ctx = await setupMentions(t, event => { received.push(event); }, {
+    seed: ({ workspace }) => workspace.data.notifications.push(
+      mentionRow({ id: 'hist-old', commentId: 'c-old', issueId: 'i-old', createdAt: '2026-12-31T23:59:00.000Z', updatedAt: '2026-12-31T23:59:00.000Z' }),
+      mentionRow({ id: 'hist-read-later', commentId: 'c-hread', issueId: 'i-hread', createdAt: '2026-12-31T23:59:10.000Z', updatedAt: '2027-01-01T00:00:05.000Z', readAt: '2027-01-01T00:00:05.000Z' }),
+      mentionRow({ id: 'hist-arch-later', commentId: 'c-harch', issueId: 'i-harch', createdAt: '2026-12-31T23:59:20.000Z', updatedAt: '2027-01-01T00:00:06.000Z', archivedAt: '2027-01-01T00:00:06.000Z' })
+    )
+  });
+  assert.throws(() => ctx.service.onCommentMentions('nope'), { kind: 'invalid' });
+  assert.equal(ctx.second.requests('MentionNotifications').length, 0);
+  await assert.rejects(fs.stat(path.join(ctx.dir, 'linear/workspaces/second/notifications.json')), { code: 'ENOENT' });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  assert.deepEqual(handle.notifications.status(), { cycle: 0, ready: false, due: true });
+  const hold = ctx.workspace.hold('MentionNotifications'); t.after(() => hold.release());
+  const firstCheck = handle.notifications.check(); await hold.waitUntilHeld;
+  const notifFile = path.join(ctx.dir, 'linear/workspaces/first/notifications.json');
+  const duringFirst = JSON.parse(await fs.readFile(notifFile, 'utf8'));
+  assert.deepEqual([duringFirst.activation_at, duringFirst.initialized], ['2027-01-01T00:00:00.000Z', false]);
+  ctx.advance(3000);
+  ctx.workspace.data.notifications.push(mentionRow({ id: 'arrived-during-first', commentId: 'c-first', issueId: 'i-first', createdAt: '2027-01-01T00:00:03.000Z', updatedAt: '2027-01-01T00:00:03.000Z', actor: { id: 'viewer-1' } }));
+  hold.release();
+  assert.deepEqual(await firstCheck, { cycle: 1, ready: true, due: false });
+  assert.match(ctx.workspace.requests('MentionNotifications')[0].body.query, /\.\.\. on IssueNotification \{ commentId issueId \}/);
+  assert.equal(ctx.workspace.requests('MentionNotifications')[0].body.query.includes('IssueCommentMentionNotification'), false);
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].items, [{ id: 'arrived-during-first', comment_id: 'c-first', issue_id: 'i-first', person_id: 'viewer-1', created_at: '2027-01-01T00:00:03.000Z', updated_at: '2027-01-01T00:00:03.000Z' }]);
+  const saved = JSON.parse(await fs.readFile(notifFile, 'utf8'));
+  assert.deepEqual([saved.person_id, saved.activation_at, saved.initialized, saved.cycle, saved.position], ['viewer-1', '2027-01-01T00:00:00.000Z', true, 1, '2027-01-01T00:00:06.000Z']);
+  assert.ok(saved.seen.every(entry => typeof entry === 'object' && entry.id && entry.updated_at));
+  await assert.rejects(fs.stat(path.join(ctx.dir, 'linear/workspaces/first/changes.json')), { code: 'ENOENT' });
+
+  ctx.advance(60000);
+  ctx.workspace.data.notifications.push(
+    mentionRow({ id: 'new:with:colon', commentId: 'c-read', issueId: 'i-read', createdAt: '2027-01-01T00:01:00.000Z', updatedAt: '2027-01-01T00:01:00.000Z', readAt: '2027-01-01T00:01:01.000Z' }),
+    mentionRow({ id: 'new-arch', commentId: 'c-narch', issueId: 'i-narch', createdAt: '2027-01-01T00:01:02.000Z', updatedAt: '2027-01-01T00:01:02.000Z', archivedAt: '2027-01-01T00:01:03.000Z' }),
+    mentionRow({ id: 'wrong-user', commentId: 'c-wrong', issueId: 'i-wrong', user: { id: 'someone-else' }, createdAt: '2027-01-01T00:01:04.000Z', updatedAt: '2027-01-01T00:01:04.000Z' }),
+    mentionRow({ id: 'wrong-cat', commentId: 'c-cat', issueId: 'i-cat', category: 'assignments', createdAt: '2027-01-01T00:01:05.000Z', updatedAt: '2027-01-01T00:01:05.000Z' }),
+    mentionRow({ id: 'wrong-type', commentId: 'c-type', issueId: 'i-type', type: 'issueAssignedToYou', createdAt: '2027-01-01T00:01:06.000Z', updatedAt: '2027-01-01T00:01:06.000Z' }),
+    mentionRow({ id: 'no-comment', commentId: null, issueId: 'i-miss', createdAt: '2027-01-01T00:01:07.000Z', updatedAt: '2027-01-01T00:01:07.000Z' })
+  );
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false });
+  assert.deepEqual([received.length, received[1].workspace_id, received[1].person_id, received[1].current()], [2, 'first', 'viewer-1', true]);
+  assert.deepEqual(received[1].items, [
+    { id: 'new:with:colon', comment_id: 'c-read', issue_id: 'i-read', person_id: 'viewer-1', created_at: '2027-01-01T00:01:00.000Z', updated_at: '2027-01-01T00:01:00.000Z' },
+    { id: 'new-arch', comment_id: 'c-narch', issue_id: 'i-narch', person_id: 'viewer-1', created_at: '2027-01-01T00:01:02.000Z', updated_at: '2027-01-01T00:01:02.000Z' }
+  ]);
+  ctx.advance(60000);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 3, ready: true, due: false });
+  assert.equal(received.length, 2);
+  const callsBefore = ctx.workspace.requests('MentionNotifications').length;
+  assert.deepEqual(await handle.notifications.check(), { cycle: 3, ready: true, due: false });
+  assert.equal(ctx.workspace.requests('MentionNotifications').length, callsBefore);
+});
+
+test('mention polling preserves cycle, seen state, and position across restart without rereading full history', async t => {
+  const firstReceived = [];
+  const ctx = await setupMentions(t, event => { firstReceived.push(event); }, { autoClose: false, seed: ({ workspace }) => workspace.data.notifications.push(mentionRow({ id: 'old-hist', commentId: 'c-old', issueId: 'i-old', createdAt: '2026-12-30T00:00:00.000Z', updatedAt: '2026-12-30T00:00:00.000Z' })) });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  await handle.notifications.check(); ctx.advance(60000);
+  ctx.workspace.data.notifications.push(mentionRow({ id: 'colon:id:1', commentId: 'c-1', issueId: 'i-1', createdAt: '2027-01-01T00:01:00.000Z', updatedAt: '2027-01-01T00:01:00.000Z' }));
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false });
+  assert.equal(firstReceived.length, 1); await ctx.service.close();
+  const { Linear } = require('../app/linear'); const restartedReceived = [];
+  const restarted = new Linear(ctx.hub, { loopback: 'http://127.0.0.1:4567' }, { baseUrl: ctx.fake.url });
+  restarted.onCommentMentions(event => { restartedReceived.push(event); });
+  t.after(async () => { await restarted.close(); await ctx.fake.close(); });
+  await restarted.init();
+  const handle2 = await restarted.forProject({ machine: 'hub', project: '/first' });
+  assert.deepEqual(handle2.notifications.status(), { cycle: 2, ready: false, due: true });
+  const callsBefore = ctx.workspace.requests('MentionNotifications').length; ctx.advance(60000);
+  assert.deepEqual(await handle2.notifications.check(), { cycle: 3, ready: true, due: false });
+  assert.deepEqual([restartedReceived.length, ctx.workspace.requests('MentionNotifications')[callsBefore].body.variables.filter.updatedAt.gte, ctx.second.requests('MentionNotifications').length], [0, '2026-12-31T23:59:00.000Z', 0]);
+});
+
+test('mention polling coalesces concurrent due checks across projects sharing one workspace', async t => {
+  const ctx = await setupMentions(t, () => {});
+  await ctx.service.projects.move({ machine: 'hub', path: '/first-b' }, { from: null, to: 'first', waiting: 0 });
+  const handleA = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  const handleB = await ctx.service.forProject({ machine: 'hub', project: '/first-b' });
+  assert.deepEqual(await handleA.notifications.check(), { cycle: 1, ready: true, due: false });
+  const before = ctx.workspace.requests('MentionNotifications').length; ctx.advance(60000);
+  const hold = ctx.workspace.hold('MentionNotifications'); t.after(() => hold.release());
+  const p1 = handleA.notifications.check(), p2 = handleB.notifications.check(); await hold.waitUntilHeld;
+  assert.equal(ctx.workspace.requests('MentionNotifications').length, before + 1); hold.release();
+  assert.deepEqual(await Promise.all([p1, p2]), [{ cycle: 2, ready: true, due: false }, { cycle: 2, ready: true, due: false }]);
+});
+
+test('failed, partial, empty-cursor, and repeated-cursor mention polls fail without advancing state', async t => {
+  const received = [];
+  const ctx = await setupMentions(t, event => { received.push(event); });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  const base = Date.parse('2027-01-01T00:01:00.000Z');
+  for (let i = 0; i < 55; i++) { const ts = new Date(base + i * 1000).toISOString(); ctx.workspace.data.notifications.push(mentionRow({ id: `n-${String(i).padStart(2, '0')}`, commentId: `c-${i}`, issueId: `i-${i}`, createdAt: ts, updatedAt: ts })); }
+  const reads = ctx.service.items.get('first').reads, orig = reads.mentionNotifications.bind(reads);
+  const pos = async () => JSON.parse(await fs.readFile(path.join(ctx.dir, 'linear/workspaces/first/notifications.json'), 'utf8')).position;
+  let failSecond = true; reads.mentionNotifications = async opts => { if (failSecond && opts.after) { failSecond = false; throw new Error('partial failure'); } return orig(opts); };
+  ctx.advance(60000); assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.deepEqual([received.length, await pos()], [0, '2027-01-01T00:00:00.000Z']);
+  reads.mentionNotifications = async () => ({ items: [], next: '' }); ctx.advance(10000);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.deepEqual([received.length, await pos()], [0, '2027-01-01T00:00:00.000Z']);
+  let repeatedCalls = 0; reads.mentionNotifications = async () => { repeatedCalls++; return { items: [], next: 'same-cursor' }; }; ctx.advance(20000);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.deepEqual([repeatedCalls, received.length, await pos()], [2, 0, '2027-01-01T00:00:00.000Z']);
+  reads.mentionNotifications = orig; ctx.advance(40000);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false });
+  assert.deepEqual([received.length, received[0].items.length], [1, 55]); assert.notEqual(await pos(), '2027-01-01T00:00:00.000Z');
+});
+
+test('mention polling awaits handler and retries on handler error or save failure', async t => {
+  let mode = 'throw', failSave = true; const calls = [];
+  const ctx = await setupMentions(t, async event => { calls.push(event); if (mode === 'throw') throw new Error('handler failed'); });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' }); await handle.notifications.check();
+  ctx.advance(60000); ctx.workspace.data.notifications.push(mentionRow({ id: 'retry-n', commentId: 'c-r', issueId: 'i-r', createdAt: '2027-01-01T00:01:00.000Z', updatedAt: '2027-01-01T00:01:00.000Z' }));
+  const notifFile = path.join(ctx.dir, 'linear/workspaces/first/notifications.json');
+  const pos = async () => JSON.parse(await fs.readFile(notifFile, 'utf8')).position;
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.deepEqual([calls.length, await pos()], [1, '2027-01-01T00:00:00.000Z']);
+  mode = 'ok'; const queued = ctx.hub.state.queued.bind(ctx.hub.state);
+  ctx.hub.state.queued = (file, work) => file === notifFile && failSave ? Promise.reject(new Error('disk full')) : queued(file, work); t.after(() => { ctx.hub.state.queued = queued; });
+  ctx.advance(10000); assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.deepEqual([calls.length, await pos()], [2, '2027-01-01T00:00:00.000Z']);
+  failSave = false; ctx.advance(20000); assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false }); assert.deepEqual([calls.length, await pos()], [3, '2027-01-01T00:01:00.000Z']);
+});
+
+test('mention callback fence invalidates on handler replace, account change, and sign-out', async t => {
+  let release; const held = new Promise(resolve => { release = resolve; }); t.after(release);
+  const seen = [], nextSeen = [];
+  const ctx = await setupMentions(t, async event => { seen.push(event); await held; });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' }); await handle.notifications.check();
+  ctx.advance(60000); ctx.workspace.data.notifications.push(mentionRow({ id: 'fence-1', commentId: 'c-f', issueId: 'i-f', createdAt: '2027-01-01T00:01:00.000Z', updatedAt: '2027-01-01T00:01:00.000Z' }));
+  const pending = handle.notifications.check(); await until(() => seen.length === 1); assert.equal(seen[0].current(), true);
+  ctx.service.onCommentMentions(event => { nextSeen.push(event); }); assert.equal(seen[0].current(), false); release();
+  const notifFile = path.join(ctx.dir, 'linear/workspaces/first/notifications.json');
+  assert.equal((await pending).cycle, 1); assert.equal(JSON.parse(await fs.readFile(notifFile, 'utf8')).position, '2027-01-01T00:00:00.000Z');
+  const ws = ctx.service.items.get('first'); ws.signin.record = { ...ws.signin.record, person: { id: 'viewer-new', name: 'New Viewer' } };
+  assert.deepEqual(handle.notifications.status(), { cycle: 0, ready: false, due: true });
+  ctx.workspace.data.notifications.push(mentionRow({ id: 'for-new-old', commentId: 'c-new', issueId: 'i-new', user: { id: 'viewer-new' }, createdAt: '2027-01-01T00:00:30.000Z', updatedAt: '2027-01-01T00:02:00.000Z' }));
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  assert.deepEqual([nextSeen.length, JSON.parse(await fs.readFile(notifFile, 'utf8')).person_id], [0, 'viewer-new']);
+});
+
+test('disconnecting all selected projects while fetch or callback is suspended prevents delivery and advancing', { timeout: 10000 }, async t => {
+  const settings = require('../app/settings');
+  let release = () => {}, hold = null, holdCallback = false; const seen = [];
+  const ctx = await setupMentions(t, async event => { seen.push(event); if (holdCallback) await new Promise(resolve => { release = resolve; }); }, { autoClose: false });
+  t.after(async () => { hold?.release(); release(); await ctx.service.close(); await ctx.fake.close(); });
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  const notifFile = path.join(ctx.dir, 'linear/workspaces/first/notifications.json');
+  const saved = async () => JSON.parse(await fs.readFile(notifFile, 'utf8'));
+  const disconnect = list => settings.update(ctx.hub, value => { value.disconnected_projects = list; });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  ctx.advance(60000);
+  ctx.workspace.data.notifications.push(mentionRow({ id: 'n-disc', commentId: 'c-d', issueId: 'i-d', createdAt: '2027-01-01T00:01:00.000Z', updatedAt: '2027-01-01T00:01:00.000Z' }));
+  // Suspended fetch + disconnect.
+  hold = ctx.workspace.hold('MentionNotifications');
+  let pending = handle.notifications.check(); await hold.waitUntilHeld;
+  await disconnect([{ machine: 'hub', path: '/first' }]); hold.release(); hold = null;
+  assert.deepEqual(await pending, { cycle: 1, ready: false, due: false });
+  assert.deepEqual([seen.length, (await saved()).position, (await saved()).cycle], [0, '2027-01-01T00:00:00.000Z', 1]);
+  // Suspended fetch + disconnect-then-reconnect (ABA).
+  await disconnect([]); hold = ctx.workspace.hold('MentionNotifications');
+  pending = handle.notifications.check(); await hold.waitUntilHeld;
+  await disconnect([{ machine: 'hub', path: '/first' }]); await disconnect([]); hold.release(); hold = null;
+  await pending; assert.deepEqual([seen.length, (await saved()).position, (await saved()).cycle], [0, '2027-01-01T00:00:00.000Z', 1]);
+  // Direct settings.json write bypassing afterSettingsWrite while fetch is suspended.
+  hold = ctx.workspace.hold('MentionNotifications'); pending = handle.notifications.check(); await hold.waitUntilHeld;
+  const raw = JSON.parse(await fs.readFile(ctx.hub.state.settingsPath, 'utf8'));
+  await fs.writeFile(ctx.hub.state.settingsPath, JSON.stringify({ ...raw, disconnected_projects: [{ machine: 'hub', path: '/first' }] }));
+  hold.release(); hold = null; await pending;
+  assert.deepEqual([seen.length, (await saved()).position, (await saved()).cycle], [0, '2027-01-01T00:00:00.000Z', 1]);
+  // Suspended callback + synchronous current() check after disconnect.
+  holdCallback = true; await disconnect([]); pending = handle.notifications.check(); await until(() => seen.length === 1);
+  assert.equal(seen[0].current(), true);
+  await disconnect([{ machine: 'hub', path: '/first' }]);
+  assert.equal(seen[0].current(), false);
+  release(); assert.deepEqual(await pending, { cycle: 1, ready: false, due: false });
+  assert.deepEqual([(await saved()).position, (await saved()).cycle], ['2027-01-01T00:00:00.000Z', 1]);
+  // Reconnecting preserves cycle and delivers on next check; disconnecting only one of two selected projects still polls.
+  holdCallback = false; await disconnect([]); assert.deepEqual(handle.notifications.status(), { cycle: 1, ready: false, due: true });
+  await ctx.service.projects.move({ machine: 'hub', path: '/first-b' }, { from: null, to: 'first', waiting: 0 });
+  await disconnect([{ machine: 'hub', path: '/first' }]);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false });
+  assert.deepEqual([(await saved()).position, (await saved()).cycle], ['2027-01-01T00:01:00.000Z', 2]);
+});
+
+test('settings-load failure during a due check marks ready false and applies normal backoff', async t => {
+  const ctx = await setupMentions(t, () => {});
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  const orig = ctx.hub.state.settings.bind(ctx.hub.state);
+  let loads = 0, fail = true;
+  ctx.hub.state.settings = fallback => { loads++; return fail ? Promise.reject(new Error('settings unreadable')) : orig(fallback); };
+  t.after(() => { ctx.hub.state.settings = orig; });
+  ctx.advance(60000); assert.deepEqual(handle.notifications.status(), { cycle: 1, ready: true, due: true });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.equal(loads, 1);
+  ctx.advance(5000); assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.equal(loads, 1);
+  ctx.advance(5000); assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.equal(loads, 2);
+  ctx.advance(10000); assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: false, due: false }); assert.equal(loads, 2);
+  fail = false; ctx.advance(10000);
+  // Load 3 starts the due retry; load 4 re-validates settings after fetch before saving.
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false }); assert.equal(loads, 4);
+});
+
+test('transient non-working same account preserves durable cycle while different identity resets', async t => {
+  const ctx = await setupMentions(t, () => {});
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  const ws = ctx.service.items.get('first');
+  const notifFile = path.join(ctx.dir, 'linear/workspaces/first/notifications.json');
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  ctx.advance(60000);
+  assert.deepEqual(await handle.notifications.check(), { cycle: 2, ready: true, due: false });
+  ws.signin.folderUnreadable = true;
+  assert.deepEqual(handle.notifications.status(), { cycle: 0, ready: false, due: false });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 0, ready: false, due: false });
+  ws.notifications.tick();
+  ws.signin.folderUnreadable = false;
+  assert.deepEqual(handle.notifications.status(), { cycle: 2, ready: false, due: true });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 3, ready: true, due: false });
+  assert.equal(JSON.parse(await fs.readFile(notifFile, 'utf8')).cycle, 3);
+  ws.signin.record = { ...ws.signin.record, person: { id: 'viewer-diff', name: 'Different' } };
+  assert.deepEqual(handle.notifications.status(), { cycle: 0, ready: false, due: true });
+  assert.deepEqual(await handle.notifications.check(), { cycle: 1, ready: true, due: false });
+  const saved = JSON.parse(await fs.readFile(notifFile, 'utf8'));
+  assert.deepEqual([saved.person_id, saved.cycle], ['viewer-diff', 1]);
+});
+
+test('WHEELCHAIR_LINEAR_CHANGES_GAP_MS applies only under valid testBaseUrl with positive finite value', async t => {
+  const savedUrl = process.env.WHEELCHAIR_LINEAR_TEST_URL, savedGap = process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS;
+  t.after(() => {
+    if (savedUrl === undefined) delete process.env.WHEELCHAIR_LINEAR_TEST_URL; else process.env.WHEELCHAIR_LINEAR_TEST_URL = savedUrl;
+    if (savedGap === undefined) delete process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS; else process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS = savedGap;
+  });
+  const ctx = await setupMentions(t, () => {}); const { Workspace } = require('../app/linear/workspace');
+  const make = () => new Workspace(ctx.hub, 'first', {}, ctx.service.projects, new Map(), () => {}, async () => [], ctx.fake.url, new Map(), () => false, () => () => {});
+  delete process.env.WHEELCHAIR_LINEAR_TEST_URL; process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS = '100';
+  assert.deepEqual([make().changes.checkGapMs, make().notifications.checkGapMs], [60000, 60000]);
+  process.env.WHEELCHAIR_LINEAR_TEST_URL = ctx.fake.url;
+  for (const bad of ['0', '-10', 'NaN', 'Infinity', 'abc', '']) {
+    process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS = bad;
+    assert.deepEqual([make().changes.checkGapMs, make().notifications.checkGapMs], [60000, 60000], `bad=${JSON.stringify(bad)}`);
+  }
+  process.env.WHEELCHAIR_LINEAR_CHANGES_GAP_MS = '100';
+  assert.deepEqual([make().changes.checkGapMs, make().notifications.checkGapMs], [100, 100]);
+});
+
+test('commentIds performs exact body-free existence checks across pages and rejects empty/repeated cursors and incomplete responses', async t => {
+  const ctx = await setupMentions(t, () => {});
+  const handle = await ctx.service.forProject({ machine: 'hub', project: '/first' });
+  assert.deepEqual(await handle.commentIds([]), []); assert.equal(ctx.workspace.requests('CommentIds').length, 0);
+  await assert.rejects(handle.commentIds('bad'), { kind: 'invalid' }); await assert.rejects(handle.commentIds(['']), { kind: 'invalid' });
+  for (let i = 0; i < 60; i++) ctx.workspace.data.comments.push({ id: `cid-${i}`, issueId: 'issue-1', body: `secret-body-${i}`, createdAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z', ...(i === 5 ? { archivedAt: '2027-01-01T00:00:01.000Z' } : {}) });
+  const ids = [...Array.from({ length: 60 }, (_, i) => `cid-${i}`), 'missing-id', 'cid-5'];
+  const present = await handle.commentIds(ids);
+  assert.deepEqual([present.length, present.includes('cid-5'), present.includes('missing-id')], [60, true, false]);
+  assert.equal(/\bbody\b/.test(ctx.workspace.requests('CommentIds')[0].body.query), false);
+  ctx.workspace.fail('CommentIds', { status: 503, match: vars => vars.filter?.id?.in?.includes('cid-55') });
+  await assert.rejects(handle.commentIds(ids));
+  const reads = ctx.service.items.get('first').reads, origSend = reads.send.bind(reads);
+  reads.send = async () => ({ comments: { nodes: [{ id: 'cid-0' }], pageInfo: { hasNextPage: true, endCursor: '' } } });
+  await assert.rejects(handle.commentIds(['cid-0']), { kind: 'linear-error' });
+  let count = 0; reads.send = async () => { count++; return { comments: { nodes: [{ id: 'cid-0' }], pageInfo: { hasNextPage: true, endCursor: 'loop' } } }; };
+  await assert.rejects(handle.commentIds(['cid-0']), { kind: 'linear-error' }); assert.equal(count, 2); reads.send = origSend;
+});

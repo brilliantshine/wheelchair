@@ -142,3 +142,32 @@ test('a team created without a key gets a generated key', async t => {
   const body = await response.json();
   assert.ok(body.data.teamCreate.team.key);
 });
+
+test('fake validates IssueNotification fragment and confirmed notification filters', async t => {
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const w = fake.workspace({ name: 'Notif workspace', person: { id: 'u1', name: 'U1' } });
+  w.data.notifications.push(
+    { id: 'n-old', type: 'issueCommentMention', category: 'mentions', commentId: 'c-old', issueId: 'i-old', user: { id: 'u1' }, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z', readAt: null, archivedAt: null },
+    { id: 'n-new', type: 'issueCommentMention', category: 'mentions', commentId: 'c-new', issueId: 'i-new', user: { id: 'u1' }, createdAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z', readAt: null, archivedAt: null }
+  );
+  const token = w.grant().access_token;
+  async function send(nodeSelection, filter = { type: { eq: 'issueCommentMention' } }) {
+    const query = `query MentionNotifications($first: Int!, $after: String, $filter: NotificationFilter) { notifications(first: $first, after: $after, filter: $filter, orderBy: updatedAt, includeArchived: true) { nodes { ${nodeSelection} } pageInfo { hasNextPage endCursor } } }`;
+    const response = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'MentionNotifications', query, variables: { first: 50, after: null, filter } }) });
+    return { ok: response.ok, body: await response.json() };
+  }
+  const good = await send('id type ... on IssueNotification { commentId issueId }', { type: { eq: 'issueCommentMention' }, createdAt: { gte: '2026-12-31T00:00:00.000Z' }, updatedAt: { gte: '2026-12-31T00:00:00.000Z' } });
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.body.data.notifications.nodes, [{ id: 'n-new', type: 'issueCommentMention', commentId: 'c-new', issueId: 'i-new' }]);
+  for (const badSelection of ['id ... on IssueCommentMentionNotification { commentId issueId }', 'id ... on UnknownNotification { commentId issueId }', 'id commentId issueId']) {
+    const res = await send(badSelection);
+    assert.equal(res.ok, false, `expected invalid selection to fail: ${badSelection}`);
+    assert.ok(Array.isArray(res.body.errors) && res.body.errors.length > 0);
+  }
+  const badNested = await fetch(`${fake.url}/graphql`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'MentionNotifications', query: 'query MentionNotifications { notifications(first: 10, orderBy: updatedAt, includeArchived: true) { nodes { id } pageInfo { ... on IssueNotification { hasNextPage } } } }', variables: {} }) });
+  assert.equal(badNested.ok, false);
+  for (const badFilter of [{ category: { eq: 'mentions' } }, { id: { eq: 'n-new' } }]) {
+    const res = await send('id ... on IssueNotification { commentId issueId }', badFilter);
+    assert.equal(res.ok, false, `expected unconfirmed filter to fail: ${JSON.stringify(badFilter)}`);
+  }
+});

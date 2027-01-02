@@ -11,13 +11,38 @@ const { Attempts } = require('./attempts');
 const { moveFirstLayout, rememberedFromBefore } = require('./upgrade');
 
 const noticeView = notice => notice && ({ kind: notice.kind, person: notice.person && { name: notice.person.name }, workspace: notice.workspace && { name: notice.workspace.name }, other_person: notice.other_person && { name: notice.other_person.name }, other_workspace: notice.other_workspace && { name: notice.other_workspace.name } });
+const settingsHooks = new WeakMap();
+function watchSettings(state, listener) {
+  if (!state) return () => {};
+  let entry = settingsHooks.get(state);
+  if (!entry) {
+    const prev = state.afterSettingsWrite;
+    const listeners = new Set();
+    const wrapped = value => {
+      for (const fn of [...listeners]) { try { fn(value); } catch {} }
+      return prev?.(value);
+    };
+    entry = { prev, wrapped, listeners };
+    state.afterSettingsWrite = wrapped;
+    settingsHooks.set(state, entry);
+  }
+  entry.listeners.add(listener);
+  return () => {
+    entry.listeners.delete(listener);
+    if (!entry.listeners.size && state.afterSettingsWrite === entry.wrapped) {
+      state.afterSettingsWrite = entry.prev;
+      settingsHooks.delete(state);
+    }
+  };
+}
 
 class Linear {
   commentGuard = null;
 
   constructor(hub, origins = {}, { baseUrl } = {}) {
     this.hub = hub; this.origins = origins; this.baseUrl = baseUrl; this.handlers = new Map(); this.registrations = new Map(); this.items = new Map();
-    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve();
+    this.workspaceLostHandlers = new Set(); this.creating = new Map(); this.dropPending = false; this.changeQueue = Promise.resolve(); this.mentionHandler = null;
+    this.unwatchSettings = watchSettings(hub.state, value => { for (const workspace of this.items.values()) workspace.notifications.onSettings(value); });
     this.projects = new Projects(hub, id => this.items.get(id), () => this.changed(), () => this.finishDrops(), () => { this.dropPending = true; });
     this.registration = new Registration(hub, origins); this.attempts = new Attempts(this);
     this.projects.onWorkspaceLost = keys => this.workspaceLost(keys);
@@ -38,9 +63,9 @@ class Linear {
     const existing = this.items.get(id); if (existing) return existing;
     if (this.creating.has(id)) return this.creating.get(id);
     const creating = (async () => {
-      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed);
+      const workspace = new Workspace(this.hub, id, this.origins, this.projects, this.handlers, () => this.changed(), key => this.projectList(key), this.baseUrl, this.registrations, () => this.closed, () => this.mentionHandler);
       await fs.mkdir(workspace.dir, { recursive: true, mode: 0o700 });
-      await workspace.init(); workspace.signin.onSignout = () => this.attempts.signedOut(id);
+      await workspace.init(); workspace.signin.onSignout = () => { workspace.notifications.clear().catch(() => {}); this.attempts.signedOut(id); };
       this.items.set(id, workspace);
       workspace.writes.setCommentGuard(this.commentGuard);
       return workspace;
@@ -99,7 +124,11 @@ class Linear {
       addGuardedComment: request => { check(); return workspace.writes.addGuardedComment(item.key, request); },
       hasOutgoingComment: id => { check(); return workspace.writes.hasOutgoingComment(id); },
       get: key => { check(); return workspace.writes.get(item.key, key); }
+    }, notifications: {
+      status: () => { check(); return workspace.notifications.status(); },
+      check: () => { check(); return workspace.notifications.check(); }
     } };
+    handle.commentIds = ids => { check(); return workspace.reads.commentIds(ids); };
     for (const name of ['resource', 'issue', 'issues', 'comment', 'comments', 'people', 'teams', 'projects', 'projectTeams', 'labels', 'workflowStates']) handle[name] = (...args) => { check(); return workspace.reads[name](...args); };
     handle.findById = (resource, id) => findById(handle, resource, id);
     handle.findExisting = (resource, input) => findExisting(handle, resource, input);
@@ -122,6 +151,11 @@ class Linear {
     if (registration) registration.forgotten = true;
     this.registrations.delete(key);
     for (const workspace of this.items.values()) await workspace.changes.unwatch(item.key, name);
+  }
+  onCommentMentions(handler) {
+    if (typeof handler !== 'function') throw new LinearError('invalid');
+    this.mentionHandler = handler;
+    return () => { if (this.mentionHandler === handler) this.mentionHandler = null; };
   }
   onWorkspaceLost(handler) { this.workspaceLostHandlers.add(handler); return () => this.workspaceLostHandlers.delete(handler); }
   async workspaceLost(keys) {
@@ -146,6 +180,6 @@ class Linear {
       const promise = workspace.tick().catch(() => {}).finally(() => { if (workspace.ticking === promise) workspace.ticking = null; }); workspace.ticking = promise;
     }
   }
-  async close() { this.closed = true; await this.attempts.close(); await Promise.all([...this.items.values()].map(async w => { await w.close(); if (w.ticking) await w.ticking; })); }
+  async close() { this.closed = true; this.unwatchSettings?.(); await this.attempts.close(); await Promise.all([...this.items.values()].map(async w => { await w.close(); if (w.ticking) await w.ticking; })); }
 }
 module.exports = { Linear };
