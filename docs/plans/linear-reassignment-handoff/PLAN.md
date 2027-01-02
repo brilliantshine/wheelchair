@@ -197,17 +197,28 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 | ID | Objective | Ownership | Validation | Lane | Session | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | in_progress |
-| T2 | Stage and freeze approved handoff bytes | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | in_progress |
+| T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | done |
+| T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | in_progress |
 | T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | in_progress |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
-| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-9 | pending |
+| T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | in_progress |
 
 ## Log
+
+- 2027-01-01 — T1 accepted (band: self) at `51c11c8ddbeef04ff12b3508faf1bfc9c4896fe6`. Re-ran 130 focused service tests and code checks. Pyflakes was unavailable. The suite used local synthetic data.
+- 2027-01-01 — Choice: T1, workspace handle: group operations under `files` and fence them to the account and workspace captured by the handle.
+- 2027-01-01 — Choice: T1, file transport: require JSON and the existing 10 MiB limit, copy the input buffer, allow only the Linear file origin and the specified signed storage origin, and refuse redirects.
+- 2027-01-01 — Choice: T1, upload recovery: checkpoint the asset before PUT and compare downloaded bytes for a saved asset. A missing or unverifiable asset leaves the attempt available for reconciliation or take-back.
+- 2027-01-01 — Choice: T1, client queue: perform guard reads inside the held request slot and repeat guards after OAuth renewal.
+- 2027-01-01 — Choice: T1, attachment identity: list at most 25 rows per page and reconcile the exact issue and asset or actual Linear ID.
+- 2027-01-01 — Choice: T1, validation: cap display values at 2,048 characters and metadata at 16 KiB.
+- 2027-01-01 — Choice: T1, write queue: persist a canonical intent digest and keep the attachment record through ordinary receipt retention.
+- 2027-01-01 — Choice: T1, fixture: use synthetic storage controls and a provider-generated attachment ID override with the existing fake clock and held or dropped responses.
+- 2027-01-01 — Restarted T9 with a second regression case for a rejected local write snapshot arriving before the real workspace feed reports that assignment.
 
 - 2027-01-01 — T9 first attempt returned 79 passing focused tests but required a new observation-map row before admitting a real assignment transition. A linked board upgraded with an existing saved issue record could silently miss its first confirmed reassignment. Retain T9 and replace the attempt with a legacy-state regression check.
 - 2027-01-01 — T2–T5 contract: v7 `linear` contains `export_id`, `workspace_id`, `issue_id` and `assignee_id`. Compute the digest from exact file bytes outside the payload and use Linear's returned attachment ID. Recheck live assignment and attachment before an unlanded claim. Once the claim has landed, recover the same import and issue link, and persist the pickup receipt intent before resuming the existing lead.
