@@ -6,7 +6,8 @@ created: 2027-01-01
 
 # Hand off a thread when its Linear issue is reassigned
 
-**Idea** · [IDEA.md](IDEA.md)  
+**Idea** · [IDEA.md](IDEA.md)
+
 **Current behavior** · [MAP.md](MAP.md)
 
 ## Open Questions
@@ -195,3 +196,5 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 ## Implementation Tasks
 
 ## Log
+
+- Ready check: the hub and machine answered, the Codex preflight passed, and the thread has no planning or build sub-lead running. Wheelchair rechecks service compatibility and login before Start building.
