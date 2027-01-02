@@ -78,7 +78,7 @@ warning: skipped pyflakes: pyflakes is not installed
 
 ### Full run and later checks
 
-The independent reports confirmed the earlier repairs and both Check Once Built rows. The full run waits for independent verification of the final startup catch-up repair.
+Independent reports confirmed both Check Once Built rows. Full-run coverage is pending independent verification of the ordinary overlap fallback and watcher fixture repairs.
 
 ## Known gaps / residual risks
 
@@ -97,3 +97,7 @@ The second candidate `03434d6a013bd1b09aa32323036f6e82f54b2651` still offered an
 ### Remediation 3
 
 Verification of `23f3ff6d740d076e3d64c6b7cb902ae5f0de4a65` confirmed the initial history filter. It found that a restart before the first cursor position could miss a post-activation comment outside the regular overlap. [Remediation 3](REMEDIATION-3.md) preserves the reproduction. The first complete collection now reads back to the persisted activation boundary and commits completion with the queued changes. Existing shared watchers receive their usual overlap. The original historical and delayed-first-position reproductions passed. The regression at `viewer/test/linear-comment-authority.test.js:342` exercises failed collection, retry, early and late comments, and the unchanged generic watcher window. The changes, authority, hub and project-lead focused run passed 138 tests.
+
+### Remediation 4
+
+On `b6338e52c8626338e40bec7d61a4519c9a3cfa48`, the prior regressions passed. The picker found two fixtures that predated the notification reader and comment watcher. Another isolated reproduction showed that failure of the wider startup query stalled an ordinary watcher. [Remediation 4](REMEDIATION-4.md) preserves the findings. The standard overlap now runs if the wider request fails, catch-up remains pending, and its watcher receives its outstanding rows after recovery. The workflow fixtures now verify notification cleanup at sign-out and separate unregister calls for both watcher names when turning the board off. The delayed-start and overlap-outage reproductions passed. The board sync, workspace, authority and shared changes focused run passed 122 tests.
