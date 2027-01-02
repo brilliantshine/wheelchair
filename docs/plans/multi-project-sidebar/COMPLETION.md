@@ -2,7 +2,10 @@
 slug: multi-project-sidebar
 date: 2027-01-01
 implemented-by: GPT gpt-6.2-sol (standard)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Claude Opus
+    checks: GPT gpt-6.2-sol
 ---
 
 # Completion Report — Navigation across active projects
@@ -66,4 +69,8 @@ None recorded.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Independent verification on `c6957fbd2e39a6a2e34b5f7d11a8582ab70ec783` passed code checks, 4 Node tests, 184 browser tests and all three approved visual comparisons. It found a package member with an unmerged Done receipt rendered as done even though the backend listed it as open.
+
+T2 corrected the pure classification in `viewer/pages/thread-list-rules.js:33-41`. In `viewer/test/app-project-index.spec.js:91-122`, a real list response exposes the member as owned, open and labeled Done. The compact list shows both active parts and the sidebar and roadmap both report two of six done. The worker reproduced the failure before the fix, and a separate rerun at `de712a40a4b1254a94dd08cbe79989a1d3c41fa3` passed code checks, 4 Node tests and 185 browser tests. The approved layout fixture still passes on desktop and narrow Threads in both browsers.
