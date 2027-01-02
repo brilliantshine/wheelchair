@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipient board — desktop context (1280×800)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a;
+    --good: #4ea87b; --good-soft: #1d2a23; --good-line: #3f7a5c; --good-text: #8fd0ad;
+    --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; min-height: 800px; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); overflow-x: clip; }
+  .app { width: 1280px; min-height: 800px; display: flex; flex-direction: column; }
+
+  /* Desktop app-nav */
+  .app-nav {
+    display: flex; align-items: center; gap: 16px; height: 64px; padding: 10px 24px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .logo {
+    width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .hubline {
+    display: flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+  .seg a { padding: 5px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px; text-decoration: none; }
+  .seg a.on { background: var(--line); color: var(--ink); font-weight: 600; }
+  .spacer { flex: 1; }
+  .needs-count {
+    color: var(--warn); font-weight: 600; font-size: 13px; padding: 5px 12px;
+    border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line);
+  }
+
+  /* Two-column Projects shell */
+  .home { flex: 1; display: flex; min-height: 736px; }
+  .home-side {
+    width: 224px; flex: none; padding: 20px 14px; border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .side-title { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 0 10px 8px; }
+  .side-row {
+    display: flex; align-items: center; justify-content: space-between; padding: 9px 10px;
+    border-radius: 8px; font-size: 13.5px; color: var(--ink-2);
+  }
+  .side-row.on { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+  .side-row .count { font-size: 12px; color: var(--dim); font-weight: 400; }
+  .side-row .count.warn { color: var(--warn); font-weight: 600; }
+
+  .home-main { flex: 1; min-width: 0; padding: 18px 24px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .proj-head { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .proj-head h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  .proj-path { margin: 3px 0 0; font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+  .proj-tabs {
+    display: flex; gap: 2px; width: max-content; margin-top: 12px; padding: 3px; border-radius: 9px;
+    background: var(--bg); border: 1px solid var(--line);
+  }
+  .proj-tabs span { padding: 4px 14px; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
+  .proj-tabs span.on { background: var(--line); color: var(--ink); font-weight: 600; }
+
+  .board-toolbar { display: flex; align-items: center; gap: 10px; }
+  .board-toggle { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; }
+  .board-toggle span { padding: 5px 12px; border-radius: 6px; font-size: 12.5px; color: var(--ink-2); }
+  .board-toggle span.on { background: var(--line); color: var(--ink); font-weight: 600; }
+  .board-chip {
+    padding: 5px 10px; border-radius: 16px; border: 1px solid var(--line-2); font-size: 12px; color: var(--ink-2);
+  }
+  .board-chip.on { color: var(--accent-hi); background: var(--accent-chip); border-color: var(--accent-line); }
+  .board-search {
+    margin-left: auto; width: 220px; height: 34px; padding: 0 11px; border: 1px solid var(--line-2);
+    border-radius: 7px; background: var(--panel); color: var(--dim); font-size: 12.5px; display: flex; align-items: center;
+  }
+
+  /* 4-column board lanes */
+  .board-lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .board-lane { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-3); }
+  .board-lane-head { display: flex; align-items: center; gap: 7px; margin: 0 2px 10px; font-size: 13px; font-weight: 600; }
+  .board-count { margin-left: auto; color: var(--dim); font-size: 12px; font-weight: 400; }
+
+  .board-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 11px; margin-bottom: 9px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .board-card:last-child { margin-bottom: 0; }
+  .board-card.handoff { border-color: var(--accent-line); background: linear-gradient(180deg, var(--accent-soft) 0%, var(--panel) 55%); }
+  .board-card.attention { border-color: var(--warn-line); }
+  .board-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+  .board-meta { display: flex; gap: 5px; flex-wrap: wrap; }
+  .board-pill { font-size: 10.5px; border: 1px solid var(--line-2); border-radius: 20px; color: var(--ink-2); padding: 2px 7px; }
+  .board-pill.blue { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-chip); font-weight: 600; }
+  .board-pill.good { color: var(--good-text); border-color: var(--good-line); background: var(--good-soft); }
+  .board-pill.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); font-weight: 600; }
+
+  .board-linear-issue { font-size: 11.5px; color: var(--dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .board-linear-issue a { color: var(--accent-hi); font-weight: 600; text-decoration: none; }
+  .avatar {
+    width: 19px; height: 19px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 8.5px; font-weight: 700; border: 1px solid currentColor;
+  }
+  .avatar.me { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .avatar.other { color: var(--ink-2); border-color: var(--line-2); }
+
+  .handoff-note {
+    font-size: 11px; color: var(--ink-2); line-height: 1.4; padding: 7px 8px; border-radius: 7px;
+    background: var(--panel-3); border: 1px solid var(--line);
+  }
+  .handoff-note.warn { background: var(--warn-tint); border-color: var(--warn-line); color: var(--ink-2); }
+  .handoff-note.warn strong { color: var(--warn); }
+  .handoff-note .file { font-family: var(--mono); font-size: 10px; color: var(--dim); display: block; margin-top: 2px; }
+
+  .board-foot { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .pickup-btn {
+    flex: 1; padding: 6px 10px; border-radius: 6px; background: var(--accent); border: 1px solid var(--accent);
+    color: var(--accent-ink); font-size: 12px; font-weight: 600; text-align: center;
+  }
+  .open-link { margin-right: auto; color: var(--accent-text); font-size: 12px; text-decoration: none; font-weight: 500; }
+  .warn-link { color: var(--accent-hi); font-size: 11.5px; text-decoration: none; }
+  .ctrl { font-size: 11px; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" aria-label="Main">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </span>
+      <span>wheelchair</span>
+    </div>
+    <div class="hubline"><span class="dot"></span> dev-laptop</div>
+    <div class="seg">
+      <a class="on" href="#">Projects</a>
+      <a href="#">Threads</a>
+      <a href="#">Agents</a>
+    </div>
+    <span class="spacer"></span>
+    <span class="needs-count">1 needs you</span>
+  </nav>
+
+  <div class="home">
+    <aside class="home-side" aria-label="Projects">
+      <div class="side-title">Projects</div>
+      <div class="side-row on"><span>harbor-billing</span><span class="count warn">1</span></div>
+      <div class="side-row"><span>tax-engine</span><span class="count">2</span></div>
+      <div class="side-row"><span>portal-ui</span><span class="count">4</span></div>
+    </aside>
+
+    <main class="home-main">
+      <header class="proj-head">
+        <h1>harbor-billing</h1>
+        <p class="proj-path">github.com/harbor-co/harbor-billing · Linear: Harbor Engineering</p>
+        <div class="proj-tabs">
+          <span class="on">Work</span>
+          <span>Settings</span>
+        </div>
+      </header>
+
+      <div class="board-toolbar">
+        <div class="board-toggle">
+          <span class="on">By priority</span>
+          <span>By topic</span>
+        </div>
+        <span class="board-chip on">All</span>
+        <span class="board-chip">Billing</span>
+        <span class="board-chip">Webhooks</span>
+        <span class="board-chip">Handoffs</span>
+        <div class="board-search">Search board…</div>
+      </div>
+
+      <section class="board-lanes" aria-label="Board lanes">
+        <div class="board-lane">
+          <div class="board-lane-head"><span>Active</span><span class="board-count">2</span></div>
+
+          <article class="board-card handoff">
+            <div class="board-title">Retry failed invoice webhooks</div>
+            <div class="board-meta">
+              <span class="board-pill blue">Handoff attached</span>
+              <span class="board-pill">Webhooks</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-418</a>
+              <span class="avatar me" aria-hidden="true">ME</span><span>You</span>
+            </div>
+            <div class="handoff-note">
+              From Collin Park · 48 KB
+              <span class="file">handoff-hb-418-retry-webhooks.json</span>
+            </div>
+            <div class="board-foot">
+              <span class="pickup-btn">Pick up handoff →</span>
+              <span class="ctrl">⋯</span>
+            </div>
+          </article>
+
+          <article class="board-card">
+            <div class="board-title">Add Stripe test fixture clock</div>
+            <div class="board-meta">
+              <span class="board-pill good">Building</span>
+              <span class="board-pill">Billing</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-402</a>
+              <span class="avatar me" aria-hidden="true">ME</span><span>You</span>
+            </div>
+            <div class="board-foot">
+              <a class="open-link" href="#">Open →</a>
+              <span class="ctrl">Move ▾ Group ▾</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="board-lane">
+          <div class="board-lane-head"><span>Up next</span><span class="board-count">2</span></div>
+
+          <article class="board-card attention">
+            <div class="board-title">Fix VAT rounding on credit notes</div>
+            <div class="board-meta">
+              <span class="board-pill warn">Access needed</span>
+              <span class="board-pill">Handoff attached</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-421</a>
+              <span class="avatar me" aria-hidden="true">ME</span><span>You</span>
+            </div>
+            <div class="handoff-note warn">
+              <strong>Missing repo access</strong> for <code>tax-engine</code>. Can’t verify branch.
+            </div>
+            <div class="board-foot">
+              <a class="warn-link" href="#">View in Linear ↗</a>
+              <span class="ctrl" style="margin-left:auto;">Retry</span>
+            </div>
+          </article>
+
+          <article class="board-card">
+            <div class="board-title">Backfill receipt PDFs</div>
+            <div class="board-meta">
+              <span class="board-pill">Saved for later</span>
+              <span class="board-pill">Billing</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-390</a>
+              <span class="avatar other" aria-hidden="true">DL</span><span>Devon Lee</span>
+            </div>
+            <div class="board-foot">
+              <a class="open-link" href="#">Start →</a>
+              <span class="ctrl">Move ▾</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="board-lane">
+          <div class="board-lane-head"><span>Backlog</span><span class="board-count">2</span></div>
+
+          <article class="board-card attention">
+            <div class="board-title">Export CSV ledger</div>
+            <div class="board-meta">
+              <span class="board-pill">Paused</span>
+              <span class="board-pill">Billing</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-405</a>
+              <span class="avatar me" aria-hidden="true">ME</span><span>You</span>
+            </div>
+            <div class="handoff-note warn">
+              <strong>Returned to you</strong> by Devon Lee before pickup. Earlier handoff ended.
+            </div>
+            <div class="board-foot">
+              <a class="open-link" href="#">Open →</a>
+              <span class="ctrl">Dismiss</span>
+            </div>
+          </article>
+
+          <article class="board-card">
+            <div class="board-title">Proration preview tooltip</div>
+            <div class="board-meta">
+              <span class="board-pill">Idea</span>
+              <span class="board-pill">Billing</span>
+            </div>
+            <div class="board-linear-issue">
+              <a href="#">HB-377</a>
+              <span class="avatar other" aria-hidden="true">CP</span><span>Collin Park</span>
+            </div>
+            <div class="board-foot">
+              <a class="open-link" href="#">Start →</a>
+              <span class="ctrl">Move ▾</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="board-lane">
+          <div class="board-lane-head"><span>Someday</span><span class="board-count">1</span></div>
+
+          <article class="board-card">
+            <div class="board-title">Archive old dunning logs</div>
+            <div class="board-meta">
+              <span class="board-pill">Idea</span>
+              <span class="board-pill">Webhooks</span>
+            </div>
+            <div class="board-foot">
+              <a class="open-link" href="#">Open →</a>
+              <span class="ctrl">Move ▾</span>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

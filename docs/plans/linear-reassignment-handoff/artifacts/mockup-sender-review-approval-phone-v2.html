@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sender — exact-file review and approval v2 (390×844)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0;
+    --good: #4ea87b; --good-bg: #172019; --good-line: #3f7a5c; --good-soft: #1d2a23; --good-text: #8fd0ad;
+    --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 390px; min-height: 844px; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); overflow-x: clip; }
+  .screen { position: relative; width: 390px; min-height: 844px; display: flex; flex-direction: column; background: var(--bg); }
+
+  .backdrop-head {
+    display: flex; align-items: center; gap: 8px; padding: 7px 13px;
+    background: var(--panel); border-bottom: 1px solid var(--line); opacity: 0.45;
+  }
+  .backdrop-head h1 { margin: 0; font-size: 12.5px; font-weight: 600; flex: 1; }
+  .badge { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--good-line); background: var(--good-soft); color: var(--good-text); }
+
+  .sheet { flex: 1; display: flex; flex-direction: column; background: var(--bg); }
+  .sheet-head {
+    display: flex; align-items: flex-start; gap: 10px; padding: 10px 13px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .sheet-head-text { flex: 1; min-width: 0; }
+  .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-hi); }
+  .sheet-head h2 { margin: 1px 0 0; font-size: 16px; font-weight: 600; line-height: 1.25; }
+  .close-btn {
+    width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line);
+    color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1;
+  }
+
+  .sheet-body { flex: 1; padding: 7px 13px; display: flex; flex-direction: column; gap: 7px; }
+
+  .section-box {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .section-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin-bottom: 1px; }
+  .kv-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; align-items: baseline; }
+  .kv-row .k { color: var(--dim); flex: none; }
+  .kv-row .v { color: var(--ink); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+  .kv-row .v.mono { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+  .issue-link { color: var(--accent-hi); font-weight: 600; }
+
+  .warn-box {
+    background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 9px 11px;
+    display: flex; gap: 8px; align-items: flex-start;
+  }
+  .warn-icon {
+    width: 19px; height: 19px; border-radius: 50%; border: 1px solid var(--warn-line); color: var(--warn);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex: none; margin-top: 1px;
+  }
+  .warn-copy { font-size: 11.5px; line-height: 1.4; color: var(--ink-2); }
+  .warn-copy strong { color: var(--warn); display: block; font-size: 12px; margin-bottom: 1px; }
+
+  .file-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+  .file-name { font-family: var(--mono); font-size: 11px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+  .file-meta { font-size: 11px; color: var(--dim); margin-top: 1px; }
+  .inspect-chip {
+    font-size: 11px; font-weight: 600; color: var(--accent-hi); padding: 4px 8px; border-radius: 6px;
+    border: 1px solid var(--accent-line); background: var(--accent-soft); white-space: nowrap; flex: none;
+  }
+
+  .summary-pills { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 3px; }
+  .sp {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
+    background: var(--panel-3); border: 1px solid var(--line); color: var(--ink-2);
+  }
+  .sp.exc { color: var(--dim); }
+
+  /* Readable chat excerpt preview */
+  .excerpt-box {
+    background: var(--panel-3); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .excerpt-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+  .excerpt-item { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--line-2); }
+  .excerpt-item.user { border-left-color: var(--accent-line); }
+  .excerpt-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--dim); }
+  .excerpt-meta strong { color: var(--ink-2); font-weight: 600; }
+  .excerpt-text { font-size: 11.5px; line-height: 1.38; color: var(--ink); }
+  .excerpt-more {
+    display: flex; justify-content: space-between; align-items: center; padding-top: 5px;
+    border-top: 1px solid var(--line); font-size: 11px; color: var(--dim);
+  }
+  .excerpt-more a { color: var(--accent-text); text-decoration: none; font-weight: 600; white-space: nowrap; }
+
+  .rule-note { font-size: 11px; color: var(--dim); line-height: 1.35; }
+  .rule-note strong { color: var(--ink-2); }
+
+  .sheet-foot {
+    padding: 8px 13px 11px; border-top: 1px solid var(--line); background: var(--panel);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .btn-primary {
+    min-height: 38px; border-radius: 8px; background: var(--accent); border: 1px solid var(--accent);
+    color: var(--accent-ink); font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-sec {
+    flex: 1; min-height: 34px; border-radius: 8px; border: 1px solid var(--line-2);
+    background: transparent; color: var(--ink-2); font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="backdrop-head" aria-hidden="true">
+    <h1>Retry failed invoice webhooks</h1>
+    <span class="badge">Ready to share</span>
+  </div>
+
+  <div class="sheet" role="dialog" aria-labelledby="review-title">
+    <header class="sheet-head">
+      <div class="sheet-head-text">
+        <div class="eyebrow">Review before uploading</div>
+        <h2 id="review-title">Attach handoff to HB-418</h2>
+      </div>
+      <span class="close-btn" aria-label="Cancel">×</span>
+    </header>
+
+    <main class="sheet-body">
+      <section class="section-box" aria-label="Destination">
+        <div class="section-label">Destination</div>
+        <div class="kv-row">
+          <span class="k">Workspace</span>
+          <span class="v">Harbor Engineering</span>
+        </div>
+        <div class="kv-row">
+          <span class="k">Linear issue</span>
+          <span class="v"><span class="issue-link">HB-418</span> · Retry failed invoice webhooks</span>
+        </div>
+        <div class="kv-row">
+          <span class="k">Assignee</span>
+          <span class="v">Priya Nair</span>
+        </div>
+        <div class="kv-row">
+          <span class="k">Git branch</span>
+          <span class="v mono">wc/retry-webhooks @ 9d41e2f</span>
+        </div>
+      </section>
+
+      <aside class="warn-box" role="alert">
+        <span class="warn-icon" aria-hidden="true">!</span>
+        <div class="warn-copy">
+          <strong>Includes chat history · Workspace-wide link</strong>
+          Anyone who can view <b>HB-418</b>—and any member of <b>Harbor Engineering</b> who gets the file link—can download and read this handoff file.
+        </div>
+      </aside>
+
+      <section class="section-box" aria-label="Shared handoff file">
+        <div class="file-head">
+          <div>
+            <div class="file-name">handoff-hb-418-retry-webhooks.json</div>
+            <div class="file-meta">48 KB · 14 messages</div>
+          </div>
+          <span class="inspect-chip">Inspect full file</span>
+        </div>
+
+        <div class="summary-pills" aria-label="Included and excluded">
+          <span class="sp">✓ Chat history (tokens redacted)</span>
+          <span class="sp">✓ Stage: approved</span>
+          <span class="sp exc">− Credentials &amp; transcripts</span>
+        </div>
+
+        <div class="excerpt-box" aria-label="Chat excerpt preview">
+          <div class="excerpt-head">
+            <span>Chat excerpt being shared</span>
+            <span>3 of 14</span>
+          </div>
+
+          <div class="excerpt-item user">
+            <div class="excerpt-meta">
+              <strong>Collin Park</strong>
+              <span>Jan 1, 4:52 PM</span>
+            </div>
+            <div class="excerpt-text">Use exponential backoff capped at 30 min and keep the idempotency key stable across retries.</div>
+          </div>
+
+          <div class="excerpt-item">
+            <div class="excerpt-meta">
+              <strong>Claude · Lead</strong>
+              <span>Jan 1, 5:18 PM</span>
+            </div>
+            <div class="excerpt-text">Updated the queue schema and wired retry scheduling into webhook-worker.js. All 12 tests pass.</div>
+          </div>
+
+          <div class="excerpt-item user">
+            <div class="excerpt-meta">
+              <strong>Collin Park</strong>
+              <span>Jan 1, 5:26 PM</span>
+            </div>
+            <div class="excerpt-text">Leave dead-letter alerts out of this round so we can ship the retry loop first.</div>
+          </div>
+
+          <div class="excerpt-more">
+            <span>Plus 2 mockups &amp; 1 thread lesson</span>
+            <a href="#">Read all →</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="rule-note">
+        <strong>If anything changes:</strong> if HB-418 is reassigned before upload, or the thread gets new changes, this review is cancelled and a fresh review is required.
+      </div>
+    </main>
+
+    <footer class="sheet-foot">
+      <div class="btn-primary">Approve &amp; attach to HB-418</div>
+      <div class="btn-row">
+        <span class="btn-sec">Download JSON</span>
+        <span class="btn-sec">Cancel</span>
+      </div>
+    </footer>
+  </div>
+</div>
+</body>
+</html>

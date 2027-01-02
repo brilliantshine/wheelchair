@@ -34,8 +34,114 @@ test.beforeEach(async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=board`);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-card').count(); }, { intervals: [50] }).toBe(5);
 });
-test.afterEach(async () => { await close(ctx); await fake.close(); });
-
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await close(ctx); await fake.close(); });
+async function showHandoff(page, state, pickup) {
+  await page.route('**/api/boards?**', async route => {
+    const response = await route.fetch(), board = await response.json();
+    const item = board.items.find(item => item.issue?.id === 'alpha');
+    const status = typeof state === 'function' ? state() : state;
+    if (state === 'ready' && item) board.items = [item, ...board.items.filter(row => row !== item)];
+    if (item) item.issue.handoff = {
+      state: status, pickup_id: 'opaque-pickup', from: 'Ari Moss',
+      repository: 'github.com/synthetic/lantern', filename: 'handoff-lnt-41.json',
+      size_bytes: status === 'return' ? 512 : 49_152, shared_at: '2026-01-01T17:34:00Z',
+      ...(status === 'blocked' ? { reason_kind: 'repository-access', branch: 'wc/9876abcdef01', head: '0123abc' } : {})
+    };
+    await route.fulfill({ response, json: status === 'blocked' ? { ...board, items: [item] } : board });
+  });
+  const requests = [];
+  await page.route('**/api/linear-board/handoff-pickup', async route => {
+    expect(route.request().method()).toBe('POST');
+    requests.push(route.request().postDataJSON());
+    await pickup(route);
+  });
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  return requests;
+}
+const pickupBody = { machine: 'hub', project, issue: 'alpha', pickup_id: 'opaque-pickup' };
+test('phone picks up a handoff in one step and opens the returned thread', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await thread(ctx, { project, title: 'Imported work' });
+  const requests = await showHandoff(page, 'ready', route => route.fulfill({ json: { id, outcome: 'imported' } }));
+  const card = page.locator('.board-card[data-item-id="linear:alpha"]');
+  await expect(card.getByRole('link', { name: 'Start →' })).toHaveCount(0);
+  await expect(card).toContainText('handoff-lnt-41.json');
+  const shared = await page.evaluate(() => new Date('2026-01-01T17:34:00Z').toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+  await expect(card.getByText(`48 KB · ${shared}`, { exact: true })).toBeInViewport({ ratio: 1 });
+  await capture(page, 'recipient-pickup-phone');
+  await page.getByRole('button', { name: 'Board options' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search threads' })).toBeVisible();
+  const options = page.getByRole('button', { name: 'Fewer options' });
+  const before = await options.elementHandle();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(node => !node.isConnected, before);
+  await expect(options).toBeFocused();
+  await options.click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await card.getByRole('button', { name: 'Pick up handoff →' }).click();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
+  expect(requests).toEqual([pickupBody]);
+});
+test('phone checks access without claiming and then explicitly picks up', { tag: '@firefox' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await thread(ctx, { project, title: 'Imported work' });
+  const boardUrl = page.url();
+  let state = 'blocked', canRead = false;
+  const requests = await showHandoff(page, () => state, route => {
+    if (!route.request().postDataJSON().check_only) return route.fulfill({ json: { id, outcome: 'imported' } });
+    if (!canRead) return route.fulfill({ status: 403, json: { error: 'access-required', detail: 'Repository access is still missing.' } });
+    state = 'ready';
+    return route.fulfill({ json: { outcome: 'ready' } });
+  });
+  const card = page.locator('.board-card[data-item-id="linear:alpha"]');
+  const attachment = card.getByRole('link', { name: 'View attachment in Linear ↗' }), retry = card.getByRole('button', { name: 'Check access again' });
+  const fallback = page.locator('.board-lane[data-col-id="active"] + .board-linear-handoff-fallback');
+  await expect(page.locator('.board-linear-handoff-banner').getByText('Repository access is missing for this handoff. Nothing has been changed in Linear or on your branch.', { exact: true })).toBeVisible();
+  await expect(attachment).toHaveAttribute('href', 'https://example.invalid/alpha');
+  await expect(card.locator('.board-linear-handoff-summary')).toHaveText(/Missing GitHub repository access.*github\.com\/synthetic\/lantern.*wc\/9876abcdef01 @ 0123abc/);
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const [linkBox, retryBox, actionsBox] = await Promise.all([attachment, retry, card.locator('.board-linear-handoff-actions')].map(action => action.boundingBox()));
+  expect([linkBox.x, retryBox.x, linkBox.width, retryBox.width]).toEqual([actionsBox.x, actionsBox.x, actionsBox.width, actionsBox.width]);
+  expect(linkBox.y + linkBox.height).toBeLessThan(retryBox.y);
+  await expect(fallback.getByRole('link', { name: 'Open LNT-41 in Linear ↗' })).toHaveAttribute('href', 'https://example.invalid/alpha');
+  await fallback.scrollIntoViewIfNeeded();
+  await expect(fallback.getByRole('link')).toBeInViewport({ ratio: 1 });
+  await capture(page, 'recipient-blocked-phone');
+  await retry.click();
+  await expect(page.getByRole('alert')).toHaveText('Repository access is still missing.');
+  canRead = true;
+  await retry.click();
+  await expect(page.locator('.board-linear-handoff-fallback')).toHaveCount(0);
+  await expect(page).toHaveURL(boardUrl);
+  await card.getByRole('button', { name: 'Pick up handoff →' }).click();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
+  expect(requests).toEqual([{ ...pickupBody, check_only: true }, { ...pickupBody, check_only: true }, pickupBody]);
+});
+async function linkLanternIssue(page) {
+  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
+  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Link an existing issue' }).click();
+  await dialog.getByRole('button', { name: /LNT-41/ }).click();
+  await expect(card).toContainText('LNT-41');
+  return card;
+}
+test('desktop offers a return on the original linked thread', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const card = await linkLanternIssue(page);
+  const id = await card.getAttribute('data-item-id');
+  const requests = await showHandoff(page, 'return', route => route.fulfill({ json: { id, outcome: 'opened' } }));
+  await expect(card.locator('.board-meta .board-pill:nth-child(-n+2)')).toHaveText(['Newer handoff', 'Handed off']);
+  await expect(card.getByRole('link', { name: 'Open →' })).toHaveAttribute('href', '/wheelchair/app/thread?id=' + id);
+  await expect(page.locator('.board-card[data-item-id="linear:alpha"]')).toHaveCount(0);
+  await expect(card.locator('.board-linear-handoff-summary')).toContainText('512 B');
+  await expect(card.locator('.board-linear-issue > .board-linear-thread-id:visible')).toHaveText('wc-' + id.slice(0, 4));
+  await capture(page, 'recipient-board-desktop-v2');
+  await card.getByRole('button', { name: 'Pick up return →' }).click();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + id + '$'));
+  expect(requests).toEqual([pickupBody]);
+});
 test('issue cards show owners and support number and owner search', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await capture(page, 'board-desktop');
@@ -113,11 +219,7 @@ async function refreshLinear(page) {
 }
 test('finished and deleted linked issues keep their notes', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
-  await expect(card).toContainText('LNT-41');
+  const card = await linkLanternIssue(page);
   fake.data.issues[0].state = { id: 'done-a' };
   await refreshLinear(page);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return card.textContent(); }, { intervals: [50] }).toContain('Done in Linear');
@@ -265,7 +367,6 @@ test('Linear dialog follows the light theme', async ({ page }) => {
   await expect(dialog.getByLabel('Search issues')).toBeVisible();
 });
 
-
 test('reassignment picker searches, traps focus and sends the selected owner', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const card = page.locator('.board-card').filter({ hasText: 'Invented alpha' });
@@ -357,10 +458,7 @@ test('creation waits for confirmation and preserves a refused form', async ({ pa
 });
 
 test('linked issue can be assigned to a teammate, nobody and me', async ({ page }) => {
-  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
+  const card = await linkLanternIssue(page);
   for (const [name, id, label] of [['Ari Moss', 'other', 'Ari Moss'], ['Nobody', null, 'Nobody'], ['Me · Rin Bell', 'person', 'You']]) {
     await card.getByRole('button', { name: 'Reassign Lantern thread' }).click();
     await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
@@ -550,11 +648,7 @@ test('a waiting move is marked on its card and counted in the offline banner', a
 
 test('a teammate taking a linked issue can be taken back or dismissed', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
-  await expect(card).toContainText('LNT-41');
+  const card = await linkLanternIssue(page);
   const row = await page.evaluate(async projectPath => (await (await fetch('/wheelchair/api/boards?' + new URLSearchParams({ machine: 'hub', project: projectPath }))).json()).items.find(item => item.title === 'Lantern thread'), project);
   expect(row.is_stub).toBe(false);
   expect(row.issue.assignee.me).toBe(true);
@@ -576,11 +670,7 @@ test('a teammate taking a linked issue can be taken back or dismissed', async ({
 });
 
 test('real desktop and phone moves persist issue cards and linked items', async ({ page }) => {
-  const linked = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
-  await linked.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
-  await expect(linked).toContainText('LNT-41');
+  await linkLanternIssue(page);
   async function drag(title, lane) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole('button', { name: 'Quick manage' }).click();
@@ -636,28 +726,35 @@ test('issue search marks finished results and requests a narrower search', async
   await expect(dialog).toContainText('Keep typing to narrow this down.');
 });
 
-test('late issue search results do not replace newer results', async ({ page }) => {
+test('late issue searches respect both the newest query and a project switch', async ({ page }) => {
+  await thread(ctx, { project: '/tmp/orchard', title: 'Orchard thread' });
   const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
+  const dialog = page.getByRole('dialog');
   const baseline = fake.requests('Issues').length;
   const first = fake.hold('Issues');
   let second;
   try {
     const oldResponse = page.waitForResponse(response => response.url().includes('/linear-board/issues?') && new URL(response.url()).searchParams.get('text') === '');
-    await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
+    await dialog.getByRole('button', { name: 'Link an existing issue' }).click();
     await expect.poll(() => fake.requests('Issues').length, { intervals: [50] }).toBeGreaterThan(baseline);
     second = fake.hold('Issues');
-    const search = page.getByRole('dialog').getByLabel('Search issues');
+    const search = dialog.getByLabel('Search issues');
     await search.fill('LNT-42');
     await expect.poll(() => fake.requests('Issues').length, { intervals: [50] }).toBeGreaterThan(baseline + 1);
     second.release();
-    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-42/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /LNT-42/ })).toBeVisible();
     first.release();
     await oldResponse;
-    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-41/ })).toHaveCount(0);
-    await expect(page.getByRole('dialog').getByRole('button', { name: /LNT-42/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /LNT-41/ })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /LNT-42/ })).toBeVisible();
+    await page.getByRole('button', { name: /^orchard / }).dispatchEvent('click');
+    await page.getByRole('tab', { name: 'Board', exact: true }).click();
+    await expect(page.locator('.board-card').filter({ hasText: 'Orchard thread' })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
   } finally { first.release(); second?.release(); }
 });
+
 test('a failed take-on explains whether the issue was assigned to me', async ({ page }) => {
   fake.data.issues.find(issue => issue.id === 'alpha').state = { id: 'back-a' };
   fake.data.issues.find(issue => issue.id === 'alpha').updatedAt = new Date().toISOString();
@@ -714,7 +811,6 @@ test('offline issue search explains the problem in words', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText('Linear is unavailable.');
   await expect(page.getByRole('dialog')).not.toContainText('linear-offline');
 });
-
 
 test('starting my issue or nobody’s opens the new thread without a warning', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -773,10 +869,7 @@ test('link and unlink failures show the server detail', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await toggle(true);
   await expect.poll(async () => { await page.evaluate(() => window.WCProjectBoard.refresh()); return page.locator('.board-linear-menu-button').count(); }, { intervals: [50] }).toBeGreaterThan(0);
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await dialog.getByRole('button', { name: /LNT-41/ }).click();
-  await expect(card).toContainText('LNT-41');
+  await linkLanternIssue(page);
   await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
   await dialog.getByRole('button', { name: 'Unlink LNT-41' }).click();
   await toggle(false);
@@ -823,10 +916,7 @@ test('every board dialog fits the phone viewport', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Create an issue' }).click();
   await check();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await dialog.getByRole('button', { name: 'Link an existing issue' }).click();
-  await dialog.getByRole('button', { name: /LNT-41/ }).click();
-  await expect(card).toContainText('LNT-41');
+  await linkLanternIssue(page);
   await card.getByRole('button', { name: 'Reassign Lantern thread' }).click();
   await check(dialog.getByRole('button', { name: 'Ari Moss' }));
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -841,11 +931,7 @@ test('every board dialog fits the phone viewport', async ({ page }) => {
 
 test('a finished issue still explains a change that was not sent', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const card = page.locator('.board-card').filter({ hasText: 'Lantern thread' });
-  await card.getByRole('button', { name: 'Actions for Lantern thread' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Link an existing issue' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /LNT-41/ }).click();
-  await expect(card).toContainText('LNT-41');
+  const card = await linkLanternIssue(page);
   const alpha = fake.data.issues.find(issue => issue.id === 'alpha');
   alpha.state = { id: 'done-a' };
   alpha.updatedAt = new Date().toISOString();

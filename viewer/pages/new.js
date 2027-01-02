@@ -27,6 +27,7 @@
   let loadSeq = 0;
   let started = false;    // a thread exists: Start stays off and its error stays up
   let sending = false;    // a start is in flight
+  let retainedImport = null;
   let setupSeq = 0;       // moves on each setup request and machine change: older answers are dropped
   let browseSeq = 0;      // the same for folder browser answers
   let setupBusy = false;  // a setup, clone or save is in flight
@@ -192,6 +193,7 @@
     // A handoff file belongs to one repository.
     $('nt-import').disabled = empty || Boolean(picked) || started || sending;
     $('nt-import').title = picked ? 'Handoff is not supported for multi-repo threads yet' : '';
+    syncImportRetry();
     syncSave();
     $('nt-empty').hidden = !empty;
     const path = empty || picked ? '' : projectEl.value;
@@ -764,19 +766,46 @@
   });
 
   $('nt-import').addEventListener('click', () => $('handoff-file').click());
-  $('handoff-file').addEventListener('change', async (event) => {
-    const file = event.target.files[0]; event.target.value = '';
-    if (!file || !state || state.machine !== machineEl.value || sending) return;
+  function syncImportRetry() {
+    if (!retainedImport) return;
+    const { file, machine, project, message } = retainedImport;
+    const box = $('import-result');
+    const matches = machine === state?.machine && project === projectEl.value;
+    if (!matches) { show(box, ''); return; }
+    show(box, `${message} ${file.name} is still selected.`);
+    const settings = el('a', '', 'Open project Linear settings ↗');
+    settings.href = '/wheelchair/app/projects?' + new URLSearchParams({ machine, project, tab: 'settings' }) + '#linear';
+    settings.target = '_blank';
+    settings.rel = 'noopener noreferrer';
+    const retry = el('button', 'small', 'Retry import');
+    retry.type = 'button';
+    retry.disabled = $('nt-import').disabled;
+    retry.addEventListener('click', () => importFile(file));
+    box.append(' ', settings, ' ', retry);
+  }
+  async function importFile(file) {
+    if (!file || !state || state.machine !== machineEl.value || $('nt-import').disabled) return;
+    const { machine } = state, project = projectEl.value;
+    retainedImport = null;
     setSending(true); syncProject(projectEl.options.length); show($('form-error'), ''); show($('import-result'), '');
     try {
-      const result = await call('/threads/import?machine=' + encodeURIComponent(state.machine) + '&project=' + encodeURIComponent(projectEl.value), { method: 'POST', headers: { 'content-type': 'application/json' }, body: file });
+      const result = await call('/threads/import?' + new URLSearchParams({ machine, project }), { method: 'POST', headers: { 'content-type': 'application/json' }, body: file });
       const where = '/wheelchair/app/thread?id=' + encodeURIComponent(result.id);
       if (result.outcome === 'opened') {
         const box = $('import-result'); box.textContent = result.note || ''; box.appendChild(document.createTextNode(' '));
         const link = el('a', '', 'Open the thread'); link.href = where; box.appendChild(link); box.hidden = false;
       } else location.href = where;
-    } catch (e) { show($('form-error'), e.message); }
+    } catch (e) {
+      if (e.body?.code === 'linear-workspace-required' || e.body?.error === 'linear-workspace-required') {
+        retainedImport = { file, machine, project, message: e.message };
+      } else show($('form-error'), e.message);
+    }
     finally { setSending(false); syncProject(projectEl.options.length); }
+  }
+  $('handoff-file').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    importFile(file);
   });
   syncVerification();
   if (wantedTab) { selectTab(wantedTab); showSetup(true); }

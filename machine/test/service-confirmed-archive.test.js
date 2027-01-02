@@ -477,6 +477,9 @@ test('handoff claim-state and export push report drained only once a previous ru
     assert.equal(restarted.writers.orphansOf(id, 'push').length, 1);
     const claim = () => restarted.handoff({ action: 'claim-state', thread_id: id, project: repo, branch, parent: sha, sha });
     assert.equal((await claim()).drained, false, 'a push left by the previous run may still land');
+    const recovery = () => restarted.handoff({ action: 'export-state', thread_id: id, project: repo,
+      branch, head: sha, repository: 'github.com/fixture/handoff', export_id: 'exp-a', pre_push_remote_tip: null, dispatch_before: 1 });
+    assert.deepEqual(await recovery(), { result: 'unknown', drained: false });
     assert.deepEqual(scan.calls[0].pids.map(p => p.pid), held.pids.map(p => p.pid), 'the scan names the recorded child');
     scan.mode = 'unknown'; assert.equal((await claim()).drained, false);
     scan.mode = 'clear'; assert.equal((await claim()).drained, true); assert.equal(restarted.writers.orphansOf(id, 'push').length, 0);
@@ -515,6 +518,95 @@ test('handoff export push tells a refused, landed and ambiguous push apart and h
     const mismatch = await call({ sha: base, export_id: 'a2', pre_push_remote_tip: sha }, second, made.repo, made.worktree); assert.equal(mismatch.body.result, 'unknown', 'a remote that is absent while a tip was expected is not a verified unchanged baseline');
     await fs.rm(hook); assert.equal((await call({ sha: base, export_id: 'a3', pre_push_remote_tip: null }, second, made.repo, made.worktree)).body.result, 'pushed');
     assert.ok(branch);
+  } finally { await env.close(); }
+});
+
+
+test('handoff export-state observes only the exact drained export and expires a delayed push', async () => {
+  const root = await temp(); const env = await service(root, { realGit: true });
+  try {
+    const id = '0123456789ab';
+    const { repo, worktree } = await startedWorktree(env, root, id);
+    const branch = 'wc/' + id, remote = path.join(root, 'origin.git');
+    const repository = 'github.com/fixture/handoff', url = 'git@github.com:fixture/handoff.git';
+    const ssh = path.join(root, 'test-ssh');
+    const writes = path.join(root, 'push-attempted');
+    await write(ssh, '#!/bin/sh\ncase "$2" in\n  git-upload-pack*) exec git-upload-pack "$HANDOFF_REMOTE" ;;\n  *) touch "$HANDOFF_WRITES"; exit 1 ;;\nesac\n', 0o755);
+    git(['-C', repo, 'remote', 'set-url', 'origin', url]);
+    const head = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const moved = git(['-C', repo, 'commit-tree', head + '^{tree}', '-p', head, '-m', 'unrelated movement']).stdout.trim();
+    const call = fields => api(env, 'POST', '/v1/handoff', { action: 'export-state', thread_id: id, project: repo,
+      branch, head, repository, export_id: 'recovery-1', pre_push_remote_tip: null, dispatch_before: 1, ...fields }, hubHeader);
+    const publish = sha => git(['-C', repo, 'push', remote, sha + ':refs/heads/' + branch]);
+    await withEnv({ GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: 'simple', HANDOFF_REMOTE: remote, HANDOFF_WRITES: writes }, async () => {
+      assert.equal((await call({ pre_push_remote_tip: undefined })).status, 422);
+      assert.deepEqual((await call()).body, { result: 'unlanded', drained: true, export_id: 'recovery-1', branch, head, repository,
+        pre_push_remote_tip: null, dispatch_before: 1, remote_tip: null });
+      assert.equal((await call({ dispatch_before: undefined })).body.result, 'unknown');
+      assert.equal((await call({ dispatch_before: Date.now() + 60_000 })).body.result, 'unknown');
+      assert.equal((await call({ action: 'push', head: undefined, worktree, sha: head })).body.result, 'unknown');
+      assert.equal((await call()).body.remote_tip, null);
+      publish(head);
+      assert.equal((await call()).body.result, 'head-available');
+      assert.equal((await call({ pre_push_remote_tip: head })).body.result, 'head-available');
+      assert.equal((await call({ head: moved, pre_push_remote_tip: head })).body.result, 'unlanded');
+      assert.equal((await call({ repository: 'github.com/fixture/other' })).body.result, 'unknown');
+      git(['-C', repo, 'remote', 'set-url', '--push', 'origin', 'git@github.com:fixture/other.git']);
+      assert.equal((await call()).body.result, 'unknown');
+      git(['-C', repo, 'config', '--unset-all', 'remote.origin.pushurl']);
+      publish(moved);
+      assert.equal((await call()).body.result, 'unknown');
+      await withEnv({ HANDOFF_REMOTE: path.join(root, 'missing.git') }, async () => {
+        assert.equal((await call()).body.result, 'unknown');
+      });
+      await assert.rejects(fs.stat(writes), { code: 'ENOENT' });
+    });
+  } finally { await env.close(); }
+});
+
+test('handoff claim-state proves only a branch-contained exact Linear pickup commit', async () => {
+  const root = await temp(); const env = await service(root, { realGit: true });
+  try {
+    const id = '0123456789ab';
+    const { repo, worktree } = await startedWorktree(env, root, id);
+    const branch = 'wc/' + id, remote = path.join(root, 'origin.git');
+    const parent = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const digest = 'a'.repeat(64);
+    const subject = 'handoff: picked up 2027-01-01T12:00:00.000Z 0123abcd';
+    const trailer = '\n\nWheelchair-Linear-Pickup: ' + digest;
+    const commit = (base, message, tree = base + '^{tree}') => git(['-C', repo, 'commit-tree', tree, '-p', base, '-m', message]).stdout.trim();
+    const publish = sha => git(['-C', repo, 'push', remote, '+' + sha + ':refs/heads/' + branch]);
+    const call = (sha, fields) => api(env, 'POST', '/v1/handoff', { action: 'claim-state', thread_id: id, project: repo,
+      branch, parent, sha, pickup_digest: digest, ...fields }, hubHeader);
+    const pickup = commit(parent, subject + trailer);
+    const descendant = commit(pickup, 'work after pickup');
+    publish(descendant);
+    const proven = (await call(pickup)).body;
+    assert.deepEqual(proven, { result: 'landed', remote_tip: descendant, drained: true, pickup_matches: true });
+    assert.deepEqual((await call(pickup, { pickup_digest: undefined })).body, { result: 'landed', remote_tip: descendant, drained: true });
+    assert.equal((await call(pickup, { pickup_digest: digest.toUpperCase() })).status, 422);
+    assert.equal((await call(pickup, { pickup_digest: 'b'.repeat(64) })).body.pickup_matches, undefined);
+    assert.equal((await call(pickup, { parent: descendant })).body.pickup_matches, undefined);
+    assert.equal((await call(descendant)).body.pickup_matches, undefined);
+    publish(parent);
+    assert.equal((await call(pickup)).body.pickup_matches, undefined, 'an object in the repo is insufficient');
+    const changedTree = git(['-C', repo, 'mktree'], { input: '' }).stdout.trim();
+    const candidates = [
+      commit(parent, 'ordinary commit' + trailer),
+      commit(parent, subject.replace('picked up', 'taken back') + trailer),
+      commit(parent, subject + trailer + '\nextra line'),
+      commit(parent, subject + trailer, changedTree),
+      commit(commit(parent, 'intervening parent'), subject + trailer),
+    ];
+    for (const candidate of candidates) {
+      publish(candidate);
+      const state = (await call(candidate)).body;
+      assert.equal(state.result, 'landed');
+      assert.equal(state.pickup_matches, undefined);
+      const moved = (await call(pickup)).body;
+      assert.equal(moved.result, 'moved');
+      assert.equal(moved.pickup_matches, undefined);
+    }
   } finally { await env.close(); }
 });
 

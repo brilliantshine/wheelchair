@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "title": "From reassignment to handoff",
+  "source": "plan-proposal",
+  "source_detail": "Linear reassignment handoff, approved waiting behavior and first review",
+  "explanation": "The offer can appear during work, including during a build and its checks. Follow the review to see where sharing requires approval. The picture leaves out access problems and later reassignment.",
+  "nodes": [
+    {
+      "id": "approval",
+      "label": "Approve sharing this file?",
+      "kind": "decision"
+    },
+    {
+      "id": "attach",
+      "label": "Attach the handoff to the issue",
+      "kind": "step"
+    },
+    {
+      "id": "busy",
+      "label": "Ready to export this thread?",
+      "kind": "decision"
+    },
+    {
+      "id": "keep",
+      "label": "Keep work in the sender’s thread",
+      "kind": "step"
+    },
+    {
+      "id": "offer",
+      "label": "Show the sender a handoff offer",
+      "kind": "step"
+    },
+    {
+      "id": "pickup",
+      "label": "Assignee picks up from their board",
+      "kind": "step"
+    },
+    {
+      "id": "reassign",
+      "label": "Assign the issue to someone else",
+      "kind": "step"
+    },
+    {
+      "id": "review",
+      "label": "Review the exact file and who can open it",
+      "kind": "step"
+    },
+    {
+      "id": "wait",
+      "label": "Wait for an export stopping point",
+      "kind": "step"
+    }
+  ],
+  "edges": [
+    {
+      "id": "approval->attach",
+      "from": "approval",
+      "to": "attach",
+      "label": "Approve",
+      "kind": "sequence"
+    },
+    {
+      "id": "approval->keep",
+      "from": "approval",
+      "to": "keep",
+      "label": "Cancel",
+      "kind": "sequence"
+    },
+    {
+      "id": "attach->pickup",
+      "from": "attach",
+      "to": "pickup",
+      "label": null,
+      "kind": "sequence"
+    },
+    {
+      "id": "busy->review",
+      "from": "busy",
+      "to": "review",
+      "label": "Ready",
+      "kind": "sequence"
+    },
+    {
+      "id": "busy->wait",
+      "from": "busy",
+      "to": "wait",
+      "label": "Still working",
+      "kind": "sequence"
+    },
+    {
+      "id": "offer->busy",
+      "from": "offer",
+      "to": "busy",
+      "label": null,
+      "kind": "sequence"
+    },
+    {
+      "id": "reassign->offer",
+      "from": "reassign",
+      "to": "offer",
+      "label": null,
+      "kind": "sequence"
+    },
+    {
+      "id": "review->approval",
+      "from": "review",
+      "to": "approval",
+      "label": null,
+      "kind": "sequence"
+    },
+    {
+      "id": "wait->review",
+      "from": "wait",
+      "to": "review",
+      "label": "Ready",
+      "kind": "sequence"
+    }
+  ]
+}

@@ -26,10 +26,10 @@ Each repository has its own choice. New thread shows one **Start from** list per
 
 If a branch is missing when the thread starts, the message names the repository. A running thread moves one repository at a time: tell the lead which repository and branch. Merged repositories keep their branch. A new round can name a different branch for any repository.
 
-Source: `viewer/pages/new.js:108-124`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:895-925`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
+Source: `viewer/pages/new.js:109-125`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:895-925`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
 
 ### Can I export a multi-repo thread?
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:402`, `viewer/app/handoff.js:198`, `viewer/pages/project-tools.js:158`
+Source: `viewer/app/handoff.js:613`, `viewer/app/handoff.js:212`, `viewer/pages/project-tools.js:158`

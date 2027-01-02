@@ -3,8 +3,9 @@
   const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
   let root, identity, data, seq = 0, mode = 'priority', filter = 'all', expanded = {}, creating = false, managing = false, error = '';
   let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0, pickRelease = null;
-  const pendingMoves = new Map(), pendingVisibility = new Map();
+  const pendingMoves = new Map(), pendingVisibility = new Map(), pendingPickups = new Map();
   let visTicket = 0, refocusVisLane = null, pickedSeen = null;
+  let handoffOptionsOpen = false;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   function button(text, cls, action) { const n = el('button', cls, text); n.type = 'button'; n.addEventListener('click', action); return n; }
   async function request(path, method = 'GET', body) {
@@ -132,19 +133,25 @@
   function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
   // Send one change from a card's note. A failure shows above the board, where a refresh keeps it.
-  async function act(action, payload) {
-    const current = identity;
+  async function act(action, payload, current) {
+    if (current !== identity) return;
     try {
       await request('/linear-board/' + action, 'POST', { ...current, ...payload });
+      if (current !== identity) return;
       error = '';
-    } catch (e) { error = words(e); }
-    if (!root || current !== identity) return;
+    } catch (e) {
+      if (current !== identity) return;
+      error = words(e);
+    }
     redraw(true);
     await refresh();
   }
   // The same control in the redrawn board, so a refresh does not take the keyboard away.
-  function cardControl() {
+  function refocusControl() {
     const active = document.activeElement;
+    if (root.contains(active) && active.matches('.board-linear-options')) {
+      return () => root.querySelector('.board-linear-options')?.focus({ preventScroll: true });
+    }
     const card = root.contains(active) && active.closest('.board-card');
     const bannerButton = root.contains(active) && active.matches('.board-linear-banner button[data-item-id][data-focus-selector]');
     if (!card && !bannerButton) return null;
@@ -160,20 +167,54 @@
     return () => [...root.querySelectorAll(`.board-card[data-item-id="${CSS.escape(card.dataset.itemId)}"] :is(a, button, select, [tabindex])`)]
       .find(node => name(node) === wanted)?.focus({ preventScroll: true });
   }
-  function linearContext() {
-    return {
-      act,
-      refresh,
+  async function pickupHandoff(item, context, current) {
+    if (identity !== current || pendingPickups.get(item.id) === current) return;
+    const { id, handoff } = item.issue;
+    const checkOnly = handoff.state === 'blocked';
+    pendingPickups.set(item.id, current);
+    error = '';
+    redraw(true);
+    try {
+      const answer = await context.post('handoff-pickup', {
+        issue: id, pickup_id: handoff.pickup_id, ...(checkOnly ? { check_only: true } : {})
+      });
+      if (identity !== current) return;
+      if (!checkOnly) {
+        location.href = '/wheelchair/app/thread?id=' + encodeURIComponent(answer.id);
+        return;
+      }
+    } catch (problem) {
+      if (identity !== current) return;
+      error = words(problem);
+    }
+    pendingPickups.delete(item.id);
+    if (error) redraw(true);
+    await refresh();
+  }
+  function linearContext(item) {
+    const current = identity;
+    const get = (action, parameters) => request('/linear-board/' + action + '?' + new URLSearchParams({ ...current, ...parameters }));
+    const context = {
+      act: (action, payload) => act(action, payload, current),
+      refresh: () => { if (current === identity) return refresh(); },
       me: data.linear?.me,
-      post: (action, payload) => request('/linear-board/' + action, 'POST', { ...identity, ...payload }),
-      search: text => request('/linear-board/issues?' + new URLSearchParams({ ...identity, text })),
-      people: issue => request('/linear-board/people?' + new URLSearchParams({ ...identity, issue })),
-      settings: () => request('/linear-board/settings?' + query()),
+      post: (action, payload) => {
+        if (current !== identity) throw new Error('This project board is no longer open.');
+        return request('/linear-board/' + action, 'POST', { ...current, ...payload });
+      },
+      search: text => get('issues', { text }),
+      people: issue => get('people', { issue }),
+      settings: () => get('settings'),
       description: async id => {
         const answer = await request('/threads/' + encodeURIComponent(id) + '/chat');
         return answer.thread.stub_text ?? answer.thread.context ?? '';
       }
     };
+    if (item) {
+      context.pickupPending = pendingPickups.get(item.id) === current;
+      context.pickup = () => pickupHandoff(item, context, current);
+    }
+    return context;
   }
   function buildCard(item, id) {
           const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '') + (item.issue?.status === 'deleted' || (item.issue?.waiting && item.issue.status !== 'creating') || item.create_failed || (item.issue?.problem && item.issue.problem.kind !== 'taken') ? ' board-linear-attention' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
@@ -181,15 +222,18 @@
           if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); return card; }
           card.append(el('div', 'board-title', item.title));
           const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
-          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
-          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, opener => window.WCBoardLinear.unlink(item, linearContext(), opener), linearContext()));
-          if (item.create_failed) card.append(window.WCBoardLinear.failed(item, linearContext()));
+          meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status));
+          meta.append(el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
+          const context = linearContext(item);
+          if (item.issue) card.append(window.WCBoardLinear.issuePart(item, opener => window.WCBoardLinear.unlink(item, context, opener), context));
+          if (item.create_failed) card.append(window.WCBoardLinear.failed(item, context));
           const href = item.is_issue ? '/wheelchair/app/new?' + new URLSearchParams({ ...identity, linear_issue: item.issue.id }) : '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
           const foot = el('div', 'board-foot');
           const a = el('a', '', item.is_issue ? 'Start →' : 'Open →');
           a.href = href;
           a.dataset.itemId = item.id;
           a.dataset.focusSelector = '.board-foot a';
+          if (window.WCBoardLinear.handoffPart(card, meta, item, context, a)) return card;
           if (item.is_issue && item.issue.assignee && !item.issue.assignee.me) {
             a.addEventListener('click', event => {
               event.preventDefault();
@@ -215,7 +259,7 @@
             select.addEventListener('change', () => move(item.id, field, select.value || null, false, seen));
             control.append(select); foot.append(control);
           }
-          if (data.linear?.on) { const menu = window.WCBoardLinear.menu(item, linearContext()); if (menu) foot.append(menu); }
+          if (data.linear?.on) { const menu = window.WCBoardLinear.menu(item, context); if (menu) foot.append(menu); }
           card.append(foot); return card;
   }
   function render(background) {
@@ -236,7 +280,17 @@
       input.addEventListener('input', () => { const before = searchQuery.trim(); searchQuery = input.value; if (before !== searchQuery.trim() || !searchQuery.trim()) searchExpanded = {}; clear.hidden = !searchQuery; render(true); }); searchNode.append(icon, input, clear);
     }
     const qm = button('Quick manage', 'board-quick-toggle', () => { teardown(); deferred = null; quick = !quick; if (quick) { filter = 'all'; managing = false; } render(false); }); qm.setAttribute('aria-pressed', String(quick));
-    top.append(toggle, searchNode, qm, add); toolbar.append(top);
+    top.append(toggle, searchNode, qm, add);
+    if (data?.items.some(item => item.issue?.handoff) && !quick && !managing && filter === 'all' && !searchQuery) {
+      const options = button(handoffOptionsOpen ? 'Fewer options' : 'Board options', 'board-linear-options', () => {
+        handoffOptionsOpen = !handoffOptionsOpen;
+        render(true);
+      });
+      options.setAttribute('aria-expanded', String(handoffOptionsOpen));
+      toolbar.classList.toggle('board-linear-compact', !handoffOptionsOpen);
+      top.append(options);
+    }
+    toolbar.append(top);
     if (creating) {
       const form = oldCreate || el('form', 'board-create');
       if (!oldCreate) { const input = el('input'); input.placeholder = 'Group name'; input.setAttribute('aria-label', 'New group name'); const save = el('button', '', 'Save'); save.type = 'submit'; form.append(input, save, button('Cancel', '', () => { creating = false; render(false); })); form.addEventListener('submit', e => { e.preventDefault(); mutate('/boards/groups', 'POST', { name: input.value }, () => { creating = false; }); }); }
@@ -261,6 +315,8 @@
     const nodes = [toolbar];
     const banner = window.WCBoardLinear.banner(data?.linear, identity, data?.items || [], data?.linear?.on ? linearContext() : null);
     if (banner) nodes.push(banner);
+    const handoffBanner = !quick && window.WCBoardLinear.handoffBanner(data?.items || []);
+    if (handoffBanner) nodes.push(handoffBanner);
     if (searchNode) { const input = searchNode.querySelector('input'); input.placeholder = data?.linear?.on ? 'Search threads and issues…' : 'Search threads…'; }
     const picked = data && data.items.find(i => i.id === pickedId);
     if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', e => { if (pickRelease && e.detail !== 0) return; clearPickRelease(); pickedId = null; render(true); }); selected.addEventListener('pointerdown', e => { if (pickRelease && (pickRelease.ended || e.pointerId !== pickRelease.pointerId)) clearPickRelease(); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
@@ -305,13 +361,20 @@
         if (group?.missing_everywhere) section.append(el('p', 'board-linear-group-note', 'On this board only · no matching Linear label'));
         else if (group?.missing_label_in?.length) section.append(el('p', 'board-linear-group-note', 'No matching Linear label in ' + group.missing_label_in.join(', '))); 
         const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
+        const afterLane = [];
         if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : data.linear?.on ? 'No threads or issues' : 'No threads'));
-        for (const item of items) content.append(buildCard(item, id));
-        section.append(content); grid.append(section);
+        for (const item of items) {
+          content.append(buildCard(item, id));
+          const fallback = !quick && window.WCBoardLinear.handoffFallback(item.issue);
+          if (!fallback) continue;
+          if (mode === 'priority' && id === 'active') afterLane.push(fallback);
+          else content.append(fallback);
+        }
+        section.append(content); grid.append(section, ...afterLane);
       }
       nodes.push(grid);
     }
-    const refocus = cardControl();
+    const refocus = refocusControl();
     root.replaceChildren(...nodes);
     refocus?.();
     if (focused && root.contains(focused)) { focused.focus(); if (cursor) focused.setSelectionRange(...cursor); }
@@ -320,8 +383,8 @@
   function clearPickRelease() { if (!pickRelease) return; clearTimeout(pickRelease.timer); window.removeEventListener('pointerup', pickRelease.end, true); window.removeEventListener('pointercancel', pickRelease.end, true); pickRelease = null; }
   function armPickRelease(pointerId) { clearPickRelease(); const state = { pointerId, ended: false, timer: 0, end(e) { if (e.pointerId !== pointerId) return; state.ended = true; window.removeEventListener('pointerup', state.end, true); window.removeEventListener('pointercancel', state.end, true); state.timer = setTimeout(() => { if (pickRelease === state) pickRelease = null; }, 400); } }; pickRelease = state; window.addEventListener('pointerup', state.end, true); window.addEventListener('pointercancel', state.end, true); }
   window.WCProjectBoard = {
-    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; teardown(); root?.removeEventListener('focusin', focusin); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; root.addEventListener('focusin', focusin); identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
+    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; window.WCBoardLinear.dismissDialog(); teardown(); root?.removeEventListener('focusin', focusin); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); pendingPickups.clear(); handoffOptionsOpen = false; visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; root.addEventListener('focusin', focusin); identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
     refresh,
-    unmount() { if (!root) return; teardown(); root.removeEventListener('focusin', focusin); media?.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; seq++; root.replaceChildren(); root.classList.remove('quick-manage'); root = null; identity = null; data = null; }
+    unmount() { if (!root) return; window.WCBoardLinear.dismissDialog(); teardown(); root.removeEventListener('focusin', focusin); media?.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); pendingPickups.clear(); visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; seq++; root.replaceChildren(); root.classList.remove('quick-manage'); root = null; identity = null; data = null; }
   };
 })();

@@ -34,9 +34,9 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   let denied = null, echo = false, limitControl = null;
   const clock = () => now() + offset;
   const tokens = new Map(), refreshes = new Map(), codes = new Map(), calls = new Map(), failures = new Map(), drops = new Map(), holds = new Map(), sockets = new Set();
-  const workspaces = [], history = [];
+  const workspaces = [], history = [], assets = new Map();
   function createWorkspace({ id = crypto.randomUUID(), name, urlKey = name, clientId: app, person = { id: crypto.randomUUID(), name: 'Example Person' } }) {
-    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name, ...(person.role ? { role: person.role } : {}) }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
+    const w = { id, name, urlKey, clientId: app, person: { id: person.id || crypto.randomUUID(), name: person.name, ...(person.role ? { role: person.role } : {}) }, data: { people: [], teams: [], projects: [], labels: [], states: [], issues: [], comments: [], attachments: [] }, calls: new Map(), failures: new Map(), drops: new Map(), holds: new Map(), afterHolds: new Map(), limitControl: null, offline: false };
     w.signInAs = p => { w.person = { id: p.id || crypto.randomUUID(), name: p.name }; };
     w.grant = () => grant(w, w.person);
     w.revokeAll = () => revokeAll(w);
@@ -123,7 +123,79 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   let activeData;
   function firstTeam(id) { return activeData.teams.find(team => team.id === id); }
   function firstState(id) { return activeData.states.find(state => state.id === id); }
+  function fileGraph(op, variables, workspace) {
+    const { id, first, after, filter, input, filename, size, type } = variables;
+    const { issues, attachments } = workspace.data;
+    const issue = issues.find(row => row.id === id);
+    if (op === 'FileIssueAssignee') return issue ? { issue: { id, assignee: issue.assignee || null } } : { error: 'ENTITY_NOT_FOUND' };
+    if (op === 'FileUpload') {
+      const key = crypto.randomUUID(), assetUrl = `https://uploads.linear.app/linear-assets/${workspace.id}/${key}`;
+      const uploadUrl = `https://storage.googleapis.com/linear-assets/${workspace.id}/${key}?signature=synthetic-${key}`;
+      assets.set(new URL(assetUrl).pathname, { workspace, filename, size, type, signature: `synthetic-${key}` });
+      return { fileUpload: { success: true, uploadFile: { assetUrl, uploadUrl, size, contentType: type, headers: [{ key: 'x-goog-test', value: 'required' }] } } };
+    }
+    if (op === 'FileAttachments') return issue ? { issue: { id, attachments: page(attachments.filter(row => row.issue.id === id && (!filter?.url || row.url === filter.url.eq)), after, first) } } : { error: 'ENTITY_NOT_FOUND' };
+    if (op === 'FileAttachment') {
+      const attachment = attachments.find(row => row.id === id);
+      return attachment ? { attachment } : { error: 'ENTITY_NOT_FOUND' };
+    }
+    const root = { PublishAttachment: 'attachmentCreate', UpdateAttachmentReceipt: 'attachmentUpdate', RemoveAttachment: 'attachmentDelete' }[op];
+    if (!root) return null;
+    const publishing = op === 'PublishAttachment';
+    if (publishing && !issues.some(row => row.id === input.issueId)) return { error: 'ENTITY_NOT_FOUND' };
+    let row = attachments.find(item => publishing ? item.issue.id === input.issueId && item.url === input.url : item.id === id);
+    if (!publishing && !row) return { error: 'ENTITY_NOT_FOUND' };
+    if (op === 'RemoveAttachment') {
+      attachments.splice(attachments.indexOf(row), 1);
+      return { [root]: { success: true } };
+    }
+    if (!row) {
+      row = { id: workspace.data.nextAttachmentId || input.id, issue: { id: input.issueId }, url: input.url, subtitle: null };
+      delete workspace.data.nextAttachmentId;
+      attachments.push(row);
+    }
+    row.title = input.title;
+    if (input.subtitle !== undefined) row.subtitle = input.subtitle;
+    row.metadata = input.metadata;
+    row.updatedAt = new Date(Math.max(clock(), Date.parse(row.updatedAt || 0) + 1)).toISOString();
+    return { [root]: { success: true, attachment: row } };
+  }
+  async function fileStorage(req, res, url) {
+    const op = req.method === 'PUT' ? 'AssetPut' : 'AssetGet';
+    if (!calls.has(op)) calls.set(op, []);
+    const call = { method: req.method, url: req.url, headers: req.headers };
+    calls.get(op).push(call);
+    const hold = holds.get(op);
+    if (hold) { hold.arrive(); await hold.promise; }
+    const failure = failures.get(op);
+    if (failure && failure.times-- > 0) {
+      res.writeHead(failure.status, failure.headers || {});
+      res.end(failure.body);
+      return;
+    }
+    const asset = assets.get(url.pathname);
+    if (!asset) { res.writeHead(404); res.end(); return; }
+    if (op === 'AssetPut') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      call.body = Buffer.concat(chunks);
+      if (req.headers.authorization || req.headers.cookie || req.headers['x-goog-test'] !== 'required'
+        || req.headers['content-type'] !== asset.type || call.body.length !== asset.size || url.searchParams.get('signature') !== asset.signature) {
+        res.writeHead(400); res.end(); return;
+      }
+      asset.bytes = call.body;
+      if (drops.get(op) > 0) { drops.set(op, drops.get(op) - 1); res.destroy(); return; }
+      res.writeHead(200); res.end(); return;
+    }
+    const access = tokens.get((req.headers.authorization || '').replace(/^Bearer /, ''));
+    if (!access?.valid || access.expires <= clock()) { res.writeHead(401); res.end(); return; }
+    if (access.workspace !== asset.workspace) { res.writeHead(403); res.end(); return; }
+    if (!asset.bytes) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': asset.type }); res.end(asset.bytes);
+  }
   function graph(operation, variables, owner, person, document) {
+    const fileResult = fileGraph(operation, variables, owner);
+    if (fileResult) return fileResult;
     const data = owner.data, workspace = { id: owner.id, name: owner.name, urlKey: owner.urlKey };
     activeData = data;
     const { filter, after, archived } = variables;
@@ -213,6 +285,7 @@ async function startFakeLinear({ now = Date.now, tokenPrefix = 'invented', clien
   }
   async function handle(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname.startsWith('/linear-assets/')) return fileStorage(req, res, url);
     let raw = '';
     for await (const chunk of req) raw += chunk;
     let payload = {};

@@ -37,3 +37,63 @@
 .board-linear-dialog textarea { min-height: 100px; resize: vertical; }
 .board-linear-dialog label input, .board-linear-dialog label textarea, .board-linear-dialog label select { font-weight: 400; }
 .board-linear-note-actions { white-space: nowrap; }
+
+.board-card.board-linear-handoff {
+  border-color: var(--accent-line);
+  background: linear-gradient(180deg, var(--accent-soft), var(--panel) 58%);
+}
+.board-card.board-linear-handoff-blocked { border-color: var(--warn-line); background: var(--panel); }
+.board-linear-handoff .board-pill.blue { font-weight: 600; }
+.board-linear-handoff .board-linear-issue > a { text-decoration: none; }
+.board-linear-handoff .board-linear-issue > a:hover { text-decoration: underline; }
+.board-linear-handoff-summary {
+  display: flex; flex-direction: column; gap: 3px;
+  margin-top: 8px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-3); color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere;
+}
+.board-linear-handoff-summary code { color: var(--dim); font: 11px/1.45 var(--mono); }
+.board-linear-handoff-summary strong { color: var(--ink); }
+.board-linear-handoff-blocked .board-linear-handoff-summary { border-color: var(--warn-line); background: var(--warn-tint); }
+.board-linear-handoff-blocked .board-linear-handoff-summary strong { color: var(--warn); }
+.board-linear-handoff-hint { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
+.board-linear-handoff > .board-linear-handoff-hint { margin-top: 7px; }
+.board-foot.board-linear-handoff-actions { gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.board-linear-handoff-actions > button, .board-linear-handoff-actions > .btn { min-height: 36px; padding: 6px 8px; font-size: 12px; }
+.board-linear-handoff-actions > .primary { flex: 1 0 auto; }
+.board-linear-handoff-return .board-title { display: flex; justify-content: space-between; align-items: start; gap: 6px; }
+.board-linear-thread-id { display: none; }
+@media (width > 600px) {
+  .board-linear-issue:has(> .board-linear-thread-id) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .board-linear-issue:has(> .board-linear-thread-id) > .board-linear-owner { margin-left: 0; }
+  .board-linear-issue:has(> .board-linear-thread-id) > .board-linear-note { flex-basis: 100%; }
+  .board-linear-thread-id {
+    display: inline-block; margin-left: auto; white-space: nowrap;
+    font: 10px var(--mono); color: var(--dim); padding: 1px 5px;
+    border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line);
+  }
+}
+.view .board-linear-handoff .board-linear-menu-button { min-height: 28px; padding: 2px 8px; border: 1px solid var(--line-2); }
+.board-linear-handoff-actions > button[aria-disabled="true"] { opacity: .55; cursor: wait; }
+.board-linear-handoff-actions > .board-linear-handoff-file {
+  margin-right: 0; border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-hi); white-space: normal;
+}
+.board-linear-handoff-banner,
+.board-linear-handoff-fallback,
+.view .board-linear-options { display: none; }
+@media (max-width: 600px) {
+  .board-toolbar:has(.board-linear-options) { padding-block: 12px; }
+  .board-linear-compact .board-search,
+  .view .board-linear-compact .board-quick-toggle,
+  .board-linear-compact .board-filters { display: none; }
+  .view .board-linear-options { display: inline-flex; order: 2; padding-inline: 7px; font-size: 12px; }
+  .board-linear-handoff-banner { display: block; color: var(--warn); font-size: 12px; padding: 8px 10px; margin-bottom: 8px; }
+  .board-linear-handoff-blocked .board-linear-handoff-actions { flex-direction: column; align-items: stretch; }
+  .board-linear-handoff-fallback {
+    display: grid; gap: 3px; margin: 0 0 8px; padding: 8px 10px; overflow-wrap: anywhere;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink-2); font-size: 12px;
+  }
+  .board-lanes > .board-linear-handoff-fallback { margin: 0; }
+  .board-lane[data-col-id="active"]:not(:has(.board-lane-content.expanded)) ~ .board-linear-handoff-fallback { display: none; }
+  .board-linear-handoff-fallback strong { color: var(--ink); }
+  .board-linear-handoff-fallback a { justify-self: start; color: var(--accent-hi); }
+}
