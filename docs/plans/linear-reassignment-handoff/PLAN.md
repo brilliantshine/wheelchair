@@ -198,16 +198,24 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | ID | Objective | Ownership | Validation | Lane | Session | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Implement Linear file and attachment operations (tricky) | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | done |
-| T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-12 | in_progress |
-| T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | pending |
+| T2 | Stage and freeze approved handoff bytes (tricky) | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-12 | done |
+| T3 | Reserve and commit the Linear issue link with Git import (tricky) | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-15 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-14 | in_progress |
 | T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-13 | in_progress |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
+| T10 | Verify Linear pickup claims and settle interrupted export pushes | Machine handoff evidence, handoff export recovery and focused tests | Read-only proof and legacy compatibility | Awaiting dispatch | — | pending |
 
 ## Log
+
+- 2027-01-01 — T2 accepted (band: self) at `dc6a4918f5726778c491bc696883de69d0a27aab`. Verified restored source and test blobs and re-ran 216 focused tests and code checks. Pyflakes was unavailable.
+- 2027-01-01 — Choice: T2, file format: use a UUID export ID and bounded opaque Linear IDs.
+- 2027-01-01 — Choice: T2, preview: keep one isolated preview per thread, bind it to checkout and Archive incarnation, drop it at startup, and check readiness before taking the final local admission lock.
+- 2027-01-01 — Choice: T2, error and recovery: distinguish stale review from pending export, keep approved bytes and native push evidence through restart, and use the existing handoff fence for unresolved attempts.
+- 2027-01-01 — Choice: T2, fixture: use temporary Hub state and a holdable machine double for native concurrency and restart.
+- 2027-01-01 — T10 adds read-only Git evidence for the existing handoff ownership boundary. It settles the original lost push without writing after a changed assignment, and verifies receipt-bound pickup evidence before it is shown. Notified the lead before assignment. The shared Linear feed and linked-issue lookup remain unchanged.
 
 - 2027-01-01 — T9 accepted (band: bigger-scout) at `1f9744b6f60222e60adc6b1d8257798e4aafdcd5`. Re-ran 80 focused tests and code checks with Pyflakes unavailable. The integrated sender still needs the single-offer assertion.
 - 2027-01-01 — Choice: T9, observation identity: keep the provider timestamp when an observation repeats, and use null for baseline or invalidated assignments.
