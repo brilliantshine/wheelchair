@@ -149,7 +149,7 @@ created: 2027-01-01
 
 ### Round 3 — 2027-01-01
 
-**Lanes:** intent and mechanics, providers pending.
+**Lanes:** intent (Claude Opus) and mechanics (Gemini 4 Neon). Cross-family: yes.
 
 **Input:** `2239ea8fc0498f104cbbd6988486cda81b4b5e43`. **State:** reserved.
 
@@ -157,6 +157,8 @@ created: 2027-01-01
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | No owner would detect deletion of a source behind an open tie notice | upheld | A bounded workspace read checks identities behind open notices, without reading comment bodies. |
+| Intent | minor | Browser test repeats an ordinary unlinked routing rule | upheld | Move the negative routing case into the hub test. |
 
 ## Prior Work
 
