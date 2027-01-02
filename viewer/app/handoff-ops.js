@@ -6,6 +6,7 @@ const path = require('node:path');
 const { appError, atomicWrite } = require('./state.js');
 const { savedBranch, branchField } = require('./branch-name.js');
 const boardActions = require('./linear-board/actions.js');
+const { pickupDigest } = require('./linear-pickup-proof.js');
 const operationBranch = (thread, op) => savedBranch({ id: thread.id, branch: op.branch });
 
 const TAKING_BACK = 'An earlier cancelled import or undo is still being taken back; try again in a few minutes';
@@ -138,7 +139,10 @@ async function claim(hub, thread, reimport, prechecked = false) {
   // Recheck the exact reopen before a new local claim or a retried Linear push.
   if (!prechecked && op.reopen_archive && (!op.claim_sha || op.linear_pickup)) await reopenCheck(hub, thread, op.reopen_archive);
   if (!op.claim_sha) {
-    const message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
+    let message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
+    if (op.linear_pickup && (op.kind === 'create' || op.kind === 'advance')) {
+      message += `\n\nWheelchair-Linear-Pickup: ${pickupDigest({ ...op.linear_pickup, thread_id: thread.id })}`;
+    }
     const result = await admitted(hub, thread, op, 'claim-commit', { parent: op.parent, message }, { check: true });
     op.claim_sha = result.sha; op.push_state = 'committed'; await hub.save(thread);
   }
@@ -191,14 +195,17 @@ async function recoverLegacy(hub, thread, op) {
   try { await require('./gallery.js').recoverAt(hub, thread, incoming.set, {commit:op.claim_sha, makeCurrent}); }
   catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
 }
+function linearPickupContext(thread, op) {
+  const { workspace_id, issue_id, assignee_id, export_id, digest } = op.linear_pickup;
+  return {
+    machine: thread.machine, project: thread.project, thread_id: thread.id, repository: op.repository,
+    branch: op.branch, head: op.parent, linear: { workspace_id, issue_id, assignee_id, export_id }, digest
+  };
+}
+
 async function verifyLinearPickup(hub, thread, op) {
   if (typeof hub.linearHandoffs?.verifyPickup !== 'function') throw pickupRefusal('linear-access', 409, 'Linear handoff verification is unavailable.');
-  const { workspace_id, issue_id, assignee_id, export_id, digest } = op.linear_pickup;
-  const linear = { workspace_id, issue_id, assignee_id, export_id };
-  const verified = await hub.linearHandoffs.verifyPickup({
-    machine: thread.machine, project: thread.project, thread_id: thread.id, repository: op.repository,
-    branch: op.branch, head: op.parent, linear, digest
-  });
+  const verified = await hub.linearHandoffs.verifyPickup(linearPickupContext(thread, op));
   if (verified !== true) throw pickupRefusal('linear-mismatch', 409, 'The Linear attachment could not be verified for this handoff.');
 }
 
@@ -208,6 +215,14 @@ function admitLinearPickup(hub, thread, op, saveOperation) {
 
 function releaseLinearPickup(hub, thread, op) {
   if (op.linear_pickup) return boardActions.releaseHandoff(hub.linearBoard, thread, op.linear_pickup);
+}
+
+// Call only after the issue binding and applied operation are saved. The hook persists
+// a local intent and leaves remote publication to the Linear transfer service.
+async function finishLinearPickup(hub, thread, op) {
+  if (!op.linear_pickup) return;
+  await hub.linearHandoffs?.queuePickupReceipt?.({ ...linearPickupContext(thread, op), claim_sha: op.claim_sha });
+  await releaseLinearPickup(hub, thread, op);
 }
 
 async function bindLinearPickup(hub, thread, op) {
@@ -357,7 +372,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       }
       await hub.save(thread);
     }
-    await releaseLinearPickup(hub, thread, op);
+    await finishLinearPickup(hub, thread, op);
     delete thread.handoff_op; await hub.save(thread);
     await fs.unlink(path.join(hub.stateDir, 'handoffs', `${thread.id}.json`)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
     return { outcome: op.kind === 'create' ? 'created' : op.kind === 'advance' ? 'advanced' : 'undone', id: thread.id,
@@ -396,7 +411,7 @@ async function finishLandedArchived(hub, thread, op) {
       thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
     }
-    await releaseLinearPickup(hub, thread, op);
+    await finishLinearPickup(hub, thread, op);
     // The landed claim does not settle any export attempt: their markers and staged bytes stay.
     delete thread.handoff_op;
     await hub.save(thread);
@@ -521,9 +536,10 @@ async function catchUp(hub, id) {
 async function runOperation(hub, id, { reimport = false } = {}) {
   const result = await hub.withThread(id, async () => runLocked(hub, await hub.thread(id), reimport));
   await catchUp(hub, id);
-  if (result.claim_sha) await resumeLinearPickup(hub, id, result.claim_sha);
+  const { claim_sha, ...publicResult } = result;
+  if (claim_sha) await resumeLinearPickup(hub, id, claim_sha);
   else if (['created', 'advanced', 'undone'].includes(result.outcome)) await hub.restartLead(id).catch(() => {});
-  return result;
+  return publicResult;
 }
 // The import route holds withThread across its decision and these helpers. The caller
 // starts the lead after releasing that lock once the returned operation completed.
