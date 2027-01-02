@@ -79,7 +79,7 @@ Full run pending independent verification.
 
 ## Known gaps / residual risks
 
-Live Linear compatibility remains unverified as recorded in Check Once Built row 1. Linear assignment and attachment writes use separate remote operations. The implementation rechecks current scope and assignment and reconciles uncertainty before permitting pickup or removal. Attachment removal cannot recall downloaded copies. Unsupported Git evidence keeps pickup or removal pending.
+Live Linear compatibility remains unverified as recorded in Check Once Built row 1. Linear assignment and attachment writes use separate remote operations. The implementation rechecks current scope and assignment and reconciles uncertainty before permitting pickup or removal. Attachment removal cannot recall downloaded copies. Unsupported Git evidence keeps pickup or removal pending. After more than four historical transfers and a switch to a hub without the associated recipient records, discovery may fail closed at its attachment candidate limit. The existing hub's trusted local receipts exclude its proven settled history.
 
 ## Remediation rounds
 
@@ -91,4 +91,4 @@ The verifier returned FAIL after reproducing the recipient board's lingering rec
 
 The fix commits preserve one pickup action throughout a bounded refresh, clear the action after native completion, and recognize a confirmed lead launch in the same import run after an interrupted completion save. They retain exact replay and genuine pending recovery, filter settled local attachment history, and check exact Linear proof before both local claim creation and remote dispatch. The merged browser fixtures include staged mockup and lesson counts, pickup size and local time, blocked Git location and the Linear fallback link, and the original desktop row's status and size. Worker comparisons were enrolled at their exact revisions.
 
-The merged code at `5f978a60d6902b6b9adc0d82e53bb0798d22e23e` passed 588 focused Node tests and code checks. New integration scenarios cover a saved manual return, an offline workspace that can retain its display without accepting a pickup, a different-run lead, and a confirmed same-run lead when the post-start marker save is interrupted. Guide checks passed 31 anchors and 92 source ranges on 13 remapped reference lines.
+The merged code at `5f978a60d6902b6b9adc0d82e53bb0798d22e23e` passed 588 focused Node tests and code checks. New integration scenarios cover a saved manual return, an offline workspace that can retain its display without accepting a pickup, a different-run lead, and a confirmed same-run lead when the post-start marker save is interrupted. The browser command passed all 97 tests, with 96 in Chromium and one tagged Firefox review test (`97 passed (2.1m)`). Guide checks passed 31 anchors and 92 source ranges on 13 remapped reference lines.
