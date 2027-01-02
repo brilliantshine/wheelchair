@@ -226,3 +226,50 @@ test('linked Linear issues stay out of project-lead private fields, handoffs, re
   absent(report.body, ['distinctive-private-description', 'private-issue-id', 'Board title', 'https://example.invalid/ABC-42']);
   absent(ctx.output(), ['distinctive-private-description', 'Board title', 'Person']);
 });
+
+test('Linear file redirects, off-origin destinations, and injected upload credentials stay private', async t => {
+  const { LinearClient } = require('../app/linear/client');
+  const { upload, download, LIMIT } = require('../app/linear/files');
+  const fake = await startFakeLinear(); t.after(() => fake.close());
+  const token = fake.grant().access_token;
+  const client = new LinearClient({ baseUrl: fake.url });
+  client.useSignin({ accessToken: async () => token });
+  fake.data.issues.push({ id: 'issue', assignee: { id: 'assignee' } });
+  const input = { issueId: 'issue', assigneeId: 'assignee', bytes: Buffer.from('{"synthetic":true}') };
+  const check = () => true;
+  const valid = (await upload(client, check, input)).assetUrl;
+  for (const assetUrl of [
+    'http://uploads.linear.app/bytes', 'https://uploads.linear.app.example.invalid/bytes',
+    'https://uploads.linear.app@evil.invalid/bytes', 'https://user@uploads.linear.app/bytes',
+    'https://uploads.linear.app:8443/bytes', fake.url + '/linear-assets/trick'
+  ]) await assert.rejects(download(client, check, { assetUrl }), { kind: 'invalid' });
+  assert.equal(fake.requests('AssetGet').length, 0);
+  const marker = 'synthetic-signed-secret';
+  const reply = { size: input.bytes.length, contentType: 'application/json', assetUrl: valid,
+    uploadUrl: 'https://storage.googleapis.com/linear-assets/test?signature=' + marker, headers: [] };
+  const refusals = [
+    { ...reply, uploadUrl: 'https://storage.googleapis.com.example.invalid/bytes?secret=' + marker },
+    { ...reply, assetUrl: 'https://public.linear.app/bytes' },
+    { ...reply, headers: [{ key: 'Authorization', value: `Bearer ${token}` }] },
+    { ...reply, headers: [{ key: 'Cookie', value: marker }] },
+    { ...reply, headers: [{ key: 'Content-Length', value: String(input.bytes.length + 1) }] }
+  ];
+  for (const uploadFile of refusals) {
+    fake.fail('FileUpload', { body: { data: { fileUpload: { success: true, uploadFile } } } });
+    await assert.rejects(upload(client, check, input), error => { absent(error.message, [marker, token]); return error.kind === 'linear-error'; });
+  }
+  assert.equal(fake.requests('AssetPut').length, 1);
+  const redirect = { status: 307, headers: { location: fake.url + '/linear-assets/redirect-target' } };
+  fake.fail('AssetPut', redirect);
+  await assert.rejects(upload(client, check, input), { kind: 'linear-error' });
+  fake.fail('AssetGet', redirect);
+  await assert.rejects(download(client, check, { assetUrl: valid }), { kind: 'linear-error' });
+  assert.equal(fake.requests('AssetPut').length, 2);
+  assert.equal(fake.requests('AssetGet').length, 1);
+  assert(fake.requests('AssetPut').every(call => !call.headers.authorization));
+  fake.fail('AssetGet', { status: 200, body: Buffer.alloc(LIMIT + 1) });
+  await assert.rejects(download(client, check, { assetUrl: valid }), { kind: 'invalid' });
+  fake.fail('AssetGet', { status: 200, headers: { 'content-length': LIMIT + 1 }, body: Buffer.alloc(1) });
+  await assert.rejects(download(client, check, { assetUrl: valid }), { kind: 'invalid' });
+  assert.deepEqual(await download(client, check, { assetUrl: valid }), input.bytes);
+});
