@@ -6,6 +6,33 @@ const { normalizeGithubOrigin } = require('./repositories');
 const fsp = require('node:fs/promises');
 const planning = require('../planning');
 
+const EVIDENCE_TIMEOUT = 10_000;
+const shaPattern = /^[0-9a-f]{40}$/;
+const digestPattern = /^[0-9a-f]{64}$/;
+
+async function pickupMatches(git, input, tip) {
+  if (input.sha !== tip && !(await git('merge-base', '--is-ancestor', input.sha, tip)).ok) return false;
+  const [type, claim, parentTree] = await Promise.all([
+    git('cat-file', '-t', input.sha), git('cat-file', 'commit', input.sha), git('rev-parse', `${input.parent}^{tree}`),
+  ]);
+  if (!type.ok || type.stdout.trim() !== 'commit' || !claim.ok || !parentTree.ok) return false;
+  const boundary = claim.stdout.indexOf('\n\n');
+  if (boundary === -1) return false;
+  const headers = claim.stdout.slice(0, boundary).split('\n');
+  if (headers[0] !== `tree ${parentTree.stdout.trim()}`) return false;
+  const parents = headers.filter(line => line.startsWith('parent '));
+  if (parents.length !== 1 || parents[0] !== `parent ${input.parent}`) return false;
+  const message = claim.stdout.slice(boundary + 2).split('\n');
+  const subject = /^handoff: picked up (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) [0-9a-f]{8}$/.exec(message[0]);
+  return Boolean(subject && Number.isFinite(Date.parse(subject[1])) && new Date(subject[1]).toISOString() === subject[1]
+    && message.length === 4 && message[1] === '' && message[2] === `Wheelchair-Linear-Pickup: ${input.pickup_digest}` && message[3] === '');
+}
+
+async function matchingOrigin(git, repository) {
+  const urls = await Promise.all([git('remote', 'get-url', '--all', 'origin'), git('remote', 'get-url', '--push', '--all', 'origin')]);
+  return urls.every(value => value.ok && normalizeGithubOrigin(value.stdout.trim()) === repository);
+}
+
 class HandoffMethods {
   // No earlier push of this thread can still land: none of this run's is open (the caller holds
   // the thread lock) and each one a previous run left in the ledger has no writer in the process table.
@@ -14,17 +41,34 @@ class HandoffMethods {
     const settled = await this.writers.settle(threadId, 'push', Object.values(this.sessions).filter(session => session.thread_id === threadId && session.worktree).map(session => session.worktree));
     return { clear: settled.clear };
   }
-  async fetchHandoffBranch(repo, branch) {
+  async fetchHandoffBranch(repo, branch, options) {
     const ref = `refs/heads/${branch}`;
-    const listed = await commandAsync('git', ['-C', repo, 'ls-remote', 'origin', ref]);
+    const listed = await commandAsync('git', ['-C', repo, 'ls-remote', 'origin', ref], options);
     if (!listed.ok) throw new Error(listed.stderr.trim() || 'git ls-remote failed');
     const line = listed.stdout.split('\n').map(row => row.split(/\s+/)).find(parts => parts[1] === ref);
     if (!line) return { remote_has_branch: false, remote_tip: null };
-    const fetched = await commandAsync('git', ['-C', repo, 'fetch', 'origin', `+${ref}:refs/remotes/origin/${branch}`]);
+    const fetched = await commandAsync('git', ['-C', repo, 'fetch', 'origin', `+${ref}:refs/remotes/origin/${branch}`], options);
     if (!fetched.ok) throw new Error(fetched.stderr.trim() || 'git fetch failed');
-    const tip = await commandAsync('git', ['-C', repo, 'rev-parse', 'FETCH_HEAD']);
+    const tip = await commandAsync('git', ['-C', repo, 'rev-parse', 'FETCH_HEAD'], options);
     if (!tip.ok) throw new Error(tip.stderr.trim() || 'git rev-parse failed');
+    if (options && line[0] !== tip.stdout.trim()) throw new Error('The remote branch changed during verification');
     return { remote_has_branch: true, remote_tip: tip.stdout.trim() };
+  }
+  async exportState(input, repo, branch, git) {
+    const { thread_id: id, export_id, head, repository, pre_push_remote_tip, dispatch_before } = input;
+    const unknown = { result: 'unknown' };
+    try {
+      const drained = await this.pushesDrained(id);
+      if (!drained.clear) return { ...unknown, drained: false };
+      if (!await matchingOrigin(git, repository)) return unknown;
+      // Any delayed request carrying this cutoff will be refused at the writer boundary.
+      const expired = dispatch_before !== undefined && Date.now() >= dispatch_before;
+      const { remote_tip } = await this.fetchHandoffBranch(repo, branch, { timeout: EVIDENCE_TIMEOUT });
+      const proof = { export_id, branch, head, repository, pre_push_remote_tip, ...(dispatch_before !== undefined && { dispatch_before }), drained: true, remote_tip };
+      if (remote_tip === head) return { ...proof, result: 'head-available' };
+      if (expired && remote_tip === pre_push_remote_tip) return { ...proof, result: 'unlanded' };
+      return { ...proof, ...unknown };
+    } catch { return unknown; }
   }
   async handoff(input) {
     const invalid = message => { throw Object.assign(new Error(message), { status: 422, handoff: true }); };
@@ -33,6 +77,7 @@ class HandoffMethods {
     if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id)) invalid('invalid thread_id');
     const fields = {
       status: ['worktree'], push: ['worktree', 'branch', 'sha'],
+      'export-state': ['branch', 'head', 'export_id', 'repository'],
       inspect: ['branch', 'head'], 'claim-commit': ['parent', 'message'],
       'claim-state': ['branch', 'parent', 'sha'], 'claim-push': ['branch', 'parent', 'sha'],
       'claim-revoke': ['branch', 'parent', 'sha'], reopen: [], 'reopen-check': [],
@@ -42,7 +87,7 @@ class HandoffMethods {
     if (!Object.hasOwn(fields, action)) invalid('invalid action');
     for (const field of fields[action]) if (input[field] === undefined || input[field] === null) invalid(`${field} required`);
     if (input.branch !== undefined && !matches(input.branch, id)) invalid('invalid branch');
-    for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^[0-9a-f]{40}$/.test(input[field]))) invalid(`invalid ${field}`);
+    for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !shaPattern.test(input[field]))) invalid(`invalid ${field}`);
     if (input.slug !== undefined && (typeof input.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.slug))) invalid('invalid slug');
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
     if (input.pr_url !== undefined && (typeof input.pr_url !== 'string' || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[0-9]+$/.test(input.pr_url))) invalid('invalid pr_url');
@@ -50,9 +95,13 @@ class HandoffMethods {
     const exportId = input.export_id;
     if (exportId !== undefined) {
       // A versioned export push names its attempt and the remote tip seen just before it.
-      if (action !== 'push' || typeof exportId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(exportId)) invalid('invalid export_id');
-      if (input.pre_push_remote_tip !== null && (typeof input.pre_push_remote_tip !== 'string' || !/^[0-9a-f]{40}$/.test(input.pre_push_remote_tip))) invalid('invalid pre_push_remote_tip');
+      if (!['push', 'export-state'].includes(action) || typeof exportId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(exportId)) invalid('invalid export_id');
+      if (input.pre_push_remote_tip !== null && (typeof input.pre_push_remote_tip !== 'string' || !shaPattern.test(input.pre_push_remote_tip))) invalid('invalid pre_push_remote_tip');
     } else if (input.pre_push_remote_tip !== undefined) invalid('invalid pre_push_remote_tip');
+    if (input.dispatch_before !== undefined && (!exportId || !Number.isSafeInteger(input.dispatch_before) || input.dispatch_before <= 0)) invalid('invalid dispatch_before');
+    if ((action === 'export-state' || (action === 'push' && input.dispatch_before !== undefined))
+      && (typeof input.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(input.repository))) invalid('invalid repository');
+    if (input.pickup_digest !== undefined && (action !== 'claim-state' || typeof input.pickup_digest !== 'string' || !digestPattern.test(input.pickup_digest))) invalid('invalid pickup_digest');
     const reopenFields = ['archive_operation_id', 'archive_incarnation', 'next_incarnation'];
     const identity = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value);
     if (action === 'reopen' || action === 'reopen-check') {
@@ -72,7 +121,7 @@ class HandoffMethods {
     // reopen stay open; the only mutation allowed is finishing ref association for the fence it
     // names. An action admitted before the fence keeps its place and still runs.
     const fence = this.archiveConfirmed.record(id);
-    const readOnly = ['status', 'inspect', 'known', 'claim-state', 'running', 'kill', 'reopen', 'reopen-check'];
+    const readOnly = ['status', 'inspect', 'known', 'claim-state', 'export-state', 'running', 'kill', 'reopen', 'reopen-check'];
     const claiming = ['claim-commit', 'claim-push'].includes(action) && input.next_incarnation !== undefined;
     if (fence && !readOnly.includes(action)) {
       const exact = (['fast-forward', 'set-branch'].includes(action) || claiming) && input.archive_operation_id === fence.operation_id && input.archive_incarnation === fence.incarnation;
@@ -108,12 +157,14 @@ class HandoffMethods {
         return await (gitAction ? this.inRepoQueue(repo, () => this.handoffAction(input, repo)) : this.handoffAction(input, repo));
       } catch (error) {
         if (error.handoff && error.status === 422) throw error;
+        if (action === 'export-state') return { result: 'unknown' };
         return { result: 'failed', error: error.message };
       }
     });
   }
   async handoffAction(input, repo) {
     const git = (...args) => commandAsync('git', ['-C', repo, ...args]);
+    const evidenceGit = (...args) => commandAsync('git', ['--no-replace-objects', '-C', repo, ...args], { timeout: EVIDENCE_TIMEOUT });
     const run = async (...args) => {
       const result = await git(...args);
       if (!result.ok) throw new Error((result.stderr || result.stdout).trim().split('\n').pop() || 'git command failed');
@@ -130,6 +181,7 @@ class HandoffMethods {
     };
     const { action, head, worktree, slug } = input;
     const branch = input.branch === undefined ? idOnly(input.thread_id) : input.branch;
+    if (action === 'export-state') return this.exportState(input, repo, branch, evidenceGit);
     // Every push is written to the writer ledger before it starts and is told apart from a
     // survivor of an earlier run by the child it recorded.
     const guardedPush = async (args, where) => {
@@ -139,9 +191,9 @@ class HandoffMethods {
         return await commandAsync('git', ['-C', where, 'push', ...args], { onSpawn: child => this.writers.track(owned, child) });
       } finally { await owned.leave(); }
     };
-    const claimState = async () => {
+    const claimState = async (options) => {
       let remote;
-      try { remote = await this.fetchHandoffBranch(repo, branch); }
+      try { remote = await this.fetchHandoffBranch(repo, branch, options); }
       catch (error) { return { result: 'unknown', error: error.message }; }
       const tip = remote.remote_tip;
       if (!remote.remote_has_branch) return { result: 'unknown' };
@@ -161,7 +213,9 @@ class HandoffMethods {
       // Drained means no earlier push of this thread can land any more: the lock proves this
       // run's own, and the writer ledger proves any push a previous run left behind.
       const drained = await this.pushesDrained(input.thread_id);
-      return { ...await claimState(), drained: drained.clear };
+      const state = await claimState(input.pickup_digest && { timeout: EVIDENCE_TIMEOUT });
+      const proven = input.pickup_digest && drained.clear && state.result === 'landed' && await pickupMatches(evidenceGit, input, state.remote_tip);
+      return { ...state, drained: drained.clear, ...(proven && { pickup_matches: true }) };
     }
     if (action === 'claim-push') {
       let state = await claimState(); let pushed;
@@ -282,6 +336,10 @@ class HandoffMethods {
       const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: drained.clear, result, remote_tip, ...extra });
       // This publishes the thread's branch, so a base switch's last check applies. Handoff has one repository.
       const ignored = await require('../base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync, { branch });
+      if (input.dispatch_before !== undefined) {
+        const origin = await matchingOrigin((...args) => evidenceGit('-C', worktree, ...args), input.repository);
+        if (!origin || Date.now() >= input.dispatch_before) return reply('unknown', null);
+      }
       const pushed = ignored ? { ok: false } : await guardedPush(['origin', `${input.sha}:refs/heads/${branch}`], worktree);
       // What the child said. Only a child that ran to its own non-zero exit rejected the push;
       // a timeout, a signal or a child that never started says nothing about the remote.
