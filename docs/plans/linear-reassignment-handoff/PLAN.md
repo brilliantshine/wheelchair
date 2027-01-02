@@ -203,12 +203,13 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, sender routes, hub and focused integration tests | Check Once Built #2 and publication recovery | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-10 | in_progress |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-7 | pending |
-| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | in_progress |
+| T7 | Build the recipient’s board and import screens | Board and import UI, app-board-linear.spec.js | Two approved phone mockups and revised desktop mockup | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-8 | pending |
 | T8 | Update the Linear and handoff guide and source references | Guide and viewer router | Guide index and verified source references | Awaiting dispatch | — | pending |
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | in_progress |
 
 ## Log
 
+- 2027-01-01 — T7 review found that a dialog could read the next project then post to the previous one and that background refresh dropped focus from Board options. The replacement will also keep Check access again read-only. T3 owns the existing import route's missing-workspace error response, which the retained-file UI needs.
 - 2027-01-01 — T3 first attempt passed its restart fixtures, but review found that it checks receiver authorization before building the local claim commit, omits the durable native Undo notification, and applies display-only board follow scope to downloaded imports. A fresh attempt corrects these before integration.
 - 2027-01-01 — T6 first attempt passed 27 browser tests on re-run. Review found that unavailable Linear status hides native recovery controls and a review may describe the previous assignee while the server staged the current one. A fresh attempt will preserve native controls and render metadata returned with the exact preview.
 - 2027-01-01 — T2 has two results under one attempt. The accepted-report tool refuses the attempt. Replace it using the latest submitted code as the draft, with a single new report. Keep the uncertain push after reassignment as an open integration check.
