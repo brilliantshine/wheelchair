@@ -6,7 +6,6 @@ const path = require('node:path');
 const { appError, atomicWrite } = require('./state.js');
 const { savedBranch, branchField } = require('./branch-name.js');
 const boardActions = require('./linear-board/actions.js');
-const { pickupDigest } = require('./linear-pickup-proof.js');
 const operationBranch = (thread, op) => savedBranch({ id: thread.id, branch: op.branch });
 
 const TAKING_BACK = 'An earlier cancelled import or undo is still being taken back; try again in a few minutes';
@@ -141,7 +140,7 @@ async function claim(hub, thread, reimport, prechecked = false) {
   if (!op.claim_sha) {
     let message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
     if (op.linear_pickup && (op.kind === 'create' || op.kind === 'advance')) {
-      message += `\n\nWheelchair-Linear-Pickup: ${pickupDigest({ ...op.linear_pickup, thread_id: thread.id })}`;
+      message += `\n\nWheelchair-Linear-Pickup: ${op.linear_pickup.digest}`;
     }
     const result = await admitted(hub, thread, op, 'claim-commit', { parent: op.parent, message }, { check: true });
     op.claim_sha = result.sha; op.push_state = 'committed'; await hub.save(thread);

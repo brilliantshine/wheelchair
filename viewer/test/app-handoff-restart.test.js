@@ -306,13 +306,6 @@ test('restart context carries current cards and frozen earlier rounds', () => {
   assert.deepEqual(state.earlier_rounds, second.rounds.map(({ n, title, slug, prs }) => ({ n, title, slug, prs })));
 });
 
-test('Linear pickup digest matches the agreed vector', () => {
-  const { pickupDigest } = require('../app/linear-pickup-proof.js');
-  assert.equal(pickupDigest({ workspace_id: 'workspace-test', issue_id: 'issue-test', assignee_id: 'recipient-test',
-    export_id: 'export-test', thread_id: 'abcdef123456', digest: 'a'.repeat(64) }),
-  '01ebcd765d10b8e17430e7b5f7baec75493708615252c3ff4cec74bc7dd16557');
-});
-
 function assertClaimMessage(message, action, digest) {
   const [subject, ...trailer] = message.split('\n');
   assert.match(subject, new RegExp(`^handoff: ${action} [0-9-]{10}T[0-9:.]{12}Z [0-9a-f]{8}$`));
@@ -356,8 +349,7 @@ test('an unclaimed Linear operation releases its issue only after cancellation s
   ctx.hub.client.handoff = async (_, input) => {
     actions.push(input.action);
     if (input.action === 'claim-commit') {
-      const { pickupDigest } = require('../app/linear-pickup-proof.js');
-      assertClaimMessage(input.message, 'picked up', pickupDigest({ ...pickup, thread_id: id }));
+      assertClaimMessage(input.message, 'picked up', pickup.digest);
     }
     return ({ inspect: { repository: file.repository, worktree_exists: false }, known: { checked_out: [] },
       'claim-commit': { sha: 'b'.repeat(40) }, 'claim-push': { result: 'unknown' },
@@ -390,7 +382,6 @@ for (const archived of [false, true]) test(`a landed Linear return retries the r
   const { startMachine, REPO_HEAD } = require('./helpers/app-machine');
   const { Hub } = require('../app/hub.js');
   const ops = require('../app/handoff-ops.js');
-  const { pickupDigest } = require('../app/linear-pickup-proof.js');
   const machine = await startMachine();
   t.after(() => machine.stop());
   const ctx = await board.linkedSetup(t, { machine });
@@ -422,7 +413,7 @@ for (const archived of [false, true]) test(`a landed Linear return retries the r
   await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file, { pickup })), /reply lost/);
   assert.deepEqual(order, ['proof', 'claim']);
   const claimMessage = machine.calls.find(call => call.body?.action === 'claim-commit').body.message;
-  assertClaimMessage(claimMessage, 'picked up', pickupDigest({ ...pickup, thread_id: id }));
+  assertClaimMessage(claimMessage, 'picked up', require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
   assert.equal((await hub.thread(id)).handoff_op.push_state, 'sent');
   assert.equal((await hub.thread(id)).handoff_op.claim_landed, false);
   ctx.fake.data.issues[0].assignee = { id: 'other' };
