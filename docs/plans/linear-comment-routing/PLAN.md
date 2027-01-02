@@ -196,10 +196,13 @@ flowchart TD
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-9 | Approved focused validation | done |
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
 | T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium · high | wc-7272e44f1730-worker-8 | Approved focused validation | done |
-| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-10 | Approved focused validation | in_progress |
+| T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · xhigh | wc-7272e44f1730-worker-10 | Approved focused validation | done |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | in_progress |
 
 ## Log
+
+- 2027-01-01 — T4 accepted (band: self): independently reran the replacement's four-file suite, 148 tests passed. One earlier run saw an asynchronous queue assertion before the offer finished enqueueing. The integrated fixture waits for the durable notification before asserting on it.
+- 2027-01-01 — Choice: T4, ownership: use the shared board and thread versions to fence fresh dispatch, keep opaque offers and source claims in the router, and use the session queue receipt to deduplicate enqueue after restart. Treat unreadable authority and a handoff in progress as a delivery hold. After integration the existing router watcher is the one workspace activation rule, and the Hub lifecycle runs against the real service in focused tests.
 
 - 2027-01-01 — T3 accepted (band: self): 133 focused viewer tests and 5 native/machine relay tests passed independently.
 - 2027-01-01 — Choice: T3, private delivery: share a scoped machine route for both lead profiles, use a tri-state check in all dispatch paths, and save a bounded receipt for each offer in the thread queue transaction. Reuse the existing private-field projection. Add coverage in session-history and project-lead suites because the hub delivery file is frozen.
