@@ -68,6 +68,7 @@ class Hub {
       require('./consultation.js').threadChanged(this, thread);
       require('./packages.js').afterThreadWrite(this, thread);
       require('./project-follow.js').afterThreadWrite(this, thread, meta);
+      this.linearUpdates?.threadChanged(thread, meta?.previous);
     };
     this.state.afterThreadDelete = id => {
       this.threadWork.remove(id);
@@ -80,6 +81,7 @@ class Hub {
     this.linear = new (require('./linear').Linear)(this, origins);
     this.linearBoardInterval = linearBoardInterval;
     this.linearBoard = new (require('./linear-board').LinearBoard)(this);
+    this.linearUpdates = new (require('./linear-updates').LinearUpdates)(this);
     this.linearSetup = new (require('./linear-setup').LinearSetup)(this);
     this.linearBoard.onTurnedOn(input => this.linearSetup.turnedOn(input));
     this.linearBoard.onTurnedOff(async input => this.linearSetup.refresh((await this.linearBoard.project(input)).key));
@@ -209,11 +211,12 @@ class Hub {
     this.waitTimer = setInterval(() => { if (this.closed) return; sweepRounds(); launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
+    this.linearUpdatesTimer = setInterval(() => this.linearUpdates.tick(), 30_000);
     this.linearTimer = setInterval(() => { if (this.closed) return; launch('linearPromise', () => { this.linear.tick(); return Promise.all([this.linearBoard.sync.tick(), this.linearSetup.tick()]); }); }, this.linearTickInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
-    for (const timer of [this.asideTimer, this.archiveTimer, this.scheduleTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer, this.linearTimer]) timer.unref();
+    for (const timer of [this.asideTimer, this.archiveTimer, this.scheduleTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer, this.linearTimer, this.linearUpdatesTimer]) timer.unref();
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
@@ -243,10 +246,11 @@ class Hub {
 
   async close() {
     this.closed = true;
-    for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer', 'linearTimer']) {
+    for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer', 'linearTimer', 'linearUpdatesTimer']) {
       clearTimeout(this[field]);
       this[field] = null;
     }
+    await this.linearUpdates.close();
     await this.linear.close();
     await this.linearSetup.close();
     await Promise.all([...this.linearBoard.sync.running.values()].map(work => work.promise));

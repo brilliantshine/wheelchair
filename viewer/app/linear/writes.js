@@ -11,7 +11,7 @@ const sameOwner = (a, b) => Boolean(a && b && a.person_id === b.person_id && a.w
 const DAY = 86400000, KEEP = 30 * DAY;
 const FIRST_RETRY = 5000, MAX_RETRY = 300000;
 const fields = {
-  createIssue: ['team_id', 'title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'priority'],
+  createIssue: ['team_id', 'title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'priority', 'parent_id'],
   updateIssue: ['title', 'description', 'project_id', 'assignee_id', 'state_id', 'label_ids', 'add_label_ids', 'remove_label_ids', 'priority'],
   createComment: ['body', 'parent_id'], updateComment: ['comment_id', 'body']
 };
@@ -23,8 +23,9 @@ function validate(request) {
   if (owner !== undefined && (!owner || typeof owner !== 'object' || Array.isArray(owner) || Object.keys(owner).sort().join() !== 'person_id,workspace_id' || !id(owner.person_id) || !id(owner.workspace_id))) throw new LinearError('invalid');
   if (by_user !== undefined && (op !== 'createIssue' || by_user !== true)) throw new LinearError('invalid');
   if (expect !== undefined) {
-    if (op !== 'updateIssue' || !expect || typeof expect !== 'object' || Array.isArray(expect) || !Object.keys(expect).length || Object.keys(expect).some(key => !['assignee_id', 'state_id', 'labels'].includes(key))) throw new LinearError('invalid');
+    if (op !== 'updateIssue' || !expect || typeof expect !== 'object' || Array.isArray(expect) || !Object.keys(expect).length || Object.keys(expect).some(key => !['assignee_id', 'state_id', 'labels', 'title', 'description'].includes(key))) throw new LinearError('invalid');
     for (const key of ['assignee_id', 'state_id']) if (Object.hasOwn(expect, key) && expect[key] !== null && !id(expect[key])) throw new LinearError('invalid');
+    for (const key of ['title', 'description']) if (Object.hasOwn(expect, key) && expect[key] !== null && typeof expect[key] !== 'string') throw new LinearError('invalid');
     if (Object.hasOwn(expect, 'labels')) {
       const labels = expect.labels;
       if (!labels || typeof labels !== 'object' || Array.isArray(labels) || Object.keys(labels).sort().join() !== 'among,present' || !ids(labels.among) || !ids(labels.present) || labels.present.some(value => !labels.among.includes(value))) throw new LinearError('invalid');

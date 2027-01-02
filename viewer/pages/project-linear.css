@@ -4,6 +4,7 @@
 .linear-remembered { margin: 4px 6px 4px 0; }
 .linear-board-settings hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
 .linear-board-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.linear-board-switch ~ .linear-board-switch { margin-top: 20px; }
 .linear-board-settings label, .linear-board-follow { display: block; font-weight: 600; }
 .linear-board-follow > button, .linear-board-settings label > select { display: block; margin-top: 6px; }
 .linear-board-mapping { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

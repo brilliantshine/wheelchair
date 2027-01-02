@@ -29,6 +29,7 @@ Rules for every card:
 - A card is accepted only for the thread your session belongs to.
 - On success `card.js` prints exactly one JSON line. For a kind that makes a stored card it is
   `{"id":"<id>","kind":"<kind>"}`; for `title`, `resolve`, `retract` and `disposition` it is `{"ok":true}`.
+  An `issue` receipt is `{"ok":true,"linear":"saved"}` (or `off`, `unlinked`, `out-of-scope` instead of `saved`); it is relayed synchronously and is never queued.
   A `lesson` receipt also names the lesson: `{"id":"<id>","kind":"lesson","lesson":"<lesson id>"}`
   when a notice was recorded, and `{"kind":"lesson","lesson":"<lesson id>"}` (no card id) when
   the hub found the same lesson already saved and recorded no new notice.
@@ -72,6 +73,7 @@ Rules for every card:
 | `permit` | yes | lead | no |
 | `linear_create` | yes | hub | no |
 | `lesson` | yes | lead, sub-lead, worker, mapper | no |
+| `issue` | never | lead | no |
 | `title` | never | lead | no |
 | `resolve` | never | lead | no |
 | `retract` | never | lead | no |

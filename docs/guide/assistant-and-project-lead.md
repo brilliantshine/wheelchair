@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:749-808`, `viewer/app/threads.js:1711-1719`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2603-2611`, `viewer/pages/thread/follows.js:222`
+Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:693-752`, `viewer/app/threads.js:1711-1719`, `viewer/app/state.js:527`, `viewer/app/state.js:562`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:5`, `viewer/app/balancer.js:72-112`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-120`, `viewer/pages/settings.js:2603-2611`, `viewer/pages/thread/follows.js:222`
 
 ### When does the assistant consult a project lead?
 
@@ -120,7 +120,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, `permit`, or **Create in Linear?**), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:268-283`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:277-281`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:641`, `viewer/app/assistant-actions.js:250-253`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:268-283`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:277-281`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:641`, `viewer/app/assistant-actions.js:250-253`, `machine/lib/native/tools.js:15`
 
 ### Can a project lead start its own research helpers?
 
@@ -182,4 +182,4 @@ Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-31
 
 If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:628-637`, `viewer/app/hub.js:638-642`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:632-641`, `viewer/app/hub.js:642-646`, `viewer/pages/thread/stub.js:265`, `viewer/pages/thread/lead-status.js:24`, `viewer/pages/assistant-popup.js:1268`, `viewer/pages/assistant-popup.js:1277`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`

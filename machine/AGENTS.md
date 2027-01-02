@@ -89,6 +89,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
 | `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
 | `lib/native/tools.js` | Native tool profiles and launch descriptions, including loaded server names, long Antigravity scripts, shell grants, image reading, role-scoped calls and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a turn. |
+| `lib/native/card-result.js` | Shapes project lead card tool results from server answers without claiming unconfirmed or queued closes. |
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
 | `lib/native/shell.js` | Authorizes every shell command against the saved and current grant, session, group, build and checkout bindings; returns verifier and drafter pins and HEADs. Runs Bash jobs, waits and cancellation per turn. |
 | `lib/native/check.js` | Validates the pinned checkouts, exports one Git revision per repository into a disposable Linux Bubblewrap environment, and bounds command lifetime and output. |

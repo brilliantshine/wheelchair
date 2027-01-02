@@ -11,7 +11,16 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
    words, 2–5 lines of scope, and `needs`: earlier items whose merge it waits on. Write a
    JSON file `{ "items": [{ "id", "title", "scope", "needs": [item id] }] }` and save it
    with `node <root>/viewer/app/wc.js package roadmap --file <json>`, which prints the new
-   `rev`. Show it in a `question` card with `roadmap_rev: <rev>`, question “Start the
+   `rev`.
+
+   Send your own `issue` text before saving the roadmap. After each save, send titles and
+   descriptions for new parts in an `issue` card before asking the user to confirm. Write
+   them for teammates; never send the roadmap titles or scope, which are in the user's
+   private words. You may reword parts at any time. Removed items' sub-issues are cancelled.
+   If `linear.parts_missing` still lists an item after you sent both its title and
+   description, Linear refused it: try different text once, then leave it.
+
+   Show the roadmap in a `question` card with `roadmap_rev: <rev>`, question “Start the
    package with this roadmap?”, and options with ids `confirm` and `change` (see
    `cards-lead.md`). Only the confirm button confirms. If Collin types an answer in the
    card or chat, act on what he wrote; a change needs a new save. If he meant yes, resolve

@@ -107,7 +107,7 @@ test('pages, filters, archived lookups, shapes, and writes', async t => {
   assert.equal((await reads.viewer()).workspace.url_key, 'workspace-key');
   const issue = await reads.createIssue({ id: 'issue', team_id: team, title: 'First', description: 'AGENT', label_ids: Array.from({ length: 25 }, (_, i) => `label-${i}`) });
   assert.equal(issue.label_ids.length, 25); assert.equal(issue.agent_written, true);
-  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'creator_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'trashed', 'agent_written'].sort());
+  assert.deepEqual(Object.keys(issue).sort(), ['id', 'identifier', 'url', 'title', 'description', 'priority', 'team_id', 'project_id', 'assignee_id', 'creator_id', 'state_id', 'label_ids', 'created_at', 'updated_at', 'archived_at', 'trashed', 'agent_written', 'parent_id'].sort());
   const updated = await reads.updateIssue('issue', { title: 'Changed', add_label_ids: ['another'], remove_label_ids: ['label-0'] });
   assert.equal(updated.title, 'Changed'); assert.equal(updated.label_ids.length, 25);
   assert(updated.updated_at > issue.updated_at);
@@ -339,7 +339,7 @@ test('all write fields round trip and agent attribution can be false', async t =
   const { reads, fake } = await setup(t);
   const time = '2026-01-01T00:00:00.000Z';
   const issue = await reads.createIssue({ id: 'i', team_id: 't', title: 'Title', description: 'plain', project_id: 'p', assignee_id: 'a', state_id: 's', label_ids: ['l'], priority: 3 });
-  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', creator_id: fake.data.issues[0].creator.id, state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, trashed: false, agent_written: false });
+  assert.deepEqual(issue, { id: 'i', identifier: 'EX-1', url: 'https://example.invalid/issue', title: 'Title', description: 'plain', priority: 3, team_id: 't', project_id: 'p', assignee_id: 'a', creator_id: fake.data.issues[0].creator.id, state_id: 's', label_ids: ['l'], created_at: time, updated_at: time, archived_at: null, trashed: false, agent_written: false, parent_id: null });
   const changed = await reads.updateIssue('i', { team_id: 't2', title: 'New', description: 'AGENT', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['x'], add_label_ids: ['y'], remove_label_ids: ['x'], priority: 1 });
   assert.deepEqual(changed, { ...issue, title: 'New', description: 'AGENT', priority: 1, team_id: 't2', project_id: 'p2', assignee_id: 'a2', state_id: 's2', label_ids: ['y'], updated_at: '2026-01-01T00:00:00.001Z', agent_written: true });
   const comment = await reads.createComment({ id: 'c', issue_id: 'i', parent_id: 'parent', body: 'plain' });

@@ -894,3 +894,21 @@ test('a phone pick keeps the values seen when the card was picked', async ({ pag
   await page.mouse.up();
   expect(sent.seen.state_id).toBe('open-a');
 });
+
+test('an issue held by an unstarted part stays off the board', async ({ page }) => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { startServer } = require('./helpers/server');
+  const { stateDir, root, port } = ctx.server;
+  await ctx.server.stop();
+  const file = path.join(stateDir, 'linear', 'boards.json');
+  const data = JSON.parse(await fs.readFile(file, 'utf8'));
+  const entry = Object.values(data.projects).find(row => row.path === project);
+  entry.updates.parts = { coordinator: { item: { issue_id: 'alpha', cancelled: false } } };
+  await fs.writeFile(file, JSON.stringify(data));
+  ctx.server = await startServer({ stateDir, cacheRoot: root, port, env: { WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_CHECK_GAP_MS: '0' } });
+  await page.reload();
+  await expect.poll(async () => {
+    await page.evaluate(() => window.WCProjectBoard.refresh());
+    return [await page.locator('.board-card').filter({ hasText: 'Invented beta' }).count(), await page.locator('.board-card').filter({ hasText: 'Invented alpha' }).count()];
+  }, { intervals: [50] }).toEqual([1, 0]);
+});

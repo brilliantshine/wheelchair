@@ -35,6 +35,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
+| `app/card-admission.js`, `done-rows.js` | Which cards the assistant and project leads may not post, and matching a pressed `done` row to its saved text. |
 | `app/card-press-requests.js` | Press handlers for `reach` and `permit` cards, moved out of `threads.js`. |
 | `app/stub-append.js` | Shared append helper for adding text to an unopened stub idea (`cards.js` and `linear-setup/runner-rows.js`). |
 | `app/lead-recipient.js` | Same-thread delivery to the thread's active lead (including leads that took over by account succession) and designer feedback eligibility. |
@@ -167,13 +168,19 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/compact.js`, `app/chat-sent.js` | Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent input reuse, and indexed transcript receipt reconciliation. |
 | `app/chat-notices.js`, `app/chat-encoding.js` | Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators. |
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
-| `app/linear-board/store.js` | Per-project Linear board settings, links, issues, changes and problems. |
-| `app/linear-board/match.js` | Pure lane, state, category and label matching. |
-| `app/linear-board/sync.js` | Full reads and watcher events for Linear boards. |
-| `app/linear-board/changes.js` | Queued board changes, settlement, retry and dismissal. |
-| `app/linear-board/actions.js` | Linking, creating, moving, assigning and taking on issues. |
-| `app/linear-board/index.js` | Board service entry, settings, searches and issue projections. |
+| `app/linear-board/store.js` | Per-project Linear board settings, links, issues, changes, problems, automatic-update records (`entry.updates`), `trackedIssues` and `unstartedPart`. |
+| `app/linear-board/match.js` | Pure lane, state, category, label and finish-state matching. |
+| `app/linear-board/sync.js` | Full reads (including `trackedIssues` without board placement) and watcher events for Linear boards. |
+| `app/linear-board/changes.js` | Queued board changes, issue finish/cancel/reopen wishes, settlement, retry and dismissal. |
+| `app/linear-board/actions.js` | Linking, creating (`reserveCreate` shared with automatic creation), moving, assigning, taking on issues and refusing Link/Start on unstarted parts. |
+| `app/linear-board/index.js` | Board service entry, settings (including `new_issues` and `new_issues_team`), searches and issue projections. |
 | `app/linear-board/routes.js` | Linear board HTTP routes and validation. |
+| `app/linear-updates/index.js` | `hub.linearUpdates`: automatic Linear issue creation, status comments, key moments, rewording, finishing/reopening, reminders and `session list` state. |
+| `app/linear-updates/steps.js` | Pure step selection and fixed wording for status, key-moment comments, descriptions and suffixes. |
+| `app/linear-updates/runs.js` | Scope checks, per-round run creation and link-change resets, and board lookup. |
+| `app/linear-updates/outbox.js` | Outgoing comment and rewording queue rows, handover to `writes.add` and settlement. |
+| `app/linear-updates/parts.js` | Package sub-issue reservation, cancellation of removed items, handoff on part start and missing-part reporting. |
+| `app/linear-updates/card.js` | Acceptance of `issue` cards and clearing `blocked` on `done`. |
 | `app/linear/index.js`, `app/linear/workspace.js`, `app/linear/projects.js`, `app/linear/attempts.js`, `app/linear/upgrade.js` | Linear service entrance, per-workspace services, project choices, sign-in attempts and earlier-layout upgrade. |
 | `app/linear/registration.js`, `app/linear/signin.js`, `app/linear/routes.js` | Linear registration, stored sign-ins and settings routes. |
 | `app/linear/client.js`, `app/linear/reads.js`, `app/linear/writes.js`, `app/linear/changes.js` | Linear transport and limits, reads, durable write queue and change checking and delivery. |
@@ -269,10 +276,11 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
 | `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
 | `test/linear-board*.test.js`, `test/linear-guarded-writes.test.js` | Linear board matching, synchronization, actions, guarded writes and recovery tests. |
+| `test/linear-updates*.test.js` (including `linear-updates-moments.test.js` for key-moment lifecycles), `test/helpers/linear-updates.js`, `test/helpers/package-linear.js` | Automatic Linear thread-issue steps, runs, outbox, package sub-issue and handover tests and helpers. |
 | `test/app-board-linear.spec.js`, `test/app-new-thread-linear.spec.js` | Linear board and issue-start browser tests. |
 | `test/helpers/linear-board.js` | Shared Linear board test setup. |
 | `test/linear-client.test.js`, `test/linear-changes.test.js`, `test/linear-signin.test.js`, `test/linear-writes.test.js`, `test/linear-hub.test.js`, `test/linear-privacy.test.js`, `test/linear-fake.test.js`, `test/linear-isolation.test.js`, `test/linear-upgrade.test.js`, `test/linear-workspaces.test.js`, `test/linear-settings.spec.js`, `test/project-linear.spec.js`, `test/helpers/linear.js`, `test/helpers/linear-service.js` | Linear service, isolation, upgrade, hub, privacy and browser tests and fake service fixtures. |
-| `test/linear-resource-writes.test.js`, `test/linear-board-on.test.js`, `test/linear-setup.test.js`, `test/linear-setup-edits.test.js`, `test/linear-setup-runner.test.js`, `test/linear-setup-refusals.test.js`, `test/linear-setup-wake.test.js`, `test/linear-create-card.test.js`, `test/project-lead-linear.test.js`, `test/linear-create-card.spec.js`, `test/linear-setup.spec.js`, `test/helpers/linear-setup.js` | Linear resource writes, setup job, edits, runner, refused lookups, wake, `linear_create` card, project-lead Linear actions, browser specs and setup test helper. |
+| `test/linear-resource-writes.test.js`, `test/linear-board-on.test.js`, `test/linear-setup.test.js`, `test/linear-setup-edits.test.js`, `test/linear-setup-runner.test.js`, `test/linear-setup-thread-issues.test.js`, `test/linear-setup-refusals.test.js`, `test/linear-setup-wake.test.js`, `test/linear-create-card.test.js`, `test/project-lead-linear.test.js`, `test/linear-create-card.spec.js`, `test/linear-setup.spec.js`, `test/helpers/linear-setup.js` | Linear resource writes, setup job, edits, runner, automatic thread issue interaction, refused lookups, wake, `linear_create` card, project-lead Linear actions, browser specs and setup test helper. |
 | `test/` | The suites. See below |
 
 ## Thread page modules

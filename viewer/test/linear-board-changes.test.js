@@ -840,3 +840,153 @@ test('switching the board off lets a queued change finish and hands over nothing
   await ctx.hub.linearBoard.sync.tick();
   assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
 });
+
+test('finish chooses its own guarded update and preserves other waiting wishes', () => {
+  const { emptyEntry } = require('../app/linear-board/store');
+  const changes = require('../app/linear-board/changes');
+  const entry = emptyEntry({ machine: 'hub', path: '/project' });
+  entry.states = [
+    { id: 'back', team_id: 't', type: 'backlog', position: 1 },
+    { id: 'active', team_id: 't', type: 'started', position: 2 },
+    { id: 'done', team_id: 't', type: 'completed', position: 1 },
+    { id: 'cancel', team_id: 't', type: 'canceled', position: 1 }
+  ];
+  entry.lanes.t = { active: 'active' };
+  entry.issues.i = { record: { id: 'i', team_id: 't', state_id: 'back', assignee_id: null, label_ids: [] }, applied_labels: [], matching: [] };
+  const seen = { state_id: 'back', assignee_id: null, label_ids: [] };
+  changes.wish(entry, 'i', { owner: 'person', lane: 'active' }, seen, null);
+  changes.finish(entry, 'i', 'completed');
+  assert.deepEqual(entry.changes.i.sending.request.input, { state_id: 'done' });
+  assert.deepEqual(entry.changes.i.sending.request.expect, { state_id: 'back' });
+  assert.equal(entry.changes.i.waiting.wishes.owner.value, 'person');
+  assert.equal(entry.changes.i.waiting.wishes.lane, undefined);
+  entry.changes.i.sending = null;
+  entry.issues.i.record.state_id = 'done';
+  changes.finish(entry, 'i', 'started', { state_id: 'done' });
+  assert.deepEqual(entry.changes.i.sending.request.input, { state_id: 'active' });
+  entry.changes.i.sending = null;
+  entry.issues.i.record.state_id = 'cancel';
+  changes.finish(entry, 'i', 'started', { state_id: 'done' });
+  assert.equal(entry.changes.i.sending.request.input.assignee_id, 'person');
+  entry.changes.i.sending = null;
+  changes.finish(entry, 'i', 'completed');
+  assert.equal(entry.changes.i.sending, null);
+  entry.issues.i.record.state_id = 'back';
+  changes.finish(entry, 'i', 'canceled');
+  assert.equal(entry.changes.i.sending.request.input.state_id, 'cancel');
+  entry.changes.i.sending = null;
+  entry.states = entry.states.filter(state => state.type !== 'completed');
+  changes.finish(entry, 'i', 'completed');
+  assert.equal(entry.changes.i.sending, null);
+});
+
+test('finish refusal can be retried or dismissed without moving the card', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const changes = require('../app/linear-board/changes');
+  const boards = require('../app/boards');
+  const read = async () => (await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked');
+  const lane = (await read()).lane;
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'completed'));
+  await changes.handOver(owner, item, 'first');
+  await until(async () => (await read()).issue.problem?.field === 'finish');
+  assert.equal((await read()).lane, lane);
+  await owner.retry({ ...project, issue: 'first', field: 'finish' });
+  await until(async () => !(await read()).issue.waiting);
+  assert.equal(ctx.fake.data.issues[0].state.id, 'done-a');
+  assert.equal((await read()).lane, lane);
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'started', { state_id: 'done-a' }));
+  await changes.handOver(owner, item, 'first');
+  await until(async () => (await read()).issue.problem?.field === 'finish');
+  await owner.dismiss({ ...project, issue: 'first', field: 'finish' });
+  assert.equal((await read()).issue.problem, null);
+});
+
+test('finish conflicts recalculate closing wishes and drop reopening wishes', async t => {
+  for (const type of ['completed', 'canceled', 'started']) {
+    await t.test(type, async t => {
+      const ctx = await linkedSetup(t);
+      await thread(ctx, 'linked');
+      await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+      ctx.fake.data.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team: { id: 'team-a' } });
+      const owner = ctx.hub.linearBoard, item = await owner.project(project);
+      const raw = ctx.fake.data.issues[0];
+      raw.state = { id: type === 'started' ? 'done-a' : 'back' };
+      await until(() => !owner.sync.running.size);
+      await owner.sync.request(item);
+      const changes = require('../app/linear-board/changes');
+      await owner.store.change(item.key, draft => changes.finish(draft, 'first', type, { state_id: 'done-a' }));
+      assert.ok((await owner.store.get(item.key)).changes.first.sending);
+      raw.state = { id: type === 'started' ? 'back' : 'next' };
+      raw.updatedAt = '2026-02-01T00:00:00Z';
+      await changes.handOver(owner, item, 'first');
+      await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+      assert.equal(raw.state.id, type === 'started' ? 'back' : type === 'completed' ? 'done-a' : 'cancel');
+      assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+    });
+  }
+});
+
+test('finish sends separately from waiting owner and category changes', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const boards = require('../app/boards'), changes = require('../app/linear-board/changes');
+  const group = (await boards.createGroup(ctx.hub, { ...project, name: 'Label' })).group;
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const held = ctx.fake.hold('UpdateIssue');
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'completed'));
+  await changes.handOver(owner, item, 'first');
+  await deadline(held.waitUntilHeld);
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'other' });
+  await appRoute(ctx, 'PUT', 'boards/items/linked', { ...project, lane: 'backlog', group: group.id });
+  held.release();
+  await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+  const sent = ctx.fake.requests('UpdateIssue');
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0].body.variables.input, { stateId: 'done-a' });
+  assert.equal(sent[1].body.variables.input.assigneeId, 'other');
+  assert.deepEqual(sent[1].body.variables.input.addedLabelIds, ['label']);
+  assert.equal(sent[1].body.variables.input.stateId, undefined);
+});
+
+test('a waiting reopen is dropped if a teammate moved the finished issue', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'done-a' };
+  await owner.sync.request(item);
+  const held = ctx.fake.hold('UpdateIssue');
+  await boardRoute(ctx, 'POST', 'assign', { ...project, issue: 'first', assignee_id: 'other' });
+  await deadline(held.waitUntilHeld);
+  const changes = require('../app/linear-board/changes');
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'started', { state_id: 'done-a' }));
+  raw.state = { id: 'back' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  held.release();
+  await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+  assert.equal(raw.state.id, 'back');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+});
+
+test('finish refusal for a part without a card is quiet', async t => {
+  const ctx = await linkedSetup(t);
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => {
+    draft.updates.parts.c = { p: { ...emptyPart(), issue_id: 'first' } };
+    delete draft.placements.first;
+  });
+  const changes = require('../app/linear-board/changes');
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'completed'));
+  await changes.handOver(owner, item, 'first');
+  await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+  assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+});

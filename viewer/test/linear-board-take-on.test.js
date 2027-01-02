@@ -721,3 +721,97 @@ test('archiving a linked thread sends nothing', async t => {
   assert.deepEqual(board.items.map(row => row.id), ['linear:first']);
   assert.equal(ctx.fake.requests('UpdateIssue').length, 0);
 });
+
+test('an unstarted part cannot be linked or started', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const { emptyPart } = require('../app/linear-board/store');
+  await owner.store.change(item.key, draft => { draft.updates.parts.c = { p: { ...emptyPart(), issue_id: 'first' } }; });
+  const expected = { status: 409, message: "The package's coordinator starts this part." };
+  await assert.rejects(owner.link({ ...project, thread: 'linked', issue: 'first' }), expected);
+  await assert.rejects(owner.checkStart({ ...project, linear: { issue_id: 'first' } }), expected);
+});
+
+test('an unexpected issue read failure lets a linked idea open', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'idea', { stub: true, sessions: [] });
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'idea', issue: 'first' });
+  const owner = ctx.hub.linearBoard, handle = owner.handle;
+  t.after(() => { owner.handle = handle; });
+  owner.handle = async item => ({ ...await handle.call(owner, item), issue: async () => { throw Object.assign(new Error('unexpected'), { kind: 'linear-error' }); } });
+  const checked = await owner.checkOpen('idea');
+  assert.equal(checked.click, true);
+  assert.equal(checked.skip, undefined);
+  assert.equal(checked.issue, 'first');
+});
+
+test('retrying reopen leaves a teammate’s later state alone', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const changes = require('../app/linear-board/changes');
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'done-a' };
+  await owner.sync.request(item);
+  ctx.fake.fail('UpdateIssue', { code: 'FORBIDDEN' });
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'started', { state_id: 'done-a' }));
+  await changes.handOver(owner, item, 'first');
+  await until(async () => Boolean((await owner.store.get(item.key)).problems.first));
+  raw.state = { id: 'back' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  const record = await (await owner.handle(item)).issue('first');
+  await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  await owner.retry({ ...project, issue: 'first', field: 'finish' });
+  assert.equal(raw.state.id, 'back');
+  assert.equal(ctx.fake.requests('UpdateIssue').length, 1);
+  assert.equal((await owner.store.get(item.key)).changes.first.sending, null);
+  assert.equal((await owner.store.get(item.key)).problems.first, undefined);
+});
+
+test('a finish preserves the state guard of a waiting take-on', () => {
+  const changes = require('../app/linear-board/changes');
+  const entry = { changes: { first: { sending: { wishes: {} }, waiting: {
+    wishes: { take_on: {} }, expect: { state_id: 'open-a', assignee_id: null }, place: null
+  }, settled: {} } } };
+  changes.finish(entry, 'first', 'completed');
+  assert.equal(entry.changes.first.waiting.expect.state_id, 'open-a');
+});
+
+test('a newer finish wins when the earlier finish conflicts', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  ctx.fake.data.states.push({ id: 'cancel', name: 'Cancelled', type: 'canceled', position: 1, team: { id: 'team-a' } });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  await owner.sync.request(item);
+  const changes = require('../app/linear-board/changes');
+  await owner.store.change(item.key, draft => {
+    changes.finish(draft, 'first', 'completed');
+    changes.finish(draft, 'first', 'canceled');
+  });
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'next' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  await changes.handOver(owner, item, 'first');
+  await until(async () => !(await owner.store.get(item.key)).changes.first?.sending);
+  assert.equal(raw.state.id, 'cancel');
+});
+
+test('a Linear event during a finish does not move the thread', async t => {
+  const ctx = await linkedSetup(t);
+  await thread(ctx, 'linked');
+  await boardRoute(ctx, 'POST', 'link', { ...project, thread: 'linked', issue: 'first' });
+  const boards = require('../app/boards');
+  await boards.moveItems(ctx.hub, { ...project, moves: [{ thread: 'linked', lane: 'active' }] });
+  const owner = ctx.hub.linearBoard, item = await owner.project(project);
+  const changes = require('../app/linear-board/changes');
+  await owner.store.change(item.key, draft => changes.finish(draft, 'first', 'completed'));
+  const raw = ctx.fake.data.issues[0];
+  raw.state = { id: 'back' };
+  raw.updatedAt = '2026-02-01T00:00:00Z';
+  const record = await (await owner.handle(item)).issue('first');
+  await owner.sync.event(item, { type: 'change', kind: 'issue', record, workspace_id: 'workspace', current: () => true });
+  assert.equal((await boards.getBoard(ctx.hub, project)).items.find(row => row.id === 'linked').lane, 'active');
+});
