@@ -680,6 +680,7 @@ for (const scenario of ['board create and reopen', 'board return', 'board return
     hub.client.call = require('./helpers/handoff-plan').call();
     const read = hub.client.handoff;
     const nativeCalls = [];
+    let interruptApply = scenario === 'board create and reopen';
     hub.client.handoff = async (machine, input) => {
       switch (input.action) {
         case 'known': return { known: false, checked_out: [] };
@@ -698,6 +699,8 @@ for (const scenario of ['board create and reopen', 'board return', 'board return
           git.head = input.sha;
           return { result: 'landed' };
         case 'set-branch':
+          if (interruptApply) throw new Error('Synthetic interruption before apply');
+          // falls through
         case 'reopen':
           nativeCalls.push(input);
           return { result: 'ok' };
@@ -706,12 +709,19 @@ for (const scenario of ['board create and reopen', 'board return', 'board return
     };
     const { key } = await hub.linearBoard.project(board.project);
     let started = 0;
+    let interruptResume = scenario === 'board return';
     hub.restartLead = async () => {
+      if (interruptResume) throw new Error('Synthetic interruption before lead resume');
       assert.deepEqual((await hub.linearBoard.store.get(key)).links[threadId], { issue_id: issue, round: 1 });
       const [receipt] = Object.values(await hub.linearHandoffs.receipts.records());
       assert.equal(receipt.claim_sha, git.claim);
       assert.equal(receipt.attachment.id, `actual-${issue}`);
       started++;
+    };
+    const boardRow = async () => (await readBoard(ctx)).body.items.find(row => row.issue?.id === issue);
+    const seeRecovery = async () => {
+      ctx.advance(31_000);
+      await board.until(async () => (await boardRow())?.issue.handoff?.state === 'recover');
     };
     let doPickup;
     if (manual) {
@@ -721,19 +731,57 @@ for (const scenario of ['board create and reopen', 'board return', 'board return
       ctx.advance(31_000);
       let view;
       await board.until(async () => {
-        const row = (await readBoard(ctx)).body.items.find(row => row.issue?.id === issue);
+        const row = await boardRow();
         view = row?.issue.handoff;
         return view?.state === (returning ? 'return' : 'ready');
       });
       doPickup = () => pickup(ctx, view.pickup_id);
     }
+    if (interruptApply) {
+      await assert.rejects(doPickup(), /Synthetic interruption before apply/);
+      assert.equal((await hub.thread(threadId)).handoff_op.claim_landed, true);
+      await seeRecovery();
+      interruptApply = false;
+      const enqueue = hub.linearHandoffs.queuePickupReceipt;
+      hub.linearHandoffs.queuePickupReceipt = async () => { throw new Error('Synthetic receipt enqueue interruption'); };
+      try {
+        await assert.rejects(doPickup(), /Synthetic receipt enqueue interruption/);
+        const pending = await hub.thread(threadId);
+        assert.equal(pending.handoff_op.applied, true);
+        assert.equal(pending._linear_handoff_pickup.resumed, false);
+        await seeRecovery();
+      } finally {
+        hub.linearHandoffs.queuePickupReceipt = enqueue;
+      }
+    }
     const applied = await doPickup();
     assert.deepEqual(applied, { status: 200, body: { id: threadId, outcome: returning ? 'advanced' : 'created' } });
+    if (interruptResume) {
+      const pending = await hub.thread(threadId);
+      assert.equal(pending.handoff_op, undefined);
+      assert.equal(pending._linear_handoff_pickup.resumed, false);
+      await seeRecovery();
+      interruptResume = false;
+      assert.deepEqual(await doPickup(), { status: 200, body: { id: threadId, outcome: 'opened' } });
+    }
     assert.equal(started, 1);
     assert.equal((await hub.thread(threadId)).handed_off, null);
+    assert.equal((await hub.thread(threadId))._linear_handoff_pickup.resumed, true);
+    if (!manual) {
+      const active = await boardRow();
+      assert.equal(active.id, threadId);
+      assert.equal(active.issue.handoff, undefined);
+      // Finish the first detached discovery, then force another attachment read.
+      await hub.linearHandoffs.recipients.running;
+      const reads = ctx.fake.requests('FileAttachments').length;
+      ctx.advance(31_000);
+      await boardRow();
+      await hub.linearHandoffs.recipients.running;
+      assert.ok(ctx.fake.requests('FileAttachments').length > reads);
+      assert.equal((await boardRow()).issue.handoff, undefined);
+    }
     assert.deepEqual(await doPickup(), { status: 200, body: { id: threadId, outcome: 'opened' } });
     assert.equal(started, 1);
-    assert.deepEqual(nativeCalls.map(call => call.action), ['claim-commit', 'claim-push', 'set-branch', 'reopen']);
     const entry = await hub.linearBoard.store.get(key);
     assert.deepEqual(entry.links, { [threadId]: { issue_id: issue, round: 1 } });
     assert.deepEqual(entry.handoff_reservations, {});
@@ -744,6 +792,16 @@ for (const scenario of ['board create and reopen', 'board return', 'board return
     const attachment = ctx.fake.data.attachments.find(row => row.id === `actual-${issue}`);
     assert.equal(attachment.metadata.pickup_claim_sha, git.claim);
     assert.equal(ctx.fake.requests('UpdateAttachmentReceipt').length, 1);
+    if (!manual) {
+      assert.deepEqual(await doPickup(), { status: 200, body: { id: threadId, outcome: 'opened' } });
+      assert.equal(started, 1);
+      const archived = await hub.thread(threadId);
+      archived.archived = true;
+      await hub.save(archived);
+      await assert.rejects(doPickup(), error => [404, 409].includes(error.status));
+      assert.equal(started, 1);
+    }
+    assert.deepEqual(nativeCalls.map(call => call.action), ['claim-commit', 'claim-push', 'set-branch', 'reopen']);
   });
 }
 

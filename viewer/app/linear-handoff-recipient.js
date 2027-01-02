@@ -124,7 +124,7 @@ const samePickup = (saved, row) => saved?.digest === row.metadata.sha256 &&
 async function target(hub, item, entry, row, visibleThread) {
   const m = row.metadata;
   const thread = await threadOf(hub, m.thread_id);
-  if (thread && (thread.archived || (await hub.linearBoard.project(thread)).key !== item.key)) throw stale();
+  if (thread && (thread.archived || thread._archive_operation || (await hub.linearBoard.project(thread)).key !== item.key)) throw stale();
   const linked = entry.links[m.thread_id]?.issue_id === row.issue_id;
   const held = entry.handoff_reservations?.[m.thread_id];
   const reservation = held?.digest === m.sha256 ? held : null;
@@ -135,7 +135,7 @@ async function target(hub, item, entry, row, visibleThread) {
     return { thread, state: 'recover' };
   }
   if (thread && !thread.handed_off && samePickup(thread._linear_handoff_pickup, row) && linked) {
-    return { thread, state: 'recover' };
+    return { thread, state: thread._linear_handoff_pickup.resumed === true ? 'completed' : 'recover' };
   }
   if (!thread && !linked) return { thread, state: 'ready' };
   if (!thread?.handed_off || thread.handed_off.head === m.head || !linked ||
@@ -275,6 +275,10 @@ class Recipients {
     try {
       await checkLocal(this.owner, context);
       const { thread, state } = await target(this.hub, item, entry, row, visibleThread);
+      if (state === 'completed') {
+        await liveIssue(this.hub, item, context.linear, { board: true });
+        return;
+      }
       const proof = await inspect(this.hub, item, context, thread, file);
       if (state === 'recover' && (!thread.handoff_op || proof.remote_tip !== file.head)) {
         const claim = thread.handoff_op?.claim_sha || thread._linear_handoff_pickup?.claim_sha;
@@ -300,9 +304,18 @@ class Recipients {
     const live = await liveIssue(this.hub, item, scope, { board: true });
     const candidate = this.boards.get(item.key)?.issues.get(input.issue);
     if (candidate) { candidate.view = undefined; candidate.next = 0; }
-    const exact = await this.latest(live.linear, await attachments(live.linear, scope));
+    const choices = await attachments(live.linear, scope);
+    const requested = choices.find(row => pickupId(item.key, row) === input.pickup_id);
+    if (!requested) throw stale();
+    const visibleThread = visible.is_issue ? null : visible.id;
+    // A completed replay addresses this export even when a newer attachment exists.
+    const replaying = requested.metadata.thread_id === visibleThread &&
+      (await target(this.hub, item, live.entry, requested, visibleThread)).state === 'completed';
+    const exact = replaying ? await exactBytes(live.linear, requested) : await this.latest(live.linear, choices);
     if (!exact || pickupId(item.key, exact.row) !== input.pickup_id) throw stale();
-    const view = await this.check(item, live.entry, exact, visible.is_issue ? null : visible.id);
+    const view = await this.check(item, live.entry, exact, visibleThread);
+    if (!view) return input.check_only ? { handoff: null } : { id: exact.file.thread.id, outcome: 'opened' };
+    if (replaying) throw stale();
     if (candidate && this.boards.get(item.key)?.issues.get(input.issue) === candidate) {
       candidate.view = view;
       candidate.next = this.hub.now() + INTERVAL;
@@ -311,9 +324,14 @@ class Recipients {
     if (view.state === 'blocked') throw refuse('linear-access', 409, view.reason);
     if (typeof require('./handoff-import').prepareLinearPickup !== 'function') throw refuse('linear-access', 503, 'Native Linear pickup is unavailable.');
     const pin = { key: item.key, id: exact.row.id, digest: exact.row.metadata.sha256 };
-    const result = await this.admission.run(pin, () => this.hub.importHandoff(exact.bytes, input.machine, input.project));
-    if (result.id !== exact.file.thread.id) throw stale();
-    return { id: result.id, outcome: result.outcome };
+    try {
+      const result = await this.admission.run(pin, () => this.hub.importHandoff(exact.bytes, input.machine, input.project));
+      if (result.id !== exact.file.thread.id) throw stale();
+      return { id: result.id, outcome: result.outcome };
+    } finally {
+      // Import can change a return or recovery row without changing its board ID.
+      this.boards.get(item.key)?.issues.delete(input.issue);
+    }
   }
 
   async unclaimed(context) {
