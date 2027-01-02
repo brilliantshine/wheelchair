@@ -61,7 +61,46 @@ test('workspace handles follow choices and isolated tokens are redacted', async 
   await assert.rejects(service.forProject({ machine: 'hub', project: '/work' }), e => e.kind === 'not-connected' && e.message === 'This project has no Linear workspace.');
   await service.projects.move(project, { from: null, to: 'first', waiting: 0 });
   const handle = await service.forProject({ machine: 'hub', project: '/work' }); assert.equal(handle.identity().person.name, 'Person One');
-  await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+  first.data.issues.push({ id: 'issue', assignee: { id: 'recipient' } });
+  second.data.issues.push({ id: 'issue', assignee: { id: 'second-recipient' } });
+  const input = { issueId: 'issue', assigneeId: 'recipient', bytes: Buffer.from('synthetic') };
+  await assert.rejects(handle.files.upload({ ...input, onAsset: () => { first.data.issues[0].assignee = { id: 'new-recipient' }; } }), { kind: 'conflict' });
+  assert.equal(fake.requests('AssetPut').length, 0);
+  first.data.issues[0].assignee = { id: 'recipient' };
+  const { assetUrl } = await handle.files.upload(input);
+  const activeSignin = service.items.get('first').signin;
+  const oldSignin = activeSignin.record;
+  await assert.rejects(handle.files.upload({ ...input, onAsset: async () => {
+    first.signInAs({ id: 'replacement', name: 'Replacement' });
+    await activeSignin.save({ ...oldSignin, ...first.grant(), person: first.person });
+  } }), { kind: 'workspace-changed' });
+  assert.equal(fake.requests('AssetPut').length, 1);
+  assert.throws(() => handle.files.download({ assetUrl }), { kind: 'workspace-changed' });
+  await activeSignin.save(oldSignin);
+
+  const makeRecord = (id, issueId, url) => ({ id, issue: { id: issueId }, url, title: id, subtitle: null, metadata: {}, updatedAt: new Date().toISOString() });
+  first.data.attachments.push(...Array.from({ length: 27 }, (_, i) => makeRecord(`attachment-${i}`, 'issue', `https://uploads.linear.app/first/${i}`)));
+  first.data.attachments.push(makeRecord('other-issue-attachment', 'different-issue', assetUrl));
+  first.data.attachments.push(makeRecord('external-link', 'issue', 'https://example.invalid/file'));
+  const page = await handle.files.list({ issueId: 'issue', first: 250 });
+  assert.equal(page.attachments.length, 25);
+  assert(page.next);
+  assert.equal(first.requests('FileAttachments').at(-1).body.variables.first, 25);
+  assert.deepEqual((await handle.files.list({ issueId: 'issue', after: page.next })).attachments.map(row => row.id), ['attachment-25', 'attachment-26']);
+  first.data.attachments[0].title = 'Fresh title';
+  assert.equal((await handle.files.list({ issueId: 'issue' })).attachments[0].title, 'Fresh title');
+
+  const paused = first.holdAfterApplying('FileAttachments');
+  const stalePage = handle.files.list({ issueId: 'issue' });
+  const rejectsStalePage = assert.rejects(stalePage, { kind: 'workspace-changed' });
+  try {
+    await deadline(paused.waitUntilHeld);
+    await service.projects.move(project, { from: 'first', to: 'second', waiting: 0 });
+  } finally { paused.release(); }
+  await rejectsStalePage;
+  const otherHandle = await service.forProject({ machine: 'hub', project: '/work' });
+  assert.deepEqual(await otherHandle.files.list({ issueId: 'issue' }), { attachments: [], next: null });
+  await assert.rejects(otherHandle.files.download({ assetUrl }), { kind: 'not-allowed' });
   assert.throws(() => handle.status(), e => e.kind === 'workspace-changed');
   assert.deepEqual((await service.workspaces()).map(w => w.name), ['First', 'Second']);
   const publicText = JSON.stringify(await service.workspaces()); assert(!publicText.includes(one.access_token)); assert(!publicText.includes(two.refresh_token));
