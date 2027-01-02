@@ -119,13 +119,13 @@ Source: `viewer/app/chat-comparisons.js:40-60`, `viewer/pages/thread/gallery.js:
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:130`, `viewer/pages/thread/chat-view.js:121`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:144`
+Source: `viewer/pages/thread.html:131`, `viewer/pages/thread/chat-view.js:121`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:159`
 
 ### How do I search a thread's history?
 
 On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In the Assistant’s or project lead’s own thread, tap the magnifying glass in the header instead. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
 
-Source: `viewer/pages/thread.html:123-129`, `viewer/pages/thread/navigation.js:26-27`, `viewer/pages/thread/navigation.js:216`, `viewer/pages/thread/navigation.js:28-72`, `viewer/pages/thread/head.js:97-109`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
+Source: `viewer/pages/thread.html:124-129`, `viewer/pages/thread/navigation.js:26-27`, `viewer/pages/thread/navigation.js:216`, `viewer/pages/thread/navigation.js:28-72`, `viewer/pages/thread/head.js:97-109`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
 ### What happens when I type a long message?
 
@@ -267,7 +267,7 @@ The **Group** picker sits near the top of the **⋯** menu for open, non-special
 
 A project's **Work** tab lists features by stage; **Settings** holds its Linear workspace, verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread/head.js:111-138`, `viewer/pages/thread/head-menu.js:93`, `viewer/app/boards.js:135`, `viewer/pages/thread.html:85`, `viewer/pages/thread.html:163`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread/layout.js:126`, `viewer/pages/thread/layout.js:135`, `viewer/pages/thread/layout.js:144`, `viewer/pages/thread/layout.js:145`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread/head-menu.js:137-149`, `viewer/pages/thread/head-menu.js:168-171`, `viewer/pages/thread/head.js:83-95`, `viewer/pages/thread/head.js:141-213`, `viewer/pages/thread/files.js:79-96`, `viewer/pages/thread/files.js:374-391`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread/files.js:284`, `viewer/pages/projects.html:70`, `viewer/pages/projects.html:62`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:119-122`, `viewer/pages/projects.html:132`, `viewer/pages/projects.js:295`
+Source: `viewer/pages/thread/head.js:111-138`, `viewer/pages/thread/head-menu.js:93`, `viewer/app/boards.js:135`, `viewer/pages/thread.html:86`, `viewer/pages/thread.html:188`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:660`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:661`, `viewer/pages/thread.css:662`, `viewer/pages/app.css:164`, `viewer/pages/thread/layout.js:126`, `viewer/pages/thread/layout.js:135`, `viewer/pages/thread/layout.js:144`, `viewer/pages/thread/layout.js:145`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread/head-menu.js:137-149`, `viewer/pages/thread/head-menu.js:168-171`, `viewer/pages/thread/head.js:83-95`, `viewer/pages/thread/head.js:141-213`, `viewer/pages/thread/files.js:79-96`, `viewer/pages/thread/files.js:374-391`, `viewer/pages/thread.css:284-300`, `viewer/pages/thread.css:318-323`, `viewer/pages/thread.css:369-386`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread/files.js:284`, `viewer/pages/projects.html:70`, `viewer/pages/projects.html:62`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:119-122`, `viewer/pages/projects.html:132`, `viewer/pages/projects.js:295`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -289,13 +289,13 @@ Source: `viewer/app/boards.js:92-104`, `viewer/pages/threads.js:318-326`, `viewe
 
 Yes. A package header shows counts for the roadmap, and the compact list keeps active parts, parts that need you, and the currently open part visible. Use **Show all** to reveal the remaining parts under **Waiting**, **Done / archived**, or **Other**. When you collapse the entire package, it stays collapsed after reload. Search can show a matching part inside a folded package, and visiting Archived or clearing Search restores your active list folds.
 
-Source: `viewer/pages/thread-list-rules.js:33-59`, `viewer/pages/threads.js:59-64`, `viewer/pages/threads.js:199-271`, `viewer/pages/threads.js:705-712`
+Source: `viewer/pages/thread-list-rules.js:34-59`, `viewer/pages/threads.js:59-64`, `viewer/pages/threads.js:199-271`, `viewer/pages/threads.js:705-712`
 
 ### Can I resize the sidebars on desktop?
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:714`, `viewer/pages/thread/layout.js:114`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:735`, `viewer/pages/threads.js:796-804`, `viewer/pages/thread/layout.js:262-270`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
