@@ -135,7 +135,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: Build project navigation and compact package disclosure across both list entry points, including coverage and guide | `viewer/pages/{thread-list-rules.js,threads.js,threads.html,thread.html,app.css,views.css}`, `viewer/AGENTS.md`, focused list and package specs and fixtures, `test-support/test-map.json` if needed, guide and affected source links | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-2 | `node test-support/code-checks.js`, `npm --prefix viewer test -- thread-list-rules.test.js`, `npm --prefix viewer run test:browser -- app-threads.spec.js app-packages.spec.js` and any behavior-named sibling added | done |
-| T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-3 | code checks, focused Node and browser specs, real open/Done payload | in_progress |
+| T2 | Keep local package members awaiting merge visible and active, preserving the backend done count | `viewer/pages/thread-list-rules.js`, `viewer/test/thread-list-rules.test.js`, `viewer/test/app-project-index.spec.js` and its fixture if needed | standard / GPT gpt-6.2-sol | wc-ce10b428aeca-worker-3 | code checks, focused Node and browser specs, real open/Done payload | done |
 
 ## Log
 
@@ -154,3 +154,9 @@ flowchart TD
 - 2027-01-01 — T1 accepted (band: self): inspected the diff and all report pages, independently passed code checks, 4 Node tests and 184 browser tests, and checkpointed the three approved comparisons and supplementary desktop disclosure.
 
 - 2027-01-01 — Verification attempt 1 confirmed the approved layouts and found the package classification gap. See REMEDIATION-1.md.
+
+- 2027-01-01 — Choice: T2, the pure owner no longer accepts a package stage in its ordinary completion predicate.
+- 2027-01-01 — Choice: T2, the Node test uses distinct standalone and package member IDs with the same Done status.
+- 2027-01-01 — Choice: T2, the browser case adds one receipt to the existing Vivarium fixture and opens the coordinator to compare counts on one page.
+- 2027-01-01 — Choice: T2, the screenshot reuses the existing optional 340 × 900 capture helper.
+- 2027-01-01 — T2 accepted (band: scout): no deviations, original capture checkpointed, code checks and independent reruns passed (4 Node, 185 browser).
