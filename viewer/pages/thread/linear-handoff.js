@@ -284,7 +284,7 @@ function downloadPreview(name, snapshot) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function excerpt(history) {
+function excerpt(history, snapshot) {
   const box = group('lh-excerpt', group('lh-excerpt-head', el('span', '', 'Chat excerpt being shared'),
     el('span', '', Math.min(3, history.length) + ' of ' + history.length)));
   const entries = history.map(({ who, at, text }) => group('lh-entry' + (who === 'user' ? ' user' : ''),
@@ -292,6 +292,12 @@ function excerpt(history) {
       el('span', '', localDate(at, true))), el('div', 'lh-entry-text', text)));
   box.append(...entries.slice(0, 3));
   if (!entries.length) box.append(el('span', 'dim', 'This file has no chat history.'));
+  const mockups = snapshot.gallery?.members.length ?? 0;
+  const lessons = snapshot.lessons?.length ?? 0;
+  const included = [];
+  if (mockups) included.push(mockups + (mockups === 1 ? ' mockup' : ' mockups'));
+  if (lessons) included.push(lessons + (lessons === 1 ? ' thread lesson' : ' thread lessons'));
+  if (included.length) box.append(el('div', 'lh-included dim', 'Plus ' + included.join(' & ')));
   if (entries.length > 3) {
     const all = el('details', 'lh-read-all');
     all.append(el('summary', '', 'Read all ' + entries.length + ' entries'), ...entries.slice(3));
@@ -316,7 +322,7 @@ function reviewFile(preview) {
   const box = group('lh-section', group('lh-file-head', group('', el('strong', 'lh-mono', filename),
     el('div', 'dim', size + ' · ' + history.length + (history.length === 1 ? ' message' : ' messages'))), inspect),
   group('lh-summary', el('span', '', '✓ Chat history (tokens redacted)'), el('span', '', '✓ Stage: ' + snapshot.stage),
-    el('span', 'dim', '− Credentials & transcripts')), full, excerpt(history));
+    el('span', 'dim', '− Credentials & transcripts')), full, excerpt(history, snapshot));
   return box;
 }
 
