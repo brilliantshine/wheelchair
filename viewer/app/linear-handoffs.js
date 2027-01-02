@@ -144,7 +144,7 @@ class LinearHandoffs {
     await this.edit(id, draft => {
       draft.preview = { ...context.offer, projectKey: context.projectKey, preview_id, export_id: value.export_id, sha256: value.sha256 };
     });
-    return { preview_id, history: value.history, bytes: value.bytes.length, export: JSON.parse(value.bytes.toString('utf8')) };
+    return { ...observed.display, preview_id, history: value.history, bytes: value.bytes.length, export: JSON.parse(value.bytes.toString('utf8')) };
   }
 
   async approve(id, record, context, previewId) {
@@ -298,7 +298,13 @@ class LinearHandoffs {
       }
       if (attempt.invalidated) {
         if (attempt.removed) return;
-        if (pendingPush && !frozen) throw appError(409, 'The assignment changed while GitHub was confirming the push. Resolve the saved export before continuing.');
+        if (pendingPush && !frozen) {
+          if (!pendingPush.pushed) throw appError(409, 'The earlier GitHub push is still unresolved.');
+          const { export_id, sha256 } = attempt;
+          // Only finish a native freeze already proven by its marker. If native
+          // now needs to send to GitHub, the recheck denies that send.
+          await this.native.publishLinearExport(this.hub, thread.id, bindingOf(attempt), { export_id, sha256 }, { recheck: () => false });
+        }
         await remove(this, attempt);
       } else if (!attempt.shared_at && !thread.handoff_op) await publish(this, attempt);
       const current = await this.find(attempt);

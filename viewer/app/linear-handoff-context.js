@@ -1,7 +1,6 @@
 'use strict';
 
 const { appError } = require('./state');
-const { issueStatus } = require('./linear-board/match');
 
 const contextUnavailable = error => ['not-connected', 'workspace-changed', 'signed-out', 'ended'].includes(error.kind);
 const temporary = error => ['offline', 'busy', 'linear-error'].includes(error.kind);
@@ -39,11 +38,10 @@ async function boardContext(hub, input, id) {
 }
 
 async function obsolete(hub, attempt) {
-  const { entry, issue_id, saved, observed } = await boardContext(hub, attempt.input, attempt.thread_id);
+  const { item, entry, issue_id, observed } = await boardContext(hub, attempt.input, attempt.thread_id);
   if (entry?.read_workspace !== attempt.workspace_id || entry.read_person !== attempt.sender_id) return false;
-  return issue_id !== attempt.issue_id || Boolean(saved && (saved.assignee_id !== attempt.assignee_id ||
-    issueStatus(saved, entry.states.find(state => state.id === saved.state_id)) !== 'open')) ||
-    Boolean(observed?.observed_at && !sameOffer({ ...observed, issue_id }, attempt));
+  if (hub.linearBoard.sync.fresh.has(item.key)) return false;
+  return issue_id !== attempt.issue_id || !observed || !sameOffer({ ...observed, issue_id }, attempt);
 }
 
 async function offerContext(hub, thread) {
@@ -52,16 +50,15 @@ async function offerContext(hub, thread) {
   const board = hub.linearBoard;
   try {
     const { item, entry, issue_id, saved, observed } = await boardContext(hub, input, thread.id);
-    if (!saved || !observed?.observed_at || board.sync.fresh.has(item.key) ||
-        issueStatus(saved, entry.states.find(state => state.id === saved.state_id)) !== 'open') return null;
-    const { linear, identity } = await selected(hub, input);
+    if (!saved || !observed?.observed_at || board.sync.fresh.has(item.key)) return null;
+    const { identity } = await selected(hub, input);
     if (observed.thread_id !== thread.id || !matches(identity, observed) ||
         entry.read_workspace !== observed.workspace_id || entry.read_person !== observed.sender_id ||
-        !observed.assignee_id || observed.assignee_id === observed.sender_id || saved.assignee_id !== observed.assignee_id) return null;
+        !observed.assignee_id || observed.assignee_id === observed.sender_id) return null;
     const offer = { ...bindingOf({ ...observed, issue_id }), thread_id: thread.id, sender_id: observed.sender_id, observed_at: observed.observed_at };
     const person = entry.people.find(person => person.id === offer.assignee_id);
     const display = { issue: displayIssue(saved), workspace: { name: identity.workspace.name }, assignee: { name: person?.name || 'Teammate' } };
-    return { offer, display, input, projectKey: item.key, linear };
+    return { offer, display, input, projectKey: item.key };
   } catch (error) {
     if (contextUnavailable(error) || [404, 409].includes(error.status)) return null;
     throw error;

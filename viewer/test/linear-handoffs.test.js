@@ -45,13 +45,15 @@ function nativeDouble(hub) {
     },
     async publishLinearExport(_, id, binding, identity, { recheck }) {
       const result = await this.readLinearPreview(hub, id, binding, identity);
-      await recheck();
-      this.publications.push(identity.export_id);
       const thread = await hub.thread(id);
-      if (this.stale) throw appError(409, 'The approved content changed');
-      if (this.interruptPush) {
-        thread._handoff_exports = { [identity.export_id]: { sha256: identity.sha256 } };
-        throw appError(503, 'Uncertain push');
+      if (!thread._handoff_exports?.[identity.export_id]?.pushed) {
+        if (await recheck() === false) throw appError(409, 'Stale assignment');
+        this.publications.push(identity.export_id);
+        if (this.stale) throw appError(409, 'The approved content changed');
+        if (this.interruptPush) {
+          thread._handoff_exports = { [identity.export_id]: { sha256: identity.sha256 } };
+          throw appError(503, 'Uncertain push');
+        }
       }
       delete thread._handoff_exports;
       thread.handed_off = { head: 'a'.repeat(40) };
@@ -169,6 +171,9 @@ test('the exact preview survives observation replay and stale approval sends not
   assert.equal(previous.export.linear.assignee_id, binding.assignee_id);
   assert.deepEqual(previous.history, [{ text: 'Synthetic history' }]);
   assert.equal(previous.bytes, Buffer.byteLength(JSON.stringify(previous.export)));
+  assert.deepEqual(previous.assignee, { name: 'Other' });
+  ctx.entry.issues[issueId].record.assignee_id = 'display-only';
+  assert.equal(await readState(ctx), 'ready');
   assert.deepEqual(await action(ctx, 'preview'), previous);
   ctx.assign('third');
   await assert.rejects(post(ctx, 'approve', { preview_id: previous.preview_id }), { status: 409 });
@@ -218,6 +223,24 @@ test('restart retries uncertain push and upload with one export and one asset, t
   assert.equal(ctx.trace.publish.length, 1);
   assert.equal(JSON.stringify(response).includes('real-attachment'), false);
   assert.equal(JSON.stringify(response).includes(assetUrl), false);
+});
+
+test('stale assignment holds an uncertain push and only settles a proven native freeze', async () => {
+  const ctx = await isolated();
+  ctx.native.interruptPush = true;
+  assert.equal((await approve(ctx)).state, 'publishing');
+  const [marker] = Object.values(ctx.thread._handoff_exports);
+  ctx.assign('third');
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal((await ctx.hub.linearHandoffs.view(threadId)).can_undo, false);
+  assert.equal(ctx.native.publications.length, 1);
+  assert.equal(ctx.trace.upload.length, 0);
+  marker.pushed = { drained: true };
+  ctx.restart();
+  await ctx.hub.linearHandoffs.tick();
+  assert.equal((await ctx.hub.linearHandoffs.view(threadId)).can_undo, true);
+  assert.equal(ctx.native.publications.length, 1);
+  assert.equal(ctx.trace.publish.length, 0);
 });
 
 test('cancellation waits for an uncertain publish and removes by actual ID under a fresh unassigned fence', async () => {
