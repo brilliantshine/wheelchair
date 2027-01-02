@@ -178,35 +178,39 @@ class Recipients {
   forget(key) { this.boards.delete(key); }
 
   // Board polling renews open-board interest. Only bounded detached work reads
-  // attachments; subsequent board reads render the last fresh result.
+  // attachments. The last verified result can display while its next check waits.
   project(item, entry, identity, items) {
-    const scope = JSON.stringify([identity.workspace.id, identity.person.id, entry.follow, entry.rev]);
+    const now = this.hub.now();
+    const workspace = identity.workspace.id, person = identity.person.id;
+    const scope = JSON.stringify([workspace, person, entry.follow, entry.rev]);
     let watch = this.boards.get(item.key);
-    if (watch?.scope !== scope) {
-      watch = { item, scope, identity, issues: new Map() };
+    if (watch?.scope !== scope || watch.until <= now) {
+      watch = { item, scope, workspace, person, issues: new Map() };
       this.forget(item.key);
       this.boards.set(item.key, watch);
     }
-    watch.until = this.hub.now() + OPEN_FOR;
+    watch.until = now + OPEN_FOR;
     if (this.boards.size > MAX_BOARDS) this.forget(this.boards.keys().next().value);
     const eligible = new Map();
-    const rows = items.filter(({ issue }) => issue?.seen.assignee_id === identity.person.id && issue.status === 'open' &&
+    const rows = items.filter(({ issue }) => issue?.seen.assignee_id === person && issue.status === 'open' &&
       !issue.waiting && isInScope(entry.issues[issue.id]?.record || {}, entry.follow));
-    if (watch.rotateAt <= this.hub.now() && rows.length > MAX_ISSUES) {
+    if (watch.rotateAt <= now && rows.length > MAX_ISSUES) {
       watch.offset = ((watch.offset || 0) + MAX_ISSUES) % rows.length;
-      watch.rotateAt = this.hub.now() + INTERVAL;
+      watch.rotateAt = now + INTERVAL;
     }
-    watch.rotateAt ??= this.hub.now() + INTERVAL;
+    watch.rotateAt ??= now + INTERVAL;
     const offset = rows.length > MAX_ISSUES ? (watch.offset || 0) % rows.length : 0;
     for (const row of rows.slice(offset).concat(rows.slice(0, offset)).slice(0, MAX_ISSUES)) {
       const { issue } = row;
       const record = entry.issues[issue.id].record;
       const previous = watch.issues.get(issue.id);
       const visibleThread = row.is_issue ? null : row.id;
-      const sameRow = previous?.visibleThread === visibleThread && previous?.issueVersion === record.updated_at;
-      const candidate = sameRow ? previous : { id: issue.id, visibleThread, issueVersion: record.updated_at, next: 0 };
+      const rowVersion = row.is_issue ? null : row.updated_at;
+      const sameRow = previous?.visibleThread === visibleThread && previous.rowVersion === rowVersion &&
+        previous.issueVersion === record.updated_at;
+      const candidate = sameRow ? previous : { id: issue.id, visibleThread, rowVersion, issueVersion: record.updated_at, next: 0 };
       eligible.set(issue.id, candidate);
-      if (candidate.view && this.hub.now() < candidate.next) issue.handoff = candidate.view;
+      if (candidate.view) issue.handoff = candidate.view;
     }
     watch.issues = eligible;
     this.kick();
@@ -228,8 +232,9 @@ class Recipients {
   }
 
   async refresh(watch, candidate) {
-    const { item, identity } = watch;
-    const scope = { issue_id: candidate.id, workspace_id: identity.workspace.id, assignee_id: identity.person.id };
+    const { item, workspace, person } = watch;
+    const scope = { issue_id: candidate.id, workspace_id: workspace, assignee_id: person };
+    const scheduled = candidate.next;
     let view;
     try {
       const linear = await selected(this.hub, item, scope.workspace_id, scope.assignee_id);
@@ -241,10 +246,13 @@ class Recipients {
       }
     } catch (error) {
       if (!error.status && !error.kind) console.error('Linear handoff discovery failed');
+      if (error.kind === 'busy' || error.kind === 'offline') view = candidate.view;
     }
-    if (this.boards.get(item.key) !== watch || watch.issues.get(candidate.id) !== candidate) return;
+    const now = this.hub.now();
+    if (this.boards.get(item.key) !== watch || watch.until <= now ||
+        watch.issues.get(candidate.id) !== candidate || candidate.next !== scheduled) return;
     candidate.view = view;
-    candidate.next = this.hub.now() + INTERVAL;
+    candidate.next = now + INTERVAL;
   }
 
   async latest(linear, choices) {
