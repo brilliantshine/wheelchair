@@ -197,9 +197,9 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 | ID | Objective | Ownership | Validation | Lane | Session | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Implement Linear file and attachment operations | Linear service, local Linear fixture, service suites | Linear service validation | Awaiting dispatch | — | pending |
-| T2 | Stage and freeze approved handoff bytes | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Awaiting dispatch | — | pending |
-| T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Awaiting dispatch | — | pending |
+| T1 | Implement Linear file and attachment operations | Linear service, local Linear fixture, service suites | Linear service validation | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-4 | in_progress |
+| T2 | Stage and freeze approved handoff bytes | handoff.js, focused export modules and app-handoff-linear.test.js | Native/manual handoff regression and staged export | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-6 | in_progress |
+| T3 | Reserve and commit the Linear issue link with Git import | handoff-import.js, handoff-ops.js, board actions/store, import/restart/take-on tests | Check Once Built #3 and Git handoff regression | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-5 | in_progress |
 | T4 | Track confirmed assignment and sender publication | linear-handoffs.js, board sync and settlement, sender routes, hub and focused tests | Check Once Built #2 and publication recovery | Awaiting dispatch | — | pending |
 | T5 | Discover, claim and acknowledge Linear handoffs | linear-handoffs.js, board index and routes, manual import wiring and focused tests | Pickup, retry, return, stale rejection and receipt | Awaiting dispatch | — | pending |
 | T6 | Build the sender’s handoff screens | Thread header and handoff UI, app-handoff.spec.js | Four approved phone mockups | Awaiting dispatch | — | pending |
@@ -208,4 +208,6 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 
 ## Log
 
+- 2027-01-01 — Check Once Built #1 is owned by the sub-lead. #2 is owned by T4, and #3 by T3. Re-run #2 and #3 on the integrated revision.
+- 2027-01-01 — T1–T3 moved to Codex after the machine queued the initial Antigravity attempts until January 4. The queued attempts were stopped before the replacements started.
 - Ready check: the hub and machine answered, the Codex preflight passed, and the thread has no planning or build sub-lead running. Wheelchair rechecks service compatibility and login before Start building.
