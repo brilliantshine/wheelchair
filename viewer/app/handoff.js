@@ -451,10 +451,17 @@ async function pushPublication(hub, thread, file, marker, { retry, beforePush, c
   const { id } = thread;
   const { id: exportId, pre_push_remote_tip: preTip } = marker;
   const expected = { head: file.head, repository: file.repository };
+  if (marker.head_available) return { kind: 'head-available', drained: true, exactOnly: true };
   if (marker.pushed) return { kind: 'pushed', drained: marker.pushed.drained };
+  // Keep the last possible arrival time for this attempt with its marker. Older markers
+  // without a cutoff may have an earlier request in flight that this protocol cannot expire.
+  if (marker.linear_scope && preTip !== undefined && (!retry || marker.dispatch_before !== undefined)) {
+    marker = { ...marker, dispatch_before: Math.max(marker.dispatch_before || 0, Date.now() + 120_000) };
+  }
+  const cutoff = marker.dispatch_before === undefined ? {} : { dispatch_before: marker.dispatch_before, repository: file.repository };
   let sending;
   try {
-    const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: savedBranch(thread), sha: file.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
+    const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: savedBranch(thread), sha: file.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}), ...cutoff });
     if (beforePush) await beforePush();
     const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, id, send, {
       beforeDispatch: async (fresh) => {
@@ -462,6 +469,9 @@ async function pushPublication(hub, thread, file, marker, { retry, beforePush, c
         if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree || savedBranch(fresh) !== savedBranch(thread)) throw appError(409, 'The checkout changed before export');
         if (retry) {
           if (fresh._handoff_exports?.[exportId]?.sha256 !== marker.sha256 || checkoutScope(fresh) !== marker.linear_scope || fresh.handed_off || fresh.handoff_op) throw appError(409, LINEAR_PENDING);
+          const current = structuredClone(fresh);
+          putMarker(current, marker);
+          await hub.save(current);
           return;
         }
         refuseFrozen(hub, fresh);
@@ -533,10 +543,13 @@ async function freezePublication(hub, id, { file, bytes }, marker, outcome) {
     await archive.withAdmission(hub, id, async () => {
       thread = await hub.thread(id);
       const archived = Boolean(thread.archived || archive.closed(thread));
-      thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage };
+      thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage, ...(file.version === 7 && { kind: 'linear' }) };
       thread._handed_off_export = { id: exportId, sha256: marker.sha256 };
       const own = thread._handoff_exports?.[exportId];
-      if (own) { own.pushed = { drained: outcome.drained }; bumpExports(thread); }
+      if (own) {
+        if (!own.head_available) own.pushed = { drained: outcome.drained };
+        bumpExports(thread);
+      }
       if (!archived) {
         require('./peer-log.js').dropHeld(thread);
         for (const aside of thread.asides || []) {
@@ -559,7 +572,7 @@ async function freezePublication(hub, id, { file, bytes }, marker, outcome) {
   // only with a versioned reply that is also drained, which proves earlier push handlers finished under the machine lock.
   const served = await publishedBytes(hub, thread);
   if (served?.equals(bytes)) {
-    const ids = outcome.drained ? exportMarkers(await hub.thread(id)).map((m) => m.id) : [exportId];
+    const ids = outcome.drained && !outcome.exactOnly ? exportMarkers(await hub.thread(id)).map((m) => m.id) : [exportId];
     await retireExports(hub, id, ids.includes(exportId) ? ids : [...ids, exportId]).catch(() => {});
     thread = await hub.thread(id);
   }
@@ -723,6 +736,76 @@ async function discardLinearPreview(hub, id, exportId) {
   await hub.withThread(id, () => prunePreviews(hub, id, null, exportId));
 }
 
+async function stagedLinearSnapshot(hub, thread, marker, binding, approval) {
+  const exportId = approval.export_id;
+  if (!marker.linear_scope || marker.id !== exportId || marker.sha256 !== approval.sha256
+    || marker.file !== `${exportId}.json` || (thread.handed_off && thread._handed_off_export?.id !== exportId)) throw stalePreview();
+  const snapshot = checkedLinearBytes(thread.id, await readExactFile(path.join(stagingRoot(hub, thread.id), marker.file)), binding, approval);
+  if (snapshot.file.head !== marker.head || snapshot.file.branch !== savedBranch(thread)) throw stalePreview();
+  return snapshot;
+}
+
+async function linearExportEvidence(hub, thread, file, marker) {
+  if (marker.pre_push_remote_tip === undefined) return null;
+  const identity = { export_id: marker.id, head: file.head, branch: file.branch, repository: file.repository,
+    pre_push_remote_tip: marker.pre_push_remote_tip, ...(marker.dispatch_before !== undefined && { dispatch_before: marker.dispatch_before }) };
+  const reply = await hub.client.handoff(thread.machine, { action: 'export-state', thread_id: thread.id, project: thread.project, ...identity });
+  if (reply?.drained !== true || !Object.entries(identity).every(([key, value]) => reply[key] === value)) return null;
+  if (reply.result === 'head-available' && reply.remote_tip === file.head) return 'freeze';
+  if (reply.result === 'unlanded' && marker.dispatch_before !== undefined && reply.remote_tip === marker.pre_push_remote_tip
+    && reply.remote_tip !== file.head) return 'release';
+  return null;
+}
+
+// The transfer owner invokes this after confirming the assignment changed. Keep ownership
+// fenced until the exact staged publication can finish locally or the earlier push is ruled out.
+async function settleLinearExport(hub, id, binding, approval) {
+  approveBinding(binding, approval);
+  return withExport(hub, id, async () => {
+    const thread = await hub.thread(id);
+    const exportId = approval.export_id;
+    const marker = thread._handoff_exports?.[exportId];
+    try {
+      if (thread.handoff_op) return { state: 'pending' };
+      if (!marker) {
+        if (!thread.handed_off) return { state: 'released' };
+        if (thread.handed_off.kind !== 'linear' || thread._handed_off_export?.id !== exportId
+          || thread._handed_off_export.sha256 !== approval.sha256) return { state: 'pending' };
+        checkedLinearBytes(id, await publishedBytes(hub, thread), binding, approval);
+        return { state: 'frozen' };
+      }
+      if (checkoutScope(thread) !== marker.linear_scope) return { state: 'pending' };
+      const snapshot = await stagedLinearSnapshot(hub, thread, marker, binding, approval);
+      const available = marker.head_available || marker.pushed?.drained === true;
+      const decision = available ? 'freeze' : await linearExportEvidence(hub, thread, snapshot.file, marker);
+      if (!decision) return { state: 'pending' };
+      const settled = await admit(hub, id, async () => {
+        const fresh = await require('./archive-confirmed.js').freshThread(hub, id);
+        const own = fresh._handoff_exports?.[exportId];
+        if (fresh.handoff_op || checkoutScope(fresh) !== marker.linear_scope || !require('node:util').isDeepStrictEqual(own, marker)
+          || (fresh.handed_off && fresh._handed_off_export?.id !== exportId)) return false;
+        if (decision === 'release') return !fresh.handed_off && !own.pushed && await retireExports(hub, id, [exportId]);
+        // Record evidence before native publication can write any download bytes. A later
+        // recovery must finish this freeze, even if the remote changes after publication starts.
+        if (!available) {
+          const current = structuredClone(fresh);
+          putMarker(current, { ...own, head_available: true });
+          await hub.save(current);
+        }
+        return true;
+      });
+      if (!settled) return { state: 'pending' };
+      if (decision === 'freeze') {
+        const frozen = await freezePublication(hub, id, snapshot, marker, { drained: true, exactOnly: true });
+        if (frozen.package_of) packageStamp(hub, frozen, snapshot.file.repository, new Map((await hub.allThreads()).map(t => [t.id, t])));
+      }
+      await prunePreviews(hub, id, null, exportId);
+      announceResolved(hub, id);
+      return { state: decision === 'freeze' ? 'frozen' : 'released' };
+    } catch { return { state: 'pending' }; }
+  });
+}
+
 // Initial approval must match a freshly rendered file. An admitted attempt instead recovers
 // its staged bytes and its original push identity, even after preview cleanup or process restart.
 async function publishLinearExport(hub, id, binding, approval, { recheck } = {}) {
@@ -739,9 +822,7 @@ async function publishLinearExport(hub, id, binding, approval, { recheck } = {})
       return linearResult(checkedLinearBytes(id, await publishedBytes(hub, thread), binding, approval));
     }
     if (attempt) {
-      if (!attempt.linear_scope || attempt.sha256 !== approval.sha256
-        || attempt.file !== `${exportId}.json` || (thread.handed_off && thread._handed_off_export?.id !== exportId)) throw stalePreview();
-      snapshot = checkedLinearBytes(id, await readExactFile(path.join(stagingRoot(hub, id), attempt.file)), binding, approval);
+      snapshot = await stagedLinearSnapshot(hub, thread, attempt, binding, approval);
       marker = attempt;
       pushOptions = {
         retry: true,
@@ -874,5 +955,5 @@ async function banner(hub, thread) {
   return value;
 }
 
-module.exports = { linearReadiness, previewLinearExport, readLinearPreview, discardLinearPreview, publishLinearExport, exportDigest, protectExports, clearPublishedExport, exportRevision, dropMarkers, putMarker, bumpExports, classifyPush, servedDownload, publishedBytes, donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
+module.exports = { linearReadiness, previewLinearExport, readLinearPreview, discardLinearPreview, publishLinearExport, settleLinearExport, exportDigest, protectExports, clearPublishedExport, exportRevision, dropMarkers, putMarker, bumpExports, classifyPush, servedDownload, publishedBytes, donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
 

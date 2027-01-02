@@ -22,13 +22,15 @@ async function fixture(stateDir = null) {
   const hub = new Hub({ stateDir: stateDir || await makeTemp('linear-handoff-'), codeVersion: '' });
   await hub.state.init();
   const status = { branch, head, repository, plan_status: 'approved', idea_status: 'confirmed', map_committed: true, remote_tip: head, pr_state: 'OPEN' };
-  const pushes = [];
+  const pushes = [], reads = [];
   const control = {
     push: input => ({ export_id: input.export_id, result: 'pushed', drained: true, head, repository }),
     prepare: () => {},
     status: () => {},
+    evidence: () => ({ result: 'unknown' }),
   };
   hub.client.handoff = async (_machine, input) => {
+    if (input.action === 'export-state') { reads.push(input); return control.evidence(input); }
     assert.equal(input.action, 'status');
     control.status();
     return { ...status };
@@ -41,7 +43,7 @@ async function fixture(stateDir = null) {
   if (!stateDir) await hub.save({ id, title: 'Synthetic thread', slug: 'plan', machine: 'hub', project: '/repo', worktree: '/work', sessions: [], asides: [], cards: [],
     sent: [{ at, source: 'user', text: 'A synthetic decision' }, { at, source: 'user', text: 'Hidden receipt', private_secret_notice: true }] });
   const edit = async fn => { const thread = await hub.thread(id); fn(thread); await hub.save(thread); };
-  return { hub, status, control, pushes, edit };
+  return { hub, status, control, pushes, reads, edit };
 }
 
 test('v7 requires exact Linear fields and keeps the digest external; v1–6 stay readable', () => {
@@ -184,12 +186,18 @@ test('approved bytes survive push uncertainty and restart under the same identit
   assert.equal(handoff.hasUnresolvedExport(await restarted.hub.thread(id)), true);
   restarted.control.push = input => ({ export_id: input.export_id, result: 'pushed', drained: true, head, repository });
   const success = await handoff.publishLinearExport(restarted.hub, id, binding, ref(preview));
-  assert.deepEqual(restarted.pushes, [pushes[0], pushes[0]]);
+  assert.equal(restarted.pushes.length, 2);
+  for (const { dispatch_before, ...identity } of restarted.pushes) {
+    const { dispatch_before: original, ...expected } = pushes[0];
+    assert.deepEqual(identity, expected);
+    assert.ok(dispatch_before >= original);
+  }
   assert.ok(Buffer.isBuffer(success.bytes));
   assert.deepEqual(success.bytes, preview.bytes);
   assert.deepEqual(ref(success), ref(preview));
   const frozen = await restarted.hub.thread(id);
   assert.equal(frozen.handed_off.head, head);
+  assert.equal(frozen.handed_off.kind, 'linear');
   assert.equal(handoff.hasUnresolvedExport(frozen), false);
   assert.deepEqual(await handoff.savedFile(restarted.hub, frozen), preview.bytes);
   assert.deepEqual(await handoff.publishLinearExport(restarted.hub, id, binding, ref(preview)), success);
@@ -213,6 +221,93 @@ test('an interrupted freeze save reuses the proven push without dispatching Git 
   assert.deepEqual(result.bytes, preview.bytes);
   assert.equal(pushes.length, 1);
   assert.deepEqual(restarted.pushes, []);
+});
+
+
+const evidence = (input, result, remote_tip) => {
+  const { action, thread_id, project, ...identity } = input;
+  assert.deepEqual({ action, thread_id, project }, { action: 'export-state', thread_id: id, project: '/repo' });
+  return { ...identity, result, remote_tip, drained: true };
+};
+
+test('stale assignment recovery waits behind a lost push, requires exact evidence, and freezes the approved bytes', async () => {
+  const { hub, control, reads, pushes } = await fixture();
+  const preview = await handoff.previewLinearExport(hub, id, binding);
+  let currentAssignee = binding.assignee_id;
+  let started, finish;
+  const pushing = new Promise(resolve => { started = resolve; });
+  const hold = new Promise((resolve, reject) => { finish = reject; });
+  control.push = () => { started(); return hold; };
+  const publication = handoff.publishLinearExport(hub, id, binding, ref(preview), { recheck: () => currentAssignee === binding.assignee_id });
+  // Fail rather than wait indefinitely if initial publication never reaches the machine.
+  await Promise.race([pushing, publication]);
+  currentAssignee = 'replacement-assignee';
+  control.evidence = () => ({ result: 'unknown', drained: false });
+  const recovery = handoff.settleLinearExport(hub, id, binding, ref(preview));
+  try { assert.deepEqual(reads, []); }
+  finally { finish(new Error('lost reply')); }
+  await assert.rejects(publication, { code: 'HANDOFF_EXPORT_PENDING' });
+  assert.deepEqual(await recovery, { state: 'pending' });
+  assert.equal(handoff.frozen(hub, await hub.thread(id)), true);
+
+  const restarted = await fixture(hub.stateDir);
+  const settle = (target = binding, approval = ref(preview)) => handoff.settleLinearExport(restarted.hub, id, target, approval);
+  assert.deepEqual(await settle({ ...binding, assignee_id: currentAssignee }), { state: 'pending' });
+  assert.deepEqual(await settle(binding, { ...ref(preview), sha256: 'f'.repeat(64) }), { state: 'pending' });
+  assert.deepEqual(restarted.reads, []);
+  restarted.control.evidence = input => ({ ...evidence(input, 'head-available', head), repository: 'github.com/wrong/repo' });
+  assert.deepEqual(await settle(), { state: 'pending' });
+  restarted.control.evidence = input => evidence(input, 'head-available', head);
+  const save = restarted.hub.save.bind(restarted.hub);
+  restarted.hub.save = async thread => {
+    if (thread.handed_off) throw new Error('freeze save interrupted');
+    return save(thread);
+  };
+  assert.deepEqual(await settle(), { state: 'pending' });
+  const [available] = handoff.exportMarkers(await restarted.hub.thread(id));
+  assert.equal(available.head_available, true);
+  assert.equal(available.pushed, undefined);
+  restarted.hub.save = save;
+  restarted.control.evidence = () => { throw new Error('machine offline'); };
+  assert.deepEqual(await settle(), { state: 'frozen' });
+  assert.equal(restarted.reads.length, 2, 'a proven branch head can finish without another remote read');
+  const [request] = restarted.reads;
+  assert.deepEqual(request, { action: 'export-state', thread_id: id, project: '/repo', branch, head, repository,
+    export_id: preview.export_id, pre_push_remote_tip: head, dispatch_before: pushes[0].dispatch_before });
+  const stored = await restarted.hub.thread(id);
+  assert.deepEqual(require('../app/chat-comparisons.js').publicSnapshot(stored).handed_off,
+    { at: JSON.parse(preview.bytes).exported_at, head, stage: 'approved', kind: 'linear' });
+  assert.deepEqual(await handoff.savedFile(restarted.hub, stored), preview.bytes);
+  assert.equal(handoff.hasUnresolvedExport(stored), false);
+  assert.deepEqual(await settle(), { state: 'frozen' });
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(restarted.pushes, []);
+});
+
+test('stale assignment releases only the exact unlanded export and keeps older machines fenced', async () => {
+  const { hub, status, control, edit, pushes } = await fixture();
+  status.remote_has_branch = false;
+  status.remote_tip = null;
+  const preview = await handoff.previewLinearExport(hub, id, binding);
+  control.push = () => { throw new Error('lost reply'); };
+  await assert.rejects(handoff.publishLinearExport(hub, id, binding, ref(preview)), { code: 'HANDOFF_EXPORT_PENDING' });
+  const settle = () => handoff.settleLinearExport(hub, id, binding, ref(preview));
+  control.evidence = () => { throw Object.assign(new Error('invalid action'), { status: 422 }); };
+  assert.deepEqual(await settle(), { state: 'pending' });
+  control.evidence = () => ({ result: 'unlanded', remote_tip: null });
+  assert.deepEqual(await settle(), { state: 'pending' });
+  await handoff.admit(hub, id, () => edit(thread => {
+    handoff.putMarker(thread, { id: 'another', sha256: 'b'.repeat(64), head });
+    thread.archived = true;
+  }));
+  control.evidence = input => evidence(input, 'unlanded', null);
+  assert.deepEqual(await settle(), { state: 'released' });
+  const stored = await hub.thread(id);
+  assert.equal(stored.handed_off, undefined);
+  assert.equal(stored.archived, true);
+  assert.deepEqual(handoff.exportMarkers(stored).map(marker => marker.id), ['another']);
+  await assert.rejects(fs.stat(path.join(hub.stateDir, 'handoffs', 'staging', id, preview.export_id + '.json')), { code: 'ENOENT' });
+  assert.equal(pushes.length, 1);
 });
 
 test('readiness uses confirmed mapped ideas, approved plans, open completed PRs and quiet packages', async () => {
