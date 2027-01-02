@@ -36,6 +36,20 @@ Review the sender's pending offer and approval, the recipient's board, and the s
 
 | D8 | Observe reassignment where the board applies the confirmed issue record. Refresh handoff attachment summaries independently on boards that show eligible issues. | Both the Linear feed and board write settlement reach the shared issue application step. Linear does not document an issue timestamp change when an attachment is added. | defaulted |
 
+| D9 | Approve the seven handoff mockups in the recorded order. | The sender can review the file, see when it is shared or picked up, and follow a return transfer. The assignee can pick up work or see what access is missing. | user, card `2cdd76ca-b360-a495-b162-94e97afba6b0` |
+
+Approved screen set for D9, gallery version `gv-63aaf782-a32f-4ac3-ae12-bb9fbd37cd15`, approval group `ga-0b02f4c2-0d17-4fc4-8a55-990d37f5792c`.
+
+| Card | Exact file | Screen | Size |
+|---|---|---|---|
+| `bbd1c90c-c65f-457b-b997-6f73b3114bfc` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-offer-busy-phone.html` | Sender thread — handoff offer while work is busy | 390 × 844 |
+| `173041f9-bd72-40b8-b064-959213e32244` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-review-approval-phone-v2.html` | Sender — exact-file review and approval | 390 × 844 |
+| `12adc394-001a-4da0-8a1c-5bcef28059b3` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-shared-phone-v2.html` | Sender thread — shared, waiting for pickup | 390 × 844 |
+| `dffcc420-23d3-4614-9a62-96a904deae08` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-sender-picked-up-phone-v2.html` | Sender thread — picked up elsewhere | 390 × 844 |
+| `3e18b480-ce9a-4dc0-8688-4dc39f365cd5` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-pickup-phone.html` | Recipient board — one-step handoff pickup | 390 × 844 |
+| `eaa5e854-efc8-419c-a72d-92a1b8563a24` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-blocked-phone.html` | Recipient board — access blocker | 390 × 844 |
+| `be144cad-eb0d-41f8-95a4-7d094e49bf4f` | `docs/plans/linear-reassignment-handoff/artifacts/mockup-recipient-board-desktop.html` | Recipient board — desktop context | 1280 × 800 |
+
 ## Spec
 
 - Show an offer on an eligible linked thread when its issue passes from the signed-in sender to a different assignee, whether the reassignment starts in Wheelchair or Linear. Observe the transition from admissible saved issue records at the shared board application step, including successful own writes. Baseline loads, pending local wishes and rejected writes do not trigger it. Treat repeated observations as the same offer. Show the pending offer while the thread is busy and explain what needs to finish. Let existing work settle and recheck the existing export gates before opening the review. The sender must still review and approve the upload once the file is ready.
