@@ -187,8 +187,8 @@ function renderPublished(target, { issue, workspace, assignee, shared_at, picked
   }
   const note = group('lh-return');
   if (pickedUp) {
-    note.append(group('', el('strong', '', 'If ' + issueId + ' returns later: '), 'pick up the newer transfer from your ',
-      el('strong', '', projectName(t)), ' board to continue.'));
+    note.append(group('', el('strong', '', 'If ' + issueId + ' returns later: '),
+      'undo is no longer available here. Pick up the newer transfer from your ', el('strong', '', projectName(t)), ' board to continue.'));
   } else if (can_undo) {
     note.append(group('', el('strong', '', 'If ' + issueId + ' comes back to you before pickup: '), 'use Undo hand-off to stop a new pickup and continue here.'));
   }
