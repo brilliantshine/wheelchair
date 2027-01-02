@@ -179,7 +179,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       request.once('end', () => resolve(Buffer.concat(chunks)));
       request.once('error', reject);
     });
-    return send(response, 200, await hub.importHandoff(bytes, url.searchParams.get('machine') || 'hub', url.searchParams.get('project')));
+    return require('./handoff-import.js').sendImport(hub, response, bytes, url, send);
   }
   if (request.method === 'POST' && bits.join('/') === 'settings/lessons/import') {
     const limit = 1024 * 1024, chunks = []; let size = 0, tooBig = false;

@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { appError, atomicWrite } = require('./state.js');
 const { savedBranch, branchField } = require('./branch-name.js');
+const boardActions = require('./linear-board/actions.js');
 const operationBranch = (thread, op) => savedBranch({ id: thread.id, branch: op.branch });
 
 const TAKING_BACK = 'An earlier cancelled import or undo is still being taken back; try again in a few minutes';
@@ -25,12 +26,25 @@ async function checked(hub, thread, action, fields) {
   if (result.result === 'failed') throw new Error(result.error || `Couldn't ${action}`);
   return result;
 }
-async function preclaim(hub, thread, parent, seen = {}) {
+function pickupRefusal(kind, status, message) {
+  return Object.assign(appError(status, message), { kind });
+}
+
+function repositoryCheckError(error, pickup) {
+  if (!pickup) return error;
+  if ([401, 403, 404].includes(error.status) || /authentication failed|permission denied|repository not found|could not read username|access denied/i.test(error.message)) {
+    return pickupRefusal('repository-access', 403, 'This machine could not access the GitHub repository for the handoff.');
+  }
+  return pickupRefusal('repository-unavailable', 503, `GitHub repository checks could not finish: ${error.message}`);
+}
+
+async function preclaim(hub, thread, parent, seen = {}, pickup) {
   if (require('./live-restart.js').isPending(thread)) throw new Error('A lead restart is in progress');
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) throw new Error(deliveryBlock);
   const branch = savedBranch(thread);
-  const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+  const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) })
+    .catch(error => { throw repositoryCheckError(error, pickup); });
   seen.local_head = /^[0-9a-f]{40}$/.test(inspect.local_head || '') ? inspect.local_head : null;
   if (inspect.worktree_exists) {
     const status = await checked(hub, thread, 'status', { worktree: thread.worktree, ...branchField(thread), ...(thread.slug ? { slug: thread.slug } : {}) });
@@ -44,11 +58,15 @@ async function preclaim(hub, thread, parent, seen = {}) {
   }
   return inspect.repository || null;
 }
-async function firstPreclaim(hub, thread, parent, seen) {
-  try { return await preclaim(hub, thread, parent, seen); }
-  catch (error) { throw appError(409, error.message); }
+async function firstPreclaim(hub, thread, parent, seen, pickup) {
+  try { return await preclaim(hub, thread, parent, seen, pickup); }
+  catch (error) {
+    if (pickup && error.kind) throw error;
+    throw appError(409, error.message);
+  }
 }
 async function abandon(hub, thread) {
+  await releaseLinearPickup(hub, thread, thread.handoff_op);
   if (thread.handoff_op.kind === 'create') { await hub.state.deleteThread(thread.id); delete thread.handoff_op; }
   else { delete thread.handoff_op; await hub.save(thread); }
 }
@@ -105,29 +123,52 @@ async function reopenCheck(hub, thread, reopen) {
 }
 async function claim(hub, thread, reimport, prechecked = false) {
   const op = thread.handoff_op;
-  if (!prechecked) {
-    const repository = await preclaim(hub, { ...thread, branch: operationBranch(thread, op) }, op.parent);
-    if (!op.repository && repository) { op.repository = repository; await hub.save(thread); }
+  if (op.linear_pickup && op.push_state === 'sent') {
+    const state = await claimState(hub, thread, op);
+    if (state.result === 'landed') { await recordClaim(hub, thread, op); return; }
+    if (!confirmedUnclaimed(state)) throw appError(409, 'The earlier handoff claim is still settling.');
+    if (state.result === 'moved') return movedClaim(hub, thread, op, state, reimport);
   }
+  if (!prechecked) {
+    const repository = await preclaim(hub, { ...thread, branch: operationBranch(thread, op) }, op.parent, undefined, op.linear_pickup);
+    if (op.linear_pickup && repository !== op.repository) throw pickupRefusal('repository-mismatch', 422, 'The project repository changed since the handoff was admitted.');
+    if (!op.repository && repository) { op.repository = repository; await hub.save(thread); }
+    if (op.linear_pickup) await admitLinearPickup(hub, thread, op);
+  }
+  // Recheck the exact reopen before a new local claim or a retried Linear push.
+  if (!prechecked && op.reopen_archive && (!op.claim_sha || op.linear_pickup)) await reopenCheck(hub, thread, op.reopen_archive);
   if (!op.claim_sha) {
-    // A retry that never reached its claim checks the exact reopen again before it writes anything.
-    if (!prechecked && op.reopen_archive) await reopenCheck(hub, thread, op.reopen_archive);
     const message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
     const result = await admitted(hub, thread, op, 'claim-commit', { parent: op.parent, message }, { check: true });
     op.claim_sha = result.sha; op.push_state = 'committed'; await hub.save(thread);
   }
+  if (op.linear_pickup) await verifyLinearPickup(hub, thread, op);
   // Persisted inside the admission that sends it, so an Archive can tell an undispatched claim from a possible one.
   let result;
   try { result = await admitted(hub, thread, op, 'claim-push', { branch: operationBranch(thread, op), parent: op.parent, sha: op.claim_sha }, { sent: true }); }
   catch (error) { if (!error.dispatched) throw error; result = { result: 'unknown', error: error.message }; }
-  if (result.result === 'landed') { op.claim_landed = true; op.last_error = null; await hub.save(thread); return; }
-  if (result.result === 'moved') {
-    const own = (await revokes(hub)).find((entry) => entry.thread_id === thread.id && entry.sha === result.remote_tip);
-    if (own) { setImmediate(() => sweepEntry(hub, own).catch(() => {})); throw new Error(TAKING_BACK); }
-    const text = op.kind === 'undo' ? `This was picked up elsewhere on ${result.picked_up_at}; import a newer file to continue here` : `This was already picked up elsewhere on ${result.picked_up_at}; ${reimport ? 'import that file again' : 'export again from wherever it is now'}`;
-    await abandon(hub, thread); throw appError(409, text);
-  }
+  if (result.result === 'landed') return recordClaim(hub, thread, op);
+  if (result.result === 'moved') return movedClaim(hub, thread, op, result, reimport);
   throw new Error(`Couldn't update the branch on GitHub: ${result.error || 'unknown error'}`);
+}
+
+function claimState(hub, thread, op) {
+  return checked(hub, thread, 'claim-state', { branch: operationBranch(thread, op), parent: op.parent, sha: op.claim_sha });
+}
+
+function confirmedUnclaimed(state) {
+  return state.drained === true && ['parent', 'moved'].includes(state.result);
+}
+
+async function recordClaim(hub, thread, op) {
+  op.claim_landed = true; op.last_error = null; await hub.save(thread);
+}
+
+async function movedClaim(hub, thread, op, state, reimport) {
+  const own = (await revokes(hub)).find((entry) => entry.thread_id === thread.id && entry.sha === state.remote_tip);
+  if (own) { setImmediate(() => sweepEntry(hub, own).catch(() => {})); throw new Error(TAKING_BACK); }
+  const text = op.kind === 'undo' ? `This was picked up elsewhere on ${state.picked_up_at}; import a newer file to continue here` : `This was already picked up elsewhere on ${state.picked_up_at}; ${reimport ? 'import that file again' : 'export again from wherever it is now'}`;
+  await abandon(hub, thread); throw appError(409, text);
 }
 
 async function recoverLegacy(hub, thread, op) {
@@ -150,6 +191,57 @@ async function recoverLegacy(hub, thread, op) {
   try { await require('./gallery.js').recoverAt(hub, thread, incoming.set, {commit:op.claim_sha, makeCurrent}); }
   catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
 }
+async function verifyLinearPickup(hub, thread, op) {
+  if (typeof hub.linearHandoffs?.verifyPickup !== 'function') throw pickupRefusal('linear-access', 409, 'Linear handoff verification is unavailable.');
+  const { workspace_id, issue_id, assignee_id, export_id, digest } = op.linear_pickup;
+  const linear = { workspace_id, issue_id, assignee_id, export_id };
+  const verified = await hub.linearHandoffs.verifyPickup({
+    machine: thread.machine, project: thread.project, thread_id: thread.id, repository: op.repository,
+    branch: op.branch, head: op.parent, linear, digest
+  });
+  if (verified !== true) throw pickupRefusal('linear-mismatch', 409, 'The Linear attachment could not be verified for this handoff.');
+}
+
+function admitLinearPickup(hub, thread, op, saveOperation) {
+  return boardActions.admitHandoff(hub.linearBoard, thread, op.linear_pickup, { returning: op.kind === 'advance', saveOperation });
+}
+
+function releaseLinearPickup(hub, thread, op) {
+  if (op.linear_pickup) return boardActions.releaseHandoff(hub.linearBoard, thread, op.linear_pickup);
+}
+
+async function bindLinearPickup(hub, thread, op) {
+  if (!op.linear_pickup) return;
+  await boardActions.commitHandoff(hub.linearBoard, thread, op.linear_pickup);
+}
+
+async function clearAppliedExport(hub, thread, op) {
+  const exportId = thread._handed_off_export?.id;
+  if (op.kind === 'undo' && exportId) await hub.linearHandoffs?.nativeUndone(thread.id, exportId);
+  require('./handoff.js').clearPublishedExport(thread);
+}
+
+function recordLinearPickup(thread, op) {
+  if (!op.linear_pickup) return;
+  // The recipient can reconcile its attachment receipt from this record after a restart.
+  const { workspace_id, issue_id, assignee_id, export_id, digest } = op.linear_pickup;
+  thread._linear_handoff_pickup = { workspace_id, issue_id, assignee_id, export_id, digest, head: op.parent, claim_sha: op.claim_sha, resumed: false };
+}
+
+async function resumeLinearPickup(hub, id, claimSha) {
+  const guard = thread => thread._linear_handoff_pickup?.claim_sha === claimSha && !thread._linear_handoff_pickup.resumed
+    && !thread.handoff_op && !thread.archived && !thread._archive_operation && !thread.handed_off
+    && !(thread.sessions || []).some(session => session.role === 'lead' && session.live);
+  if (!guard(await hub.thread(id))) return;
+  await hub.restartLead(id, undefined, { guard }).then(() => hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    if (thread._linear_handoff_pickup?.claim_sha === claimSha) {
+      thread._linear_handoff_pickup.resumed = true;
+      await hub.save(thread);
+    }
+  })).catch(() => {});
+}
+
 async function applyOperation(hub, thread, op, { archived = false } = {}) {
   if (op.carried) { thread.imported = { at: op.started_at, ...op.carried, round: require('./rounds.js').number(thread) }; thread.verification = op.carried.verification || null; }
   if (op.carried?.base_branch) {
@@ -214,6 +306,10 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
   if (!op) throw appError(409, 'No unfinished import or undo');
   const fenced = await fencedByArchive(hub, thread.id, op);
   if (fenced) return throughArchive(hub, fenced);
+  if (op.cancel_confirmed) {
+    await abandon(hub, thread);
+    return { outcome: 'cancelled', id: thread.id };
+  }
   hub.runningHandoffOps.add(thread.id);
   try {
     await revokeLock(hub, async () => {
@@ -246,9 +342,11 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
       if (inspect.worktree_exists) await admitted(hub, thread, op, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha }, { check: true });
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true }); }
+      await bindLinearPickup(hub, thread, op);
       await admitted(hub, thread, op, 'reopen', {}, { check: true });
       await applyOperation(hub, thread, op);
-      require('./handoff.js').clearPublishedExport(thread);
+      recordLinearPickup(thread, op);
+      await clearAppliedExport(hub, thread, op);
       thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       // The explicit reopen retired the old fence: the thread carries the new incarnation and starts with empty delivery queues.
       // Unresolved export evidence stays: only a definitive attempt outcome or a verified publication removes a marker.
@@ -259,13 +357,16 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       }
       await hub.save(thread);
     }
+    await releaseLinearPickup(hub, thread, op);
     delete thread.handoff_op; await hub.save(thread);
     await fs.unlink(path.join(hub.stateDir, 'handoffs', `${thread.id}.json`)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-    return { outcome: op.kind === 'create' ? 'created' : op.kind === 'advance' ? 'advanced' : 'undone', id: thread.id, ...(reimport ? { note: "Finished the earlier import; import this file again if it's newer" } : {}) };
+    return { outcome: op.kind === 'create' ? 'created' : op.kind === 'advance' ? 'advanced' : 'undone', id: thread.id,
+      ...(op.linear_pickup ? { claim_sha: op.claim_sha } : reimport ? { note: "Finished the earlier import; import this file again if it's newer" } : {}) };
   } catch (error) {
     if (error.raced) { hub.runningHandoffOps.delete(thread.id); return await throughArchive(hub, error.raced); }
     if (error.archiveRouted) throw error;
     if (thread.handoff_op) { thread.handoff_op.last_error = error.message; await hub.save(thread); }
+    if (op.linear_pickup && error.kind) throw error;
     throw appError(409, error.message);
   } finally { hub.runningHandoffOps.delete(thread.id); }
 }
@@ -288,10 +389,14 @@ async function finishLandedArchived(hub, thread, op) {
       const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
       if (inspect.worktree_exists) await admitted(hub, thread, op, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha }, { check: true, archive: true });
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true, archive: true }); }
+      await bindLinearPickup(hub, thread, op);
       await applyOperation(hub, thread, op, { archived: true });
-      require('./handoff.js').clearPublishedExport(thread);
+      recordLinearPickup(thread, op);
+      await clearAppliedExport(hub, thread, op);
       thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+      await hub.save(thread);
     }
+    await releaseLinearPickup(hub, thread, op);
     // The landed claim does not settle any export attempt: their markers and staged bytes stay.
     delete thread.handoff_op;
     await hub.save(thread);
@@ -310,15 +415,21 @@ async function settleArchivedOp(hub, thread, { legacyDrained = true, ignoreRunni
   if (!ignoreRunning && hub.runningHandoffOps.has(thread.id)) return [holding(thread, 'an import or undo is still running')];
   if (legacyDrained === false) return [holding(thread, 'earlier Archive work is still finishing')];
   // Nothing has left for the remote: the claim closes and the record stays as local history.
-  if (!op.claim_sha || op.push_state === 'committed') { delete thread.handoff_op; await hub.save(thread); await retireRevokes(hub, thread.id, op.claim_sha); return []; }
+  if (op.cancel_confirmed || !op.claim_sha || op.push_state === 'committed') return finishUnclaimedArchived(hub, thread, op);
   if (op.claim_landed) return finishLandedArchived(hub, thread, op);
   let state;
-  try { state = await checked(hub, thread, 'claim-state', { branch: operationBranch(thread, op), parent: op.parent, sha: op.claim_sha }); }
+  try { state = await claimState(hub, thread, op); }
   catch (error) { return [holding(thread, `the handoff claim could not be checked yet: ${error.message}`)]; }
   if (state.result === 'landed') { op.claim_landed = true; await hub.save(thread); return finishLandedArchived(hub, thread, op); }
   // The tip alone proves nothing while an earlier claim push could still land.
-  if (state.drained === true && ['parent', 'moved'].includes(state.result)) { delete thread.handoff_op; await hub.save(thread); await retireRevokes(hub, thread.id, op.claim_sha); return []; }
+  if (confirmedUnclaimed(state)) return finishUnclaimedArchived(hub, thread, op);
   return [holding(thread, 'a handoff claim may still land; the checkout is kept until it is known')];
+}
+async function finishUnclaimedArchived(hub, thread, op) {
+  await releaseLinearPickup(hub, thread, op);
+  delete thread.handoff_op; await hub.save(thread);
+  await retireRevokes(hub, thread.id, op.claim_sha);
+  return [];
 }
 const EXPORT_PENDING = 'an earlier handoff export did not report its result; the checkout and the saved export are kept while recovery is pending';
 // The caller's Archive identity must still be the stored one; otherwise nothing here applies to it.
@@ -410,35 +521,51 @@ async function catchUp(hub, id) {
 async function runOperation(hub, id, { reimport = false } = {}) {
   const result = await hub.withThread(id, async () => runLocked(hub, await hub.thread(id), reimport));
   await catchUp(hub, id);
-  if (result.outcome !== 'archived') await hub.restartLead(id).catch(() => {});
+  if (result.claim_sha) await resumeLinearPickup(hub, id, result.claim_sha);
+  else if (['created', 'advanced', 'undone'].includes(result.outcome)) await hub.restartLead(id).catch(() => {});
   return result;
 }
 // The import route holds withThread across its decision and these helpers. The caller
 // starts the lead after releasing that lock once the returned operation completed.
-async function createLocked(hub, { file, machine, project, lessons }) {
+async function createLocked(hub, { file, machine, project, lessons, pickup }) {
   const id = file.thread.id, now = new Date().toISOString();
   const thread = { id, local_run_id: crypto.randomUUID(), title: file.thread.title, slug: file.thread.slug, machine, project, branch: file.branch, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
   if (file.gallery) { require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery); require('./handoff-groups.js').check(thread, file.gallery); }
-  await firstPreclaim(hub, thread, file.head);
+  const repository = await firstPreclaim(hub, thread, file.head, undefined, pickup);
+  checkPickupRepository(file, pickup, repository);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject: project });
   thread.handoff_op = operation('create', file.head, file);
   thread.handoff_op.branch = savedBranch(thread);
-  await hub.save(thread);
+  await saveImportOp(hub, thread, pickup);
   return runLocked(hub, thread, false, true);
 }
-async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
+async function advanceLocked(hub, thread, file, { lessons, targetProject, pickup } = {}) {
+  if (pickup && (file.thread.id !== thread.id || !thread.handed_off)) throw appError(409, 'A return handoff must advance its original handed-off thread.');
   if (file.gallery) { require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery); require('./handoff-groups.js').check(thread, file.gallery); }
   const reopen = await reopenGate(hub, thread);
   const seen = {};
-  await firstPreclaim(hub, thread, file.head, seen);
+  const repository = await firstPreclaim(hub, thread, file.head, seen, pickup);
+  checkPickupRepository(file, pickup, repository);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
   thread.handoff_op.branch = savedBranch(thread);
   // The machine's inspected local head, before the checkout moves; the recorded checkout is the fallback.
   thread.handoff_op.pre_advance_sha = seen.local_head || thread.checkout_sha || null;
   if (reopen) thread.handoff_op.reopen_archive = reopen;
-  await hub.save(thread);
+  await saveImportOp(hub, thread, pickup);
   return runLocked(hub, thread, false, true);
+}
+function checkPickupRepository(file, pickup, repository) {
+  if (file.version === 7 && !pickup) throw pickupRefusal('linear-access', 409, 'Linear handoff admission is unavailable.');
+  if (pickup && file.repository !== repository) throw pickupRefusal('repository-mismatch', 422, 'The project repository changed since the handoff was admitted.');
+}
+async function saveImportOp(hub, thread, pickup) {
+  if (!pickup) return hub.save(thread);
+  const op = thread.handoff_op;
+  op.linear_pickup = pickup;
+  // The board checks collisions before saving the operation. If the board write fails
+  // after that save, Retry can readmit the operation before there is any Git claim.
+  await admitLinearPickup(hub, thread, op, () => hub.save(thread));
 }
 async function startCreate(hub, input) {
   const result = await hub.withThread(input.file.thread.id, () => createLocked(hub, { file: input.file, machine: input.machine, project: input.project }));
@@ -475,17 +602,32 @@ async function undo(hub, id) {
 async function cancel(hub, id) {
   return hub.withThread(id, async () => {
     let routed = false;
+    const initial = await hub.thread(id);
+    const op = initial.handoff_op;
+    let state;
+    if (op?.linear_pickup && !op.cancel_confirmed && op.push_state === 'sent' && !op.claim_landed && !await fencedByArchive(hub, id, op)) {
+      state = await claimState(hub, initial, op);
+    }
     // The fresh check and the local cancellation share one Archive admission, so an Archive cannot land between them.
     const done = await require('./handoff.js').admit(hub, id, async () => {
       const thread = await hub.thread(id), op = thread.handoff_op;
       if (!op) throw appError(409, 'No unfinished import or undo');
       if (await fencedByArchive(hub, id, op)) { routed = true; return null; }
       if (op.claim_landed) throw appError(409, 'The claim has already landed');
-      if (op.claim_sha) await revokeLock(hub, async () => {
+      if (op.linear_pickup && !op.cancel_confirmed && op.push_state === 'sent') {
+        if (state?.result === 'landed') throw appError(409, 'The claim has already landed');
+        if (!state || !confirmedUnclaimed(state)) throw appError(409, 'The earlier handoff claim is still settling.');
+      }
+      if (op.claim_sha && !op.linear_pickup) await revokeLock(hub, async () => {
         const entries = await revokes(hub);
         entries.push({ thread_id: id, project: thread.project, machine: thread.machine, repository: op.repository || null, branch: operationBranch(thread, op), parent: op.parent, sha: op.claim_sha, until: new Date(Date.now() + 86400000).toISOString() });
         await writeRevokes(hub, entries);
       });
+      if (op.linear_pickup && !op.cancel_confirmed) {
+        // Record the decision before releasing the separate board file.
+        op.cancel_confirmed = true;
+        await hub.save(thread);
+      }
       await abandon(hub, thread); return { outcome: 'cancelled', id };
     });
     return routed ? throughArchive(hub, await hub.thread(id)) : done;
@@ -523,4 +665,4 @@ async function dismiss(hub, target) {
     const entries = await revokes(hub); await writeRevokes(hub, entries.filter((entry) => !(entry.thread_id === target.thread_id && entry.sha === target.sha && entry.last_result === 'failed'))); return { ok: true };
   }));
 }
-module.exports = { archiveOwnership, settleArchivedOp, catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
+module.exports = { pickupRefusal, repositoryCheckError, resumeLinearPickup, archiveOwnership, settleArchivedOp, catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
