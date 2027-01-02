@@ -77,6 +77,17 @@ Question `93fc2344-0952-42f7-8aec-de9c722068cb`, approval group `ga-7076cc2d-813
 
 ## Review Rounds
 
+### Round 1 · 2027-01-01
+
+**Lanes:** Intent and mechanics, separate families preferred.
+
+**Input:** `a5f0e5965ef69c890596ad51075b66515225cfb7`. **State:** reserved.
+
+**Changed since:** Initial review of the full Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
 ## Prior Work
 
 ## Implementation Tasks
