@@ -271,10 +271,25 @@ test('Advance stops an idle live lead before restarting', async () => {
   assert.equal((await f.hub.thread(file.thread.id)).sessions[0].live, false); assert.equal(f.restarts, 1);
 });
 
-test('Create starts a real imported lead with import context', async (t) => {
-  const { setup, close, api } = require('./helpers/app.js');
+test('Create starts the imported lead with its context and can route a new linked Linear comment', async (t) => {
+  const { setup, close, api, machinePost, waitForHubEffect } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
-  const c = await setup(); t.after(() => close(c));
+  const { startFakeLinear } = require('./helpers/linear.js');
+  const { seedBoardWorkspace } = require('./helpers/linear-service.js');
+  const fake = await startFakeLinear();
+  t.after(() => fake.close());
+  const workspace = fake.workspace({ name: 'Imported workspace', clientId: 'invented-client' });
+  fake.approveIn(workspace);
+  const data = seedBoardWorkspace(workspace);
+  data.issues.push({
+    id: 'imported-issue', identifier: 'ABC-31', number: 31, url: 'https://linear.app/import/issue/ABC-31',
+    title: 'Imported issue', team: { id: 'team-a' }, state: { id: 'open-a' }, labelIds: [],
+    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z'
+  });
+  const c = await setup({ env: {
+    WHEELCHAIR_LINEAR_TEST_URL: fake.url, WHEELCHAIR_LINEAR_TICK_MS: '100', WHEELCHAIR_LINEAR_CHANGES_GAP_MS: '100'
+  } });
+  t.after(() => close(c));
   await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
   const sha = 'b'.repeat(40);
   Object.assign(c.machine.handoffReplies, {
@@ -290,6 +305,42 @@ test('Create starts a real imported lead with import context', async (t) => {
   const start = c.machine.calls.find((call) => call.path === '/v1/sessions' && call.method === 'POST');
   assert.deepEqual(start.body.from_remote_branch, { sha });
   assert.equal(Object.hasOwn(start.body, 'base_branch'), false);
+
+  const target = { machine: 'hub', project: '/tmp/project' };
+  const attempt = await api(c, '/settings/linear/sign-in', { method: 'POST', body: {
+    project: { machine: target.machine, path: target.project }, client_id: 'invented-client', from: null, waiting: 0
+  } });
+  assert.equal(attempt.status, 200);
+  const authorized = await fetch(attempt.body.url, { redirect: 'manual' });
+  const returned = new URL(authorized.headers.get('location'));
+  const signedIn = await api(c, '/settings/linear/return', {
+    method: 'POST', body: Object.fromEntries(returned.searchParams)
+  });
+  assert.equal(signedIn.body.outcome, 'connected');
+  assert.equal((await api(c, '/linear-board/settings', { method: 'PUT', body: {
+    ...target, rev: 0, on: true, follow: { kind: 'team', id: 'team-a' }
+  } })).status, 200);
+  assert.equal((await api(c, '/linear-board/link', { method: 'POST', body: {
+    ...target, issue: 'imported-issue', thread: thread.id
+  } })).status, 200);
+  await waitForHubEffect(() => workspace.requests('ChangedComments').length >= 2, 'imported project watcher registration');
+  await waitForHubEffect(() => workspace.requests('MentionNotifications').length >= 2, 'notification baseline');
+
+  const now = new Date().toISOString();
+  const body = 'Question on the imported work';
+  data.comments.push({
+    id: 'imported-comment', issueId: 'imported-issue', body,
+    user: { id: 'external-reviewer', name: 'Reviewer' }, createdAt: now, updatedAt: now
+  });
+  const notice = await waitForHubEffect(
+    () => c.machine.sessions.get(lead.name)?.submits?.find(text => text.includes('Linear comment notification')),
+    'private comment delivery to imported lead'
+  );
+  assert.doesNotMatch(notice, /Question on the imported work/);
+  const [, ref] = notice.match(/ref: ([A-Za-z0-9._:-]+)/);
+  const read = await machinePost(c, '/machine/linear-comment', { calling_session: lead.name, action: 'read', ref });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.comment.body, body);
 });
 
 test('same-head archived thread opens unchanged and null relation explains missing checkout', async () => {
