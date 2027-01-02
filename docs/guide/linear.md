@@ -106,6 +106,14 @@ The project lead can see the issue number, title, link, owner, status and whethe
 
 Source: `viewer/app/project-lead-linear.js:226-272`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:103-126`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:435-470`
 
+### Who receives Linear comments?
+
+New comments on a currently linked issue can reach its thread lead. A Linear mention of the person signed in to that workspace goes to its project lead when project leads are on. If project leads are off and the issue has a current link, its thread lead can receive the mention. If you deliberately stopped the project lead, its Linear Inbox mention stays available until you resume the lead.
+
+The lead can answer on the Linear issue or ask you in Wheelchair. Replies carry the usual Wheelchair agent attribution. Wheelchair can post one reply to each source comment.
+
+If several projects have equal claims, the comment stays in Linear. In the affected project’s **Settings** tab under **Linear**, the notice links to the issue and explains whether to keep one current link or narrow the overlapping scope.
+
 ### What does Give new threads an issue do?
 
 In the project's **Settings** tab under **Linear**, when **Show Linear issues on the board** is on, turn on **Give new threads an issue** (off by default). If you follow more than one team, choose one under **New issues go to**; otherwise the first followed team is used. If your chosen team stops being followed, Wheelchair falls back to the first followed team.

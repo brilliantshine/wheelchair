@@ -84,6 +84,10 @@ It can report on its project's threads, answer questions from a read-only copy o
 
 Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:141`, `protocol/app/project-lead.md:64`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:181`, `protocol/app/project-lead.md:109`, `viewer/app/project-lead-overview.js:128-172`, `machine/lib/native/special.js:56`, `protocol/app/project-lead.md:149`
 
+### How does a project lead receive Linear mentions?
+
+When enabled, a project lead can receive mentions of the person signed in to the project’s selected Linear workspace. It can answer on the issue, ask you in Wheelchair, or pass the comment to the linked thread lead. If you deliberately stopped the project lead, use the original Linear Inbox mention until you resume it.
+
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
 Ask your project lead in chat to follow or unfollow a specific thread in its own project. When a followed thread needs a decision, hits a blocker, or finishes, the project lead receives the update quietly in the background without adding automatic chat entries or lighting the unread dot. You can ask the project lead for a recap at any time.

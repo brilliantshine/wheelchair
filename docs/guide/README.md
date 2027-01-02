@@ -248,6 +248,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
 - [How do I connect Linear?](linear.md#how-do-i-connect-linear) Project setup, shared workspaces, reconnecting and signing out.
 
+- [How does a project lead receive Linear mentions?](assistant-and-project-lead.md#how-does-a-project-lead-receive-linear-mentions)
+
 ## Linear board
 
 - [How do I show Linear issues on a board?](linear.md#how-do-i-show-linear-issues-on-a-board)
@@ -260,6 +262,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do categories match Linear labels?](linear.md#how-do-categories-match-linear-labels)
 - [What do the Linear notes and banners mean?](linear.md#what-do-the-linear-notes-and-banners-mean)
 - [What can the project lead see and do with Linear?](linear.md#what-can-the-project-lead-see-and-do-with-linear)
+- [Who receives Linear comments?](linear.md#who-receives-linear-comments) Covers linked threads, mentions, and routing notices in Project Settings.
 - [How do I move my existing board to Linear?](linear.md#how-do-i-move-my-existing-board-to-linear)
 - [How do I ask the project lead to create labels, teams, states or projects in Linear?](linear.md#how-do-i-ask-the-project-lead-to-create-labels-teams-states-or-projects-in-linear)
 - [What does Give new threads an issue do?](linear.md#what-does-give-new-threads-an-issue-do)
