@@ -195,11 +195,13 @@ flowchart TD
 
 | T1 | Read and persist workspace mention notifications | Linear reads, notifications, workspace and service entry, fake and poll tests | Standard · gemini-helium · high | wc-7272e44f1730-worker-6 | Approved focused validation | in_progress |
 | T2 | tricky — Guard and reconcile replies in the shared write queue | Linear writes and client, guarded writes tests | Standard · gemini-helium | wc-7272e44f1730-worker-2 | Approved focused validation | done |
-| T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium | wc-7272e44f1730-worker-5 | Approved focused validation | in_progress |
+| T3 | Deliver scoped private notifications to both lead roles | Session delivery, history and export; lead entry points and protocol | Standard · gemini-helium | — | Approved focused validation | pending |
 | T4 | tricky — Resolve and persist comment ownership and replies | Linear comment service, hub lifecycle and integrated routing tests | Standard · gemini-helium · high | wc-7272e44f1730-worker-7 | Approved focused validation | in_progress |
 | T5 | Show routing notices in Project Settings | Linear project projection, settings page, browser test, guide and router | Sub-lead integration | wc-7272e44f1730-sub-lead | Project Linear browser suite and code checks | in_progress |
 
 ## Log
+
+- 2027-01-01 — T3 returned after scout review. All 130 focused tests passed, but an unavailable authority check incorrectly deleted pending private delivery. Replacement will retain the notification through that hold and prove recovery.
 
 - 2027-01-01 — T4 returned after self review. Its isolated contract tests passed (65 tests), but routing could acknowledge unsaved changes, strand persisted offers and claims, and allow a stale lead or link across a queued send. Replacement will exercise the real feed and Writes paths as they land.
 
