@@ -78,7 +78,7 @@ warning: skipped pyflakes: pyflakes is not installed
 
 ### Full run and later checks
 
-Independent reports confirmed both Check Once Built rows. Full-run coverage is pending independent verification of current-round issue link eligibility.
+Independent reports confirmed both Check Once Built rows. Both independent verifiers passed current-round issue link eligibility. Full-run coverage is pending re-verification of the native tool inventory and test picker repairs.
 
 ## Known gaps / residual risks
 
@@ -105,3 +105,7 @@ On `b6338e52c8626338e40bec7d61a4519c9a3cfa48`, the prior regressions passed. The
 ### Remediation 5
 
 Verification of `c6e89938f15bdaa8d79619719c67a67f71fa4069` confirmed the earlier repairs and all picker commands. It found that a stale link could authorize a later round while the board still showed the old issue. [Remediation 5](REMEDIATION-5.md) preserves the isolated reproduction. Current-link selection and the delivery, action, handoff, and dispatch checks now compare the link's round with the thread's current round using the board's round-one default. The original reproduction passed. `viewer/test/linear-comment-authority.test.js:403` also verifies that advancing a round invalidates a scoped read and a queued reply, and confirms that a current new-round link still routes. The authority, hub, project lead, and handoff-import suites passed 130 tests.
+
+### Remediation 6
+
+Both verifiers passed `0e4eff7a1427355b5e14d1488468a29e00de8cae`. The first full run caught stale expected tool inventory and picker mappings. [Remediation 6](REMEDIATION-6.md) records the exact run and additional diagnostics. Commit `558fc68a5` adds the scoped Linear comment tool to the existing lead inventory fixture, flattens the test picker alternatives, and maps the real hub direct reader at both sessions entries. The native inventory test, all 32 picker tests, and code checks passed with the fixes. The application implementation is unchanged from the two-verifier revision.
