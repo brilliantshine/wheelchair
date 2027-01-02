@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Claude Opus
     checks: GPT gpt-6.2-sol
+  - round: 2
+    lane: Claude Opus
+    checks: GPT gpt-6.2-sol
 ---
 
 # Completion Report — Navigation across active projects
@@ -61,7 +64,25 @@ Check Once Built has no rows.
 
 ### Full run and later checks
 
-Pending independent verification.
+Attempt 2 independently passed code checks, 4 Node tests, 185 browser tests, the picker-selected machine name-guard test and 21 supplemental probe cases. It confirmed the three approved layouts and the repaired open Done member using the real list payload. The subsequent full run exposed a branch regression. Its original summary follows.
+
+```text
+commit 4a4bd463b96f7f27d29c364e0d752ea5123d8f50
+suite viewer-browser exit 1 seconds 2353
+suite viewer-node exit 124 seconds 902
+suite machine exit 0 seconds 879
+suite test-support exit 0 seconds 108
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+suite code-checks exit 0 seconds 43
+```
+
+The browser failures were the narrow chat screenshot jump and a chat-history jump. The screenshot jump failed in all eight branch repeats and passed in all four repeats at the comparison commit. The hidden list refresh wrote document scroll once on the branch and zero times on the comparison commit. The chat-history case passed an isolated rerun on each commit. The viewer Node suite passed a later retry on the same revision with 82 passing files plus 163 cache hits. See `REMEDIATION-2.md` for the follow-up. A first high-concurrency setup run was interrupted under load before it produced a summary.
+
+Passing full-run summary pending.
 
 ## Known gaps / residual risks
 
