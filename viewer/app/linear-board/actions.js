@@ -84,9 +84,10 @@ async function admitHandoff(owner, thread, pickup, { returning, saveOperation } 
   });
   const entry = await owner.store.get(item.key);
   let state = entry?.states.find(state => state.id === record?.state_id);
+  let states = [];
   if (record?.state_id && !state) {
     const { allPages } = require('./index');
-    const states = await allPages(after => linear.workflowStates({ teamId: record.team_id, after }));
+    states = await allPages(after => linear.workflowStates({ teamId: record.team_id, after }));
     state = states.find(state => state.id === record.state_id);
   }
   await owner.store.change(item.key, async draft => {
@@ -102,7 +103,7 @@ async function admitHandoff(owner, thread, pickup, { returning, saveOperation } 
     checkHandoffIdentity(linear, pickup);
     if (saveOperation) await saveOperation();
     draft.workspace_id ||= pickup.workspace_id;
-    reservations[thread.id] = { ...pickup, thread: thread.id, record };
+    reservations[thread.id] = { ...pickup, thread: thread.id, record, states };
   });
 }
 
@@ -123,6 +124,9 @@ async function commitHandoff(owner, thread, pickup) {
     const run = runOf(draft, thread.id, rounds.number(thread));
     if (run) run.unlinked = false;
     delete draft.placements[pickup.issue_id];
+    for (const state of saved.states || []) {
+      if (!draft.states.some(current => current.id === state.id)) draft.states.push(state);
+    }
     await applyIssue(owner.hub, draft, saved.record, board, { baseline: true });
     checkHandoffWorkspace(owner, item, draft, pickup);
   });
@@ -547,7 +551,7 @@ async function checkOpen(owner, id, linearInput) {
   return { click: true, item, revision: entry.rev, issue, seen: offline ? seen : fresh };
 }
 
-async function open(owner, thread, checked) {
+async function open(owner, thread, checked, pickup) {
   if (checked?.skip) return;
   let item, entry;
   if (checked) {
@@ -563,7 +567,10 @@ async function open(owner, thread, checked) {
   if (!saved || checked && (checked.issue !== id || checked.revision !== entry.rev)) return;
   const record = saved.record;
   const state = entry.states.find(value => value.id === record.state_id);
-  if (match.issueStatus(record, state) !== 'open' || !checked && record.assignee_id && record.assignee_id !== entry.read_person) return;
+  const mayTake = (current, person) => pickup
+    ? id === pickup.issue_id && current.assignee_id === pickup.assignee_id && current.assignee_id === person
+    : checked || !current.assignee_id || current.assignee_id === person;
+  if (match.issueStatus(record, state) !== 'open' || !mayTake(record, entry.read_person)) return;
   const board = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
   const seen = checked?.seen || { assignee_id: record.assignee_id, state_id: record.state_id,
     label_ids: match.seenLabelIds(record, match.matchingLabels(board.groups, entry.labels, record.team_id)) };
@@ -574,7 +581,7 @@ async function open(owner, thread, checked) {
     if (!exists || draft.rev !== entry.rev || draft.links[thread.id]?.issue_id !== id || !savedIssue(draft, id) || !await owner.on(item, draft)) return;
     const latest = savedIssue(draft, id).record;
     const latestState = draft.states.find(value => value.id === latest.state_id);
-    if (match.issueStatus(latest, latestState) !== 'open' || !checked && latest.assignee_id && latest.assignee_id !== draft.read_person) return;
+    if (match.issueStatus(latest, latestState) !== 'open' || !mayTake(latest, draft.read_person)) return;
     const current = await boards.getLocalBoard(owner.hub, { machine: item.machine, project: item.path });
     const guard = checked ? seen : { assignee_id: latest.assignee_id, state_id: latest.state_id,
       label_ids: match.seenLabelIds(latest, match.matchingLabels(current.groups, draft.labels, latest.team_id)) };

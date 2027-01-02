@@ -227,4 +227,10 @@ async function setThreadLane(hub, thread, lane) {
     await change(hub, identityKey, board => { const existing = board.items[thread.id]; board.items[thread.id] = { lane, group: validGroup(board, existing?.group), group_explicit: Boolean(existing?.group_explicit) }; });
   } catch (error) { console.error('board lane:', error.message); }
 }
-module.exports = { load, boardOf, change, LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getLocalBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, checkMoves, moveItems, setThreadLane };
+async function activateStub(hub, thread, { checked, restart = false }) {
+  if (restart && thread.depends_on_parent && !thread.ready) throw appError(409, 'this thread is waiting on its parent');
+  await setThreadLane(hub, thread, 'active');
+  await hub.linearBoard.open(thread, checked);
+}
+
+module.exports = { activateStub, load, boardOf, change, LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getLocalBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, checkMoves, moveItems, setThreadLane };

@@ -70,11 +70,11 @@ Source: `viewer/pages/board-linear.js:177-193`, `viewer/pages/board-linear.js:20
 
 ### How do I start work on an issue?
 
-Choose **Start** on its card. If a teammate has it, the board names them and asks you to continue. The New thread screen opens filled in with the issue's title and description, which you can edit. Nothing starts until you press **Start**. Starting assigns the issue to you and may move its state forward. If the owner changed while you were writing, you can go back or choose **Take it anyway**. If the issue is no longer available, your text stays and you can start without it. **Save for later** makes a linked idea without changing Linear. Opening a linked idea also warns before taking a teammate's issue. When an agent opens a linked idea for you, there is no warning: it takes the issue only if nobody or you have it, and leaves a teammate's issue alone.
+Choose **Start** on its card. If a teammate has it, the board names them and asks you to continue. The New thread screen opens filled in with the issue's title and description, which you can edit. Nothing starts until you press **Start**. Starting puts the thread in Active, assigns the issue to you and moves it to the team’s matching state, usually In Progress. An issue already in Active keeps its state. If Active has no match, the issue’s state stays as it is. If the owner changed while you were writing, you can go back or choose **Take it anyway**. If the issue is no longer available, your text stays and you can start without it. **Save for later** makes a linked idea without changing Linear. Opening a linked idea also warns before taking a teammate's issue. When an agent opens a linked idea for you, there is no warning: it takes the issue only if nobody or you have it, and leaves a teammate's issue alone.
 
 If the issue has a handoff, use [the pickup action](#how-do-i-pick-up-a-linear-handoff) to continue the existing work.
 
-Source: `viewer/pages/project-board.js:230-247`, `viewer/pages/new-linear.js:20-96`, `viewer/pages/thread/stub.js:280-335`, `viewer/app/linear-board/actions.js:426-500`, `viewer/app/linear-board/actions.js:550-585`
+Source: `viewer/pages/project-board.js:230-247`, `viewer/pages/new-linear.js:20-96`, `viewer/pages/thread/stub.js:280-335`, `viewer/app/linear-board/actions.js:430-504`, `viewer/app/linear-board/actions.js:554-592`
 
 ### How do I reassign an issue?
 
@@ -98,9 +98,9 @@ Source: `viewer/app/linear-handoff-publication.js:35-49`, `viewer/app/linear-han
 
 ### How do I pick up a Linear handoff?
 
-On the board for the matching project, choose **Pick up handoff** on the assigned issue. Wheelchair opens the imported thread on the same issue and saves its link before the lead can resume. If the app shows **Resume pickup**, use it to finish the same import. If a teammate sends you back a newer handoff for that issue, choose **Pick up return** on your original handed-off thread. The newer handoff updates that thread and keeps its issue link.
+On the board for the matching project, choose **Pick up handoff** on the assigned issue. Wheelchair saves the link before the lead can resume. The thread moves to Active and the issue moves to the team’s matching state if it needs to move forward. If the app shows **Resume pickup**, use it to finish the same import. If a teammate sends you back a newer handoff for that issue, choose **Pick up return** on your original handed-off thread. The newer handoff updates that thread and keeps its issue link.
 
-Source: `viewer/pages/board-linear.js:259-327`, `viewer/pages/project-board.js:170-185`, `viewer/app/handoff-import.js:40-55`, `viewer/app/handoff-import.js:77-108`, `viewer/app/handoff-ops.js:228-259`, `viewer/app/linear-board/actions.js:96-126`, `viewer/app/linear-handoff-recipient.js:133-154`, `viewer/app/linear-handoff-recipient.js:332-368`
+Source: `viewer/pages/board-linear.js:259-327`, `viewer/pages/project-board.js:170-185`, `viewer/app/handoff-import.js:40-55`, `viewer/app/handoff-import.js:77-108`, `viewer/app/handoff-ops.js:228-277`, `viewer/app/linear-board/actions.js:95-134`, `viewer/app/linear-handoff-recipient.js:133-154`, `viewer/app/linear-handoff-recipient.js:332-368`
 
 If the card shows **Access needed**, read the reason. You may need the project that matches the handoff, access to its GitHub repository, or the right Linear workspace and account. A temporary connection problem can also hold up a pickup. If another active thread already links the issue, Wheelchair reports the conflict and stops pickup. After fixing the access problem, press **Check access again**. It only checks access. Press **Pick up handoff** or **Pick up return** when the card is ready to claim the work. If you can open the issue in Linear, you can download the attachment there and [import the file manually](handoffs.md#how-do-i-import-a-handoff).
 
@@ -130,7 +130,7 @@ Source: `viewer/pages/board-linear.js:53-76`, `viewer/pages/board-linear.js:108-
 
 The project lead can see the issue number, title, link, owner, status and whether a change is waiting or has a problem on a board card. It can search issues in the followed team or project and read the start of their descriptions (up to 1,000 characters), and look up teams, projects, labels and states. Descriptions can also reach an agent when you send them or save them in an idea. It can move a linked thread or idea, which can change its issue's state or labels, and open a saved idea, taking on its linked issue if nobody or you have it. It can save setup suggestions to create or link issues for your approval, and ask you to create labels, teams, states or projects on a card. It cannot move an issue card, reassign or unlink issues. Sign-in details do not go to agents, and saved issue details and links do not go into handoffs or problem reports.
 
-Source: `viewer/app/project-lead-linear.js:226-272`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:221-244`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:550-585`
+Source: `viewer/app/project-lead-linear.js:226-272`, `viewer/app/project-lead-linear.js:60-86`, `viewer/app/linear-setup/creations.js:10-14`, `viewer/app/project-lead-actions.js:480-516`, `viewer/app/linear-board/index.js:49-65`, `viewer/app/linear-board/actions.js:221-244`, `viewer/test/linear-privacy.test.js:185-227`, `viewer/app/linear-board/actions.js:554-592`
 
 ### Who receives Linear comments?
 

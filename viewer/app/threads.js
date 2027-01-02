@@ -322,8 +322,7 @@ async function createThread(hub, input) {
       }
       await hub.save(thread);
     });
-    if (explicitGroup) await boards.setThreadBoard(hub, thread, { lane: input._initial_lane || (isStub ? 'backlog' : 'active'), group: resolvedGroup?.id || null, group_explicit: true });
-    else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
+    if (explicitGroup) await boards.setThreadBoard(hub, thread, { group: resolvedGroup?.id || null, group_explicit: true });
     await hub.state.addProject(thread.project);
   });
   if (input._linear_context) await hub.linearBoard.start(thread, input._linear_context, explicitGroup ? resolvedGroup?.id || null : undefined);
@@ -542,8 +541,7 @@ async function openStub(hub, id, input = {}) {
     await hub.save(thread);
     return { waiting: true, thread };
   }
-  await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
-  await hub.linearBoard.open(thread, input._linear_context);
+  await require('./boards.js').activateStub(hub, thread, { checked: input._linear_context });
   delete thread.saving_files;
   await resolveThreadBases(hub, thread);
   const commits = stubCommits(thread);
@@ -916,7 +914,7 @@ async function restartLead(hub, id, by, options = {}) {
       if (inspected.worktree_exists === false) { thread.worktree = null; await hub.save(thread); }
     } catch {}
   }
-  if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
+  if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').activateStub(hub, thread, { restart: true });
   if (!special(thread)) await require('./follow-through.js').settleOutgoing(hub, thread);
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });

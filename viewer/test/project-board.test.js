@@ -117,7 +117,7 @@ test('created stubs and restart paths receive their intended lanes', async t => 
   const child = await threads.createStub(hub, parent, { title: 'Child', summary: 'Work', depends_on_parent: false });
   const lane = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id).lane;
   assert.equal(await lane(child.id), 'up_next');
-  for (const [by, packageOf, expected] of [['assistant', null, 'up_next'], ['user', null, 'active'], ['user', parent.id, 'up_next']]) {
+  for (const [by, packageOf] of [['assistant', null], ['user', null], ['user', parent.id]]) {
     const stub = await seed(c, { stub: true, sessions: [], context: 'work',
       ...(packageOf ? { package_of: packageOf, package_item: 'part' } : {}),
     });
@@ -131,22 +131,32 @@ test('created stubs and restart paths receive their intended lanes', async t => 
     }
     await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday' }] });
     await hub.restartLead(stub.id, by);
-    assert.equal(await lane(stub.id), expected);
+    assert.equal(await lane(stub.id), 'active');
   }
+  const waiting = await threads.createStub(hub, parent, { title: 'Waiting child', summary: 'Work', depends_on_parent: true });
+  await assert.rejects(hub.restartLead(waiting.id, 'assistant'), { status: 409, message: 'this thread is waiting on its parent' });
+  assert.equal(await lane(waiting.id), 'up_next');
   const archived = await seed(c, { stub: true, sessions: [], archived: true });
   assert.equal((await api(c, '/threads/' + archived.id + '/open', { method: 'POST', body: {} })).status, 409);
 });
 
-test('agent start and failed launch retain up next; failed stub launch moves to active', async t => {
+test('agent starts and failed launches land in Active', async t => {
   const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
   const run = require('../app/assistant-actions.js').run;
   const policy = { source: {}, target: async () => {}, include: () => true };
   const lane = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id).lane;
   const success = await run(hub, { action: 'start', project, machine: 'hub', message: 'work' }, policy);
-  assert.equal(success.ok, true); assert.equal(await lane(success.thread), 'up_next');
+  assert.equal(success.ok, true); assert.equal(await lane(success.thread), 'active');
+  await boards.moveItems(hub, { project, moves: [{ thread: success.thread, lane: 'up_next' }] });
+  await hub.withThread(success.thread, async () => {
+    const started = await hub.thread(success.thread);
+    await require('../app/sessions.js').stopManagedSession(hub, started, started.sessions[0]);
+  });
+  await hub.restartLead(success.thread, 'assistant');
+  assert.equal(await lane(success.thread), 'up_next');
   c.machine.startOk = false;
   const failed = await run(hub, { action: 'start', project, machine: 'hub', message: 'more work' }, policy);
-  assert.equal(failed.ok, false); assert.equal(await lane(failed.thread), 'up_next');
+  assert.equal(failed.ok, false); assert.equal(await lane(failed.thread), 'active');
   const stub = await seed(c, { stub: true, sessions: [], context: 'idea' });
   const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
   await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday', group }] });

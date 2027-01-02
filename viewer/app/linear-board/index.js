@@ -218,8 +218,8 @@ class LinearBoard {
 
   move(input, options) { return require('./actions').move(this, input, options); }
   checkOpen(id, linear) { return require('./actions').checkOpen(this, id, linear); }
-  async open(thread, checked) {
-    try { return await require('./actions').open(this, thread, checked); }
+  async open(thread, checked, pickup) {
+    try { return await require('./actions').open(this, thread, checked, pickup); }
     catch (error) {
       if (!thread.package_of || !(['offline', 'busy', 'signed-out', 'ended', 'linear-error', 'not-connected', 'workspace-changed'].includes(error.kind) ||
         ['EIO', 'ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'ENOENT'].includes(error.code))) throw error;
