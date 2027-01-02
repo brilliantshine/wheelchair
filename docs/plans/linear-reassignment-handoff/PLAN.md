@@ -208,7 +208,7 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | T9 | Observe confirmed Linear assignments for handoff | Board sync and write settlement, board sync and changes tests | Feed-first convergence and one saved transition | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-11 | done |
 | T10 | Verify Linear pickup claims and settle interrupted export pushes | Machine handoff evidence, handoff export recovery and focused tests | Read-only proof and legacy compatibility | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-16 | in_progress |
 | T11 | Connect durable import completion to the pickup receipt | Native handoff operation and integrated pickup and receipt fixtures | Applied link then durable receipt then resume | Awaiting dispatch | — | pending |
-| T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Awaiting dispatch | — | pending |
+| T12 | Retry an interrupted upload using the original signed asset | Private Linear file service and focused service tests | Same URL and bytes with live assignment and workspace checks | Native top (gpt gpt-6.2-sol) | wc-d185cb4c581c-worker-18 | in_progress |
 
 ## Log
 
