@@ -10,11 +10,11 @@ created: 2027-01-01
 
 ## Open Questions
 
-### Q1. What does Linear return for a mention made in its editor?
+### Q1. Can Wheelchair identify a comment that mentions its signed-in person?
 
-- **Context:** Linear [documents writing a mention as a profile URL](https://linear.app/developers/graphql#adding-mentions-in-markdown), and its [public schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql#L43174) exposes `viewer.url`. The existing change feed queries `Comment.body` but lacks a real editor-authored mention fixture. Neither source establishes the representation returned for that comment.
-- **Evidence to get:** A test issue in an authorized workspace with a comment created by selecting the signed-in person from Linear’s @ picker. Compare the representation in the direct comment read and the change feed with the same workspace’s `viewer.id` and `viewer.url`. Check whether the same signal appears in plain @ text, a profile URL written as text, a link, quoted/code text, or a tag of another person. Keep tokens and live comment text out of logs, chat, fixtures and Git.
-- **Recommendation:** Use an existing sample or a disposable issue supplied for the check. Record only the field shapes and comparison results. Prefer an explicit person ID if Linear exposes one. Otherwise use the exact workspace profile URL if the live check shows that it carries the mention signal.
+- **Live result:** Wheelchair’s current comment feed picked up a real comment from an alternate account on this thread’s linked issue. We captured its edited revision after the author kept the @mention in place. A local read-only classifier found a plain-looking @ token and zero profile URLs on the workspace’s canonical Linear host. It captured neither the body text nor the account’s private details. This sample rules out depending on the documented Markdown profile URL format as the sole detection method. It does not establish whether other formats occur.
+- **Next evidence:** Linear’s [public SDK schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql) has a `notifications` query for individual notifications received by the authenticated user. Its `IssueNotification` includes `category`, `type`, `commentId`, and recipient `user.id`. Check whether a bounded read through the existing workspace’s authorization returns a mention notification for this exact comment and current viewer. Compare with an ordinary comment notification, a notification after an added or removed mention, and a read or archived notification. Confirm whether the read works with the current OAuth grant and whether inbox settings affect coverage. Keep the current no-public-webhook constraint.
+- **Recommendation:** Keep plain-looking @ text out of account matching. Use an exact comment ID and recipient from a reliable Linear signal when verified. Treat any uncertainty in that signal as a routing decision to settle before review. A mention may reach the inbox separately from the comment feed, so verify the timing before allowing an ordinary reply on a potential tag.
 
 ## Watch List
 
