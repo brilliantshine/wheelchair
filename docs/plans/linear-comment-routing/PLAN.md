@@ -132,7 +132,7 @@ created: 2027-01-01
 
 ### Round 2 — 2027-01-01
 
-**Lanes:** intent and mechanics, providers pending.
+**Lanes:** intent (Claude Opus) and mechanics (Gemini 4 Neon). Cross-family: yes.
 
 **Input:** `a1f823f442b44fbce1774126e5776e1f0b7ee5e1`. **State:** reserved.
 
@@ -140,6 +140,9 @@ created: 2027-01-01
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Scope tie can show a notice for unlinked ordinary comments that could never route | upheld | Limit scope tie notices to verified tags with project leads enabled. Keep notices for otherwise routable current links. |
+| Intent | minor | Deliberately stopped project lead can hold a tag indefinitely without a visible signal | upheld | Keep the hold and document that the original Linear Inbox entry remains the user's signal until the lead resumes. |
+| Intent | minor | Settings notice has no display owner or rendering check | upheld | Name the existing Project Settings Linear section and verify the metadata-only notice and link. |
 
 ## Prior Work
 
