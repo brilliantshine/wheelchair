@@ -130,7 +130,7 @@ flowchart TD
 
 ```bash
 node test-support/code-checks.js
-npm --prefix viewer test -- test/app-handoff-linear.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js test/linear-handoffs.test.js
+npm --prefix viewer test -- test/app-handoff-linear.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-handoff-restart.test.js test/linear-handoffs.test.js test/linear-handoff-discovery.test.js
 npm --prefix viewer test -- test/linear-board-sync.test.js test/linear-board-changes.test.js test/linear-board-take-on.test.js test/linear-updates.test.js
 npm --prefix viewer test -- test/linear-client.test.js test/linear-writes.test.js test/linear-workspaces.test.js test/linear-privacy.test.js
 npm --prefix viewer run test:browser -- test/app-handoff.spec.js test/app-board-linear.spec.js test/app-new-thread-linear.spec.js
@@ -219,6 +219,17 @@ Tests use local fake Linear accounts and synthetic history. Verify real API comp
 | R1-8 | Verify the exact Linear attachment before local claim creation | viewer/app/handoff-ops.js and viewer/test/app-handoff-restart.test.js | Verification pass 1 regression and relevant Spec checks | Native top (GPT) | wc-d185cb4c581c-worker-24 | done |
 
 ## Log
+
+- 2027-01-01 — R1-1 and R1-8 received independent scout review. R1-1's merge was followed by integration `5f978a60d`, which confirms completed pickup through a persisted lead launch from the exact import run if the separate resume marker save was interrupted. The same native save updates the board row revision after a manual return.
+- 2027-01-01 — Choice: R1-1, replay: exact successful board retries bypass discovery ranking, recheck the exact attachment and current scope, and reopen the existing thread. A completed access-only check projects no remaining pickup.
+- 2027-01-01 — Choice: R1-2, discovery: keep the last verified view while checking bounded batches or encountering typed busy/offline errors. Use the board row timestamp, issue revision, account and workspace as fences. The production board join retains its current watch during workspace trouble and admission still requires live data.
+- 2027-01-01 — Choice: R1-3, review: count gallery members and lessons from the exact preview. Show counts separately from Read all and omit the line when both counts are zero.
+- 2027-01-01 — Choice: R1-4, display: use verified byte length and the file's export time. The browser shows size and localized time for pickup and size for return.
+- 2027-01-01 — Choice: R1-5, blocker: use the existing typed repository failure to choose the heading and show the verified branch, short SHA and Linear issue fallback. Preserve the existing reason and pickup fence.
+- 2027-01-01 — Choice: R1-6, return: label the original linked row Handed off when the server identifies a return. Keep its existing Open action and verify the merged file size.
+- 2027-01-01 — Choice: R1-7, settled history: only exclude confirmed history when the durable local receipt exactly matches the attachment identity. Preserve the bounded active proofs, unresolved recovery, and separate exact completed replay. A different hub without those receipts conservatively counts the historical attachments.
+- 2027-01-01 — Choice: R1-8, preflight: run the existing exact-file proof both before creating a local claim and before dispatching its push. Landed recovery uses the same settled claim without rerunning assignment proof.
+
 
 - 2027-01-01 — R1-1 and R1-8 accepted after review. `58a3d980d` restores normal controls on completed pickups and keeps exact replay and true recovery. `20056cb0d` checks exact v7 proof before making a local claim and again before pushing. The merged revision `8b4c96256` passed all 254 focused handoff tests.
 
