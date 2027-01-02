@@ -78,7 +78,7 @@ warning: skipped pyflakes: pyflakes is not installed
 
 ### Full run and later checks
 
-Independent verification of the repaired build and its full run are pending.
+The first two independent pairs each returned one pass and one finding. Both verifiers on the second revision confirmed the prior repairs and Check Once Built rows. The final independent check and full run are pending.
 
 ## Known gaps / residual risks
 
@@ -86,4 +86,10 @@ The approved Linear timing risk remains. Linear can omit a notification or publi
 
 ## Remediation rounds
 
+### Remediation 1
+
 The first integrated revision, `d553ba24bfbc1c0035feff6034d616f8e73d15e3`, passed one independent verification and failed the other. [Remediation 1](REMEDIATION-1.md) preserves the findings. The repairs save mention receipt and ownership together, capture authority before source and parent reads, protect a live claim through queue admission, and recheck unique board ownership before delivery, action, or send. They also apply project-lead restart holds before offers, generate references accepted by both entry points, and hide scoped tool inputs and outputs from public tool history. The focused rerun included 500 viewer tests, 52 browser tests, and 10 machine tests. Code checks passed with the existing optional `pyflakes` skip.
+
+### Remediation 2
+
+The second candidate `03434d6a013bd1b09aa32323036f6e82f54b2651` still offered an old comment replayed from the initial cursor overlap. [Remediation 2](REMEDIATION-2.md) preserves the reproduction. The routing watcher opts into a persisted activation boundary at `viewer/app/linear/changes.js:108`; other watchers keep the shared overlap behavior. The verifier's original reproduction passed with the repair. `viewer/test/linear-comment-authority.test.js:301` restarts the hub between activation and collection, verifies the historical comment stays in Linear, and checks that the fresh comment still routes. The shared changes, hub, authority and project-lead suite run passed 137 tests.
