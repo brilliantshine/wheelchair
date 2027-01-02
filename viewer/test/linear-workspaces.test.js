@@ -370,10 +370,15 @@ test('forget succeeds when dropping posts fails after the choice is saved', asyn
 
 test('tick delivers results and resumes unreadable sign-out, rechecking its fence', async () => {
   const { Workspace } = require('../app/linear/workspace');
-  const w = Object.create(Workspace.prototype); let writes = 0, finished = 0;
+  const w = Object.create(Workspace.prototype); let writes = 0, cleared = 0, finished = 0;
   w.closed = false; w.signin = { signingOut: true, record: null, folderUnreadable: false, storageUnreadable: () => true, working: () => false, exclusive: async fn => fn(), finishSignout: async () => { finished++; } };
   w.writes = { waiting: () => 0, tick: async () => { writes++; } };
-  assert.equal(w.status().state, 'signing-out'); await w.tick(); assert.equal(writes, 1); assert.equal(finished, 1);
+  w.notifications = { clear: async () => { cleared++; } };
+  assert.equal(w.status().state, 'signing-out');
+  await w.tick();
+  assert.deepEqual({ writes, cleared, finished }, { writes: 1, cleared: 1, finished: 1 });
   w.signin.exclusive = async fn => { w.signin.signingOut = false; return fn(); };
-  w.signin.signingOut = true; await w.tick(); assert.equal(writes, 2); assert.equal(finished, 1);
+  w.signin.signingOut = true;
+  await w.tick();
+  assert.deepEqual({ writes, cleared, finished }, { writes: 2, cleared: 2, finished: 1 });
 });

@@ -206,7 +206,15 @@ class Changes {
         if (readSince && Date.parse(watcher.comments_since) < Date.parse(readSince)) readSince = watcher.comments_since;
       }
     }
-    const items = await this.page(kind, { since: readSince }, generation);
+    let items;
+    try {
+      items = await this.page(kind, { since: readSince }, generation);
+    } catch (error) {
+      if (readSince === since) throw error;
+      // The ordinary feed can still advance if only the wider startup read failed.
+      catchingUp.clear();
+      items = await this.page(kind, { since }, generation);
+    }
     if (!items) return;
     const newest = new Map();
     for (const record of items) {
@@ -225,7 +233,7 @@ class Changes {
       for (const record of newest.values()) {
         const key = changeKey(kind, record);
         if (Date.parse(record.updated_at) >= cutoff) nextSeen.add(key);
-        if (seen.has(key) || kind === 'comment' && !record.issue_id) continue;
+        if ((seen.has(key) && !catchingUp.size) || (kind === 'comment' && !record.issue_id)) continue;
         changes[key] = { kind, record }; additions.push(key);
       }
       additions.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));
@@ -237,10 +245,13 @@ class Changes {
           return !replacement || key === running || Date.parse(old.record.updated_at) >= Date.parse(changes[replacement].record.updated_at);
         });
         const caughtUp = catchingUp.has(w.id);
-        const eligible = additions.filter(key => {
+        const stillCatchingUp = kind === 'comment' && w.comments_since && !w.comments_caught_up && !caughtUp;
+        const queued = new Set(waiting);
+        const eligible = stillCatchingUp ? [] : additions.filter(key => {
           const change = changes[key];
-          return isAfterCommentBaseline(w, change) &&
-            (caughtUp || !since || Date.parse(change.record.updated_at) >= Date.parse(since));
+          if (queued.has(key) || !isAfterCommentBaseline(w, change)) return false;
+          // A normal poll during a catch-up failure may already have seen these rows.
+          return caughtUp || (!seen.has(key) && (!since || Date.parse(change.record.updated_at) >= Date.parse(since)));
         });
         const merged = [...waiting, ...eligible];
         merged.sort((a, b) => Date.parse(changes[a].record.updated_at) - Date.parse(changes[b].record.updated_at));

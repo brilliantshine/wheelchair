@@ -382,6 +382,9 @@ test('initial comment catch-up covers the saved boundary only for the new routin
 
   await pollChanges(resumed, current);
   assert.equal(routed(current.changes).comments_caught_up, undefined);
+  await until(() => sharedEvents.includes('later'));
+  assert.deepEqual(sharedEvents, ['later']);
+  assert.equal(commentRef(hub, 'workspace', 'later'), null);
   ctx.fake.fail('ChangedComments', { times: 0 });
   await pollChanges(resumed, current);
   assert.equal(routed(current.changes).comments_caught_up, true);
