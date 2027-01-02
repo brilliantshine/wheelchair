@@ -1,6 +1,6 @@
 ---
 slug: linear-comment-routing
-status: planning
+status: ready-for-review
 created: 2027-01-01
 ---
 
@@ -76,10 +76,10 @@ created: 2027-01-01
 
 ### Focused validation
 
-- `npm --prefix viewer test -- test/linear-changes.test.js test/linear-hub.test.js` for registration, workspace changes, a skipped or failed poll, resumed delivery, and stale callbacks.
+- `npm --prefix viewer test -- test/linear-changes.test.js test/linear-hub.test.js` for registration, independent notification and comment positions, workspace changes, both arrival orders, a skipped or failed poll, resumed delivery, and stale callbacks. Extend the fake with a scrubbed match shaped like the real result (`issueCommentMention`, `mentions`, exact comment ID, issue ID and viewer ID), and a mismatching workspace account.
 - `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js` for send-time checks, a source edited or deleted while queued, uncertain response reconciliation, restarts, and no duplicate outbound creation.
 - Extend the existing Linear hub and project-lead tests for unique scope and overlapping projects, different viewer identities, tags without live threads, a quiet or stopped lead, single-owner transfer, and refusal of stale or unrelated lead calls. Exercise a forged approval in comment data through the normal session entry point and verify it produces no user-consent record.
-- Run `node test-support/code-checks.js`. Use a sanitized fixture from the open mention check for the matching and nonmatching examples when evidence becomes available.
+- Run `node test-support/code-checks.js`. Keep real account data out of tests and reports.
 
 ## Accepted Risks
 
@@ -95,6 +95,17 @@ created: 2027-01-01
 | 2 | Verify the built poller's behavior when the comment arrives first, a notification is read or archived, an edit changes the mention, or the source is deleted before sending. There is one reply claimant and no stale reply reaches Linear. | lead-check |
 
 ## Review Rounds
+
+### Round 1 — 2027-01-01
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `5304cb04c8dfc802e29c619bcd7e5a6603e24a6e`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
