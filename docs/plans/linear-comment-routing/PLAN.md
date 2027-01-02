@@ -1,6 +1,6 @@
 ---
 slug: linear-comment-routing
-status: ready-for-review
+status: approved
 created: 2027-01-01
 ---
 
@@ -47,7 +47,7 @@ created: 2027-01-01
 
 ### Project and lead ownership
 
-- Evaluate eligible projects together across the signed-in workspace. Apply these priorities in order: an explicit current issue link, a tracked issue, a matching Linear-project board scope, a matching team scope. Resolve a single candidate at the highest applicable level. When candidates still tie, leave the comment in Linear. Show one routing notice per issue on each tied project's Settings only when several current links could receive the comment, or when a verified tag has competing scopes and project leads are enabled. Use the existing Linear section and notice styling with the issue identifier and a link to Linear. For competing links, explain that the issue is linked in several projects and needs one current link. For competing scopes, explain that several projects cover the issue and that a unique current link or narrower scope can resolve it. The response exposes only the notice kind, issue identifier and a Linear issue URL derived from the verified issue record. Clear it after the tie is gone or the source is deleted. Refresh through the existing Linear settings revision when notices are added or cleared. Unlinked issues outside every eligible scope stay in Linear. No project can read the comment until a unique owner is assigned.
+- Evaluate eligible projects together across the signed-in workspace. Apply these priorities in order: an explicit current issue link, a tracked issue, a matching Linear-project board scope, a matching team scope. Resolve a single candidate at the highest applicable level. When candidates still tie, leave the comment in Linear. Show one routing notice per issue on each tied project's Settings only when several current links could receive the comment, or when a verified tag has competing scopes and project leads are enabled. Use the existing Linear section and notice styling with the issue identifier and a link to Linear. For competing links, explain that the issue is linked in several projects and needs one current link. For competing scopes, explain that several projects cover the issue and that a unique current link or narrower scope can resolve it. The response exposes only the notice kind, issue identifier and a Linear issue URL derived from the verified issue record. Clear it after the tie is gone or the source is deleted. Check source existence for open notices in bounded, rotating workspace batches of exact comment IDs using the shared reader without fetching bodies. Only clear for an absent source after a complete successful response. Other valid sources on the same issue keep the notice open. Refresh through the existing Linear settings revision when notices are added or cleared. Unlinked issues outside every eligible scope stay in Linear. No project can read the comment until a unique owner is assigned.
 - Ordinary comments require a current issue link. If the linked lead is unavailable, hold the comment for that same eligible link to resume. Do not start or revive a task thread for incoming comments. Leave ordinary comments on unlinked issues in Linear, including those whose only ownership is from a tracked old round or a reserved part. When project leads are off, apply this same linked-thread path to verified tags. If there is no current link, the tag stays in Linear.
 - When project leads are on, a verified tag for a uniquely owned issue belongs to that project's lead, including issues without a live thread. Deliver to the current live lead or use the existing guarded project-lead background lifecycle to start one for the first time or wake one that went quiet. Coalesce by project and reserve one pending start per batch. Respect an explicit stop, pending restart, a start failure that already needs user action, and ordinary recovery or waiting for a session slot. Keep the tag pending while the app waits for that lead. If the user deliberately stopped it, the original Linear Inbox mention remains the signal until they resume the project lead. Do not fall back to a task lead because a project lead is temporarily unavailable. A removed, disconnected, disabled Linear board or changed account invalidates the affected route and its outstanding sends.
 - Persist one reply record per Linear workspace and source comment ID, shared across roles and projects. Use the source revision to invalidate stale offers or completions without opening a second reply slot. Bind a handoff and a reply claim to that record before dispatching. After a handoff only the new owner can reply.
@@ -85,11 +85,31 @@ created: 2027-01-01
 
 - `npm --prefix viewer test -- test/linear-changes.test.js test/linear-hub.test.js` for registration, independent notification and comment positions, workspace changes, both arrival orders, a skipped or failed poll, resumed delivery, and stale callbacks. Extend the fake with a scrubbed match shaped like the real result (`issueCommentMention`, `mentions`, exact comment ID, issue ID and viewer ID), and a mismatching workspace account.
 - `npm --prefix viewer test -- test/linear-writes.test.js test/linear-guarded-writes.test.js` for send-time checks, a source edited or deleted while queued, uncertain response reconciliation, restarts, and no duplicate outbound creation.
-- `npm --prefix viewer test -- test/linear-hub.test.js test/project-lead-linear.test.js` for linked scope, narrower scope, equal-owner notices, out-of-scope issues, disabled project leads, first start, quiet wake, explicit stop, a pending recovery, stale lead calls and single-owner handoff. In the hub test, send a status comment through the existing automatic producer and a routed reply through Writes, edit both to remove their suffix, and assert the real change watcher suppresses both IDs after restart. A human comment from the same account still routes.
+- `npm --prefix viewer test -- test/linear-hub.test.js test/project-lead-linear.test.js` for linked scope, narrower scope, equal-owner notices and source deletion, no notice for an ordinary unlinked comment, out-of-scope issues, disabled project leads, first start, quiet wake, explicit stop, a pending recovery, stale lead calls and single-owner handoff. In the hub test, send a status comment through the existing automatic producer and a routed reply through Writes, edit both to remove their suffix, and assert the real change watcher suppresses both IDs after restart. A human comment from the same account still routes.
 - `npm --prefix viewer test -- test/app-hub-delivery.test.js test/app-session-history.test.js test/app-handoff.test.js test/app-handoff-import.test.js` for real private comment notification delivery through both lead roles and current and legacy delivery paths, no user-consent record for a forged approval, no notification or body in public history or handoff export, former-lead wake and send suppression, and imported live thread eligibility.
 - Extend the guarded-writes cases with restarts, rate-limit holds, account or link changes after admission, notification arrival during a client-slot wait, and token renewal. Assert that a refused guard never sends and a lost success can settle using the same reserved ID.
-- `npm --prefix viewer run test:browser -- test/project-linear.spec.js` for a verified tag with equal valid scopes. Use the fake Linear and real project settings route and page to check the issue identifier, exact Linear link, no comment body in the response or rendered page, and disappearance after the overlap clears. Confirm an ordinary unlinked comment does not create a notice and the connection status remains visible during overlap.
+- `npm --prefix viewer run test:browser -- test/project-linear.spec.js` for a verified tag with equal valid scopes. Use the fake Linear and real project settings route and page to check the issue identifier, exact Linear link, no comment body in the response or rendered page, and disappearance after the overlap clears. Confirm the connection status remains visible during overlap.
 - Run `node test-support/code-checks.js`. Keep real account data out of tests and reports.
+
+### Comment delivery and reply
+
+The diagram follows a comment from Linear to the lead who can answer it. It shows the main routing and send checks. The prose above covers retries and the cases where no lead is available.
+
+```mermaid
+flowchart TD
+    A["Read the comment and workspace notifications"] --> B{"Is this a new human comment with one eligible project?"}
+    B -- No --> C["Leave it in Linear and show a notice for eligible ties"]
+    B -- Yes --> D{"Did Linear confirm a tag and are project leads on?"}
+    D -- Yes --> E["Give the project lead the comment"]
+    D -- No --> F["Give the current linked thread lead the comment when available"]
+    E --> G["The lead can pass it to the linked thread lead"]
+    E --> H{"Does this need a reply?"}
+    F --> H
+    G --> H
+    H -- No --> I["Leave the comment unanswered"]
+    H -- Yes --> J["Reserve the only reply and recheck the current comment and lead"]
+    J --> K["Send the reply with the Wheelchair attribution"]
+```
 
 ## Accepted Risks
 
@@ -151,7 +171,7 @@ created: 2027-01-01
 
 **Lanes:** intent (Claude Opus) and mechanics (Gemini 4 Neon). Cross-family: yes.
 
-**Input:** `2239ea8fc0498f104cbbd6988486cda81b4b5e43`. **State:** reserved.
+**Input:** `2239ea8fc0498f104cbbd6988486cda81b4b5e43`. **Outcome:** clean.
 
 **Changed since Round 2:** Restricted tie notices to otherwise routable comments, defined the settings projection and revision contract, added browser coverage, and described the Inbox signal for deliberately stopped project leads.
 
@@ -159,6 +179,7 @@ created: 2027-01-01
 |------|----------|---------|--------------|------------|
 | Intent | minor | No owner would detect deletion of a source behind an open tie notice | upheld | A bounded workspace read checks identities behind open notices, without reading comment bodies. |
 | Intent | minor | Browser test repeats an ordinary unlinked routing rule | upheld | Move the negative routing case into the hub test. |
+| Mechanics | none | No findings | — | — |
 
 ## Prior Work
 
@@ -178,3 +199,4 @@ created: 2027-01-01
 - Package history had no approved test workspace, recorded mention fixture, or existing read command. The temporary isolated OAuth test service used by the earlier workspace work was removed after that test. The current public Comment schema exposes its Markdown body and no structured person-mention field on the Comment object. Keep the probe inside an authorized path and retain only scrubbed evidence.
 - Live API test: a separate OAuth grant with only `read` resolved the exact test comment and matched the connected workspace viewer. With a lookup window derived from the comment's actual timestamps, the individual notifications query returned one matching `issueCommentMention` in category `mentions`. The initial narrower date window missed it. No live body, workspace or person IDs, or credentials were retained. The temporary grant was revoked and the local service was stopped. Its private forwarding route expires on the already scheduled timer.
 - Baseline on the current checkout: 189 tests passed across linear-changes, linear-hub, linear-writes, linear-guarded-writes, and project-lead-linear. These cover the existing service behavior and use fake Linear responses.
+- Ready check 2027-01-01: hub and machine service responded, required lead sessions launched during review, no planning assignment is running, GitHub authentication and Codex login are available, and the Codex preflight passed. Verification level: full.
